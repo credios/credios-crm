@@ -59,6 +59,7 @@ import {
   msgOfertaHorarios,
   msgRecusaImovel,
   msgReoferta,
+  proximaPerguntaRoteiro,
   reprovacaoDispensaDocumentos,
   sdrAtivo,
   type ConsultorSel,
@@ -66,7 +67,19 @@ import {
 import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
-import { simulacaoJaEnviada, talvezEnviarSimulacao } from "@/lib/whatsapp/simulacao";
+import {
+  avaliacaoDaSimulacao,
+  estadoSimulacao,
+  heloisaJaFalou,
+  talvezEnviarSimulacao,
+} from "@/lib/whatsapp/simulacao";
+import { msgPedidoDocumentos, perguntaAdiantarDocumentos } from "@/lib/documentos/essenciais";
+import {
+  leiturasDosArquivos,
+  lerDocumentosPendentes,
+  situacaoDocumentos,
+  type ArquivoLido,
+} from "@/lib/documentos/leitura";
 
 const SIMULADOR_URL = "https://credios.com.br/simulador";
 
@@ -556,7 +569,7 @@ async function persistirQualificacao(
 
 // ── Alertas pra equipe ───────────────────────────────────────────────────────
 
-type TipoAlerta = Sinal | "desqualificado_voltou";
+type TipoAlerta = Sinal | "desqualificado_voltou" | "documentos_completos";
 
 const ALERTA: Record<
   TipoAlerta,
@@ -591,6 +604,13 @@ const ALERTA: Record<
     titulo: "",
     janelaMs: 0,
     email: false,
+  },
+  documentos_completos: {
+    evento: () => "📂 Documentação essencial completa — pronta pra análise preliminar; consultor avisado.",
+    assunto: "📂 Documentação essencial completa",
+    titulo: "Documentos prontos pra análise",
+    janelaMs: 0,
+    email: true,
   },
   desqualificado_voltou: {
     evento: (m) => `Cliente desqualificado voltou a escrever no WhatsApp: "${m}"`,
@@ -644,7 +664,9 @@ async function alertarEquipe(
     const oQueOClienteOuviu =
       tipo === "desqualificado_voltou"
         ? "A Heloísa não respondeu (o cliente já tinha recebido o aviso de que não seguiríamos)."
-        : "A Heloísa disse ao cliente que o consultor vai falar com ele.";
+        : tipo === "documentos_completos"
+          ? "Os arquivos estão nos documentos do lead, já organizados por tipo."
+          : "A Heloísa disse ao cliente que o consultor vai falar com ele.";
     const intro = `${nota ? `${nota} ` : ""}${doConsultor}${oQueOClienteOuviu}`;
     for (const to of destinos) {
       await sendAlertaHeloisaEmail({
@@ -822,7 +844,23 @@ async function reuniaoDaConversa(
 
 // ── Máquina de estados do SDR ────────────────────────────────────────────────
 
-type Saida = { texto: string | null; tag?: Record<string, unknown> };
+type Saida = {
+  texto: string | null;
+  tag?: Record<string, unknown>;
+  /**
+   * Simulação indicativa em PDF: "antes" do texto (só sai se ainda não foi ou
+   * se o valor mudou), "depois" do texto com a pergunta se faz sentido (logo
+   * após a confirmação dos valores), ou "nao".
+   */
+  simulacao?: "antes" | "depois" | "nao";
+  /** A legenda do PDF termina perguntando se faz sentido (passo 3). */
+  simulacaoComPergunta?: boolean;
+  /** Mandado no lugar do PDF se a simulação "depois" não sair. */
+  seSimulacaoFalhar?: string | null;
+};
+
+/** Contexto que vale pra qualquer fase: simulação e documentos. */
+type ContextoExtra = Pick<OpcoesTurno, "simulacao" | "avaliacaoSimulacao" | "documentos">;
 
 /**
  * Máquina de estados do SDR (só roda atrás do flag `sdrAtivo`). A cada turno:
@@ -834,8 +872,12 @@ type Saida = { texto: string | null; tag?: Record<string, unknown> };
  *    com o "vou te mandar o link" sem link);
  *  - ainda faltam dados → segue a conversa normal da Heloísa.
  */
-async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
+async function fluxoSdr(lead: Lead, turn: HeloisaTurn, docsCompletos: boolean): Promise<Saida> {
   const nome = primeiroNome(lead);
+  // Passo 5 do atendimento: no fim da qualificação, pergunta se o cliente quer
+  // adiantar a documentação essencial (em vez de soltar o link do portal).
+  const ofertaDocs = !docsCompletos;
+  const tagDocs = ofertaDocs ? { oferta_documentos: true } : undefined;
   const fase = lead.qualifWhatsappStatus;
 
   // ── Fase de agendamento: o cliente escolheu um horário? ──
@@ -876,7 +918,7 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
             meetLink: ag.meetLink,
             tipo: "agendada",
           }).catch((e) => console.error("[sdr] email pro consultor falhou:", e));
-          return { texto: msgConfirmacao(ag.rotulo, ag.meetLink, docsUrl) };
+          return { texto: msgConfirmacao(ag.rotulo, ag.meetLink, ofertaDocs), tag: tagDocs };
         } catch (e) {
           console.error("[sdr] agendarReuniao falhou — reoferta:", e);
         }
@@ -893,7 +935,10 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
           (e) => console.error("[sdr] email de atribuição falhou:", e),
         );
       }
-      return { texto: await anexarLinkDocumentos(lead.id, turn.resposta) };
+      return {
+        texto: ofertaDocs ? `${turn.resposta}\n\n${perguntaAdiantarDocumentos(false)}` : turn.resposta,
+        tag: tagDocs,
+      };
     }
     // TRAVA anti-reunião-fantasma: a IA afirmou agendamento sem preencher
     // `agendar` → nenhuma reunião existiria. Troca por um pedido de confirmação.
@@ -918,12 +963,8 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
 
   // ── Ainda faltam dados ──
   if (aval.faltando.length > 0) {
-    if (!turn.encerrar) {
-      const texto = turn.anexarLinkDocumentos
-        ? await anexarLinkDocumentos(lead.id, turn.resposta)
-        : turn.resposta;
-      return { texto };
-    }
+    // (link do portal, se pedido, é anexado uma vez só em decidirResposta)
+    if (!turn.encerrar) return { texto: turn.resposta };
     // A IA considerou a conversa encerrada mas o motor não tem tudo → não
     // deixa a conversa pendurada: vai pra fila manual, com o motivo registrado.
     await concluirQualif(lead.id);
@@ -932,7 +973,7 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
       `Heloísa encerrou a qualificação sem confirmar: ${aval.faltando.join("; ")} — caso segue pra análise do consultor.`,
       { kind: "qualificacao_incompleta", faltando: aval.faltando },
     );
-    return { texto: msgManual(nome, await gerarPortalUrl(lead.id)) };
+    return { texto: msgManual(nome, ofertaDocs), tag: tagDocs };
   }
 
   // ── Qualificado → roteia por valor e oferta horários ──
@@ -965,7 +1006,10 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
       await concluirQualif(lead.id);
       // O "Pra adiantar a análise…" vem do anexarLinkDocumentos — não repetir aqui.
       const fecho = `Perfeito${nome ? `, ${nome}` : ""}! Já tenho tudo o que preciso 🙂 O consultor responsável vai analisar os detalhes do seu caso e falar com você.`;
-      return { texto: await anexarLinkDocumentos(lead.id, fecho) };
+      return {
+        texto: ofertaDocs ? `${fecho}\n\n${perguntaAdiantarDocumentos(false)}` : fecho,
+        tag: tagDocs,
+      };
     }
 
     const consultor = await escolherConsultor(lead.valorCreditoCentavos);
@@ -1000,7 +1044,8 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
   // ── Reprovado (ou qualificado sem agenda) → fila MANUAL ──
   await concluirQualif(lead.id);
   const semDocs = reprovacaoDispensaDocumentos(aval.reprovados);
-  return { texto: msgManual(nome, semDocs ? null : await gerarPortalUrl(lead.id)) };
+  const perguntar = ofertaDocs && !semDocs;
+  return { texto: msgManual(nome, perguntar), tag: perguntar ? { oferta_documentos: true } : undefined };
 }
 
 /**
@@ -1017,7 +1062,7 @@ async function fluxoRemarcacao(
   mensagens: Mensagem[],
   textoCliente: string,
   checar: () => Promise<void>,
-  simulacaoEnviada: boolean,
+  extra: ContextoExtra,
 ): Promise<Saida | null> {
   const reuniao = await reuniaoAtivaDoLead(lead.id);
   if (!reuniao || !reuniao.consultorEmail) {
@@ -1029,7 +1074,7 @@ async function fluxoRemarcacao(
   const turn = await conversarComHeloisa(lead, mensagens, {
     slots,
     remarcacao: { reuniaoAtual: reuniao.rotulo },
-    simulacaoEnviada,
+    ...extra,
   });
   await checar();
 
@@ -1154,7 +1199,7 @@ async function conversaPosQualificacao(
   mensagens: Mensagem[],
   textoCliente: string,
   checar: () => Promise<void>,
-  simulacaoEnviada: boolean,
+  extra: ContextoExtra,
 ): Promise<Saida> {
   const [consultor, reuniao, humano, ultimoBot] = await Promise.all([
     lead.consultorId ? consultorDoLead(lead.consultorId) : Promise.resolve(null),
@@ -1184,8 +1229,12 @@ async function conversaPosQualificacao(
     humanoAssumiu,
     statusLabel: SYSTEM_STATUS_LABEL[lead.status] ?? lead.status,
   };
-  const turn = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase, simulacaoEnviada });
+  const turn = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase, ...extra });
   await checar();
+  // Valor novo dito depois da qualificação também atualiza o lead (e a
+  // simulação, que sai de novo com o valor atualizado). Status não muda.
+  await persistirQualificacao(lead, turn, false);
+  await registrarExtrasDoTurno(lead, turn);
 
   if (turn.sinais.includes("pediu_atendente")) {
     return { texto: await passarParaConsultor(lead, textoCliente, turn.notaConsultor) };
@@ -1214,8 +1263,16 @@ async function conversaPosQualificacao(
   if (turn.anexarLinkReuniao && reuniao?.meetLink) {
     texto = `${texto}\n\nLink da videochamada: ${reuniao.meetLink}`;
   }
-  if (turn.anexarLinkDocumentos) texto = await anexarLinkDocumentos(lead.id, texto);
-  return { texto };
+  if (turn.anexarLinkDocumentos && !turn.pedirDocumentos) texto = await anexarLinkDocumentos(lead.id, texto);
+  // A própria Heloísa ofereceu adiantar os documentos → registra, pra não
+  // oferecer de novo na próxima mensagem.
+  const ofereceu =
+    !extra.documentos?.ofertada && /documentos essenciais/i.test(texto) && !turn.pedirDocumentos;
+  return {
+    texto: await anexarPedidoDocumentos(lead.id, turn, texto),
+    simulacao: "antes",
+    tag: ofereceu || turn.pedirDocumentos ? { oferta_documentos: true } : undefined,
+  };
 }
 
 // ── Orquestração ─────────────────────────────────────────────────────────────
@@ -1247,6 +1304,7 @@ async function decidirResposta(
   lead: Lead,
   phone: string,
   pendentes: Pendente[],
+  lidos: ArquivoLido[],
   checar: () => Promise<void>,
 ): Promise<Saida> {
   const textoCliente = pendentes.map((p) => p.conteudo).join("\n");
@@ -1286,22 +1344,39 @@ async function decidirResposta(
   }
 
   const mensagens = await montarMensagens(lead.id, pendentes);
-  const simEnviada = await simulacaoJaEnviada(lead.id);
+  const simEstado = await estadoSimulacao(lead);
+  const docs = await situacaoDocumentos(lead.id);
+  const extra: ContextoExtra = {
+    simulacao: simEstado,
+    avaliacaoSimulacao: simEstado === "enviada" ? await avaliacaoDaSimulacao(lead.id) : null,
+    documentos: {
+      ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
+      recebidos: docs.itens.filter((i) => i.ok).map((i) => i.rotulo),
+      faltando: docs.faltando.map((i) => (i.pendencia ? `${i.rotulo} (${i.pendencia})` : i.rotulo)),
+      chegaramAgora: lidos.map((l) => `${l.destino}${l.legivel ? "" : " — ILEGÍVEL"}: ${l.resumo}`),
+    },
+  };
+  // Fora do roteiro (pós-qualificação, remarcação) a simulação prevista sai
+  // direto, antes da mensagem — a Heloísa não deve pedir confirmação de valores.
+  const extraForaDoRoteiro: ContextoExtra = {
+    ...extra,
+    simulacao: simEstado === "prevista" ? "enviando_agora" : simEstado,
+  };
 
   if (sdrOn && (status === "remarcando" || (status === "concluida" && querMexerNaReuniao(textoCliente)))) {
     // Na hora da reunião, "atrasou?"/"não consigo entrar" é sobre a reunião
     // acontecendo (consultor ausente), não pedido de remarcação.
     const naHora = status === "concluida" && (await reuniaoDaConversa(lead.id))?.agoraEhAHora;
     if (!naHora) {
-      const r = await fluxoRemarcacao(lead, mensagens, textoCliente, checar, simEnviada);
+      const r = await fluxoRemarcacao(lead, mensagens, textoCliente, checar, extraForaDoRoteiro);
       if (r) return r;
     }
     // Sem reunião ativa pra mexer: a qualificação já acabou → conversa normal.
-    return conversaPosQualificacao(lead, mensagens, textoCliente, checar, simEnviada);
+    return conversaPosQualificacao(lead, mensagens, textoCliente, checar, extraForaDoRoteiro);
   }
 
   if (status === "concluida") {
-    return conversaPosQualificacao(lead, mensagens, textoCliente, checar, simEnviada);
+    return conversaPosQualificacao(lead, mensagens, textoCliente, checar, extraForaDoRoteiro);
   }
 
   // Botão "Agora não" do template de abertura → pausa sem prometer silêncio
@@ -1350,7 +1425,7 @@ async function decidirResposta(
     const c = await consultorDoLead(lead.consultorId);
     if (c) slots = await horariosDisponiveis(c.email);
   }
-  const opts: OpcoesTurno = { slots, simulacaoEnviada: simEnviada };
+  const opts: OpcoesTurno = { slots, ...extra };
   if (!slots?.length) {
     opts.faltando = avaliarQualificacao(montarFatos(lead, {})).faltando;
   }
@@ -1358,6 +1433,7 @@ async function decidirResposta(
   const turn = await conversarComHeloisa(lead, mensagens, opts);
   await checar();
   await persistirQualificacao(lead, turn, !sdrOn);
+  await registrarExtrasDoTurno(lead, turn);
   console.log(
     "[whatsapp] heloisa:",
     sdrOn ? "(sdr)" : turn.encerrar ? "ENCERROU" : "em andamento",
@@ -1375,22 +1451,170 @@ async function decidirResposta(
     return { texto: turn.resposta || null };
   }
 
+  // Passo 2 do atendimento: o cliente confirmou os valores e a simulação
+  // estava prevista → o PDF sai DEPOIS da confirmação curta da Heloísa, já
+  // perguntando se faz sentido. Prevista mas ainda sem confirmação → não sai.
+  // Fora disso, "antes": só sai se ainda não foi (lead antigo) ou se o valor
+  // mudou (versão atualizada).
+  // Simulação no roteiro:
+  //  - prevista + a Heloísa já mostrou os valores + o cliente confirmou → sai
+  //    DEPOIS da confirmação curta, perguntando se faz sentido. "Confirmou" =
+  //    a IA marcou, ou respondeu sem pergunta nenhuma (está esperando o PDF);
+  //  - prevista, a conversa já passou da confirmação (objetivo conhecido) e a
+  //    IA não marcou → sai ANTES, ainda com a pergunta (rede de segurança);
+  //  - prevista e o cliente ainda não confirmou → não sai;
+  //  - já enviada (valor mudou) ou ficou elegível agora → sai ANTES, com a pergunta.
+  // Se a "depois" não sair, vai a próxima pergunta do roteiro no lugar.
+  const objetivoSabido = !!(lead.qualifObjetivo || turn.qualificacao.objetivo);
+  const jaFalou = simEstado === "prevista" ? await heloisaJaFalou(lead.id) : true;
+  const confirmou =
+    turn.valoresConfirmados || (!turn.silenciar && !!turn.resposta && !turn.resposta.includes("?"));
+  const simulacao: Saida["simulacao"] =
+    simEstado !== "prevista"
+      ? "antes"
+      : !jaFalou
+        ? "nao"
+        : confirmou
+          ? "depois"
+          : objetivoSabido
+            ? "antes"
+            : "nao";
+  const seSimulacaoFalhar =
+    simulacao === "depois"
+      ? proximaPerguntaRoteiro(
+          objetivoSabido,
+          avaliarQualificacao(montarFatos(lead, turn.qualificacao)).faltando,
+        )
+      : null;
+
+  let saida: Saida;
   if (sdrOn) {
     // Relê o lead: valores que o cliente corrigiu neste turno (crédito,
     // imóvel) já valem pro roteamento por valor e pros e-mails.
     const atual = (await carregarLead(lead.id)) ?? lead;
-    const saida = await fluxoSdr(atual, turn);
+    saida = await fluxoSdr(atual, turn, docs.completo);
     // Silêncio de cortesia só vale enquanto a Heloísa não tem nada a dizer.
-    if (turn.silenciar && saida.texto === turn.resposta) return { texto: null };
-    return saida;
+    if (turn.silenciar && saida.texto === turn.resposta) saida = { texto: null };
+  } else if (turn.silenciar) {
+    saida = { texto: null };
+  } else {
+    // Fluxo sem SDR: no encerramento pergunta dos documentos.
+    saida = {
+      texto: turn.encerrar && !docs.completo ? `${turn.resposta}\n\n${perguntaAdiantarDocumentos(false)}` : turn.resposta,
+      tag: turn.encerrar && !docs.completo ? { oferta_documentos: true } : undefined,
+    };
   }
-  if (turn.silenciar) return { texto: null };
-  // Fluxo sem SDR: no encerramento manda o link do portal de documentos.
-  const texto =
-    turn.encerrar || turn.anexarLinkDocumentos
-      ? await anexarLinkDocumentos(lead.id, turn.resposta)
-      : turn.resposta;
-  return { texto };
+  if (saida.texto != null) {
+    if (turn.anexarLinkDocumentos && !turn.pedirDocumentos) {
+      saida.texto = await anexarLinkDocumentos(lead.id, saida.texto);
+    }
+    saida.texto = await anexarPedidoDocumentos(lead.id, turn, saida.texto);
+  }
+  return { ...saida, simulacao: saida.simulacao ?? simulacao, simulacaoComPergunta: true, seSimulacaoFalhar };
+}
+
+/** Fatos do turno que não são da qualificação: avaliação da simulação, IR. */
+async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn): Promise<void> {
+  const q = turn.qualificacao;
+  const ultimoDoTipo = async (kind: string) => {
+    const [r] = await db
+      .select({ metadata: interacoes.metadata })
+      .from(interacoes)
+      .where(
+        and(
+          eq(interacoes.leadId, lead.id),
+          eq(interacoes.tipo, "evento_sistema"),
+          sql`${interacoes.metadata} ->> 'kind' = ${kind}`,
+        ),
+      )
+      .orderBy(desc(interacoes.criadoEm))
+      .limit(1);
+    return (r?.metadata ?? null) as Record<string, unknown> | null;
+  };
+  const ultimaAvaliacao = q.avaliacao_simulacao ? await ultimoDoTipo("avaliacao_simulacao") : null;
+  const repetida =
+    ultimaAvaliacao?.avaliacao === q.avaliacao_simulacao &&
+    (ultimaAvaliacao?.comentario ?? null) === (q.comentario_simulacao ?? null);
+  if (q.avaliacao_simulacao && !repetida) {
+    const rotulo = {
+      faz_sentido: "faz sentido",
+      quer_ajustar: "quer ajustar",
+      nao_faz_sentido: "não faz sentido",
+    }[q.avaliacao_simulacao];
+    await registrarEvento(
+      lead.id,
+      `Simulação indicativa — o cliente achou: ${rotulo}${q.comentario_simulacao ? ` ("${q.comentario_simulacao}")` : ""}`,
+      { kind: "avaliacao_simulacao", avaliacao: q.avaliacao_simulacao, comentario: q.comentario_simulacao ?? null },
+    );
+  }
+  const irJa =
+    turn.naoDeclaraIr &&
+    (await db
+      .select({ id: interacoes.id })
+      .from(interacoes)
+      .where(
+        and(
+          eq(interacoes.leadId, lead.id),
+          eq(interacoes.tipo, "evento_sistema"),
+          sql`${interacoes.metadata} ->> 'kind' = 'irpf_nao_declara'`,
+          sql`${interacoes.metadata} ->> 'pessoa' = ${turn.naoDeclaraIr}`,
+        ),
+      )
+      .limit(1)).length > 0;
+  if (turn.naoDeclaraIr && !irJa) {
+    await registrarEvento(
+      lead.id,
+      turn.naoDeclaraIr === "conjuge"
+        ? "Quem compõe renda com o cliente não declara Imposto de Renda — IR dispensado na documentação essencial."
+        : "O cliente não declara Imposto de Renda — IR dispensado na documentação essencial (o consultor avalia a comprovação de renda).",
+      { kind: "irpf_nao_declara", pessoa: turn.naoDeclaraIr },
+    );
+  }
+}
+
+/**
+ * O cliente aceitou adiantar os documentos (ou perguntou quais) → anexa a
+ * lista exata do que falta pra ele, com o portal como alternativa. Documentação
+ * já completa: não anexa nada (a Heloísa já diz isso pelo contexto).
+ */
+async function anexarPedidoDocumentos(leadId: string, turn: HeloisaTurn, texto: string): Promise<string> {
+  if (!turn.pedirDocumentos) return texto;
+  const { faltando } = await situacaoDocumentos(leadId);
+  if (!faltando.length) return texto;
+  let portal: string | null = null;
+  try {
+    const url = await gerarPortalUrl(leadId);
+    portal = url.startsWith("http") ? url : null;
+  } catch {
+    portal = null;
+  }
+  return `${texto}\n\n${msgPedidoDocumentos(faltando, portal)}`;
+}
+
+/**
+ * Chegou documento e a documentação essencial ficou completa → marca na
+ * timeline e avisa o consultor (uma vez por lead).
+ */
+async function avisarSeDocumentosCompletos(lead: Lead): Promise<void> {
+  try {
+    const { completo, algumRecebido } = await situacaoDocumentos(lead.id);
+    if (!completo || !algumRecebido) return;
+    const ja = await db
+      .select({ id: interacoes.id })
+      .from(interacoes)
+      .where(
+        and(
+          eq(interacoes.leadId, lead.id),
+          eq(interacoes.tipo, "evento_sistema"),
+          sql`${interacoes.metadata} ->> 'kind' = 'alerta_documentos_completos'`,
+        ),
+      )
+      .limit(1);
+    if (ja.length) return;
+    await alertarEquipe(lead, "documentos_completos", "", "A documentação essencial do cliente chegou completa.");
+  } catch (e) {
+    console.error("[documentos] checagem de completude falhou:", e);
+  }
 }
 
 /** Uma ação HUMANA no lead desde o início da rodada (contato, status, atribuição…)? */
@@ -1462,9 +1686,25 @@ export async function processarConversa(phone: string, ref: EntradaRegistrada): 
     if (await humanoAgiuDesde(lead.id, inicio)) throw new RodadaSuperada("humano");
   };
 
+  // Arquivos do lote (fotos/PDFs): a IA lê e organiza nos documentos do lead
+  // ANTES da resposta, pra Heloísa já dizer o que chegou e o que falta.
+  let lidos: ArquivoLido[] = [];
+  const caminhos = pendentes.flatMap((p) => (p.midia ? [p.midia.storagePath] : []));
+  const leDocs = caminhos.length > 0 && aceitaContatoAutomatizado(lead);
+  if (leDocs) {
+    try {
+      await lerDocumentosPendentes(lead.id);
+      // Pelos arquivos DO LOTE — inclusive os lidos numa rodada anterior que
+      // foi superada por mensagem nova.
+      lidos = await leiturasDosArquivos(lead.id, caminhos);
+    } catch (e) {
+      console.error("[documentos] leitura do lote falhou:", e);
+    }
+  }
+
   let saida: Saida;
   try {
-    saida = await decidirResposta(lead, phone, pendentes, checar);
+    saida = await decidirResposta(lead, phone, pendentes, lidos, checar);
   } catch (e) {
     if (e instanceof RodadaSuperada) {
       if (e.motivo === "mais_nova") {
@@ -1482,31 +1722,52 @@ export async function processarConversa(phone: string, ref: EntradaRegistrada): 
       "A Heloísa não conseguiu responder automaticamente (erro técnico).").catch(() => {});
   }
 
-  if (!saida.texto) {
-    await marcarTratadas(ids, true);
-    console.log("[whatsapp] silêncio intencional");
-    return;
+  const podeSimulacao = !saida.tag?.desqualificado_aviso && !saida.tag?.outro_produto_aviso;
+  const enviarTexto = async (texto: string, tag?: Record<string, unknown>) => {
+    const env = await enviarTextoWhatsApp(phone, texto);
+    await db.insert(interacoes).values({
+      leadId: lead.id,
+      autorId: null,
+      tipo: "whatsapp_enviado",
+      conteudo: texto,
+      metadata: {
+        canal: "whatsapp_ia",
+        automatico: true,
+        wamid: env.id ?? null,
+        ...(env.ok ? {} : { entrega: "failed", entrega_erro: `envio ${env.status}` }),
+        ...(tag ?? {}),
+      } as never,
+    });
+  };
+
+  // Simulação "antes" (lead antigo que ainda não recebeu, ou valor mudou):
+  // sai antes do texto, pra pergunta da Heloísa ficar por último.
+  let enviouAlgo = false;
+  if (podeSimulacao && saida.simulacao === "antes" && saida.texto) {
+    enviouAlgo =
+      (await talvezEnviarSimulacao(phone, lead.id, { comPergunta: saida.simulacaoComPergunta })) || enviouAlgo;
   }
-  // Simulação indicativa em PDF (uma vez por lead, a quem respondeu): sai
-  // ANTES do texto, pra pergunta da Heloísa ficar por último na conversa.
-  if (!saida.tag?.desqualificado_aviso && !saida.tag?.outro_produto_aviso) {
-    await talvezEnviarSimulacao(phone, lead.id);
+  if (saida.texto) {
+    await enviarTexto(saida.texto, saida.tag);
+    enviouAlgo = true;
   }
-  const env = await enviarTextoWhatsApp(phone, saida.texto);
-  await db.insert(interacoes).values({
-    leadId: lead.id,
-    autorId: null,
-    tipo: "whatsapp_enviado",
-    conteudo: saida.texto,
-    metadata: {
-      canal: "whatsapp_ia",
-      automatico: true,
-      wamid: env.id ?? null,
-      ...(env.ok ? {} : { entrega: "failed", entrega_erro: `envio ${env.status}` }),
-      ...(saida.tag ?? {}),
-    } as never,
-  });
-  await marcarTratadas(ids, false);
+  // Simulação "depois": logo após a confirmação dos valores, com a pergunta
+  // se faz sentido na legenda. Se não sair, a conversa segue com a próxima
+  // pergunta do roteiro.
+  if (podeSimulacao && saida.simulacao === "depois") {
+    const foi = await talvezEnviarSimulacao(phone, lead.id, { comPergunta: true });
+    if (foi) enviouAlgo = true;
+    else if (saida.seSimulacaoFalhar) {
+      await enviarTexto(saida.seSimulacaoFalhar);
+      enviouAlgo = true;
+    }
+  }
+
+  await marcarTratadas(ids, !enviouAlgo);
+  if (!enviouAlgo) console.log("[whatsapp] silêncio intencional");
+  // Completude pelo ESTADO (não só pelo que foi lido nesta rodada): o aviso
+  // não se perde quando a rodada da última foto foi superada.
+  if (leDocs) await avisarSeDocumentosCompletos(lead);
 }
 
 /**

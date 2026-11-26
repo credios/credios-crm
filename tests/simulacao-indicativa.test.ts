@@ -11,6 +11,7 @@ import {
   elegivelSimulacaoIndicativa,
   legendaSimulacao,
   resumoSimulacao,
+  valoresMudaram,
 } from "@/lib/simulador/indicativa";
 
 // Mesmo caso de referência da proposta em faixa (tests/proposta-faixa.test.ts).
@@ -57,6 +58,18 @@ describe("textos da simulação", () => {
     expect(l).toContain("simulação indicativa");
     expect(l).toContain("noção dos prazos e das parcelas");
     expect(l).toContain("dependem da análise de crédito");
+  });
+
+  it("legenda com a pergunta (passo 3) e versão atualizada", () => {
+    expect(legendaSimulacao("Ana", { comPergunta: true })).toMatch(/fazem sentido pra você\?$/);
+    expect(legendaSimulacao("Ana")).not.toMatch(/fazem sentido/);
+    expect(legendaSimulacao("Ana", { atualizada: true })).toMatch(/Atualizei/);
+  });
+
+  it("nova versão só quando o valor muda mais de 2%", () => {
+    expect(valoresMudaram({ credito: 300_000, imovel: 900_000 }, { credito: 303_000, imovel: 900_000 })).toBe(false);
+    expect(valoresMudaram({ credito: 300_000, imovel: 900_000 }, { credito: 350_000, imovel: 900_000 })).toBe(true);
+    expect(valoresMudaram({ credito: 300_000, imovel: 900_000 }, { credito: 300_000, imovel: 700_000 })).toBe(true);
   });
 
   it("resumo traz os números do PDF (é o que a Heloísa lê no histórico)", () => {

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -11,10 +11,32 @@ import { nomeArquivoSimulacaoIndicativa, renderSimulacaoIndicativaPdf } from "@/
 import {
   elegivelSimulacaoIndicativa,
   legendaSimulacao,
+  MAX_SIMULACOES_POR_LEAD,
   resumoSimulacao,
+  valoresMudaram,
 } from "@/lib/simulador/indicativa";
 import { generateSimulationId } from "@/lib/simulador/simulation-id";
 import { enviarDocumentoWhatsApp } from "@/lib/whatsapp/meta";
+
+/** Simulações já enviadas a este lead (valores de cada uma, da mais antiga à mais nova). */
+async function simulacoesEnviadas(leadId: string): Promise<{ credito: number; imovel: number }[]> {
+  const rows = await db
+    .select({ metadata: interacoes.metadata })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "evento_sistema"),
+        sql`${interacoes.metadata} ->> 'kind' = 'proposta_faixa_gerada'`,
+        sql`${interacoes.metadata} ->> 'origem' = 'heloisa'`,
+      ),
+    )
+    .orderBy(interacoes.criadoEm);
+  return rows.map((r) => {
+    const m = (r.metadata ?? {}) as { credit_amount?: number; property_value?: number };
+    return { credito: Number(m.credit_amount ?? 0), imovel: Number(m.property_value ?? 0) };
+  });
+}
 
 /** A simulação indicativa já foi enviada a este lead? */
 export async function simulacaoJaEnviada(leadId: string): Promise<boolean> {
@@ -32,12 +54,29 @@ export async function simulacaoJaEnviada(leadId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** O que o cliente disse da simulação (último registro), pro contexto da Heloísa. */
+export async function avaliacaoDaSimulacao(leadId: string): Promise<string | null> {
+  const [r] = await db
+    .select({ conteudo: interacoes.conteudo })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "evento_sistema"),
+        sql`${interacoes.metadata} ->> 'kind' = 'avaliacao_simulacao'`,
+      ),
+    )
+    .orderBy(desc(interacoes.criadoEm))
+    .limit(1);
+  return r?.conteudo?.replace(/^Simulação indicativa — o cliente achou:\s*/, "") ?? null;
+}
+
 /**
  * A Heloísa já mandou alguma mensagem dela (fora o template de abertura)?
  * É o sinal de que o cliente já viu e respondeu à confirmação dos valores —
  * só então a simulação sai, com os valores que ele confirmou ou corrigiu.
  */
-async function heloisaJaFalou(leadId: string): Promise<boolean> {
+export async function heloisaJaFalou(leadId: string): Promise<boolean> {
   const rows = await db
     .select({ id: interacoes.id })
     .from(interacoes)
@@ -53,29 +92,61 @@ async function heloisaJaFalou(leadId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+type LeadRow = typeof leads.$inferSelect;
+
+function podeTerSimulacao(lead: LeadRow): boolean {
+  return (
+    ehCgi(lead) &&
+    aceitaContatoAutomatizado(lead) &&
+    lead.status !== "desqualificado" &&
+    elegivelSimulacaoIndicativa(lead)
+  );
+}
+
 /**
- * Envia a SIMULAÇÃO INDICATIVA em PDF, uma vez por lead, a quem respondeu a
- * Heloísa (decisão do owner, 26/11/2026). Lê o lead na hora (valores que o
- * cliente corrigiu neste turno já valem). Best-effort: qualquer falha só loga
- * — a conversa segue. Devolve true se enviou.
+ * Estado da simulação pra Heloísa: já foi; vai sair quando o cliente confirmar
+ * os valores; ou não vai (faltam dados ou fora da política).
  */
-export async function talvezEnviarSimulacao(phone: string, leadId: string): Promise<boolean> {
+export async function estadoSimulacao(lead: LeadRow): Promise<"enviada" | "prevista" | "nao_prevista"> {
+  if (await simulacaoJaEnviada(lead.id)) return "enviada";
+  return podeTerSimulacao(lead) ? "prevista" : "nao_prevista";
+}
+
+/**
+ * Envia a SIMULAÇÃO INDICATIVA em PDF a quem respondeu a Heloísa (decisão do
+ * owner, 26/11/2026). Uma vez por lead — e de novo (até 3 no total) se o
+ * cliente mudou o valor do crédito ou do imóvel. Lê o lead na hora (valores
+ * corrigidos neste turno já valem). `comPergunta`: a legenda termina
+ * perguntando se a simulação faz sentido (passo 3 do atendimento).
+ * Best-effort: falha só loga. Devolve true se enviou.
+ */
+export async function talvezEnviarSimulacao(
+  phone: string,
+  leadId: string,
+  opts: { comPergunta?: boolean } = {},
+): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
-    if (!lead) return false;
-    if (!ehCgi(lead) || !aceitaContatoAutomatizado(lead)) return false;
-    if (lead.status === "desqualificado") return false;
-    if (!elegivelSimulacaoIndicativa(lead)) return false;
-    if (await simulacaoJaEnviada(lead.id)) return false;
-    if (!(await heloisaJaFalou(lead.id))) return false;
+    if (!lead || !podeTerSimulacao(lead)) return false;
+    const anteriores = await simulacoesEnviadas(lead.id);
+    const atual = {
+      credito: Math.round(lead.valorCreditoCentavos! / 100),
+      imovel: Math.round(lead.valorImovelCentavos! / 100),
+    };
+    const ultima = anteriores[anteriores.length - 1];
+    const atualizada = !!ultima;
+    if (ultima && (!valoresMudaram(ultima, atual) || anteriores.length >= MAX_SIMULACOES_POR_LEAD)) {
+      return false;
+    }
+    if (!ultima && ((await simulacaoJaEnviada(lead.id)) || !(await heloisaJaFalou(lead.id)))) return false;
 
     const config = await getSimulacaoConfig();
     const sim = buildProposta(
       {
         clientName: lead.nome,
         clientCPF: lead.cpf ?? "",
-        creditAmount: Math.round(lead.valorCreditoCentavos! / 100),
-        propertyValue: Math.round(lead.valorImovelCentavos! / 100),
+        creditAmount: atual.credito,
+        propertyValue: atual.imovel,
         // Mesmo padrão do botão do consultor: pós-fixada (IPCA + taxa).
         indexation: "pos",
         tipoPessoa: lead.tipoPessoa,
@@ -86,7 +157,7 @@ export async function talvezEnviarSimulacao(phone: string, leadId: string): Prom
     const bytes = await renderSimulacaoIndicativaPdf(sim);
     const arquivo = nomeArquivoSimulacaoIndicativa(sim);
     const primeiro = lead.nome.trim().split(/\s+/)[0] ?? "";
-    const legenda = legendaSimulacao(primeiro);
+    const legenda = legendaSimulacao(primeiro, { comPergunta: opts.comPergunta, atualizada });
 
     const env = await enviarDocumentoWhatsApp(phone, bytes, arquivo, legenda);
     if (!env.ok) {

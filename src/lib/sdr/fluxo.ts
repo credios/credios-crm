@@ -5,6 +5,7 @@ import { leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
 import type { Slot } from "@/lib/calendar/disponibilidade";
 import type { FatosQualificacao } from "@/lib/sdr/qualificacao";
+import { perguntaAdiantarDocumentos } from "@/lib/documentos/essenciais";
 import type { Qualificacao } from "@/lib/whatsapp/heloisa";
 
 type Lead = InferSelectModel<typeof leads>;
@@ -105,33 +106,25 @@ export function msgOfertaHorarios(primeiroNome: string, slots: Slot[]): string {
   ].join("\n\n");
 }
 
-export function msgConfirmacao(
-  rotulo: string,
-  meetLink: string | null,
-  portalUrl: string,
-): string {
+/** Reunião marcada. O próximo passo é a pergunta dos documentos (sem link solto). */
+export function msgConfirmacao(rotulo: string, meetLink: string | null, perguntarDocs = true): string {
   const link = meetLink ? `\nLink da videochamada: ${meetLink}` : "";
-  return [
-    `Agendado! ✅ ${rotulo} (horário de Brasília). Você vai receber o convite no seu e-mail.${link}`,
-    `📄 Pra adiantar e o consultor já chegar com tudo em mãos na conversa, deixe seus documentos prontos por aqui:\n${portalUrl}`,
-  ].join("\n\n");
+  const confirmacao = `Agendado! ✅ ${rotulo} (horário de Brasília). Você vai receber o convite no seu e-mail.${link}`;
+  return perguntarDocs ? [confirmacao, perguntaAdiantarDocumentos(true)].join("\n\n") : confirmacao;
 }
 
 /**
- * Fecho da fila manual. Sem `portalUrl` não convida a mandar documentos — é o
- * caso que já sabemos que dificilmente avança (valor, LTV, renda): pedir
- * documento e recusar em seguida irritava o cliente (auditoria 26/11/2026).
+ * Fecho da fila manual. Com `ofertarDocs`, pergunta se o cliente quer adiantar
+ * os documentos essenciais. Sem: é o caso que já sabemos que dificilmente
+ * avança (valor, LTV, renda) — pedir documento e recusar depois irritava o
+ * cliente (auditoria 26/11/2026).
  */
-export function msgManual(primeiroNome: string, portalUrl: string | null): string {
+export function msgManual(primeiroNome: string, ofertarDocs: boolean): string {
   const saud = `Obrigada${primeiroNome ? `, ${primeiroNome}` : ""}! Já tenho os seus dados — um consultor vai analisar o seu caso e falar com você por aqui.`;
-  if (!portalUrl) return saud;
-  return [
-    saud,
-    `📄 Pra adiantar a análise, se quiser já pode deixar seus documentos prontos por aqui:\n${portalUrl}`,
-  ].join("\n\n");
+  return ofertarDocs ? [saud, perguntaAdiantarDocumentos(false)].join("\n\n") : saud;
 }
 
-/** Reprovações que documento não resolve → fecho manual SEM convite pro portal. */
+/** Reprovações que documento não resolve → fecho manual SEM pedir documentos. */
 export function reprovacaoDispensaDocumentos(reprovados: string[]): boolean {
   return reprovados.some((r) =>
     /crédito abaixo|LTV|não possui imóvel|renda abaixo|saldo devedor/i.test(r),
@@ -168,4 +161,29 @@ export function msgReoferta(slots: Slot[]): string {
   return `Esse horário não está mais disponível 😕 Tenho estes:\n${slots
     .map((s) => `• ${s.label}`)
     .join("\n")}\n\nQual prefere?`;
+}
+
+const PERGUNTA_POR_FALTANTE: [RegExp, string][] = [
+  [/possui imóvel/, "Você tem um imóvel (seu, de familiar ou de empresa) pra dar em garantia?"],
+  [/condomínio/, "Esse terreno fica dentro de um condomínio?"],
+  [/urbana ou rural/, "O imóvel fica em área urbana ou rural?"],
+  [/valor do imóvel/, "Qual o valor aproximado do imóvel?"],
+  [/regularizado/, "O imóvel tem matrícula registrada em cartório, em dia?"],
+  [/pendência/, "Existe alguma pendência no imóvel, como inventário, ação judicial ou bloqueio?"],
+  [/saldo devedor/, "Qual o saldo devedor aproximado do financiamento?"],
+];
+
+/**
+ * Próxima pergunta do roteiro, determinística — usada quando a Heloísa
+ * confirmou os valores esperando o PDF da simulação e ele não saiu (falha no
+ * Meta, valor corrigido saiu da política): sem isso a conversa parava num
+ * "Perfeito, anotado!" sem pergunta.
+ */
+export function proximaPerguntaRoteiro(objetivoSabido: boolean, faltando: string[]): string {
+  if (!objetivoSabido) return "Me conta: qual é o objetivo desse crédito?";
+  for (const f of faltando) {
+    const achada = PERGUNTA_POR_FALTANTE.find(([re]) => re.test(f));
+    if (achada) return achada[1];
+  }
+  return "Em quanto tempo você precisa do crédito: até 30 dias, de 1 a 3 meses, ou sem pressa?";
 }

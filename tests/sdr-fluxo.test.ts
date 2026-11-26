@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   montarFatos,
+  msgConfirmacao,
+  proximaPerguntaRoteiro,
   msgManual,
   msgRecusaImovel,
   reprovacaoDispensaDocumentos,
@@ -101,16 +103,39 @@ describe("montarFatos", () => {
 });
 
 describe("mensagens do fluxo", () => {
+  it("reunião marcada: confirma e pergunta dos documentos (sem link do portal)", () => {
+    const m = msgConfirmacao("segunda-feira, 30/11 às 10:00", "https://meet.google.com/abc");
+    expect(m).toContain("Agendado! ✅");
+    expect(m).toContain("documentos essenciais");
+    expect(m).not.toContain("/portal/");
+    expect(msgConfirmacao("segunda", null, false)).not.toContain("documentos");
+  });
+
   it("fila manual sem link quando documento não resolve (valor, LTV, renda)", () => {
     expect(reprovacaoDispensaDocumentos(["crédito abaixo de R$ 100.000"])).toBe(true);
     expect(reprovacaoDispensaDocumentos(["LTV 70% acima de 60%"])).toBe(true);
     expect(reprovacaoDispensaDocumentos(["imóvel não regularizado"])).toBe(false);
-    expect(msgManual("Ana", null)).not.toContain("http");
-    expect(msgManual("Ana", "https://crm.credios.com.br/portal/x")).toContain("/portal/x");
+    expect(msgManual("Ana", false)).not.toMatch(/documentos/);
+    expect(msgManual("Ana", true)).toMatch(/adiantar e me mandar os documentos essenciais/);
+    // Sem link solto do portal: o passo 5 é a PERGUNTA.
+    expect(msgManual("Ana", true)).not.toContain("http");
   });
 
   it("recusa de imóvel explica o motivo e não promete nada", () => {
     expect(msgRecusaImovel("Ana", "rural")).toMatch(/rural/);
     expect(msgRecusaImovel("Ana", "terreno_fora_condominio")).toMatch(/condomínio/);
+  });
+});
+
+describe("proximaPerguntaRoteiro (quando o PDF previsto não sai)", () => {
+  it("objetivo primeiro; depois o primeiro dado que o motor ainda precisa", () => {
+    expect(proximaPerguntaRoteiro(false, [])).toMatch(/objetivo/);
+    expect(proximaPerguntaRoteiro(true, ["se o terreno fica dentro de um condomínio", "se o imóvel está regularizado"])).toMatch(
+      /condomínio/,
+    );
+    expect(proximaPerguntaRoteiro(true, ["se há pendência jurídica no imóvel"])).toMatch(/pendência/);
+  });
+  it("nada faltando no motor → urgência (último passo do roteiro)", () => {
+    expect(proximaPerguntaRoteiro(true, [])).toMatch(/Em quanto tempo/);
   });
 });

@@ -111,9 +111,13 @@ export async function buildLeadZip(
     .orderBy(asc(leadDocumentos.createdAt));
   if (rows.length === 0) return null;
 
-  // Tipos distintos preservando a ordem de primeira aparição.
+  // Tipos distintos preservando a ordem de primeira aparição. Fora do zip
+  // (que vai pros bancos): arquivos do WhatsApp que não são documento da lista
+  // — ex.: proposta de outro banco, print de conversa — e os ainda não lidos.
+  // Continuam baixáveis um a um no card de documentos do lead.
+  const FORA_DO_ZIP = new Set(["whatsapp", "whatsapp_outro"]);
   const tipos: string[] = [];
-  for (const r of rows) if (!tipos.includes(r.tipo)) tipos.push(r.tipo);
+  for (const r of rows) if (!FORA_DO_ZIP.has(r.tipo) && !tipos.includes(r.tipo)) tipos.push(r.tipo);
 
   const [lead] = await db
     .select({ nome: leads.nome })

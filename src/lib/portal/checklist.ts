@@ -124,6 +124,27 @@ function buildConjugeRendaSection(ocupacao: string | null): DocSection {
   } else {
     sec.nota = "Seu consultor confirma com você quais documentos de renda do cônjuge enviar.";
   }
+  // Documentação essencial (owner, 26/11/2026): de quem compõe renda, sempre
+  // IR e extratos — as mesmas chaves que a Heloísa usa no WhatsApp, pra o que
+  // chega por lá aparecer aqui.
+  sec.items.unshift({
+    key: "conjuge_irpf",
+    categoria: "conjuge",
+    rotulo: "Imposto de Renda do cônjuge — declaração e recibo",
+    descricao: "Declaração completa e recibo de entrega do último IRPF de quem compõe a renda.",
+    obrigatorio: true,
+    multiplos: true,
+  });
+  if (!sec.items.some((i) => i.key === "conjuge_extratos")) {
+    sec.items.push({
+      key: "conjuge_extratos",
+      categoria: "conjuge",
+      rotulo: "Extratos bancários do cônjuge — últimos 3 meses",
+      descricao: "De preferência da conta com maior movimentação.",
+      obrigatorio: true,
+      multiplos: true,
+    });
+  }
   return sec;
 }
 

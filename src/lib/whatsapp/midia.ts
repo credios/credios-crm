@@ -3,6 +3,7 @@ import "server-only";
 import crypto from "node:crypto";
 
 import type Anthropic from "@anthropic-ai/sdk";
+import sharp from "sharp";
 
 import { interacoes, leadDocumentos } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -28,7 +29,11 @@ const EXT: Record<string, string> = {
   "image/heif": "heif",
   "application/pdf": "pdf",
 };
-const IMAGEM_IA = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+// Fotos de documento: qualquer formato de imagem que o sharp abre (inclui
+// HEIC do iPhone quando o libvips tem suporte) vira JPEG normalizado.
+const IMAGEM = /^image\//;
+/** Lado maior da foto mandada pra IA — o suficiente pra ler documento. */
+const LADO_MAX_IA = 1800;
 
 /** Mime sem parâmetros ("image/jpeg; codecs=…" → "image/jpeg"). */
 function mimeBase(mime: string): string {
@@ -102,7 +107,7 @@ export async function blocoMidiaParaIA(
   mime: string,
 ): Promise<Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null> {
   const m = mimeBase(mime);
-  if (!IMAGEM_IA.has(m) && m !== "application/pdf") return null;
+  if (!IMAGEM.test(m) && m !== "application/pdf") return null;
   try {
     const { data, error } = await createAdminClient().storage
       .from(DOCUMENTOS_BUCKET)
@@ -116,14 +121,17 @@ export async function blocoMidiaParaIA(
         source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") },
       };
     }
-    if (buf.byteLength > MAX_IMAGEM_IA) return null;
+    // Foto de celular: corrige a rotação (EXIF), reduz o exagero de resolução
+    // e converte pra JPEG — cabe no limite da API e lê melhor documento torto.
+    const jpeg = await sharp(buf)
+      .rotate()
+      .resize({ width: LADO_MAX_IA, height: LADO_MAX_IA, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+    if (jpeg.byteLength > MAX_IMAGEM_IA) return null;
     return {
       type: "image",
-      source: {
-        type: "base64",
-        media_type: m as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
-        data: buf.toString("base64"),
-      },
+      source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") },
     };
   } catch (e) {
     console.error("[whatsapp/midia] leitura pra IA falhou:", e);

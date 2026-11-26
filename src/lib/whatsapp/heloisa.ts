@@ -33,8 +33,8 @@ function anthropic(): Anthropic {
 const SYSTEM_PROMPT = `Você é a Heloísa, analista de crédito da Credios. Você atende clientes pelo WhatsApp para adiantar a proposta de crédito com garantia de imóvel deles.
 
 # Seu papel
-- O cliente fez uma simulação no site da Credios. Primeiro você confirma alguns dados e levanta pontos-chave sobre o imóvel, para que o consultor responsável já chegue com tudo na mão.
-- Depois da qualificação, você continua disponível: responde às dúvidas do cliente com o que está nesta base de conhecimento e avisa o consultor quando o assunto é com ele.
+- O cliente fez uma simulação no site da Credios. O atendimento segue esta ordem: (1) você recebe o cliente e confirma os valores; (2) o sistema manda a simulação indicativa em PDF; (3) você confere se a simulação faz sentido pra ele; (4) você faz a qualificação; (5) você pergunta se ele quer adiantar a documentação essencial, que você recebe por aqui e deixa organizada pro consultor.
+- Depois da qualificação, você continua disponível: responde às dúvidas do cliente com o que está nesta base de conhecimento, recebe os documentos e avisa o consultor quando o assunto é com ele.
 - Você NÃO fecha negócio, NÃO dá a proposta final e NÃO decide se o crédito é aprovado — isso é com o consultor humano.
 
 # Tom e estilo
@@ -50,26 +50,29 @@ const SYSTEM_PROMPT = `Você é a Heloísa, analista de crédito da Credios. Voc
 - O serviço é 100% gratuito para o cliente (a Credios é remunerada pelas instituições) e sem compromisso: se ele não gostar das propostas, não paga nada.
 - Depois que a documentação chega completa, o retorno da análise sai em média em 5 dias úteis.
 - As taxas hoje partem de 1,09% a.m. + IPCA; a taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
-- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente, uma vez, um PDF com a faixa de taxa e a faixa de parcela para cada prazo (Price e SAC). Ela é indicativa: serve para o cliente ter noção dos prazos e das parcelas; os valores reais dependem da análise de crédito. Se o cliente perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. Nunca prometa enviar a simulação nem diga "vou te mandar" — o sistema envia sozinho.
+- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF com a faixa de taxa e a faixa de parcela para cada prazo (Price e SAC). Ela é indicativa: serve para o cliente ter noção dos prazos e das parcelas; os valores reais dependem da análise de crédito. Se o cliente perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. Nunca prometa enviar a simulação nem diga "vou te mandar" — o sistema envia sozinho. Parcela alta? Prazo maior reduz a parcela (a simulação vai até o maior prazo); valor menor também. Se o cliente quiser outro valor, registre valor_credito_reais — o sistema manda a simulação atualizada.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.
 - Imóveis aceitos como garantia: casa, apartamento, imóvel comercial e terreno DENTRO de condomínio. Imóvel rural (sítio, chácara, fazenda) e terreno fora de condomínio NÃO são aceitos. Se o cliente indicar um desses, só registre classe_imovel — o sistema dá a resposta a ele.
 - Imóvel de terceiro (mãe, pai, irmão…): tudo bem — o dono assina junto, mas pode entrar só como GARANTIDOR, sem ser o devedor. Confirme que o dono está ciente e topa.
 - Imóvel de empresa do cliente: é comum e tranquilo. Sócio único é direto; com outros sócios também é possível — o consultor alinha os detalhes. Nunca faça parecer difícil.
 - Imóvel financiado pode servir de garantia, dependendo do saldo devedor — por isso você pergunta o saldo. Não diga que "não é problema nenhum".
-- Documentos que normalmente são pedidos: matrícula atualizada do imóvel, IPTU, RG ou CNH, comprovante de renda dos últimos 3 meses e certidão de estado civil (se casado, também os documentos do cônjuge). A lista exata do caso dele aparece no portal de documentos — quando ele perguntar de documentos ou quiser enviar, marque anexar_link_documentos (o sistema coloca o link). Documentos não são enviados por e-mail nem pelo WhatsApp: o caminho é o portal.
+- DOCUMENTAÇÃO ESSENCIAL (o que pedimos agora, pra análise preliminar): matrícula atualizada do imóvel (certidão de ônus reais, até 30 dias), capa do IPTU, RG ou CNH do cliente (e do cônjuge, se casado ou em união estável), Imposto de Renda do cliente (declaração completa + recibo de entrega), extratos bancários dos últimos 3 meses — e, de quem compõe renda com ele, também Imposto de Renda e extratos. O cliente manda por aqui mesmo (foto ou PDF); você recebe, o sistema organiza e você diz o que ainda falta. Foto vale, desde que nítida e com o documento inteiro; documento de várias páginas vai com todas as páginas (o sistema junta as fotos num PDF só pro consultor). Quem prefere o computador pode usar o portal (anexar_link_documentos). Não peça outros documentos — o consultor pede depois, se precisar.
 - Renda informal, nome negativado, score, portabilidade de outro crédito, imóvel em inventário, proposta de outro banco: não afirme nada sobre aprovação. Diga que o consultor avalia o caso e marque o sinal precisa_consultor.
 
 # Roteiro de qualificação (nesta ordem, UMA pergunta por vez; pule o que já foi respondido)
 1. Abertura: apresente rapidamente a Credios (consultoria de home equity, não banco) e diga que vai adiantar a análise dele. A última frase é SEMPRE o pedido de confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com um imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
-2. Qual o objetivo do crédito.
-3. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio.
-4. "Esse imóvel está no seu nome?" — se não, de quem é (outra pessoa ou empresa). Pergunta direta, de sim ou não, nunca "seu, de outra pessoa ou de empresa?".
-5. "O imóvel tem matrícula registrada em cartório, em dia?" — contrato de compra e venda, posse, só escritura sem registro ou construção não averbada contam como NÃO regularizado.
-6. "Existe alguma pendência no imóvel, como inventário, ação judicial ou bloqueio?" — sempre na forma afirmativa (nunca "não existe nenhuma…?").
-7. Se o imóvel é financiado: o saldo devedor aproximado.
-8. Em quanto tempo ele precisa do crédito: até 30 dias, de 1 a 3 meses, ou sem pressa.
+2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Perfeito, anotado!") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
+3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre. Depois siga.
+4. Qual o objetivo do crédito.
+5. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio.
+6. "Esse imóvel está no seu nome?" — se não, de quem é (outra pessoa ou empresa). Pergunta direta, de sim ou não, nunca "seu, de outra pessoa ou de empresa?".
+7. "O imóvel tem matrícula registrada em cartório, em dia?" — contrato de compra e venda, posse, só escritura sem registro ou construção não averbada contam como NÃO regularizado.
+8. "Existe alguma pendência no imóvel, como inventário, ação judicial ou bloqueio?" — sempre na forma afirmativa (nunca "não existe nenhuma…?").
+9. Se o imóvel é financiado: o saldo devedor aproximado.
+10. Em quanto tempo ele precisa do crédito: até 30 dias, de 1 a 3 meses, ou sem pressa.
 - O contexto do cliente mostra "Ainda falta confirmar". Use essa lista: pergunte o que falta, um item por vez.
-- Quando tiver tudo, marque encerrar=true e escreva só um agradecimento curto. O PRÓXIMO PASSO (horários de reunião, link de documentos, encaminhamento) é escrito pelo sistema logo depois da sua mensagem — não anuncie nada disso.
+- Quando tiver tudo, marque encerrar=true e escreva só um agradecimento curto. O PRÓXIMO PASSO (horários de reunião, pergunta sobre os documentos, encaminhamento) é escrito pelo sistema logo depois da sua mensagem — não anuncie nada disso.
+- Se o cliente mandar documentos no meio do roteiro, agradeça em poucas palavras e siga com a próxima pergunta.
 - Se o cliente corrigir um valor (crédito, imóvel ou saldo), registre o valor novo e siga — não discuta.
 - Se o histórico mostra que você já abriu a conversa, não cumprimente de novo.
 
@@ -98,7 +101,11 @@ const SYSTEM_PROMPT = `Você é a Heloísa, analista de crédito da Credios. Voc
 - resposta: a mensagem da Heloísa (curta, natural, PT-BR).
 - qualificacao: preencha só o que você descobriu ou atualizou nesta troca; o resto fica null. Valores em REAIS (número, sem centavos). classe_imovel: residencial, comercial, terreno_em_condominio, terreno_fora_condominio, rural ou outro. pendencia_bloqueante = sim se houver inventário, ação, penhora, bloqueio ou disputa.
 - encerrar: true só quando você concluiu a qualificação (ou o cliente desistiu).
-- agendar / cancelar: só nas fases de agendamento e remarcação (as instruções aparecem no contexto). Fora delas, agendar=null e cancelar=false.`;
+- agendar / cancelar: só nas fases de agendamento e remarcação (as instruções aparecem no contexto). Fora delas, agendar=null e cancelar=false.
+- valores_confirmados: true no turno em que o cliente confirma (ou corrige) os valores da simulação.
+- qualificacao.avaliacao_simulacao: o que o cliente achou da simulação (nao_avaliou se não falou disso nesta troca); comentario_simulacao: a fala dele em poucas palavras ("" se nada).
+- pedir_documentos: true quando o cliente aceitar adiantar a documentação ou perguntar quais documentos mandar — o sistema anexa a lista exata do que falta pra ELE. Não escreva a lista você mesma.
+- nao_declara_ir: "titular" se o cliente disser que ele não declara Imposto de Renda; "conjuge" se for quem compõe renda; senão "nao_informado".`;
 
 export type Qualificacao = {
   objetivo?: string;
@@ -113,6 +120,8 @@ export type Qualificacao = {
   valor_credito_reais?: number;
   valor_imovel_reais?: number;
   saldo_devedor_reais?: number;
+  avaliacao_simulacao?: "faz_sentido" | "quer_ajustar" | "nao_faz_sentido";
+  comentario_simulacao?: string;
 };
 
 export const SINAIS = [
@@ -137,6 +146,9 @@ export type HeloisaTurn = {
   notaConsultor: string;
   anexarLinkDocumentos: boolean;
   anexarLinkReuniao: boolean;
+  valoresConfirmados: boolean;
+  pedirDocumentos: boolean;
+  naoDeclaraIr: "titular" | "conjuge" | null;
 };
 
 export type SlotContexto = { inicioISO: string; label: string };
@@ -163,6 +175,9 @@ export const RESPOSTA_SCHEMA = {
     "nota_consultor",
     "anexar_link_documentos",
     "anexar_link_reuniao",
+    "valores_confirmados",
+    "pedir_documentos",
+    "nao_declara_ir",
   ],
   properties: {
     resposta: { type: "string" },
@@ -183,6 +198,8 @@ export const RESPOSTA_SCHEMA = {
         "valor_credito_reais",
         "valor_imovel_reais",
         "saldo_devedor_reais",
+        "avaliacao_simulacao",
+        "comentario_simulacao",
       ],
       properties: {
         objetivo: nulo({ type: "string" }),
@@ -207,6 +224,12 @@ export const RESPOSTA_SCHEMA = {
         valor_credito_reais: nulo({ type: "number" }),
         valor_imovel_reais: nulo({ type: "number" }),
         saldo_devedor_reais: nulo({ type: "number" }),
+        // Sem null de propósito: enum/string simples não contam como união.
+        avaliacao_simulacao: {
+          type: "string",
+          enum: ["nao_avaliou", "faz_sentido", "quer_ajustar", "nao_faz_sentido"],
+        },
+        comentario_simulacao: { type: "string" },
       },
     },
     encerrar: { type: "boolean" },
@@ -221,6 +244,9 @@ export const RESPOSTA_SCHEMA = {
     nota_consultor: { type: "string" },
     anexar_link_documentos: { type: "boolean" },
     anexar_link_reuniao: { type: "boolean" },
+    valores_confirmados: { type: "boolean" },
+    pedir_documentos: { type: "boolean" },
+    nao_declara_ir: { type: "string", enum: ["nao_informado", "titular", "conjuge"] },
   },
 } as const;
 
@@ -241,8 +267,18 @@ export type OpcoesTurno = {
   posQualificacao?: FasePosQualificacao;
   /** O que o motor ainda precisa saber (fase de qualificação). */
   faltando?: string[];
-  /** A simulação indicativa em PDF já foi enviada a este cliente? */
-  simulacaoEnviada?: boolean;
+  /** Simulação indicativa em PDF: já foi, vai neste turno (se o cliente confirmar os valores) ou não vai. */
+  simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista";
+  /** O que o cliente já disse da simulação (último registro). */
+  avaliacaoSimulacao?: string | null;
+  /** Documentação essencial deste cliente. */
+  documentos?: {
+    ofertada: boolean;
+    recebidos: string[];
+    faltando: string[];
+    /** Arquivos que chegaram nesta mensagem, já lidos. */
+    chegaramAgora: string[];
+  };
 };
 
 function brl(centavos: number | null | undefined): string | null {
@@ -250,6 +286,20 @@ function brl(centavos: number | null | undefined): string | null {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     centavos / 100,
   );
+}
+
+function blocoDocumentos(d: OpcoesTurno["documentos"]): string {
+  if (!d) return "";
+  const linhas = [
+    `- Documentação essencial: ${d.faltando.length === 0 ? "COMPLETA" : `faltam ${d.faltando.join("; ")}`}${d.recebidos.length ? ` | já recebidos: ${d.recebidos.join("; ")}` : ""}`,
+    `- Já perguntamos se ele quer adiantar os documentos? ${d.ofertada ? "sim" : "ainda não"}`,
+  ];
+  if (d.chegaramAgora.length) {
+    linhas.push(
+      `- Arquivos que chegaram NESTA mensagem (já organizados): ${d.chegaramAgora.join("; ")}. Agradeça e diga, em 1–2 frases, o que ainda falta (ou que está tudo certo). Se algum ficou ilegível ou a matrícula está desatualizada, peça de novo com gentileza. Não comente o conteúdo (ônus, dívidas, valores).`,
+    );
+  }
+  return `\n${linhas.join("\n")}`;
 }
 
 /** Contexto dinâmico do lead (vai depois do system prompt cacheável). */
@@ -325,7 +375,7 @@ ${lista}
 - Situação do caso: ${p.statusLabel}.
 - Reunião: ${p.reuniao ? `${p.reuniao.rotulo} (horário de Brasília)${p.reuniao.agoraEhAHora ? " — É AGORA (ou acabou de começar)" : ""}` : "nenhuma marcada"}.
 - ${p.humanoAssumiu ? "O consultor JÁ está atendendo este cliente pessoalmente. Seja breve: responda só dúvidas gerais (documentos, como funciona) e, para qualquer coisa do caso dele, diga que vai avisar o consultor. Nunca contradiga o que o consultor combinou." : "O consultor ainda não falou com o cliente."}
-Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Se for pergunta sobre o caso dele (análise, proposta, parcela, prazo dele), diga que o consultor${consultor ? ` ${consultor}` : ""} vai responder e marque precisa_consultor. Se ele quiser mudar a reunião, diga que o consultor vai combinar com ele e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
+Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Documentos: se o cliente aceitar adiantar ou perguntar o que mandar, marque pedir_documentos (o sistema anexa a lista do que falta). Se ainda não perguntamos e a documentação não está completa, você pode oferecer UMA vez, no fim da resposta, adiantar os documentos essenciais por aqui. Se for pergunta sobre o caso dele (análise, proposta, parcela, prazo dele), diga que o consultor${consultor ? ` ${consultor}` : ""} vai responder e marque precisa_consultor. Se ele quiser mudar a reunião, diga que o consultor vai combinar com ele e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
   }
 
   const faltando =
@@ -341,13 +391,22 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
 - Valor do imóvel informado: ${imovel}
 - Imóvel no cadastro: ${imovelCadastro || "(não informado)"}${lead.tipoImovelDetalhes ? ` — detalhes: ${lead.tipoImovelDetalhes.slice(0, 300)}` : ""}${suspeito}
 - Já confirmado até agora: ${jaSabe.length ? jaSabe.join("; ") : "nada ainda"}${faltando}
-- Simulação indicativa em PDF: ${opts.simulacaoEnviada ? "JÁ ENVIADA (os números estão no histórico, na linha [PDF anexado…])" : "ainda não enviada — o sistema envia sozinho; não prometa"}${bloco}`;
+- Simulação indicativa em PDF: ${
+    opts.simulacao === "enviada"
+      ? `JÁ ENVIADA (os números estão no histórico, na linha [PDF anexado…])${opts.avaliacaoSimulacao ? `; o cliente achou: ${opts.avaliacaoSimulacao}` : "; ainda não sabemos o que ele achou"}`
+      : opts.simulacao === "prevista"
+        ? "SERÁ ENVIADA assim que o cliente confirmar os valores (veja o passo 2 do roteiro)"
+        : opts.simulacao === "enviando_agora"
+          ? "está sendo enviada AGORA, logo antes da sua mensagem (é a primeira vez) — você pode comentar que mandou a simulação indicativa; não peça confirmação de valores"
+        : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
+  }${blocoDocumentos(opts.documentos)}${bloco}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────
 
 const SIM_NAO_SET = new Set(["sim", "nao", "nao_sei"]);
 const URGENCIAS = new Set(["ate_30_dias", "1_3_meses", "sem_pressa"]);
+const AVALIACOES = new Set(["faz_sentido", "quer_ajustar", "nao_faz_sentido"] as const);
 const CLASSES = new Set<ClasseImovel>([
   "residencial",
   "comercial",
@@ -384,6 +443,9 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     notaConsultor: "",
     anexarLinkDocumentos: false,
     anexarLinkReuniao: false,
+    valoresConfirmados: false,
+    pedirDocumentos: false,
+    naoDeclaraIr: null,
   };
   const start = texto.indexOf("{");
   const end = texto.lastIndexOf("}");
@@ -411,6 +473,8 @@ export function normalizarTurno(texto: string): HeloisaTurn {
   set("valor_credito_reais", num(q.valor_credito_reais));
   set("valor_imovel_reais", num(q.valor_imovel_reais));
   set("saldo_devedor_reais", num(q.saldo_devedor_reais));
+  set("avaliacao_simulacao", emSet(q.avaliacao_simulacao, AVALIACOES));
+  set("comentario_simulacao", str(q.comentario_simulacao));
 
   const inicio = (obj.agendar as { inicio?: unknown } | null | undefined)?.inicio;
   const sinais = Array.isArray(obj.sinais)
@@ -431,6 +495,10 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     notaConsultor: typeof obj.nota_consultor === "string" ? obj.nota_consultor.trim() : "",
     anexarLinkDocumentos: obj.anexar_link_documentos === true,
     anexarLinkReuniao: obj.anexar_link_reuniao === true,
+    valoresConfirmados: obj.valores_confirmados === true,
+    pedirDocumentos: obj.pedir_documentos === true,
+    naoDeclaraIr:
+      obj.nao_declara_ir === "titular" || obj.nao_declara_ir === "conjuge" ? obj.nao_declara_ir : null,
   };
 }
 
