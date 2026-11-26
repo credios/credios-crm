@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * Cron (Vercel, a cada 10 min — vercel.json): gera a pré-análise de quem
+ * Cron (Vercel, a cada 30 min — vercel.json): gera a pré-análise de quem
  * completou a documentação essencial (evento alerta_documentos_completos) e
  * ainda não tem pré-análise depois disso. Poucos por rodada (leitura pesada);
  * desiste de um lead depois de 3 falhas.
