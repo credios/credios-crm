@@ -164,3 +164,62 @@ export async function enviarTextoWhatsApp(
     return { ok: false, status: 0 };
   }
 }
+
+/**
+ * Envia um ARQUIVO (PDF) como documento, com legenda. Dois passos: sobe os
+ * bytes pro Meta (/media → id) e manda a mensagem `document` com esse id. Só
+ * dentro da janela de 24h (é mensagem de atendimento, não template).
+ */
+export async function enviarDocumentoWhatsApp(
+  to: string,
+  bytes: Uint8Array,
+  nomeArquivo: string,
+  legenda: string,
+  mime = "application/pdf",
+): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneId) {
+    console.error("[whatsapp] credenciais ausentes (documento não enviado)");
+    return { ok: false, status: 0, error: "credenciais ausentes" };
+  }
+  try {
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", mime);
+    form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), nomeArquivo);
+    const up = await fetch(`${GRAPH}/${phoneId}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!up.ok) {
+      const body = await up.text().catch(() => "");
+      console.error("[whatsapp] upload de mídia falhou:", up.status, body.slice(0, 300));
+      return { ok: false, status: up.status, error: `upload ${up.status}` };
+    }
+    const { id: mediaId } = (await up.json()) as { id?: string };
+    if (!mediaId) return { ok: false, status: up.status, error: "upload sem id" };
+
+    const resp = await fetch(`${GRAPH}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to,
+        type: "document",
+        document: { id: mediaId, filename: nomeArquivo, caption: legenda.slice(0, 1024) },
+      }),
+    });
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      console.error("[whatsapp] envio de documento falhou:", resp.status, body.slice(0, 300));
+      return { ok: false, status: resp.status, error: `envio ${resp.status}` };
+    }
+    const data = (await resp.json().catch(() => null)) as { messages?: { id?: string }[] } | null;
+    return { ok: true, status: resp.status, id: data?.messages?.[0]?.id };
+  } catch (e) {
+    console.error("[whatsapp] documento erro:", e);
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : "erro de rede" };
+  }
+}

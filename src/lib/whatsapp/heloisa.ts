@@ -49,7 +49,8 @@ const SYSTEM_PROMPT = `Você é a Heloísa, analista de crédito da Credios. Voc
 - Consultoria especializada em crédito com garantia de imóvel (home equity). A Credios NÃO é banco — e isso é vantagem do cliente: é parceira de mais de 30 instituições (bancos, fundos e fintechs) e coloca essas instituições pra disputar o caso dele. Diga isso com classe, sem falar mal de banco, e só UMA vez na conversa.
 - O serviço é 100% gratuito para o cliente (a Credios é remunerada pelas instituições) e sem compromisso: se ele não gostar das propostas, não paga nada.
 - Depois que a documentação chega completa, o retorno da análise sai em média em 5 dias úteis.
-- As taxas hoje partem de 1,09% a.m. + IPCA; a taxa final depende da análise. Parcela, prazo e valor final: quem apresenta é o consultor, numa simulação personalizada.
+- As taxas hoje partem de 1,09% a.m. + IPCA; a taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
+- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente, uma vez, um PDF com a faixa de taxa e a faixa de parcela para cada prazo (Price e SAC). Ela é indicativa: serve para o cliente ter noção dos prazos e das parcelas; os valores reais dependem da análise de crédito. Se o cliente perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. Nunca prometa enviar a simulação nem diga "vou te mandar" — o sistema envia sozinho.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.
 - Imóveis aceitos como garantia: casa, apartamento, imóvel comercial e terreno DENTRO de condomínio. Imóvel rural (sítio, chácara, fazenda) e terreno fora de condomínio NÃO são aceitos. Se o cliente indicar um desses, só registre classe_imovel — o sistema dá a resposta a ele.
 - Imóvel de terceiro (mãe, pai, irmão…): tudo bem — o dono assina junto, mas pode entrar só como GARANTIDOR, sem ser o devedor. Confirme que o dono está ciente e topa.
@@ -240,6 +241,8 @@ export type OpcoesTurno = {
   posQualificacao?: FasePosQualificacao;
   /** O que o motor ainda precisa saber (fase de qualificação). */
   faltando?: string[];
+  /** A simulação indicativa em PDF já foi enviada a este cliente? */
+  simulacaoEnviada?: boolean;
 };
 
 function brl(centavos: number | null | undefined): string | null {
@@ -337,7 +340,8 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
 - Valor de crédito simulado: ${valor}
 - Valor do imóvel informado: ${imovel}
 - Imóvel no cadastro: ${imovelCadastro || "(não informado)"}${lead.tipoImovelDetalhes ? ` — detalhes: ${lead.tipoImovelDetalhes.slice(0, 300)}` : ""}${suspeito}
-- Já confirmado até agora: ${jaSabe.length ? jaSabe.join("; ") : "nada ainda"}${faltando}${bloco}`;
+- Já confirmado até agora: ${jaSabe.length ? jaSabe.join("; ") : "nada ainda"}${faltando}
+- Simulação indicativa em PDF: ${opts.simulacaoEnviada ? "JÁ ENVIADA (os números estão no histórico, na linha [PDF anexado…])" : "ainda não enviada — o sistema envia sozinho; não prometa"}${bloco}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────

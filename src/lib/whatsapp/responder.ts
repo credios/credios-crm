@@ -66,6 +66,7 @@ import {
 import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
+import { simulacaoJaEnviada, talvezEnviarSimulacao } from "@/lib/whatsapp/simulacao";
 
 const SIMULADOR_URL = "https://credios.com.br/simulador";
 
@@ -1016,6 +1017,7 @@ async function fluxoRemarcacao(
   mensagens: Mensagem[],
   textoCliente: string,
   checar: () => Promise<void>,
+  simulacaoEnviada: boolean,
 ): Promise<Saida | null> {
   const reuniao = await reuniaoAtivaDoLead(lead.id);
   if (!reuniao || !reuniao.consultorEmail) {
@@ -1027,6 +1029,7 @@ async function fluxoRemarcacao(
   const turn = await conversarComHeloisa(lead, mensagens, {
     slots,
     remarcacao: { reuniaoAtual: reuniao.rotulo },
+    simulacaoEnviada,
   });
   await checar();
 
@@ -1151,6 +1154,7 @@ async function conversaPosQualificacao(
   mensagens: Mensagem[],
   textoCliente: string,
   checar: () => Promise<void>,
+  simulacaoEnviada: boolean,
 ): Promise<Saida> {
   const [consultor, reuniao, humano, ultimoBot] = await Promise.all([
     lead.consultorId ? consultorDoLead(lead.consultorId) : Promise.resolve(null),
@@ -1180,7 +1184,7 @@ async function conversaPosQualificacao(
     humanoAssumiu,
     statusLabel: SYSTEM_STATUS_LABEL[lead.status] ?? lead.status,
   };
-  const turn = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase });
+  const turn = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase, simulacaoEnviada });
   await checar();
 
   if (turn.sinais.includes("pediu_atendente")) {
@@ -1282,21 +1286,22 @@ async function decidirResposta(
   }
 
   const mensagens = await montarMensagens(lead.id, pendentes);
+  const simEnviada = await simulacaoJaEnviada(lead.id);
 
   if (sdrOn && (status === "remarcando" || (status === "concluida" && querMexerNaReuniao(textoCliente)))) {
     // Na hora da reunião, "atrasou?"/"não consigo entrar" é sobre a reunião
     // acontecendo (consultor ausente), não pedido de remarcação.
     const naHora = status === "concluida" && (await reuniaoDaConversa(lead.id))?.agoraEhAHora;
     if (!naHora) {
-      const r = await fluxoRemarcacao(lead, mensagens, textoCliente, checar);
+      const r = await fluxoRemarcacao(lead, mensagens, textoCliente, checar, simEnviada);
       if (r) return r;
     }
     // Sem reunião ativa pra mexer: a qualificação já acabou → conversa normal.
-    return conversaPosQualificacao(lead, mensagens, textoCliente, checar);
+    return conversaPosQualificacao(lead, mensagens, textoCliente, checar, simEnviada);
   }
 
   if (status === "concluida") {
-    return conversaPosQualificacao(lead, mensagens, textoCliente, checar);
+    return conversaPosQualificacao(lead, mensagens, textoCliente, checar, simEnviada);
   }
 
   // Botão "Agora não" do template de abertura → pausa sem prometer silêncio
@@ -1345,7 +1350,7 @@ async function decidirResposta(
     const c = await consultorDoLead(lead.consultorId);
     if (c) slots = await horariosDisponiveis(c.email);
   }
-  const opts: OpcoesTurno = { slots };
+  const opts: OpcoesTurno = { slots, simulacaoEnviada: simEnviada };
   if (!slots?.length) {
     opts.faltando = avaliarQualificacao(montarFatos(lead, {})).faltando;
   }
@@ -1481,6 +1486,11 @@ export async function processarConversa(phone: string, ref: EntradaRegistrada): 
     await marcarTratadas(ids, true);
     console.log("[whatsapp] silêncio intencional");
     return;
+  }
+  // Simulação indicativa em PDF (uma vez por lead, a quem respondeu): sai
+  // ANTES do texto, pra pergunta da Heloísa ficar por último na conversa.
+  if (!saida.tag?.desqualificado_aviso && !saida.tag?.outro_produto_aviso) {
+    await talvezEnviarSimulacao(phone, lead.id);
   }
   const env = await enviarTextoWhatsApp(phone, saida.texto);
   await db.insert(interacoes).values({
