@@ -6,18 +6,77 @@
 //  - qualificado: passou em TODOS os critérios → pode rotear + agendar.
 //  - reprovados:  critério(s) que FALHARAM → vai pra fila MANUAL (não agenda).
 //  - faltando:    dado(s) ainda não confirmados → a IA precisa perguntar antes.
+//  - recusaDefinitiva: imóvel que a Credios NÃO aceita como garantia (rural;
+//    terreno fora de condomínio — decisão do owner, 26/11/2026). Só esse caso
+//    vira "desqualificado"; o resto que reprova continua indo pra fila manual.
 //
-// "Não qualificado" NUNCA é "desqualificado" — é só "não agenda automaticamente".
 // Limiares vêm da política central (src/lib/politica-credito.ts).
 
 import {
   LTV_MAX,
   REUNIAO_MIN_CREDITO_CENTAVOS,
   SALDO_MAX_RATIO,
+  rendaQualificaCentavos,
   saldoForaDaPolitica,
 } from "@/lib/politica-credito";
 
-const TIPO_IMOVEL_MANUAL = "Outros"; // tipo "Outros" → revisão manual
+/**
+ * Classe do imóvel confirmada NA CONVERSA (a IA preenche). Vale mais que o
+ * tipo do simulador: o cliente marca "Terreno" e depois conta que já tem casa
+ * construída, ou marca "Outro" e é uma chácara.
+ */
+export type ClasseImovel =
+  | "residencial"
+  | "comercial"
+  | "terreno_em_condominio"
+  | "terreno_fora_condominio"
+  | "rural"
+  | "outro";
+
+export type RecusaImovel = "rural" | "terreno_fora_condominio";
+
+const ROTULO_CLASSE: Record<ClasseImovel, string> = {
+  residencial: "residencial (casa ou apartamento)",
+  comercial: "comercial",
+  terreno_em_condominio: "terreno dentro de condomínio",
+  terreno_fora_condominio: "terreno fora de condomínio",
+  rural: "rural",
+  outro: "outro tipo",
+};
+const PREFIXO_MARCA = "[WhatsApp] Imóvel confirmado pelo cliente: ";
+
+/**
+ * Linha gravada em `leads.tipo_imovel_detalhes` quando o cliente diz na
+ * conversa que tipo de imóvel é. Persiste a resposta entre turnos sem coluna
+ * nova (a IA só devolve o campo no turno em que descobre) e o consultor lê no
+ * detalhe do lead. A última linha vale.
+ */
+export function marcaClasseImovel(c: ClasseImovel): string {
+  return `${PREFIXO_MARCA}${ROTULO_CLASSE[c]}`;
+}
+
+/** Classe confirmada antes na conversa (última marca gravada), ou null. */
+export function classeConfirmada(detalhes: string | null | undefined): ClasseImovel | null {
+  if (!detalhes) return null;
+  let achada: ClasseImovel | null = null;
+  for (const linha of detalhes.split("\n")) {
+    if (!linha.startsWith(PREFIXO_MARCA)) continue;
+    const rotulo = linha.slice(PREFIXO_MARCA.length).trim();
+    const c = (Object.keys(ROTULO_CLASSE) as ClasseImovel[]).find((k) => ROTULO_CLASSE[k] === rotulo);
+    if (c) achada = c;
+  }
+  return achada;
+}
+
+// Tipo do cadastro: só o próprio campo decide "rural" (o simulador não tem essa
+// opção hoje; o consultor pode marcar). No texto livre, só termos inequívocos —
+// e mesmo assim viram pergunta, não recusa: bairro "Chácara Klabin" ou "Sítio
+// Cercado" não é imóvel rural.
+const RE_RURAL_TIPO = /\b(rural|fazenda|s[ií]tio|ch[aá]cara|gleba)\b/i;
+// Sem \b no início: em JS ele não trata "á" como letra ("área rural" falhava).
+const RE_RURAL_DETALHE = /(^|[^\p{L}])((im[oó]vel|[aá]rea|zona|propriedade|matr[ií]cula) rural|fazenda)(?!\p{L})/iu;
+const RE_TERRENO = /\b(terreno|lote)\b/i;
+const RE_OUTRO = /^outros?$/i;
 
 export type FatosQualificacao = {
   // do cadastro
@@ -25,27 +84,75 @@ export type FatosQualificacao = {
   valorImovelCentavos: number | null;
   saldoDevedorCentavos: number | null;
   situacaoImovel: string | null; // "Quitado" | "Financiado" | ...
-  tipoImovel: string | null; // "Casa" | "Apartamento" | "Outros" | ...
+  tipoImovel: string | null; // "Casa de rua" | "Apartamento" | "Terreno" | "Outro" | ...
+  /** Texto livre do simulador/consultor sobre o imóvel (Terreno/Outro). */
+  detalhesImovel?: string | null;
+  /** Renda do titular (simulador). Sem renda = não bloqueia (fail-open). */
+  rendaMensalCentavos?: number | null;
+  /** Renda do cônjuge, só quando ele compõe renda. */
+  rendaConjugeCentavos?: number | null;
   // da conversa (a IA preenche)
   temImovelGarantia: boolean | null; // cliente tem imóvel pra dar em garantia?
   imovelRegularizado: "sim" | "nao" | "nao_sei" | null;
   pendenciaBloqueante: boolean | null; // inventário/penhora/disputa/bloqueio?
+  classeImovel?: ClasseImovel | null;
+  /** O cliente disse se o imóvel é financiado (vale mais que o simulador). */
+  imovelFinanciado?: boolean | null;
 };
 
 export type ResultadoQualificacao = {
   qualificado: boolean;
   reprovados: string[]; // critérios que falharam (→ manual)
   faltando: string[]; // dados a confirmar (→ IA pergunta)
+  recusaDefinitiva: RecusaImovel | null;
 };
 
-function ehFinanciado(situacao: string | null, saldo: number | null): boolean {
-  if (situacao && /financ/i.test(situacao)) return true;
-  return (saldo ?? 0) > 0;
+function ehFinanciado(f: FatosQualificacao): boolean {
+  if (f.imovelFinanciado === true) return true;
+  if (f.imovelFinanciado === false) return false;
+  if (f.situacaoImovel && /financ/i.test(f.situacaoImovel)) return true;
+  return (f.saldoDevedorCentavos ?? 0) > 0;
+}
+
+/**
+ * Classe efetiva do imóvel: a do turno atual; senão a confirmada antes na
+ * conversa (marca gravada); senão o que dá pra inferir do cadastro.
+ * "terreno" = ainda não sabemos se é em condomínio; "rural_provavel" = o
+ * cadastro sugere rural e é preciso confirmar.
+ */
+export function classeEfetiva(
+  f: FatosQualificacao,
+): ClasseImovel | "terreno" | "rural_provavel" | null {
+  if (f.classeImovel) return f.classeImovel;
+  const det = f.detalhesImovel ?? "";
+  const confirmada = classeConfirmada(det);
+  if (confirmada) return confirmada;
+  const tipo = f.tipoImovel ?? "";
+  if (RE_RURAL_TIPO.test(tipo)) return "rural";
+  if (RE_TERRENO.test(tipo)) return "terreno";
+  if (RE_RURAL_DETALHE.test(det)) return "rural_provavel";
+  return null;
 }
 
 export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao {
   const reprovados: string[] = [];
   const faltando: string[] = [];
+  let recusaDefinitiva: RecusaImovel | null = null;
+
+  // 0. Tipo de imóvel aceito como garantia (owner, 26/11/2026): rural nunca;
+  //    terreno só dentro de condomínio.
+  const classe = classeEfetiva(f);
+  if (classe === "rural") {
+    recusaDefinitiva = "rural";
+    reprovados.push("imóvel rural (fora da política)");
+  } else if (classe === "terreno_fora_condominio") {
+    recusaDefinitiva = "terreno_fora_condominio";
+    reprovados.push("terreno fora de condomínio (fora da política)");
+  } else if (classe === "terreno") {
+    faltando.push("se o terreno fica dentro de um condomínio");
+  } else if (classe === "rural_provavel") {
+    faltando.push("se o imóvel fica em área urbana ou rural");
+  }
 
   // 1. Tem imóvel pra dar em garantia (não só "quer comprar")
   if (f.temImovelGarantia === false) reprovados.push("não possui imóvel para dar em garantia");
@@ -74,7 +181,7 @@ export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao
 
   // 6. Se financiado: saldo devedor abaixo de 50% do valor do imóvel — mesma
   //    régua do funil (unificação de 09/07/2026; antes reunia só até 25%).
-  if (ehFinanciado(f.situacaoImovel, f.saldoDevedorCentavos)) {
+  if (ehFinanciado(f)) {
     if (f.saldoDevedorCentavos == null) faltando.push("saldo devedor do financiamento");
     else if (f.valorImovelCentavos && f.valorImovelCentavos > 0) {
       if (saldoForaDaPolitica(f.saldoDevedorCentavos, f.valorImovelCentavos)) {
@@ -86,14 +193,24 @@ export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao
     }
   }
 
-  // 7. Tipo de imóvel ≠ "Outros"
-  if (f.tipoImovel && f.tipoImovel.trim().toLowerCase() === TIPO_IMOVEL_MANUAL.toLowerCase()) {
+  // 7. Tipo "Outro"/"Outros" → revisão manual (o simulador grava "Outro";
+  //    antes só "Outros" era reconhecido e o caso passava direto).
+  if (f.tipoImovel && RE_OUTRO.test(f.tipoImovel.trim()) && recusaDefinitiva == null) {
     reprovados.push('tipo de imóvel "Outros" (fora da política padrão — revisar)');
+  }
+
+  // 8. Renda (régua do funil, a mesma da agenda pública: R$ 5 mil do titular
+  //    ou R$ 8 mil somando com o cônjuge). Sem renda informada não bloqueia.
+  if (f.rendaMensalCentavos != null) {
+    if (!rendaQualificaCentavos(f.rendaMensalCentavos, f.rendaConjugeCentavos ?? 0)) {
+      reprovados.push("renda abaixo da política (R$ 5 mil titular / R$ 8 mil com cônjuge)");
+    }
   }
 
   return {
     qualificado: reprovados.length === 0 && faltando.length === 0,
     reprovados,
     faltando,
+    recusaDefinitiva,
   };
 }

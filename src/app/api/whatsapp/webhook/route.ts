@@ -2,14 +2,26 @@ import crypto from "node:crypto";
 
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { enviarTextoWhatsApp, marcarLidaEDigitando } from "@/lib/whatsapp/meta";
 import {
-  marcarWamidUltimoEnviado,
+  msgNaoIdentificado,
+  processarConversa,
+  registrarEntrada,
   registrarEntregaStatus,
   registrarFalhaEntrega,
-  responderMensagem,
+  type EntradaRegistrada,
+  type EntradaWhatsApp,
+  type MidiaRecebida,
 } from "@/lib/whatsapp/responder";
 import { transcreverAudioWhatsapp } from "@/lib/whatsapp/transcrever";
+
+// Espera antes de responder, pra juntar mensagens seguidas do cliente numa
+// resposta só (antes: 426 respostas atropeladas, uma por mensagem). O cliente
+// vê "digitando…" nesse meio-tempo.
+const ESPERA_AGRUPAR_MS = 8_000;
+// Cabe a espera (8s) + eventual espera pela rodada anterior (até 75s) +
+// transcrição + IA (com retries) + agenda/e-mails + envio.
+export const maxDuration = 120;
 
 /**
  * Webhook do WhatsApp (Meta Cloud API) — Objetivo 3, arquitetura direta.
@@ -30,6 +42,11 @@ type MetaMessage = {
   button?: { text?: string; payload?: string }; // resposta de botão de template
   interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
   audio?: { id?: string; mime_type?: string }; // nota de voz / áudio
+  image?: { id?: string; mime_type?: string; caption?: string };
+  document?: { id?: string; mime_type?: string; caption?: string; filename?: string };
+  video?: { id?: string; mime_type?: string; caption?: string };
+  sticker?: { id?: string; mime_type?: string };
+  location?: { name?: string; address?: string };
 };
 type MetaStatus = {
   id?: string;
@@ -82,9 +99,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true }, { status: 200 });
   }
 
-  // Extrai mensagens entrantes: texto livre, resposta de botão, ou áudio (nota de
-  // voz → guarda o media_id pra transcrever no after()). Outros tipos → texto vazio.
-  const mensagens: { from: string; text: string; audioId?: string }[] = [];
+  // Extrai mensagens entrantes: texto, resposta de botão, áudio (transcrito no
+  // after()), foto/PDF (vão pros documentos do lead e a Heloísa lê), vídeo e
+  // figurinha (viram aviso em texto). Reação a mensagem e eventos de sistema
+  // são ignorados — não pedem resposta.
+  const mensagens: { from: string; wamid?: string; text: string; audioId?: string; midia?: MidiaRecebida }[] = [];
   const statusEntrega: {
     wamid: string;
     status: "delivered" | "read" | "failed";
@@ -94,15 +113,38 @@ export async function POST(request: NextRequest) {
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
       for (const m of change.value?.messages ?? []) {
-        if (!m.from) continue;
+        if (!m.from) {
+          // Usuário com username do WhatsApp sem telefone no payload (BSUID):
+          // ainda não dá pra achar o lead — fica visível no log.
+          console.warn("[whatsapp] mensagem sem telefone (só BSUID) — ignorada:", m.id);
+          continue;
+        }
         let text = "";
         let audioId: string | undefined;
+        let midia: MidiaRecebida | undefined;
         if (m.type === "text") text = m.text?.body ?? "";
         else if (m.type === "button") text = m.button?.text ?? m.button?.payload ?? "";
         else if (m.type === "interactive")
           text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "";
         else if (m.type === "audio") audioId = m.audio?.id;
-        mensagens.push({ from: m.from, text, audioId });
+        else if (m.type === "image" && m.image?.id)
+          midia = { id: m.image.id, tipo: "image", mime: m.image.mime_type, legenda: m.image.caption };
+        else if (m.type === "document" && m.document?.id)
+          midia = {
+            id: m.document.id,
+            tipo: "document",
+            mime: m.document.mime_type,
+            nomeArquivo: m.document.filename,
+            legenda: m.document.caption,
+          };
+        else if (m.type === "video" && m.video?.id)
+          midia = { id: m.video.id, tipo: "video", mime: m.video.mime_type, legenda: m.video.caption };
+        else if (m.type === "sticker" && m.sticker?.id)
+          midia = { id: m.sticker.id, tipo: "sticker", mime: m.sticker.mime_type };
+        else if (m.type === "location")
+          text = `📍 [o cliente enviou uma localização${m.location?.address ? `: ${m.location.address}` : ""}]`;
+        else continue; // reaction, system, unsupported…
+        mensagens.push({ from: m.from, wamid: m.id, text, audioId, midia });
       }
       // Status de ENTREGA do Meta. Rastreamos delivered/read/failed (o 'sent' já
       // sabemos do envio). 'failed' carrega o motivo (ex.: 131026 = nº inválido).
@@ -122,28 +164,45 @@ export async function POST(request: NextRequest) {
   }
 
   // Ack rápido (<5s, senão o Meta re-envia). Processamento pesado no after():
-  // transcrição do áudio + Heloísa. Áudio que falha vira "" → fallback "manda texto".
+  // 1) registra cada mensagem na hora (+ "digitando…"); 2) espera pra juntar
+  // mensagens seguidas; 3) responde uma vez por lead, a partir da última — se
+  // outra chegar nesse meio-tempo (em outro webhook), quem responde é ela.
   after(async () => {
+    const ultimaPorTelefone = new Map<string, EntradaRegistrada>();
     for (const msg of mensagens) {
       try {
-        const texto = msg.audioId
-          ? await transcreverAudioWhatsapp(msg.audioId)
-          : msg.text;
+        if (msg.wamid) void marcarLidaEDigitando(msg.wamid);
+        const texto = msg.audioId ? await transcreverAudioWhatsapp(msg.audioId) : msg.text;
         console.log(
           "[whatsapp] recebido de",
           msg.from,
-          msg.audioId ? "| (áudio) " : "| texto:",
+          msg.audioId ? "| (áudio) " : msg.midia ? `| (${msg.midia.tipo}) ` : "| texto:",
           texto.slice(0, 200),
         );
-        const resposta = await responderMensagem(msg.from, texto, {
+        const entrada: EntradaWhatsApp = {
+          texto,
+          wamid: msg.wamid,
           eraAudio: !!msg.audioId,
-        });
-        if (resposta) {
-          const env = await enviarTextoWhatsApp(msg.from, resposta);
-          if (env.id) await marcarWamidUltimoEnviado(msg.from, env.id);
+          midia: msg.midia,
+        };
+        const r = await registrarEntrada(msg.from, entrada);
+        if (r.tipo === "sem_lead") {
+          await enviarTextoWhatsApp(msg.from, msgNaoIdentificado());
+        } else if (r.tipo === "registrada") {
+          ultimaPorTelefone.set(msg.from, { leadId: r.leadId, interacaoId: r.interacaoId });
         }
       } catch (e) {
-        console.error("[whatsapp] erro processando mensagem:", e);
+        console.error("[whatsapp] erro registrando mensagem:", e);
+      }
+    }
+    if (ultimaPorTelefone.size > 0) {
+      await new Promise((ok) => setTimeout(ok, ESPERA_AGRUPAR_MS));
+      for (const [phone, ref] of ultimaPorTelefone) {
+        try {
+          await processarConversa(phone, ref);
+        } catch (e) {
+          console.error("[whatsapp] erro processando conversa:", e);
+        }
       }
     }
     // Status de entrega do Meta → atualiza a mensagem (casa por wamid). 'failed'

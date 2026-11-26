@@ -1,21 +1,34 @@
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import crypto from "node:crypto";
 
-import { interacoes, leads } from "../../../db/schema";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+
+import { interacoes, leads, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import {
   conversarComHeloisa,
+  type FasePosQualificacao,
   type HeloisaTurn,
   type Mensagem,
+  type OpcoesTurno,
+  type Sinal,
 } from "@/lib/whatsapp/heloisa";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
-import { isSystemTerminal } from "@/lib/status/canonical";
+import { isSystemTerminal, SYSTEM_STATUS_LABEL } from "@/lib/status/canonical";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
-import { aoMudarStatusCadencia, reagendarPorInteracao } from "@/lib/cadencia/engine";
+import {
+  aoMudarStatusCadencia,
+  encerrarCadencia,
+  reagendarPorInteracao,
+} from "@/lib/cadencia/engine";
 import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
+import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
+import { dentroHorarioComercial } from "@/lib/horario-comercial";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { ultimaConsultaScore } from "@/lib/score/directd";
 import { registrarSupressaoPorScore, scoreBloqueiaReuniao } from "@/lib/score/gate";
+import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import {
+  sendAlertaHeloisaEmail,
   sendLeadAssignedEmail,
   sendReuniaoConfirmadaEmail,
   sendReuniaoConsultorEmail,
@@ -31,19 +44,35 @@ import {
   remarcarReuniao,
   reuniaoAtivaDoLead,
 } from "@/lib/sdr/agendar";
-import { avaliarQualificacao } from "@/lib/sdr/qualificacao";
+import {
+  avaliarQualificacao,
+  classeConfirmada,
+  marcaClasseImovel,
+} from "@/lib/sdr/qualificacao";
 import {
   consultorDoLead,
   escolherConsultor,
   montarFatos,
   msgConfirmacao,
+  msgConfirmarHorario,
   msgManual,
   msgOfertaHorarios,
+  msgRecusaImovel,
   msgReoferta,
+  reprovacaoDispensaDocumentos,
   sdrAtivo,
+  type ConsultorSel,
 } from "@/lib/sdr/fluxo";
+import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
+import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 
 const SIMULADOR_URL = "https://credios.com.br/simulador";
+
+/** Mensagens do cliente mais antigas que isto não entram num lote novo. */
+const LOTE_JANELA_MS = 6 * 60 * 60 * 1000;
+/** Com o consultor já atendendo, no máx. 1 resposta da Heloísa nesse intervalo. */
+const PAUSA_COM_HUMANO_MS = 3 * 60 * 60 * 1000;
 
 /**
  * Acha o lead pelo telefone (últimos 8 dígitos). Com vários leads no mesmo
@@ -68,12 +97,17 @@ async function acharLead(phone: string) {
 
 type Lead = NonNullable<Awaited<ReturnType<typeof acharLead>>>;
 
+async function carregarLead(leadId: string): Promise<Lead | null> {
+  const [l] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+  return l ?? null;
+}
+
 function primeiroNome(lead: Lead): string {
-  return lead.nome ? lead.nome.split(/\s+/)[0] : "";
+  return lead.nome ? lead.nome.split(/\s+/)[0]! : "";
 }
 
 /** Lead não encontrado → convida a simular e deixa claro que não localizou. */
-function msgNaoIdentificado(): string {
+export function msgNaoIdentificado(): string {
   return [
     "Oi! Sou a Heloísa, da Credios 👋",
     "Não localizei um cadastro seu por aqui. Pra começar, é só fazer a sua simulação (rápida e gratuita):",
@@ -95,76 +129,305 @@ function msgDesqualificado(lead: Lead): string {
 /** Fallback do lead ativo quando a Heloísa (IA) não responde. */
 function msgFallbackAtivo(lead: Lead): string {
   const nome = primeiroNome(lead);
-  return [
-    `Oi${nome ? `, ${nome}` : ""}! Aqui é a Heloísa, da Credios 🙂`,
-    "Sua proposta de crédito com garantia de imóvel já está em análise. Um consultor entra em contato com você em breve.",
-  ].join("\n\n");
+  return `Oi${nome ? `, ${nome}` : ""}! Recebi a sua mensagem 🙂 Já avisei o consultor responsável — ele vai falar com você por aqui.`;
 }
 
-/** Reconstrói o histórico da conversa (últimas 30 trocas) pra contexto da IA. */
-async function carregarHistorico(leadId: string): Promise<Mensagem[]> {
+// ── Entrada: registra cada mensagem do cliente na hora ───────────────────────
+
+export type MidiaRecebida = {
+  id: string;
+  tipo: "image" | "document" | "video" | "sticker";
+  mime?: string;
+  nomeArquivo?: string;
+  legenda?: string;
+};
+
+export type EntradaWhatsApp = {
+  texto: string;
+  wamid?: string;
+  eraAudio?: boolean;
+  midia?: MidiaRecebida;
+};
+
+export type EntradaRegistrada = { leadId: string; interacaoId: string };
+
+export type ResultadoEntrada =
+  | { tipo: "sem_lead" }
+  | { tipo: "ignorada" }
+  | ({ tipo: "registrada" } & EntradaRegistrada);
+
+/** Texto que representa a mensagem na timeline e pra Heloísa. */
+function conteudoDaEntrada(e: EntradaWhatsApp, arquivoSalvo: boolean): string | null {
+  if (e.midia) {
+    const legenda = e.midia.legenda?.trim() ? `: ${e.midia.legenda.trim()}` : "";
+    switch (e.midia.tipo) {
+      case "image":
+        return `📎 [o cliente enviou uma foto${arquivoSalvo ? ", já salva nos documentos do lead" : ""}]${legenda}`;
+      case "document":
+        return `📎 [o cliente enviou um arquivo${e.midia.nomeArquivo ? ` (${e.midia.nomeArquivo})` : ""}${arquivoSalvo ? ", já salvo nos documentos do lead" : ""}]${legenda}`;
+      case "video":
+        return `🎬 [o cliente enviou um vídeo]${legenda}`;
+      case "sticker":
+        return "[o cliente enviou uma figurinha]";
+    }
+  }
+  if (e.texto.trim()) return e.texto;
+  if (e.eraAudio) return "🎤 (áudio recebido — não consegui transcrever)";
+  return null;
+}
+
+/**
+ * Registra a mensagem do cliente na timeline do lead NA HORA em que chega
+ * (antes a entrada só era gravada depois da resposta). É o que permite juntar
+ * mensagens seguidas: quem processa depois lê todas as pendentes de uma vez.
+ * Fotos/PDFs já vão pros documentos do lead.
+ */
+export async function registrarEntrada(
+  phone: string,
+  e: EntradaWhatsApp,
+): Promise<ResultadoEntrada> {
+  const lead = await acharLead(phone);
+  console.log(
+    "[whatsapp] lead:",
+    lead
+      ? `${lead.id} status=${lead.status} qualif=${lead.qualifWhatsappStatus}`
+      : "(não encontrado)",
+  );
+  if (!lead) return { tipo: "sem_lead" };
+
+  // O Meta reentrega o mesmo webhook quando o ack demora: a mesma mensagem
+  // (mesmo wamid) não entra duas vezes.
+  if (e.wamid) {
+    const dup = await db
+      .select({ id: interacoes.id })
+      .from(interacoes)
+      .where(
+        and(
+          eq(interacoes.leadId, lead.id),
+          eq(interacoes.tipo, "whatsapp_recebido"),
+          sql`${interacoes.metadata} ->> 'wamid' = ${e.wamid}`,
+        ),
+      )
+      .limit(1);
+    if (dup.length) return { tipo: "ignorada" };
+  }
+
+  let salvo: { storagePath: string; mime: string } | null = null;
+  if (e.midia && (e.midia.tipo === "image" || e.midia.tipo === "document")) {
+    if (!e.midia.mime || midiaGuardavel(e.midia.mime)) {
+      salvo = await salvarMidiaNoLead(lead.id, e.midia.id, e.midia.nomeArquivo).catch((err) => {
+        console.error("[whatsapp] salvar mídia falhou:", err);
+        return null;
+      });
+    }
+  }
+
+  const conteudo = conteudoDaEntrada(e, !!salvo);
+  if (!conteudo) return { tipo: "ignorada" };
+  const [row] = await db
+    .insert(interacoes)
+    .values({
+      leadId: lead.id,
+      autorId: null,
+      tipo: "whatsapp_recebido",
+      conteudo,
+      metadata: {
+        canal: "whatsapp_ia",
+        wamid: e.wamid ?? null,
+        audio_falhou: !e.texto.trim() && !!e.eraAudio && !e.midia,
+        ...(salvo ? { midia: { storagePath: salvo.storagePath, mime: salvo.mime } } : {}),
+      } as never,
+    })
+    .returning({ id: interacoes.id });
+  // Cliente respondeu → conversa viva: empurra o lembrete da cadência (+2d).
+  await reagendarPorInteracao(lead.id);
+  return { tipo: "registrada", leadId: lead.id, interacaoId: row!.id };
+}
+
+// ── Lote: as mensagens do cliente ainda sem resposta ─────────────────────────
+
+type Pendente = {
+  id: string;
+  conteudo: string;
+  criadoEm: Date;
+  audioFalhou: boolean;
+  midia: { storagePath: string; mime: string } | null;
+  /** Rodada que reivindicou a mensagem (e quando), se alguma. */
+  processando: string | null;
+  processandoEm: number | null;
+};
+
+/** Reivindicação vencida = a rodada que pegou a mensagem morreu sem terminar. */
+const REIVINDICACAO_VALIDA_MS = 90_000;
+/** Quanto uma rodada nova espera a anterior (do mesmo lead) terminar. */
+const ESPERA_RODADA_ANTERIOR_MS = 75_000;
+
+/** Chegou mensagem do cliente DEPOIS desta? Então a resposta é de quem processa a mais nova. */
+async function existeMaisNova(leadId: string, interacaoId: string): Promise<boolean> {
+  const rows = await db.execute(sql`
+    SELECT 1 FROM public.interacoes n, public.interacoes ref
+    WHERE ref.id = ${interacaoId}
+      AND n.lead_id = ${leadId}
+      AND n.tipo::text = 'whatsapp_recebido'
+      AND n.metadata ->> 'canal' = 'whatsapp_ia'
+      AND (n.criado_em, n.id) > (ref.criado_em, ref.id)
+    LIMIT 1
+  `);
+  return (rows as unknown as unknown[]).length > 0;
+}
+
+/**
+ * Mensagens do cliente ainda não tratadas (nem respondidas, nem silenciadas de
+ * propósito). Cada rodada marca o próprio lote como tratado; assim uma mensagem
+ * que chega enquanto a rodada anterior ainda envia não se perde. Só entram
+ * registros do formato novo (com `wamid` no metadata) — as mensagens de antes
+ * desta versão não têm a marca "tratado" e não podem voltar como pendentes.
+ */
+async function carregarPendentes(leadId: string): Promise<Pendente[]> {
+  const desde = new Date(Date.now() - LOTE_JANELA_MS);
   const rows = await db
-    .select({ tipo: interacoes.tipo, conteudo: interacoes.conteudo })
+    .select({
+      id: interacoes.id,
+      conteudo: interacoes.conteudo,
+      criadoEm: interacoes.criadoEm,
+      metadata: interacoes.metadata,
+    })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "whatsapp_recebido"),
+        sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
+        sql`coalesce(${interacoes.metadata} ->> 'tratado', '') <> 'true'`,
+        sql`(${interacoes.metadata} -> 'wamid') IS NOT NULL`,
+        gt(interacoes.criadoEm, desde),
+      ),
+    )
+    .orderBy(interacoes.criadoEm);
+  return rows.map((r) => {
+    const m = (r.metadata ?? {}) as {
+      audio_falhou?: boolean;
+      midia?: Pendente["midia"];
+      processando?: string;
+      processando_em?: number;
+    };
+    return {
+      id: r.id,
+      conteudo: r.conteudo ?? "",
+      criadoEm: r.criadoEm,
+      audioFalhou: m.audio_falhou === true,
+      midia: m.midia ?? null,
+      processando: m.processando ?? null,
+      processandoEm: typeof m.processando_em === "number" ? m.processando_em : null,
+    };
+  });
+}
+
+function ocupadaPorOutra(p: Pendente, rodada: string): boolean {
+  return (
+    p.processando != null &&
+    p.processando !== rodada &&
+    p.processandoEm != null &&
+    Date.now() - p.processandoEm < REIVINDICACAO_VALIDA_MS
+  );
+}
+
+/**
+ * Reivindica o lote pra esta rodada, de forma atômica: só pega mensagem não
+ * tratada e livre (ou com reivindicação vencida). Devolve os ids que conseguiu.
+ */
+async function reivindicar(ids: string[], rodada: string): Promise<string[]> {
+  if (!ids.length) return [];
+  const agora = Date.now();
+  const patch = JSON.stringify({ processando: rodada, processando_em: agora });
+  const rows = await db
+    .update(interacoes)
+    .set({ metadata: sql`coalesce(${interacoes.metadata}, '{}'::jsonb) || ${patch}::jsonb` })
+    .where(
+      and(
+        inArray(interacoes.id, ids),
+        sql`coalesce(${interacoes.metadata} ->> 'tratado', '') <> 'true'`,
+        sql`(
+          ${interacoes.metadata} ->> 'processando' IS NULL
+          OR ${interacoes.metadata} ->> 'processando' = ${rodada}
+          OR coalesce((${interacoes.metadata} ->> 'processando_em')::bigint, 0) < ${agora - REIVINDICACAO_VALIDA_MS}
+        )`,
+      ),
+    )
+    .returning({ id: interacoes.id });
+  return rows.map((r) => r.id);
+}
+
+/** Devolve o lote (rodada desistiu porque chegou mensagem nova): a próxima pega tudo. */
+async function liberar(rodada: string): Promise<void> {
+  await db
+    .update(interacoes)
+    .set({ metadata: sql`${interacoes.metadata} - 'processando' - 'processando_em'` })
+    .where(sql`${interacoes.metadata} ->> 'processando' = ${rodada}`);
+}
+
+/** Marca o lote como tratado (respondido OU silenciado de propósito). */
+async function marcarTratadas(ids: string[], silenciado: boolean): Promise<void> {
+  if (!ids.length) return;
+  const patch = JSON.stringify(silenciado ? { tratado: true, silenciado: true } : { tratado: true });
+  await db
+    .update(interacoes)
+    .set({
+      metadata: sql`(coalesce(${interacoes.metadata}, '{}'::jsonb) - 'processando' - 'processando_em') || ${patch}::jsonb`,
+    })
+    .where(inArray(interacoes.id, ids));
+}
+
+/**
+ * Conversa pra Heloísa: histórico (só o número da Credios — contato lançado à
+ * mão pelo consultor foi no WhatsApp dele e não faz parte desta thread) + o lote
+ * novo numa mensagem só, com as fotos/PDFs do lote anexados.
+ */
+async function montarMensagens(leadId: string, pendentes: Pendente[]): Promise<Mensagem[]> {
+  const idsPendentes = new Set(pendentes.map((p) => p.id));
+  const rows = await db
+    .select({ id: interacoes.id, tipo: interacoes.tipo, conteudo: interacoes.conteudo })
     .from(interacoes)
     .where(
       and(
         eq(interacoes.leadId, leadId),
         inArray(interacoes.tipo, ["whatsapp_recebido", "whatsapp_enviado"]),
+        sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
       ),
     )
     .orderBy(desc(interacoes.criadoEm))
-    .limit(30);
-  return rows.reverse().map((r) => ({
-    role: r.tipo === "whatsapp_recebido" ? ("user" as const) : ("assistant" as const),
-    content: r.conteudo ?? "",
-  }));
-}
+    .limit(40);
+  const historico: Mensagem[] = rows
+    .reverse()
+    .filter((r) => !idsPendentes.has(r.id) && (r.conteudo ?? "").trim())
+    .map((r) => ({
+      role: r.tipo === "whatsapp_recebido" ? ("user" as const) : ("assistant" as const),
+      content: r.conteudo!,
+    }));
 
-/**
- * Grava os campos de qualificação que a Heloísa descobriu. Com `gerirStatus`
- * (padrão), também cuida do status (em_andamento/concluida) — comportamento de
- * hoje. No fluxo SDR, o status é controlado pela máquina de estados (fluxoSdr),
- * então passamos `gerirStatus = false` pra não atropelar a transição.
- */
-async function persistirQualificacao(
-  leadId: string,
-  turn: HeloisaTurn,
-  gerirStatus = true,
-): Promise<void> {
-  const q = turn.qualificacao;
-  const set: Partial<typeof leads.$inferInsert> = {};
-  if (q.objetivo) set.qualifObjetivo = q.objetivo;
-  if (q.titularidade) set.qualifTitularidade = q.titularidade;
-  if (q.tem_imovel_garantia) set.qualifTemImovelGarantia = q.tem_imovel_garantia;
-  if (q.imovel_regularizado) set.qualifImovelRegularizado = q.imovel_regularizado;
-  if (q.pendencia_juridica) set.qualifPendenciaJuridica = q.pendencia_juridica;
-  if (q.pendencia_bloqueante) set.qualifPendenciaBloqueante = q.pendencia_bloqueante;
-  if (q.urgencia) set.qualifUrgencia = q.urgencia;
-  if (gerirStatus) {
-    set.qualifWhatsappStatus = turn.encerrar ? "concluida" : "em_andamento";
-    if (turn.encerrar) set.qualifWhatsappEm = new Date();
+  const blocos: Exclude<Mensagem["content"], string> = [];
+  for (const p of pendentes) {
+    if (p.midia) {
+      const b = await blocoMidiaParaIA(p.midia.storagePath, p.midia.mime);
+      if (b) blocos.push(b);
+    }
+    if (p.conteudo.trim()) blocos.push({ type: "text", text: p.conteudo });
   }
-  // No fluxo SDR (gerirStatus=false) um turno pode não trazer nenhum campo novo
-  // (ex.: a saudação inicial). `db.update().set({})` LANÇA no Drizzle ("No values
-  // to set") — então, sem nada a gravar, não toca no banco. (Era a causa do bot
-  // cair no fallback a cada mensagem com o SDR ligado.)
-  if (Object.keys(set).length === 0) return;
-  await db.update(leads).set(set).where(eq(leads.id, leadId));
+  if (blocos.length) historico.push({ role: "user", content: blocos });
+  return historico;
 }
 
+// ── Utilidades de estado ─────────────────────────────────────────────────────
+
 /**
- * Anexa o link do portal de documentos à mensagem de encerramento da Heloísa.
- * Gera um token fresco (o raw só existe na hora) e devolve a URL pública. Reforça
- * o benefício (acelera análise/aprovação). Se NEXT_PUBLIC_APP_URL não estiver
- * setado, devolve a resposta sem link (não quebra o encerramento).
+ * Anexa o link do portal de documentos à mensagem. Gera um token fresco (o raw
+ * só existe na hora). Sem NEXT_PUBLIC_APP_URL, avisa sem link (não quebra).
  */
 async function anexarLinkDocumentos(leadId: string, resposta: string): Promise<string> {
   try {
     const { token } = await generatePortalToken(leadId);
     const url = portalUrl(token);
     if (!url.startsWith("http")) {
-      // Sem NEXT_PUBLIC_APP_URL no build → URL relativa. Não dropa o passo em
-      // silêncio (era o bug do fecho sem link): garante a menção à documentação.
       console.error("[whatsapp] portalUrl sem http (NEXT_PUBLIC_APP_URL?) — fallback sem link");
       return `${resposta}\n\nO consultor vai te enviar o link para você adiantar a documentação e acelerar a análise.`;
     }
@@ -188,6 +451,302 @@ async function concluirQualif(leadId: string): Promise<void> {
     .set({ qualifWhatsappStatus: "concluida", qualifWhatsappEm: new Date() })
     .where(eq(leads.id, leadId));
 }
+
+async function registrarEvento(
+  leadId: string,
+  conteudo: string,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await db.insert(interacoes).values({
+    leadId,
+    autorId: null,
+    tipo: "evento_sistema",
+    conteudo,
+    metadata: { canal: "whatsapp_ia", automatico: true, ...metadata } as never,
+  });
+}
+
+const fmtBrl = (centavos: number | null | undefined) =>
+  centavos == null
+    ? "—"
+    : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
+
+/** Muda de verdade? (ignora diferença de arredondamento, < 1%) */
+function mudouValor(novo: number, atual: number | null): boolean {
+  if (atual == null || atual <= 0) return true;
+  return Math.abs(novo - atual) / atual >= 0.01;
+}
+
+/**
+ * Grava o que a Heloísa descobriu. Com `gerirStatus` (fluxo sem SDR) também
+ * cuida do status (em_andamento/concluida); no SDR quem controla é a máquina de
+ * estados. Valores que o cliente CORRIGIU (crédito, imóvel, saldo) atualizam o
+ * lead, com registro na timeline do de→para.
+ */
+async function persistirQualificacao(
+  lead: Lead,
+  turn: HeloisaTurn,
+  gerirStatus = true,
+): Promise<void> {
+  const q = turn.qualificacao;
+  const set: Partial<typeof leads.$inferInsert> = {};
+  if (q.objetivo) set.qualifObjetivo = q.objetivo;
+  if (q.titularidade) set.qualifTitularidade = q.titularidade;
+  if (q.tem_imovel_garantia) set.qualifTemImovelGarantia = q.tem_imovel_garantia;
+  if (q.imovel_regularizado) set.qualifImovelRegularizado = q.imovel_regularizado;
+  if (q.pendencia_juridica) set.qualifPendenciaJuridica = q.pendencia_juridica;
+  if (q.pendencia_bloqueante) set.qualifPendenciaBloqueante = q.pendencia_bloqueante;
+  if (q.urgencia) set.qualifUrgencia = q.urgencia;
+
+  const mudancas: string[] = [];
+  const valor = (reais: number | undefined) => (reais == null ? null : Math.round(reais * 100));
+  const credito = valor(q.valor_credito_reais);
+  if (credito != null && credito > 0 && mudouValor(credito, lead.valorCreditoCentavos)) {
+    set.valorCreditoCentavos = credito;
+    mudancas.push(`crédito ${fmtBrl(lead.valorCreditoCentavos)} → ${fmtBrl(credito)}`);
+  }
+  const imovel = valor(q.valor_imovel_reais);
+  if (imovel != null && imovel > 0 && mudouValor(imovel, lead.valorImovelCentavos)) {
+    set.valorImovelCentavos = imovel;
+    mudancas.push(`imóvel ${fmtBrl(lead.valorImovelCentavos)} → ${fmtBrl(imovel)}`);
+  }
+  const saldo = valor(q.saldo_devedor_reais);
+  if (saldo != null && (lead.saldoDevedorCentavos == null || mudouValor(saldo, lead.saldoDevedorCentavos))) {
+    set.saldoDevedorCentavos = saldo;
+    mudancas.push(`saldo devedor ${fmtBrl(lead.saldoDevedorCentavos)} → ${fmtBrl(saldo)}`);
+  }
+  if (q.imovel_financiado === "sim" && !/financ/i.test(lead.situacaoImovel ?? "")) {
+    set.situacaoImovel = "Financiado";
+    mudancas.push(`situação ${lead.situacaoImovel ?? "—"} → Financiado`);
+  }
+  // "Não é financiado" com cadastro dizendo o contrário: vale o cliente — senão
+  // o motor pede o saldo devedor de novo a cada turno.
+  if (q.imovel_financiado === "nao" && (/financ/i.test(lead.situacaoImovel ?? "") || (lead.saldoDevedorCentavos ?? 0) > 0)) {
+    set.situacaoImovel = "Quitado";
+    set.saldoDevedorCentavos = null;
+    mudancas.push(
+      `situação ${lead.situacaoImovel ?? "—"} → Quitado${lead.saldoDevedorCentavos ? ` (saldo de ${fmtBrl(lead.saldoDevedorCentavos)} removido)` : ""}`,
+    );
+  }
+  // Tipo de imóvel dito na conversa: persiste (sem coluna nova) no detalhe do
+  // imóvel, que o consultor também lê. A IA só devolve o campo no turno em que
+  // descobre — sem isso o motor voltava ao cadastro no turno seguinte.
+  if (q.classe_imovel && classeConfirmada(lead.tipoImovelDetalhes) !== q.classe_imovel) {
+    const marca = marcaClasseImovel(q.classe_imovel);
+    set.tipoImovelDetalhes = lead.tipoImovelDetalhes ? `${lead.tipoImovelDetalhes}\n${marca}` : marca;
+  }
+
+  if (gerirStatus) {
+    set.qualifWhatsappStatus = turn.encerrar ? "concluida" : "em_andamento";
+    if (turn.encerrar) set.qualifWhatsappEm = new Date();
+  }
+  // `db.update().set({})` LANÇA no Drizzle ("No values to set") — sem nada a
+  // gravar, não toca no banco (já derrubou o bot pro fallback a cada mensagem).
+  if (Object.keys(set).length === 0) return;
+  await db.update(leads).set(set).where(eq(leads.id, lead.id));
+  if (mudancas.length) {
+    await registrarEvento(
+      lead.id,
+      `Heloísa atualizou o cadastro com o que o cliente informou no WhatsApp: ${mudancas.join("; ")}.`,
+      { kind: "heloisa_atualizou_valores" },
+    );
+  }
+}
+
+// ── Alertas pra equipe ───────────────────────────────────────────────────────
+
+type TipoAlerta = Sinal | "desqualificado_voltou";
+
+const ALERTA: Record<
+  TipoAlerta,
+  { evento: (msg: string, nota: string) => string; assunto: string; titulo: string; janelaMs: number; email: boolean; urgente?: boolean }
+> = {
+  pediu_atendente: {
+    evento: (m) => `🙋 O cliente pediu pra falar com um atendente no WhatsApp: "${m}"`,
+    assunto: "🙋 Cliente pediu atendente",
+    titulo: "Pediu pra falar com uma pessoa",
+    janelaMs: 2 * 3_600_000,
+    email: true,
+  },
+  consultor_ausente: {
+    evento: (m) =>
+      `⚠️ Cliente aguardando na reunião — diz que o consultor não entrou (ou que precisa ser admitido no Meet): "${m}"`,
+    assunto: "⚠️ Cliente esperando na reunião",
+    titulo: "Cliente esperando na reunião",
+    janelaMs: 30 * 60_000,
+    email: true,
+    urgente: true,
+  },
+  precisa_consultor: {
+    evento: (m, nota) => `💬 Assunto pro consultor (WhatsApp): ${nota || `"${m}"`}`,
+    assunto: "💬 Cliente precisa do consultor",
+    titulo: "Assunto pro consultor",
+    janelaMs: 2 * 3_600_000,
+    email: true,
+  },
+  desistiu: {
+    evento: (m) => `O cliente disse no WhatsApp que não tem interesse: "${m}"`,
+    assunto: "",
+    titulo: "",
+    janelaMs: 0,
+    email: false,
+  },
+  desqualificado_voltou: {
+    evento: (m) => `Cliente desqualificado voltou a escrever no WhatsApp: "${m}"`,
+    assunto: "Cliente desqualificado voltou a escrever",
+    titulo: "Lead desqualificado escreveu de novo",
+    janelaMs: 24 * 3_600_000,
+    email: true,
+  },
+};
+
+/**
+ * Marca o alerta na timeline e avisa por e-mail o consultor do lead (sem
+ * consultor: WHATSAPP_ALERT_EMAIL). Um e-mail por tipo/lead dentro da janela —
+ * várias mensagens seguidas não viram vários e-mails. Best-effort.
+ */
+async function alertarEquipe(
+  lead: Lead,
+  tipo: TipoAlerta,
+  mensagemCliente: string,
+  nota: string,
+): Promise<void> {
+  try {
+    const cfg = ALERTA[tipo];
+    const kind = `alerta_${tipo}`;
+    let jaAvisado = false;
+    if (cfg.janelaMs > 0) {
+      const recente = await db
+        .select({ id: interacoes.id })
+        .from(interacoes)
+        .where(
+          and(
+            eq(interacoes.leadId, lead.id),
+            eq(interacoes.tipo, "evento_sistema"),
+            sql`${interacoes.metadata} ->> 'kind' = ${kind}`,
+            gte(interacoes.criadoEm, new Date(Date.now() - cfg.janelaMs)),
+          ),
+        )
+        .limit(1);
+      jaAvisado = recente.length > 0;
+    }
+    const msg = mensagemCliente.replace(/\s+/g, " ").trim().slice(0, 400);
+    await registrarEvento(lead.id, cfg.evento(msg, nota), { kind, nota: nota || null });
+    if (!cfg.email || jaAvisado) return;
+
+    const consultor = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
+    const alertaGeral = process.env.WHATSAPP_ALERT_EMAIL ?? "gabriel.meirelles@credios.com.br";
+    const destinos = new Set<string>();
+    if (consultor?.email) destinos.add(consultor.email);
+    if (!consultor?.email || cfg.urgente) destinos.add(alertaGeral);
+    const doConsultor = consultor ? `Lead de ${consultor.nome.split(" ")[0]}. ` : "O lead ainda não tem consultor — vale designar alguém. ";
+    const oQueOClienteOuviu =
+      tipo === "desqualificado_voltou"
+        ? "A Heloísa não respondeu (o cliente já tinha recebido o aviso de que não seguiríamos)."
+        : "A Heloísa disse ao cliente que o consultor vai falar com ele.";
+    const intro = `${nota ? `${nota} ` : ""}${doConsultor}${oQueOClienteOuviu}`;
+    for (const to of destinos) {
+      await sendAlertaHeloisaEmail({
+        to,
+        lead,
+        assunto: `${cfg.assunto}: ${lead.nome}`,
+        titulo: cfg.titulo,
+        intro,
+        mensagemCliente,
+        urgente: cfg.urgente,
+      }).catch((e) => console.error("[whatsapp] e-mail de alerta falhou:", e));
+    }
+  } catch (e) {
+    console.error("[whatsapp] alerta falhou:", e);
+  }
+}
+
+/**
+ * O cliente pediu um atendente: garante um consultor (pelo valor, mesma régua
+ * do SDR), encerra o questionário, alerta e devolve a resposta.
+ */
+async function passarParaConsultor(lead: Lead, mensagemCliente: string, nota: string): Promise<string> {
+  let consultor: ConsultorSel | null = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
+  if (!consultor) {
+    consultor = await escolherConsultor(lead.valorCreditoCentavos);
+    if (consultor) {
+      await db
+        .update(leads)
+        .set({ consultorId: consultor.id, atribuidoEm: lead.atribuidoEm ?? new Date() })
+        .where(eq(leads.id, lead.id));
+      await db.insert(interacoes).values({
+        leadId: lead.id,
+        autorId: null,
+        tipo: "mudanca_atribuicao",
+        conteudo: `Atribuído a ${consultor.nome} pela Heloísa (o cliente pediu pra falar com um atendente).`,
+        metadata: { canal: "whatsapp_ia", consultorId: consultor.id, automatico: true } as never,
+      });
+      lead = { ...lead, consultorId: consultor.id };
+    }
+  }
+  if (lead.qualifWhatsappStatus !== "concluida") await concluirQualif(lead.id);
+  await alertarEquipe(lead, "pediu_atendente", mensagemCliente, nota);
+
+  const nome = primeiroNome(lead);
+  const quem = consultor ? `o ${consultor.nome.split(" ")[0]}, consultor responsável pelo seu caso` : "o consultor responsável";
+  const quando = dentroHorarioComercial()
+    ? "em breve"
+    : "assim que possível — nosso atendimento é de segunda a sexta, das 8h às 18h";
+  return `Claro${nome ? `, ${nome}` : ""}! Já avisei ${quem}. Ele vai entrar em contato com você ${quando} 🙂`;
+}
+
+/** Sinais de um turno → alertas (pediu_atendente é tratado à parte, muda o fluxo). */
+async function tratarSinais(lead: Lead, turn: HeloisaTurn, mensagemCliente: string): Promise<void> {
+  for (const s of turn.sinais) {
+    if (s === "pediu_atendente") continue;
+    await alertarEquipe(lead, s, mensagemCliente, turn.notaConsultor);
+  }
+  if (turn.sinais.includes("desistiu") && lead.qualifWhatsappStatus !== "concluida") {
+    await concluirQualif(lead.id);
+  }
+}
+
+// ── Desqualificação por imóvel fora da política ──────────────────────────────
+
+/**
+ * Rural ou terreno fora de condomínio (owner, 26/11/2026): a Heloísa recusa e o
+ * lead vira desqualificado — mesmos efeitos colaterais da mudança de status
+ * (SLA, cadência, Google Ads, portal de parceiros). A mensagem ao cliente é a
+ * própria resposta da Heloísa (marcada como aviso, o que silencia o bot depois).
+ */
+async function desqualificarPorImovel(lead: Lead, motivoInterno: string): Promise<void> {
+  const [updated] = await db
+    .update(leads)
+    .set({
+      status: "desqualificado",
+      motivoDesqualificacao: "Imóvel não atende critérios",
+      qualifWhatsappStatus: "concluida",
+      qualifWhatsappEm: new Date(),
+    })
+    .where(eq(leads.id, lead.id))
+    .returning();
+  await db.insert(interacoes).values({
+    leadId: lead.id,
+    autorId: null,
+    tipo: "mudanca_status",
+    conteudo: `Status alterado de ${lead.status} para desqualificado (Heloísa: ${motivoInterno})`,
+    metadata: {
+      de: lead.status,
+      para: "desqualificado",
+      motivo: "Imóvel não atende critérios",
+      canal: "whatsapp_ia",
+      automatico: true,
+    } as never,
+  });
+  await resolveSlaAlertsForLead(lead.id).catch(() => {});
+  await encerrarCadencia(lead.id).catch(() => {});
+  if (updated) {
+    await notifyPartnerPortal(updated, "desqualificado").catch(() => {});
+    await onLeadStageChange(updated, "desqualificado").catch(() => {});
+  }
+}
+
+// ── Reunião ──────────────────────────────────────────────────────────────────
 
 /**
  * Reunião confirmada: move o lead pro funil `reuniao_agendada`, garante a
@@ -231,19 +790,54 @@ async function marcarReuniaoAgendada(lead: Lead, consultorId: string): Promise<v
   if (deveMover) await aoMudarStatusCadencia(lead.id, "reuniao_agendada");
 }
 
+/** Reunião que importa pra conversa pós-qualificação: futura, ou que começou há pouco. */
+async function reuniaoDaConversa(
+  leadId: string,
+): Promise<{ id: string; rotulo: string; agoraEhAHora: boolean; meetLink: string | null } | null> {
+  const [r] = await db
+    .select({ id: reunioes.id, inicio: reunioes.inicio, meetLink: reunioes.meetLink })
+    .from(reunioes)
+    .where(
+      and(
+        eq(reunioes.leadId, leadId),
+        inArray(reunioes.status, ["agendada", "realizada"]),
+        gte(reunioes.inicio, new Date(Date.now() - 90 * 60_000)),
+      ),
+    )
+    .orderBy(reunioes.inicio)
+    .limit(1);
+  if (!r) return null;
+  const diff = Date.now() - r.inicio.getTime();
+  const rotulo = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(r.inicio);
+  return { id: r.id, rotulo, agoraEhAHora: diff > -20 * 60_000 && diff < 75 * 60_000, meetLink: r.meetLink };
+}
+
+// ── Máquina de estados do SDR ────────────────────────────────────────────────
+
+type Saida = { texto: string | null; tag?: Record<string, unknown> };
+
 /**
  * Máquina de estados do SDR (só roda atrás do flag `sdrAtivo`). A cada turno:
- *  - fase "agendando" + cliente confirmou um horário → cria a reunião + link docs;
+ *  - fase "agendando" + cliente escolheu um horário → cria a reunião + link docs;
+ *  - imóvel fora da política (rural / terreno fora de condomínio) → recusa;
  *  - qualificação completa + QUALIFICADO → atribui consultor por valor e oferta horários;
- *  - qualificação completa + reprovado (ou qualificado sem agenda) → fila MANUAL + link docs;
+ *  - qualificação completa + reprovado (ou qualificado sem agenda) → fila MANUAL;
+ *  - a IA encerrou mas ainda falta dado → fila MANUAL (antes a conversa travava
+ *    com o "vou te mandar o link" sem link);
  *  - ainda faltam dados → segue a conversa normal da Heloísa.
- * "Não qualificado" cai no fluxo manual de sempre — NUNCA vira "desqualificado".
  */
-async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<string> {
+async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<Saida> {
   const nome = primeiroNome(lead);
   const fase = lead.qualifWhatsappStatus;
 
-  // ── Fase de agendamento: o cliente confirmou um horário? ──
+  // ── Fase de agendamento: o cliente escolheu um horário? ──
   if (fase === "agendando") {
     const consultor = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
     if (consultor && turn.agendar?.inicio) {
@@ -261,8 +855,6 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<string> {
           });
           await marcarReuniaoAgendada(lead, consultor.id);
           const docsUrl = await gerarPortalUrl(lead.id);
-          // Email branded de confirmação pro cliente (best-effort; complementa o
-          // convite padrão do Google Calendar). Não bloqueia a resposta do bot.
           if (lead.email) {
             await sendReuniaoConfirmadaEmail({
               to: lead.email,
@@ -283,57 +875,67 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<string> {
             meetLink: ag.meetLink,
             tipo: "agendada",
           }).catch((e) => console.error("[sdr] email pro consultor falhou:", e));
-          return msgConfirmacao(ag.rotulo, ag.meetLink, docsUrl);
+          return { texto: msgConfirmacao(ag.rotulo, ag.meetLink, docsUrl) };
         } catch (e) {
           console.error("[sdr] agendarReuniao falhou — reoferta:", e);
         }
       }
       // horário indisponível (ou erro ao criar) → reoferta horários
-      return msgReoferta(await horariosDisponiveis(consultor.email));
+      return { texto: msgReoferta(await horariosDisponiveis(consultor.email)) };
     }
     // Cliente RECUSOU a reunião (ex.: "prefiro por mensagem") e a IA encerrou →
-    // cai no fluxo manual: conclui a qualificação e anexa o link do portal.
-    // Sem isso o lead ficava preso em "agendando" e a promessa de link da IA
-    // saía SEM link (a IA não envia URL; quem anexa é o código — e este caminho
-    // não anexava).
+    // fluxo manual: conclui a qualificação e anexa o link do portal.
     if (turn.encerrar) {
       await concluirQualif(lead.id);
-      // Consultor precisa saber que tem lead qualificado esperando contato
-      // (sem reunião marcada, ninguém mais avisa).
       if (consultor) {
         await sendLeadAssignedEmail(lead, consultor.email, consultor.nome).catch(
           (e) => console.error("[sdr] email de atribuição falhou:", e),
         );
       }
-      return anexarLinkDocumentos(lead.id, turn.resposta);
+      return { texto: await anexarLinkDocumentos(lead.id, turn.resposta) };
     }
-    // GUARD anti-alucinação: a IA às vezes CONFIRMA o agendamento no texto
-    // sem preencher `agendar` — o cliente recebia "está agendado!" e nenhuma
-    // reunião existia (caso Stephanie). Se o texto afirma agendamento sem o
-    // payload, troca por um pedido determinístico de confirmação do horário.
-    if (
-      /\b(agendad[oa]|marcad[oa]|combinado.*\d{1,2}[h:]|confirmad[oa].*reuni)/i.test(
-        turn.resposta,
-      )
-    ) {
-      console.warn("[sdr] IA confirmou agendamento SEM payload agendar — reoferta");
-      const consultorG = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
-      if (consultorG) {
-        const slotsG = await horariosDisponiveis(consultorG.email);
-        if (slotsG.length) return msgReoferta(slotsG);
-      }
-      return `Só pra eu confirmar certinho na agenda${nome ? `, ${nome}` : ""}: me diz de novo o dia e o horário que você prefere? Assim eu já te envio o convite com o link da reunião 🙂`;
+    // TRAVA anti-reunião-fantasma: a IA afirmou agendamento sem preencher
+    // `agendar` → nenhuma reunião existiria. Troca por um pedido de confirmação.
+    if (afirmaAgendamento(turn.resposta)) {
+      console.warn("[sdr] IA afirmou agendamento SEM payload — pedindo confirmação");
+      const slotsG = consultor ? await horariosDisponiveis(consultor.email) : [];
+      return { texto: msgConfirmarHorario(nome, slotsG) };
     }
-    // ainda negociando horário, sem confirmação → segue a resposta da IA
-    return turn.resposta;
+    return { texto: turn.resposta };
   }
 
-  // ── Ainda faltam dados pra decidir → conversa segue normalmente ──
-  const { qualificado, faltando } = avaliarQualificacao(montarFatos(lead, turn.qualificacao));
-  if (faltando.length > 0) return turn.resposta;
+  const aval = avaliarQualificacao(montarFatos(lead, turn.qualificacao));
+
+  // ── Imóvel fora da política → recusa + desqualifica ──
+  if (aval.recusaDefinitiva) {
+    await desqualificarPorImovel(lead, aval.reprovados.join("; "));
+    return {
+      texto: msgRecusaImovel(nome, aval.recusaDefinitiva),
+      tag: { desqualificado_aviso: true },
+    };
+  }
+
+  // ── Ainda faltam dados ──
+  if (aval.faltando.length > 0) {
+    if (!turn.encerrar) {
+      const texto = turn.anexarLinkDocumentos
+        ? await anexarLinkDocumentos(lead.id, turn.resposta)
+        : turn.resposta;
+      return { texto };
+    }
+    // A IA considerou a conversa encerrada mas o motor não tem tudo → não
+    // deixa a conversa pendurada: vai pra fila manual, com o motivo registrado.
+    await concluirQualif(lead.id);
+    await registrarEvento(
+      lead.id,
+      `Heloísa encerrou a qualificação sem confirmar: ${aval.faltando.join("; ")} — caso segue pra análise do consultor.`,
+      { kind: "qualificacao_incompleta", faltando: aval.faltando },
+    );
+    return { texto: msgManual(nome, await gerarPortalUrl(lead.id)) };
+  }
 
   // ── Qualificado → roteia por valor e oferta horários ──
-  if (qualificado) {
+  if (aval.qualificado) {
     // GATE DE SCORE: score consultado < corte → NÃO oferece reunião. A
     // qualificação conclui normalmente e o caso vai pra análise manual do
     // consultor (regra do owner; sem score = fail-open, oferta normal).
@@ -360,8 +962,9 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<string> {
         await registrarSupressaoPorScore(lead.id, c.score, "heloisa").catch(() => {});
       }
       await concluirQualif(lead.id);
-      const fecho = `Perfeito${nome ? `, ${nome}` : ""}! Já tenho tudo o que preciso 🙂 Vou repassar o seu caso pro consultor responsável — ele analisa os detalhes e entra em contato com você em breve. Pra adiantar a análise, você já pode enviar seus documentos com segurança:`;
-      return anexarLinkDocumentos(lead.id, fecho);
+      // O "Pra adiantar a análise…" vem do anexarLinkDocumentos — não repetir aqui.
+      const fecho = `Perfeito${nome ? `, ${nome}` : ""}! Já tenho tudo o que preciso 🙂 O consultor responsável vai analisar os detalhes do seu caso e falar com você.`;
+      return { texto: await anexarLinkDocumentos(lead.id, fecho) };
     }
 
     const consultor = await escolherConsultor(lead.valorCreditoCentavos);
@@ -387,24 +990,16 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn): Promise<string> {
             automatico: true,
           } as never,
         });
-        return msgOfertaHorarios(nome, slots);
+        return { texto: msgOfertaHorarios(nome, slots) };
       }
     }
     console.warn("[sdr] qualificado mas sem consultor/horário disponível → manual");
   }
 
-  // ── Reprovado (ou qualificado sem agenda) → fila MANUAL + link de documentos ──
+  // ── Reprovado (ou qualificado sem agenda) → fila MANUAL ──
   await concluirQualif(lead.id);
-  return msgManual(nome, await gerarPortalUrl(lead.id));
-}
-
-/** O cliente quer mexer na reunião já marcada (remarcar/cancelar)? Heurística por
- *  palavras-chave — só pra DECIDIR entrar no fluxo; a Heloísa confirma a intenção. */
-function querMexerNaReuniao(texto: string): boolean {
-  const t = texto.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  return /(remarc|reagend|desmarc|cancel|adiar|atras|trocar|outro (horario|dia)|outra hora|mudar (a |o |de )?(hora|horario|dia|reuni)|nao (vou|consigo|posso|poderei|vai) (dar|ir|participar|comparecer|conseguir)|nao vai dar|preciso (mudar|remarcar|cancelar))/.test(
-    t,
-  );
+  const semDocs = reprovacaoDispensaDocumentos(aval.reprovados);
+  return { texto: msgManual(nome, semDocs ? null : await gerarPortalUrl(lead.id)) };
 }
 
 /**
@@ -412,24 +1007,33 @@ function querMexerNaReuniao(texto: string): boolean {
  * reunião futura e quer mexer nela. Injeta a agenda do consultor + a reunião atual
  * no contexto da Heloísa; conforme o turno:
  *  - cancelar → remove do Google + volta o lead pro funil ativo (conversa_inicial);
- *  - novo horário confirmado → PATCH no Google (mantém o Meet) + e-mail atualizado;
+ *  - novo horário escolhido → PATCH no Google (mantém o Meet) + e-mail atualizado;
  *  - manter/encerrar → volta o estado pra "concluida".
- * Sem reunião ativa (já passou/cancelada) → fecho gentil.
+ * Sem reunião ativa (já passou/cancelada) → cai na conversa pós-qualificação.
  */
-async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
-  if (!mensagem.trim()) {
-    return "Recebi! 🙏 Se quiser remarcar ou ajustar a reunião, me manda por texto que eu te ajudo.";
-  }
+async function fluxoRemarcacao(
+  lead: Lead,
+  mensagens: Mensagem[],
+  textoCliente: string,
+  checar: () => Promise<void>,
+): Promise<Saida | null> {
   const reuniao = await reuniaoAtivaDoLead(lead.id);
   if (!reuniao || !reuniao.consultorEmail) {
-    if (lead.qualifWhatsappStatus === "remarcando") {
-      await db
-        .update(leads)
-        .set({ qualifWhatsappStatus: "concluida" })
-        .where(eq(leads.id, lead.id));
-    }
-    return "O consultor já vai entrar em contato com você 🙂";
+    if (lead.qualifWhatsappStatus === "remarcando") await concluirQualif(lead.id);
+    return null; // quem chamou segue pela conversa pós-qualificação
   }
+
+  const slots = await horariosDisponiveis(reuniao.consultorEmail);
+  const turn = await conversarComHeloisa(lead, mensagens, {
+    slots,
+    remarcacao: { reuniaoAtual: reuniao.rotulo },
+  });
+  await checar();
+
+  if (turn.sinais.includes("pediu_atendente")) {
+    return { texto: await passarParaConsultor(lead, textoCliente, turn.notaConsultor) };
+  }
+  await tratarSinais(lead, turn, textoCliente);
 
   if (lead.qualifWhatsappStatus !== "remarcando") {
     await db
@@ -438,17 +1042,9 @@ async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
       .where(eq(leads.id, lead.id));
   }
 
-  const slots = await horariosDisponiveis(reuniao.consultorEmail);
-  const historico = await carregarHistorico(lead.id);
-  const turn = await conversarComHeloisa(lead, historico, mensagem, {
-    slots,
-    remarcacao: { reuniaoAtual: reuniao.rotulo },
-  });
-
   // Cancelar de vez → remove do Google, volta pro funil ativo.
   if (turn.cancelar) {
     await cancelarReuniao(reuniao.reuniaoId);
-    // Avisa o consultor (o Google não notifica o organizador do próprio evento).
     if (reuniao.consultorEmail && reuniao.consultorNome) {
       await sendReuniaoConsultorEmail({
         to: reuniao.consultorEmail,
@@ -460,8 +1056,7 @@ async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
       }).catch((e) => console.error("[sdr] email de cancelamento falhou:", e));
     }
     // Só REGRIDE pra conversa_inicial se o lead ainda está em estágio
-    // pré-reunião — lead que já avançou (docs, negociação, fechado) mantém o
-    // status: cancelar a reunião não desfaz o progresso do funil.
+    // pré-reunião — lead que já avançou mantém o status.
     const deveVoltar = desfechoReuniaoMoveLead(lead.status);
     await db
       .update(leads)
@@ -472,8 +1067,6 @@ async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
       })
       .where(eq(leads.id, lead.id));
     if (deveVoltar) {
-      // Cancelou → volta pro funil ativo e a cadência de resgate liga (passo 1 =
-      // convite de reunião com link da agenda).
       await aoMudarStatusCadencia(lead.id, "conversa_inicial");
       await db.insert(interacoes).values({
         leadId: lead.id,
@@ -493,16 +1086,16 @@ async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
         await notifyPartnerPortal(atualizado, "conversa_inicial").catch(() => {});
       }
     }
-    return turn.resposta;
+    return { texto: turn.resposta };
   }
 
-  // Novo horário confirmado → PATCH no Google (mantém o Meet).
+  // Novo horário escolhido → PATCH no Google (mantém o Meet).
   if (turn.agendar?.inicio) {
     const chk = await horarioEstaLivre(reuniao.consultorEmail, turn.agendar.inicio);
     if (chk.ok) {
       try {
         const r = await remarcarReuniao(reuniao.reuniaoId, turn.agendar.inicio, chk.fimISO);
-        await concluirQualif(lead.id); // volta pra "concluida" (status do funil segue reuniao_agendada)
+        await concluirQualif(lead.id);
         if (lead.email && reuniao.consultorNome) {
           await sendReuniaoConfirmadaEmail({
             to: lead.email,
@@ -513,7 +1106,6 @@ async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
             docsUrl: await gerarPortalUrl(lead.id),
           }).catch((e) => console.error("[sdr] email de remarcação falhou:", e));
         }
-        // Avisa o consultor do novo horário (Google não notifica o organizador).
         if (reuniao.consultorEmail && reuniao.consultorNome) {
           await sendReuniaoConsultorEmail({
             to: reuniao.consultorEmail,
@@ -524,230 +1116,387 @@ async function fluxoRemarcacao(lead: Lead, mensagem: string): Promise<string> {
             tipo: "remarcada",
           }).catch((e) => console.error("[sdr] email pro consultor falhou:", e));
         }
-        return `Pronto, remarcado! ✅ ${r.rotulo} (horário de Brasília). Atualizei o convite no seu calendário${r.meetLink ? ` — é o mesmo link do Meet: ${r.meetLink}` : ""}.`;
+        return {
+          texto: `Pronto, remarcado! ✅ ${r.rotulo} (horário de Brasília). Atualizei o convite no seu calendário${r.meetLink ? ` — é o mesmo link do Meet: ${r.meetLink}` : ""}.`,
+        };
       } catch (e) {
         console.error("[sdr] remarcar falhou — reoferta:", e);
       }
     }
-    return msgReoferta(await horariosDisponiveis(reuniao.consultorEmail));
+    return { texto: msgReoferta(await horariosDisponiveis(reuniao.consultorEmail)) };
   }
 
   // Manteve a reunião (ou só tirou dúvida) → volta pro estado concluído.
   if (turn.encerrar) {
-    await db
-      .update(leads)
-      .set({ qualifWhatsappStatus: "concluida" })
-      .where(eq(leads.id, lead.id));
+    await concluirQualif(lead.id);
+    return { texto: turn.silenciar ? null : turn.resposta };
   }
-  return turn.resposta;
-}
-
-/** Detecta o botão "Agora não" do template proativo (opt-out). */
-function ehOptOut(texto: string): boolean {
-  const t = texto.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  return t === "agora nao";
-}
-
-/** Conta as mensagens que o cliente mandou DEPOIS de uma data (pós-conclusão). */
-async function contarRecebidasApos(leadId: string, desde: Date): Promise<number> {
-  const rows = await db
-    .select({ id: interacoes.id })
-    .from(interacoes)
-    .where(
-      and(
-        eq(interacoes.leadId, leadId),
-        eq(interacoes.tipo, "whatsapp_recebido"),
-        gt(interacoes.criadoEm, desde),
-      ),
-    );
-  return rows.length;
-}
-
-/** Já enviamos a recusa educada a este lead desqualificado? (evita repetir). */
-async function jaAvisouDesqualificado(leadId: string): Promise<boolean> {
-  const rows = await db
-    .select({ id: interacoes.id })
-    .from(interacoes)
-    .where(
-      and(
-        eq(interacoes.leadId, leadId),
-        eq(interacoes.tipo, "whatsapp_enviado"),
-        sql`${interacoes.metadata} ->> 'desqualificado_aviso' = 'true'`,
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
-}
-
-/** true = o aviso de "um consultor te responde" já saiu pra esse lead. */
-async function jaAvisouOutroProduto(leadId: string): Promise<boolean> {
-  const rows = await db
-    .select({ id: interacoes.id })
-    .from(interacoes)
-    .where(
-      and(
-        eq(interacoes.leadId, leadId),
-        eq(interacoes.tipo, "whatsapp_enviado"),
-        sql`${interacoes.metadata} ->> 'outro_produto_aviso' = 'true'`,
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
+  // Mesma trava da fase de agendamento: "remarcado pra terça às 10h" sem payload.
+  if (afirmaAgendamento(turn.resposta)) {
+    console.warn("[sdr] remarcação afirmada SEM payload — pedindo confirmação");
+    return { texto: msgConfirmarHorario(primeiroNome(lead), slots) };
+  }
+  return { texto: turn.silenciar ? null : turn.resposta };
 }
 
 /**
- * Decide a resposta pra uma mensagem do cliente e registra na timeline do lead.
- * Canal-agnóstico: hoje usado pelo webhook do WhatsApp (Meta Cloud API). Roteia:
- * não-identificado → simulador; desqualificado → recusa; ativo → Heloísa (IA).
- * Quando a qualificação já foi concluída, responde a no máx. 3 mensagens com um
- * fecho breve e depois SILENCIA (retorna null = não envia nada). Sem corte de 80.
+ * Conversa depois da qualificação. Antes: uma resposta fixa ("o consultor já
+ * vai entrar em contato") e silêncio — ~40 leads ficaram sem resposta a
+ * perguntas reais. Agora a Heloísa responde o que sabe (documentos, como
+ * funciona), alerta o consultor no que é dele, e marca no CRM quando o cliente
+ * está esperando na reunião.
  */
-export async function responderMensagem(
+async function conversaPosQualificacao(
+  lead: Lead,
+  mensagens: Mensagem[],
+  textoCliente: string,
+  checar: () => Promise<void>,
+): Promise<Saida> {
+  const [consultor, reuniao, humano, ultimoBot] = await Promise.all([
+    lead.consultorId ? consultorDoLead(lead.consultorId) : Promise.resolve(null),
+    reuniaoDaConversa(lead.id),
+    db
+      .select({ id: interacoes.id })
+      .from(interacoes)
+      .where(and(eq(interacoes.leadId, lead.id), isNotNull(interacoes.autorId)))
+      .limit(1),
+    db
+      .select({ criadoEm: interacoes.criadoEm })
+      .from(interacoes)
+      .where(
+        and(
+          eq(interacoes.leadId, lead.id),
+          eq(interacoes.tipo, "whatsapp_enviado"),
+          sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
+        ),
+      )
+      .orderBy(desc(interacoes.criadoEm))
+      .limit(1),
+  ]);
+  const humanoAssumiu = humano.length > 0;
+  const fase: FasePosQualificacao = {
+    consultorNome: consultor?.nome ?? null,
+    reuniao: reuniao ? { rotulo: reuniao.rotulo, agoraEhAHora: reuniao.agoraEhAHora } : null,
+    humanoAssumiu,
+    statusLabel: SYSTEM_STATUS_LABEL[lead.status] ?? lead.status,
+  };
+  const turn = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase });
+  await checar();
+
+  if (turn.sinais.includes("pediu_atendente")) {
+    return { texto: await passarParaConsultor(lead, textoCliente, turn.notaConsultor) };
+  }
+  await tratarSinais(lead, turn, textoCliente);
+  if (turn.sinais.includes("consultor_ausente") && reuniao) {
+    // Marca na reunião também — quem lançar o desfecho depois vê que o cliente
+    // estava lá (não é no-show do cliente).
+    await registrarEvento(lead.id, "Reunião: o cliente compareceu e aguardou o consultor.", {
+      kind: "reuniao_cliente_aguardou",
+      reuniaoId: reuniao.id,
+    });
+  }
+
+  if (turn.silenciar) return { texto: null };
+  // Consultor já atendendo: no máx. 1 resposta da Heloísa a cada 3h, salvo
+  // quando há algo que o cliente precisa ouvir (sinal) — não falar por cima.
+  const recente =
+    ultimoBot[0] && Date.now() - ultimoBot[0].criadoEm.getTime() < PAUSA_COM_HUMANO_MS;
+  if (humanoAssumiu && recente && turn.sinais.length === 0) return { texto: null };
+
+  // Sem texto da IA: só cai no "já avisei o consultor" quando de fato houve
+  // alerta (desistência não avisa ninguém por e-mail).
+  if (!turn.resposta && turn.sinais.every((s) => s === "desistiu")) return { texto: null };
+  let texto = turn.resposta || msgFallbackAtivo(lead);
+  if (turn.anexarLinkReuniao && reuniao?.meetLink) {
+    texto = `${texto}\n\nLink da videochamada: ${reuniao.meetLink}`;
+  }
+  if (turn.anexarLinkDocumentos) texto = await anexarLinkDocumentos(lead.id, texto);
+  return { texto };
+}
+
+// ── Orquestração ─────────────────────────────────────────────────────────────
+
+/** Já enviamos esta mensagem marcada a este lead? (avisos únicos) */
+async function jaEnviouComTag(leadId: string, tag: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "whatsapp_enviado"),
+        sql`${interacoes.metadata} ->> ${tag} = 'true'`,
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** Interrompe a rodada sem enviar nada (veio mensagem nova, ou um humano assumiu). */
+class RodadaSuperada extends Error {
+  constructor(readonly motivo: "mais_nova" | "humano") {
+    super(motivo);
+  }
+}
+
+async function decidirResposta(
+  lead: Lead,
   phone: string,
-  mensagem: string,
-  opts?: { eraAudio?: boolean },
-): Promise<string | null> {
-  const lead = await acharLead(phone);
-  console.log(
-    "[whatsapp] lead:",
-    lead
-      ? `${lead.id} status=${lead.status} qualif=${lead.qualifWhatsappStatus}`
-      : "(não encontrado)",
-  );
+  pendentes: Pendente[],
+  checar: () => Promise<void>,
+): Promise<Saida> {
+  const textoCliente = pendentes.map((p) => p.conteudo).join("\n");
+  const ultimo = pendentes[pendentes.length - 1]!;
+  const sdrOn = aceitaContatoAutomatizado(lead) && sdrAtivo(phone);
 
-  const sdrOn = !!lead && aceitaContatoAutomatizado(lead) && sdrAtivo(phone);
-
-  let resposta: string | null;
-  let respostaTag: Record<string, unknown> | null = null; // metadata extra do enviado
-  if (!lead) {
-    resposta = msgNaoIdentificado();
-  } else if (!aceitaContatoAutomatizado(lead)) {
+  if (!aceitaContatoAutomatizado(lead)) {
     // Outro produto (ex.: condomínio) ou cliente indicado por parceiro: sem
-    // Heloísa. A mensagem entra na timeline pro consultor ver; o cliente
-    // recebe UM aviso e depois silêncio.
-    if (await jaAvisouOutroProduto(lead.id)) {
-      resposta = null;
-    } else {
-      resposta =
-        "Oi! Aqui é a Credios 👋 Recebemos a sua mensagem — o consultor responsável pelo seu atendimento já vai falar com você.";
-      respostaTag = { outro_produto_aviso: true };
-    }
+    // Heloísa. A mensagem fica na timeline pro consultor; o cliente recebe UM
+    // aviso e depois silêncio.
     console.log("[whatsapp] outro produto ou cliente de parceiro → sem Heloísa");
-  } else if (lead.status === "desqualificado") {
-    // Desqualificado: avisa UMA vez (educado) e depois SILENCIA — sem repetir a
-    // recusa a cada mensagem nem gerar custo à toa. (É estática, não usa a IA.)
-    if (await jaAvisouDesqualificado(lead.id)) {
-      resposta = null;
-      console.log("[whatsapp] desqualificado já avisado → SILÊNCIO");
-    } else {
-      resposta = msgDesqualificado(lead);
-      respostaTag = { desqualificado_aviso: true };
+    if (await jaEnviouComTag(lead.id, "outro_produto_aviso")) return { texto: null };
+    return {
+      texto:
+        "Oi! Aqui é a Credios 👋 Recebemos a sua mensagem — o consultor responsável pelo seu atendimento já vai falar com você.",
+      tag: { outro_produto_aviso: true },
+    };
+  }
+
+  if (lead.status === "desqualificado") {
+    // Avisa UMA vez; depois não responde, mas o consultor fica sabendo que o
+    // cliente voltou (às vezes com fato novo, ex.: "tenho outro imóvel").
+    if (await jaEnviouComTag(lead.id, "desqualificado_aviso")) {
+      await alertarEquipe(lead, "desqualificado_voltou", textoCliente, "");
+      return { texto: null };
     }
-  } else if (sdrOn && lead.qualifWhatsappStatus === "remarcando") {
-    // Já em remarcação → continua nesse fluxo até resolver (remarcar/cancelar/manter).
-    resposta = await fluxoRemarcacao(lead, mensagem);
-  } else if (
-    sdrOn &&
-    lead.qualifWhatsappStatus === "concluida" &&
-    mensagem.trim() &&
-    querMexerNaReuniao(mensagem)
-  ) {
-    // Pós-agendamento: o cliente quer remarcar/cancelar a reunião → entra no fluxo.
-    resposta = await fluxoRemarcacao(lead, mensagem);
-  } else if (lead.qualifWhatsappStatus === "concluida") {
-    // Qualificação encerrada: manda o fecho UMA única vez (na 1ª mensagem do
-    // cliente pós-conclusão) e depois SILENCIA. Repetir "o consultor já vai
-    // entrar em contato" a cada "ok"/"obrigada" ficava repetitivo e derrubava a
-    // qualidade da interação.
-    const pos = lead.qualifWhatsappEm
-      ? await contarRecebidasApos(lead.id, lead.qualifWhatsappEm)
-      : 99;
-    resposta = pos >= 1 ? null : "O consultor já vai entrar em contato com você 🙂";
-    console.log("[whatsapp] pós-conclusão:", pos, resposta ? "(fecho)" : "(SILÊNCIO)");
-  } else if (ehOptOut(mensagem)) {
-    // Botão "Agora não" do template proativo → encerra educadamente; sem mais proativo.
-    resposta =
-      "Sem problema! 🙂 Obrigada pelo seu contato. Não vou te enviar mais mensagens por aqui — quando quiser retomar a sua proposta de crédito com garantia de imóvel, é só me chamar. Um abraço!";
+    return { texto: msgDesqualificado(lead), tag: { desqualificado_aviso: true } };
+  }
+
+  const status = lead.qualifWhatsappStatus;
+
+  if (pendentes.every((p) => p.audioFalhou)) {
+    return {
+      texto:
+        "Recebi seu áudio, mas não consegui escutar certinho por aqui 🙏 Pode me mandar por texto?",
+    };
+  }
+
+  const mensagens = await montarMensagens(lead.id, pendentes);
+
+  if (sdrOn && (status === "remarcando" || (status === "concluida" && querMexerNaReuniao(textoCliente)))) {
+    // Na hora da reunião, "atrasou?"/"não consigo entrar" é sobre a reunião
+    // acontecendo (consultor ausente), não pedido de remarcação.
+    const naHora = status === "concluida" && (await reuniaoDaConversa(lead.id))?.agoraEhAHora;
+    if (!naHora) {
+      const r = await fluxoRemarcacao(lead, mensagens, textoCliente, checar);
+      if (r) return r;
+    }
+    // Sem reunião ativa pra mexer: a qualificação já acabou → conversa normal.
+    return conversaPosQualificacao(lead, mensagens, textoCliente, checar);
+  }
+
+  if (status === "concluida") {
+    return conversaPosQualificacao(lead, mensagens, textoCliente, checar);
+  }
+
+  // Botão "Agora não" do template de abertura → pausa sem prometer silêncio
+  // eterno (antes: "não vou te enviar mais mensagens" e logo depois o bot
+  // voltava a falar). Se o cliente escrever depois, a conversa continua.
+  if ((status == null || status === "template_enviado") && pendentes.length === 1 && ehOptOut(ultimo.conteudo)) {
     await db
       .update(leads)
       .set({ qualifWhatsappStatus: "optout" })
-      .where(eq(leads.id, lead.id));
-    console.log("[whatsapp] opt-out (Agora não)");
-  } else if (!mensagem.trim()) {
-    // Áudio/imagem/sticker sem texto, ou transcrição do áudio falhou.
-    resposta = opts?.eraAudio
-      ? "Recebi seu áudio, mas não consegui escutar certinho por aqui 🙏 Pode me mandar por texto?"
-      : "Pode me mandar por texto? Assim consigo te ajudar certinho 🙂";
-  } else {
-    try {
-      // Na fase de agendamento (SDR), injeta os horários livres do consultor no
-      // contexto da IA pra ela ofertar/negociar. Fora dela, sem horários.
-      let slots: Slot[] | undefined;
-      if (sdrOn && lead.qualifWhatsappStatus === "agendando" && lead.consultorId) {
-        const c = await consultorDoLead(lead.consultorId);
-        if (c) slots = await horariosDisponiveis(c.email);
-      }
-
-      const historico = await carregarHistorico(lead.id);
-      const turn = await conversarComHeloisa(lead, historico, mensagem, { slots });
-      // No SDR, quem controla o status é a máquina de estados (fluxoSdr).
-      await persistirQualificacao(lead.id, turn, !sdrOn);
-
-      if (sdrOn) {
-        resposta = await fluxoSdr(lead, turn);
-      } else {
-        resposta = turn.resposta;
-        // No encerramento, manda o link do portal de documentos (acelera a aprovação).
-        if (turn.encerrar) resposta = await anexarLinkDocumentos(lead.id, resposta);
-      }
-      console.log(
-        "[whatsapp] heloisa:",
-        sdrOn ? "(sdr)" : turn.encerrar ? "ENCERROU" : "em andamento",
-        "| qualif:",
-        JSON.stringify(turn.qualificacao),
-        turn.agendar ? `| agendar=${turn.agendar.inicio}` : "",
+      .where(
+        and(
+          eq(leads.id, lead.id),
+          or(isNull(leads.qualifWhatsappStatus), eq(leads.qualifWhatsappStatus, "template_enviado")),
+        ),
       );
-    } catch (e) {
-      console.error("[whatsapp] heloisa falhou — fallback:", e);
-      resposta = msgFallbackAtivo(lead);
-    }
+    console.log("[whatsapp] opt-out (Agora não)");
+    return {
+      texto:
+        "Sem problema! 🙂 Quando for um bom momento, é só me responder por aqui que a gente continua de onde parou.",
+    };
   }
 
-  // Timeline: entrada sempre; saída só se houve resposta (null = silêncio).
-  if (lead) {
-    // Registra a entrada: o texto, ou um marcador quando foi um áudio que não
-    // deu pra transcrever (antes isso sumia da timeline — só aparecia a resposta).
-    const conteudoRecebido = mensagem.trim()
-      ? mensagem
-      : opts?.eraAudio
-        ? "🎤 (áudio recebido — não consegui transcrever)"
-        : null;
-    if (conteudoRecebido) {
-      await db.insert(interacoes).values({
-        leadId: lead.id,
-        autorId: null,
-        tipo: "whatsapp_recebido",
-        conteudo: conteudoRecebido,
-        metadata: {
-          canal: "whatsapp_ia",
-          audio_falhou: !mensagem.trim() && !!opts?.eraAudio,
-        } as never,
-      });
-    }
-    // Cliente respondeu → conversa viva: empurra o lembrete da cadência (+2d).
-    await reagendarPorInteracao(lead.id);
-    if (resposta) {
-      await db.insert(interacoes).values({
-        leadId: lead.id,
-        autorId: null,
-        tipo: "whatsapp_enviado",
-        conteudo: resposta,
-        metadata: { canal: "whatsapp_ia", automatico: true, ...(respostaTag ?? {}) } as never,
-      });
-    }
+  // A conversa está acontecendo: marca o estado já na 1ª troca. Sem isso, no
+  // SDR o lead ficava com status vazio durante a qualificação e o cron do
+  // proativo mandava a abertura no meio da conversa (17 casos).
+  if (sdrOn && (status == null || status === "template_enviado" || status === "optout")) {
+    // Condicional: se o consultor assumiu nesse meio-tempo (virou "concluida"),
+    // não desfaz a passagem de vez.
+    await db
+      .update(leads)
+      .set({ qualifWhatsappStatus: "em_andamento" })
+      .where(
+        and(
+          eq(leads.id, lead.id),
+          or(
+            isNull(leads.qualifWhatsappStatus),
+            inArray(leads.qualifWhatsappStatus, ["template_enviado", "optout"]),
+          ),
+        ),
+      );
   }
 
-  return resposta;
+  // Na fase de agendamento, injeta os horários livres do consultor no contexto.
+  let slots: Slot[] | undefined;
+  if (sdrOn && status === "agendando" && lead.consultorId) {
+    const c = await consultorDoLead(lead.consultorId);
+    if (c) slots = await horariosDisponiveis(c.email);
+  }
+  const opts: OpcoesTurno = { slots };
+  if (!slots?.length) {
+    opts.faltando = avaliarQualificacao(montarFatos(lead, {})).faltando;
+  }
+
+  const turn = await conversarComHeloisa(lead, mensagens, opts);
+  await checar();
+  await persistirQualificacao(lead, turn, !sdrOn);
+  console.log(
+    "[whatsapp] heloisa:",
+    sdrOn ? "(sdr)" : turn.encerrar ? "ENCERROU" : "em andamento",
+    "| qualif:",
+    JSON.stringify(turn.qualificacao),
+    turn.sinais.length ? `| sinais=${turn.sinais.join(",")}` : "",
+    turn.agendar ? `| agendar=${turn.agendar.inicio}` : "",
+  );
+
+  if (turn.sinais.includes("pediu_atendente")) {
+    return { texto: await passarParaConsultor(lead, textoCliente, turn.notaConsultor) };
+  }
+  await tratarSinais(lead, turn, textoCliente);
+  if (turn.sinais.includes("desistiu")) {
+    return { texto: turn.resposta || null };
+  }
+
+  if (sdrOn) {
+    // Relê o lead: valores que o cliente corrigiu neste turno (crédito,
+    // imóvel) já valem pro roteamento por valor e pros e-mails.
+    const atual = (await carregarLead(lead.id)) ?? lead;
+    const saida = await fluxoSdr(atual, turn);
+    // Silêncio de cortesia só vale enquanto a Heloísa não tem nada a dizer.
+    if (turn.silenciar && saida.texto === turn.resposta) return { texto: null };
+    return saida;
+  }
+  if (turn.silenciar) return { texto: null };
+  // Fluxo sem SDR: no encerramento manda o link do portal de documentos.
+  const texto =
+    turn.encerrar || turn.anexarLinkDocumentos
+      ? await anexarLinkDocumentos(lead.id, turn.resposta)
+      : turn.resposta;
+  return { texto };
+}
+
+/** Uma ação HUMANA no lead desde o início da rodada (contato, status, atribuição…)? */
+async function humanoAgiuDesde(leadId: string, desde: Date): Promise<boolean> {
+  const rows = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        gte(interacoes.criadoEm, desde),
+        // Anotação interna não é atendimento — não cala a Heloísa.
+        sql`((${interacoes.autorId} IS NOT NULL AND ${interacoes.tipo}::text <> 'anotacao') OR ${interacoes.metadata} ->> 'handoff' IS NOT NULL)`,
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+
+/**
+ * Processa o lote de mensagens de um lead. Chamado depois da espera de
+ * agrupamento, a partir da ÚLTIMA mensagem registrada: se chegou outra depois,
+ * desiste (quem processa a mais nova responde tudo junto).
+ *
+ * Rodadas do mesmo lead não se sobrepõem: cada uma reivindica o próprio lote;
+ * se a anterior ainda está trabalhando (agenda, e-mails, envio), a nova espera
+ * ela terminar e só então lê o lead e as pendentes — sem resposta dupla e sem
+ * estado velho. Se a anterior desistir, devolve o lote e a nova pega tudo.
+ *
+ * Também desiste — sem enviar nada — se um humano mexeu no lead enquanto a
+ * Heloísa pensava (caso de 9s entre o consultor atribuir e o bot reatribuir e
+ * marcar reunião).
+ */
+export async function processarConversa(phone: string, ref: EntradaRegistrada): Promise<void> {
+  const rodada = crypto.randomUUID();
+  const inicio = new Date();
+  const limite = Date.now() + ESPERA_RODADA_ANTERIOR_MS;
+
+  let pendentes: Pendente[] = [];
+  for (;;) {
+    if (await existeMaisNova(ref.leadId, ref.interacaoId)) return;
+    pendentes = await carregarPendentes(ref.leadId);
+    if (!pendentes.length) return;
+    if (!pendentes.some((p) => ocupadaPorOutra(p, rodada))) {
+      const ids = pendentes.map((p) => p.id);
+      const pegos = await reivindicar(ids, rodada);
+      if (pegos.length === ids.length) break;
+      await liberar(rodada); // outra rodada pegou parte no meio-tempo
+    }
+    if (Date.now() > limite) {
+      console.warn("[whatsapp] rodada anterior ainda ocupada — desistindo; ela responde");
+      return;
+    }
+    await dormir(1_500);
+  }
+
+  // Lido DEPOIS de reivindicar: reflete o que a rodada anterior gravou.
+  const lead = await carregarLead(ref.leadId);
+  if (!lead) {
+    await liberar(rodada);
+    return;
+  }
+  const ids = pendentes.map((p) => p.id);
+
+  const checar = async () => {
+    if (await existeMaisNova(ref.leadId, ref.interacaoId)) throw new RodadaSuperada("mais_nova");
+    if (await humanoAgiuDesde(lead.id, inicio)) throw new RodadaSuperada("humano");
+  };
+
+  let saida: Saida;
+  try {
+    saida = await decidirResposta(lead, phone, pendentes, checar);
+  } catch (e) {
+    if (e instanceof RodadaSuperada) {
+      if (e.motivo === "mais_nova") {
+        console.log("[whatsapp] rodada superada por mensagem nova — lote devolvido");
+        await liberar(rodada);
+      } else {
+        console.log("[whatsapp] humano agiu no lead durante a rodada — Heloísa não envia");
+        await marcarTratadas(ids, true);
+      }
+      return;
+    }
+    console.error("[whatsapp] heloisa falhou — fallback:", e);
+    saida = { texto: msgFallbackAtivo(lead) };
+    await alertarEquipe(lead, "precisa_consultor", pendentes.map((p) => p.conteudo).join("\n"),
+      "A Heloísa não conseguiu responder automaticamente (erro técnico).").catch(() => {});
+  }
+
+  if (!saida.texto) {
+    await marcarTratadas(ids, true);
+    console.log("[whatsapp] silêncio intencional");
+    return;
+  }
+  const env = await enviarTextoWhatsApp(phone, saida.texto);
+  await db.insert(interacoes).values({
+    leadId: lead.id,
+    autorId: null,
+    tipo: "whatsapp_enviado",
+    conteudo: saida.texto,
+    metadata: {
+      canal: "whatsapp_ia",
+      automatico: true,
+      wamid: env.id ?? null,
+      ...(env.ok ? {} : { entrega: "failed", entrega_erro: `envio ${env.status}` }),
+      ...(saida.tag ?? {}),
+    } as never,
+  });
+  await marcarTratadas(ids, false);
 }
 
 /**
@@ -797,36 +1546,4 @@ export async function registrarEntregaStatus(
     .where(sql`${interacoes.metadata} ->> 'wamid' = ${wamid}`)
     .returning({ id: interacoes.id });
   return rows.length > 0;
-}
-
-/**
- * No path REATIVO, o envio acontece no webhook DEPOIS de a interação ser criada,
- * então o wamid não está disponível na hora. Aqui guardamos o wamid na última
- * mensagem enviada ao lead (a que acabou de sair) pra rastrear a entrega dela.
- */
-export async function marcarWamidUltimoEnviado(
-  phone: string,
-  wamid: string,
-): Promise<void> {
-  const lead = await acharLead(phone);
-  if (!lead) return;
-  const ult = await db
-    .select({ id: interacoes.id })
-    .from(interacoes)
-    .where(
-      and(
-        eq(interacoes.leadId, lead.id),
-        eq(interacoes.tipo, "whatsapp_enviado"),
-        sql`${interacoes.metadata} ->> 'wamid' IS NULL`,
-      ),
-    )
-    .orderBy(desc(interacoes.criadoEm))
-    .limit(1);
-  if (!ult.length) return;
-  await db
-    .update(interacoes)
-    .set({
-      metadata: sql`coalesce(${interacoes.metadata}, '{}'::jsonb) || ${JSON.stringify({ wamid })}::jsonb`,
-    })
-    .where(eq(interacoes.id, ult[0]!.id));
 }

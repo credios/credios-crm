@@ -29,6 +29,7 @@ const CAT_LABEL: Record<string, string> = {
   estado_civil: "Estado civil",
   conjuge: "Cônjuge",
   imovel: "Imóvel",
+  whatsapp: "Recebidos pelo WhatsApp",
 };
 
 type TipoGroup = {

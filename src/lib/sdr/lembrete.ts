@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, lte, notInArray } from "drizzle-orm";
+import { and, eq, gte, lte, notInArray } from "drizzle-orm";
 
 import { interacoes, leads, reunioes, users as usersTable } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -9,23 +9,19 @@ import {
   sendReuniaoLembreteConsultorEmail,
   sendReuniaoLembreteEmail,
 } from "@/lib/notifications/email";
-import { enviarTemplateWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { janela24hAberta } from "@/lib/whatsapp/janela";
+import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 
 // Lembrete de reunião ~30 min antes. Disparado pelo cron a cada 10 min: pega
 // reuniões 'agendada' começando na janela [now+25min, now+35min] que ainda não
-// receberam lembrete. Dentro da janela de 24h do WhatsApp manda texto livre (de
-// graça); fora dela, usa o template Utility aprovado.
+// receberam lembrete. WhatsApp SÓ dentro da janela de 24h (texto livre); fora
+// dela vai só o e-mail. Decisão do owner (26/11/2026): não há template de
+// lembrete aprovado no Meta — antes o código tentava um template inexistente e
+// 50 lembretes saíram só por e-mail sem ninguém saber.
 
 const JANELA_MIN_MIN = 25;
 const JANELA_MAX_MIN = 35;
-const JANELA_24H_MS = 24 * 60 * 60 * 1000;
 const LOTE = 50;
-
-// Template Utility aprovado no Meta. Cria/submete pelo Gerenciador do WhatsApp;
-// configurável por env (default abaixo). Variáveis: {{1}}=primeiro nome,
-// {{2}}=quando (ex.: "hoje às 15:00").
-const TEMPLATE_LEMBRETE = process.env.WHATSAPP_TEMPLATE_LEMBRETE ?? "lembrete_reuniao";
-const TEMPLATE_LANG = process.env.WHATSAPP_TEMPLATE_LEMBRETE_LANG ?? "pt_BR";
 
 const fmtHora = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
@@ -43,17 +39,6 @@ function msgTextoLivre(nome: string, quando: string, meetLink: string | null): s
   const saud = nome ? `Oi, ${nome}!` : "Oi!";
   const link = meetLink ? `\n\nÉ só entrar por aqui na hora: ${meetLink}` : "";
   return `${saud} 👋 Passando pra lembrar da sua conversa por vídeo com a Credios ${quando} — é rapidinho, de 10 a 15 minutos.${link}\n\nAté já! 🙂`;
-}
-
-/** Janela de 24h aberta = cliente mandou mensagem nas últimas 24h. */
-async function janela24hAberta(leadId: string): Promise<boolean> {
-  const [ult] = await db
-    .select({ criadoEm: interacoes.criadoEm })
-    .from(interacoes)
-    .where(and(eq(interacoes.leadId, leadId), eq(interacoes.tipo, "whatsapp_recebido")))
-    .orderBy(desc(interacoes.criadoEm))
-    .limit(1);
-  return !!ult && Date.now() - ult.criadoEm.getTime() < JANELA_24H_MS;
 }
 
 export type ResultadoLembretes = { candidatos: number; enviados: number };
@@ -103,25 +88,23 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
         .where(eq(reunioes.id, r.reuniaoId));
       continue;
     }
-    if (!r.whatsapp) continue;
-    const to = r.whatsapp.replace(/\D/g, "");
     const nome = r.nome ? r.nome.split(/\s+/)[0] : "";
     const quando = quandoLabel(r.inicio);
 
-    const aberta = await janela24hAberta(r.leadId);
-    const via = aberta ? "texto" : "template";
-    const res = aberta
-      ? await enviarTextoWhatsApp(to, msgTextoLivre(nome, quando, r.meetLink))
-      : await enviarTemplateWhatsApp(to, TEMPLATE_LEMBRETE, TEMPLATE_LANG, [nome, quando]);
-    if (!res.ok) {
-      console.error(
-        `[lembrete] falha WhatsApp (${via}) reunião ${r.reuniaoId}:`,
-        ("error" in res && res.error) || res.status,
-      );
+    // WhatsApp só com a janela de 24h aberta (texto livre). Fechada → só e-mail.
+    const texto = msgTextoLivre(nome, quando, r.meetLink);
+    let waOk = false;
+    let waTentou = false;
+    let wamid: string | null = null;
+    if (r.whatsapp && (await janela24hAberta(r.leadId))) {
+      waTentou = true;
+      const res = await enviarTextoWhatsApp(r.whatsapp.replace(/\D/g, ""), texto);
+      waOk = res.ok;
+      wamid = res.id ?? null;
+      if (!res.ok) console.error(`[lembrete] falha WhatsApp reunião ${r.reuniaoId}:`, res.status);
     }
 
-    // Lembrete por E-MAIL em paralelo — garante o aviso mesmo sem janela de 24h
-    // aberta e sem o template Utility aprovado.
+    // E-mail sempre que houver — é o único canal quando a janela está fechada.
     let emailOk = false;
     if (r.email) {
       const em = await sendReuniaoLembreteEmail({
@@ -133,30 +116,46 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
       emailOk = em.ok;
     }
 
-    if (!res.ok && !emailOk) {
-      continue; // nada saiu → não marca → tenta de novo no próximo run
+    // Tentou e nada saiu (erro de envio) → não marca: o próximo run (10 min,
+    // ainda antes da reunião) tenta de novo. Sem canal nenhum → marca e registra.
+    if (!waOk && !emailOk && (waTentou || r.email)) {
+      console.error(`[lembrete] nenhum canal saiu pra reunião ${r.reuniaoId} — tenta no próximo run`);
+      continue;
     }
 
-    const canais = [res.ok ? `whatsapp/${via}` : null, emailOk ? "email" : null]
-      .filter(Boolean)
-      .join(" + ");
     await db
       .update(reunioes)
       .set({ lembreteEnviado: true, updatedAt: new Date() })
       .where(eq(reunioes.id, r.reuniaoId));
-    await db.insert(interacoes).values({
-      leadId: r.leadId,
-      autorId: null,
-      tipo: res.ok ? "whatsapp_enviado" : "evento_sistema",
-      conteudo: `⏰ Lembrete de reunião enviado (${canais}) — ${quando}`,
-      metadata: {
-        canal: "whatsapp_ia",
-        automatico: true,
-        lembrete: true,
-        wamid: res.ok ? (res.id ?? null) : null,
-      } as never,
-    });
-    enviados++;
+
+    // WhatsApp enviado: grava o TEXTO real (é o que a Heloísa lê como histórico
+    // da conversa). Só e-mail (ou nada): evento de sistema descrevendo o canal.
+    if (waOk) {
+      await db.insert(interacoes).values({
+        leadId: r.leadId,
+        autorId: null,
+        tipo: "whatsapp_enviado",
+        conteudo: texto,
+        metadata: {
+          canal: "whatsapp_ia",
+          automatico: true,
+          lembrete: true,
+          lembrete_email: emailOk,
+          wamid,
+        } as never,
+      });
+    } else {
+      await db.insert(interacoes).values({
+        leadId: r.leadId,
+        autorId: null,
+        tipo: "evento_sistema",
+        conteudo: emailOk
+          ? `⏰ Lembrete de reunião enviado por e-mail — ${quando} (sem janela de 24h aberta no WhatsApp)`
+          : `⏰ Lembrete de reunião NÃO enviado — ${quando}: sem janela de 24h no WhatsApp e sem e-mail cadastrado`,
+        metadata: { canal: "whatsapp_ia", automatico: true, lembrete: true } as never,
+      });
+    }
+    if (waOk || emailOk) enviados++;
   }
 
   return { candidatos: pendentes.length, enviados };

@@ -3,6 +3,38 @@
 // aceita até ~4096 chars por mensagem.
 
 const GRAPH = "https://graph.facebook.com/v21.0";
+// Indicador de "digitando" saiu depois da v21 — chamada isolada numa versão
+// que o suporta, sem mexer no resto do cliente.
+const GRAPH_DIGITANDO = "https://graph.facebook.com/v23.0";
+
+/**
+ * Marca a mensagem do cliente como LIDA e mostra "digitando…" enquanto a
+ * Heloísa prepara a resposta (o Meta tira o indicador quando a resposta sai,
+ * ou em 25s). Best-effort: falha só loga — nunca atrasa nem quebra a resposta.
+ */
+export async function marcarLidaEDigitando(messageId: string): Promise<void> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneId || !messageId) return;
+  try {
+    const resp = await fetch(`${GRAPH_DIGITANDO}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        status: "read",
+        message_id: messageId,
+        typing_indicator: { type: "text" },
+      }),
+    });
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      console.warn("[whatsapp] digitando falhou:", resp.status, body.slice(0, 200));
+    }
+  } catch (e) {
+    console.warn("[whatsapp] digitando erro:", e);
+  }
+}
 
 /**
  * Baixa uma mídia (áudio, imagem, etc.) recebida no WhatsApp. São 2 passos: o

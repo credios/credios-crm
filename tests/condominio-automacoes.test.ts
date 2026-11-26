@@ -134,10 +134,21 @@ describe("lembrete de reunião ao cliente", () => {
     expect(r.enviados).toBe(0);
   });
 
-  it("CGI direto: envia", async () => {
+  it("CGI direto, janela de 24h fechada: só e-mail (sem template — decisão de 26/11/2026)", async () => {
     selects.push([{ ...reuniao, produto: "CGI", nome: "Fabiana Souza" }], []);
     const r = await processarLembretesReuniao();
-    expect(enviarTemplateWhatsApp).toHaveBeenCalledTimes(1);
+    expect(enviarTemplateWhatsApp).not.toHaveBeenCalled();
+    expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
+    expect(sendReuniaoLembreteEmail).toHaveBeenCalledTimes(1);
+    expect(r.enviados).toBe(1);
+  });
+
+  it("CGI direto, janela de 24h aberta: WhatsApp em texto + e-mail", async () => {
+    selects.push([{ ...reuniao, produto: "CGI", nome: "Fabiana Souza" }], [{ criadoEm: new Date() }]);
+    const r = await processarLembretesReuniao();
+    expect(enviarTextoWhatsApp).toHaveBeenCalledTimes(1);
+    expect(enviarTemplateWhatsApp).not.toHaveBeenCalled();
+    expect(sendReuniaoLembreteEmail).toHaveBeenCalledTimes(1);
     expect(r.enviados).toBe(1);
   });
 });

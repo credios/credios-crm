@@ -33,6 +33,9 @@ export function sdrAtivo(phone: string): boolean {
 const simNao = (v: string | null | undefined): boolean | null =>
   v === "sim" ? true : v === "nao" ? false : null;
 
+const centavos = (reais: number | undefined): number | undefined =>
+  reais == null ? undefined : Math.round(reais * 100);
+
 /** Junta os fatos do cadastro com o que a IA capturou nesta troca (e o persistido). */
 export function montarFatos(lead: Lead, q: Qualificacao): FatosQualificacao {
   const reg = (q.imovel_regularizado ?? lead.qualifImovelRegularizado ?? null) as
@@ -41,14 +44,20 @@ export function montarFatos(lead: Lead, q: Qualificacao): FatosQualificacao {
     | "nao_sei"
     | null;
   return {
-    valorCreditoCentavos: lead.valorCreditoCentavos,
-    valorImovelCentavos: lead.valorImovelCentavos,
-    saldoDevedorCentavos: lead.saldoDevedorCentavos,
+    // Valor corrigido pelo cliente na conversa vale mais que o do simulador.
+    valorCreditoCentavos: centavos(q.valor_credito_reais) ?? lead.valorCreditoCentavos,
+    valorImovelCentavos: centavos(q.valor_imovel_reais) ?? lead.valorImovelCentavos,
+    saldoDevedorCentavos: centavos(q.saldo_devedor_reais) ?? lead.saldoDevedorCentavos,
     situacaoImovel: lead.situacaoImovel,
     tipoImovel: lead.tipoImovel,
+    detalhesImovel: lead.tipoImovelDetalhes ?? null,
+    rendaMensalCentavos: lead.rendaMensalCentavos ?? null,
+    rendaConjugeCentavos: lead.conjugeCompoeRenda ? (lead.conjugeRendaCentavos ?? 0) : 0,
     temImovelGarantia: simNao(q.tem_imovel_garantia ?? lead.qualifTemImovelGarantia),
     imovelRegularizado: reg,
     pendenciaBloqueante: simNao(q.pendencia_bloqueante ?? lead.qualifPendenciaBloqueante),
+    classeImovel: q.classe_imovel ?? null,
+    imovelFinanciado: simNao(q.imovel_financiado),
   };
 }
 
@@ -108,11 +117,48 @@ export function msgConfirmacao(
   ].join("\n\n");
 }
 
-export function msgManual(primeiroNome: string, portalUrl: string): string {
+/**
+ * Fecho da fila manual. Sem `portalUrl` não convida a mandar documentos — é o
+ * caso que já sabemos que dificilmente avança (valor, LTV, renda): pedir
+ * documento e recusar em seguida irritava o cliente (auditoria 26/11/2026).
+ */
+export function msgManual(primeiroNome: string, portalUrl: string | null): string {
+  const saud = `Obrigada${primeiroNome ? `, ${primeiroNome}` : ""}! Já tenho os seus dados — um consultor vai analisar o seu caso e falar com você por aqui.`;
+  if (!portalUrl) return saud;
   return [
-    `Obrigada, ${primeiroNome}! Já tenho os seus dados — um consultor vai entrar em contato com você em breve.`,
+    saud,
     `📄 Pra adiantar a análise, se quiser já pode deixar seus documentos prontos por aqui:\n${portalUrl}`,
   ].join("\n\n");
+}
+
+/** Reprovações que documento não resolve → fecho manual SEM convite pro portal. */
+export function reprovacaoDispensaDocumentos(reprovados: string[]): boolean {
+  return reprovados.some((r) =>
+    /crédito abaixo|LTV|não possui imóvel|renda abaixo|saldo devedor/i.test(r),
+  );
+}
+
+/** Recusa educada pra imóvel fora da política (rural / terreno fora de condomínio). */
+export function msgRecusaImovel(
+  primeiroNome: string,
+  recusa: "rural" | "terreno_fora_condominio",
+): string {
+  const motivo =
+    recusa === "rural"
+      ? "hoje a Credios não trabalha com imóvel rural (sítio, chácara ou fazenda) como garantia"
+      : "hoje a Credios só aceita terreno como garantia quando ele fica dentro de um condomínio";
+  return [
+    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente ${motivo}, então neste momento não vamos conseguir seguir com a sua solicitação.`,
+    "Se você tiver outro imóvel — casa, apartamento ou imóvel comercial — pra usar como garantia, é só me falar aqui que um consultor avalia. Obrigada pela confiança! 🙏",
+  ].join("\n\n");
+}
+
+/** A IA indicou um horário que não deu pra entender — pede de novo, com a lista. */
+export function msgConfirmarHorario(primeiroNome: string, slots: Slot[]): string {
+  const lista = slots.length
+    ? `\n\nTenho estes:\n${slots.map((s) => `• ${s.label}`).join("\n")}`
+    : "";
+  return `Só pra eu marcar certinho na agenda${primeiroNome ? `, ${primeiroNome}` : ""}: qual dia e horário fica melhor pra você?${lista}`;
 }
 
 export function msgReoferta(slots: Slot[]): string {

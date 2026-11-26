@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * Meta expirado / Meta fora do ar / bug) — o pior cenário, porque ninguém vigia
  * o número automático. Critério: leads cuja ÚLTIMA mensagem de WhatsApp é do
  * cliente (`whatsapp_recebido`), recebida entre 30min e 3h atrás, SEM resposta
- * depois — excluindo silêncio intencional (concluída / opt-out) e leads terminais.
+ * depois — excluindo silêncio intencional (mensagem marcada "tratado") e leads terminais.
  * Se achar, alerta por e-mail (WHATSAPP_ALERT_EMAIL). Auth via CRON_SECRET (Vercel Cron).
  */
 export async function GET(request: NextRequest) {
@@ -36,7 +36,11 @@ export async function GET(request: NextRequest) {
       -- lançamentos manuais de "WhatsApp" na timeline (autor = usuário, sem
       -- canal), que não passam pelo bot e geravam falso "bot não respondeu".
       AND r.metadata ->> 'canal' = 'whatsapp_ia'
-      AND coalesce(l.qualif_whatsapp_status, '') NOT IN ('concluida', 'optout')
+      -- Silêncio INTENCIONAL (cortesia, desqualificado já avisado, consultor
+      -- atendendo) é marcado na própria mensagem — não é falha. Desde 26/11/2026
+      -- a Heloísa responde também depois da qualificação, então "concluida" e
+      -- "optout" deixaram de ser silêncio por definição.
+      AND coalesce(r.metadata ->> 'tratado', '') <> 'true'
       AND l.status NOT IN ('fechado', 'perdido', 'desqualificado')
       AND NOT EXISTS (
         SELECT 1 FROM public.interacoes e

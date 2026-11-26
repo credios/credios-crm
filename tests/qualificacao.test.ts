@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { avaliarQualificacao, type FatosQualificacao } from "@/lib/sdr/qualificacao";
+import {
+  avaliarQualificacao,
+  classeConfirmada,
+  marcaClasseImovel,
+  type FatosQualificacao,
+} from "@/lib/sdr/qualificacao";
 
 // Lead "ideal": passa em tudo. R$ 200k de crédito, imóvel R$ 1M (LTV 20%),
 // quitado, regularizado, sem pendência, casa.
@@ -101,5 +106,113 @@ describe("avaliarQualificacao", () => {
     expect(r.qualificado).toBe(false);
     expect(r.reprovados).toEqual([]);
     expect(r.faltando.length).toBeGreaterThan(0);
+  });
+});
+
+// Política de imóvel do owner (26/11/2026): terreno só dentro de condomínio;
+// rural nunca. Só esses casos são recusa definitiva (desqualifica).
+describe("avaliarQualificacao — tipo de imóvel", () => {
+  it("rural (conversa) é recusa definitiva", () => {
+    const r = avaliarQualificacao({ ...base, classeImovel: "rural" });
+    expect(r.recusaDefinitiva).toBe("rural");
+    expect(r.qualificado).toBe(false);
+  });
+
+  it("texto livre sugerindo rural vira PERGUNTA, não recusa", () => {
+    const r = avaliarQualificacao({
+      ...base,
+      tipoImovel: "Outro",
+      detalhesImovel: "Matrícula de área rural livre de alienação",
+    });
+    expect(r.recusaDefinitiva).toBeNull();
+    expect(r.faltando.some((x) => /urbana ou rural/.test(x))).toBe(true);
+  });
+
+  it("bairro com nome de chácara/sítio não é imóvel rural", () => {
+    for (const det of ["Apartamento na Chácara Klabin", "Casa no Sítio Cercado, Curitiba"]) {
+      const r = avaliarQualificacao({ ...base, tipoImovel: "Casa de rua", detalhesImovel: det });
+      expect(r.recusaDefinitiva).toBeNull();
+      expect(r.qualificado).toBe(true);
+    }
+  });
+
+  it("classe confirmada num turno vale nos turnos seguintes (marca persistida)", () => {
+    // Cadastro "Terreno", cliente disse que é casa: no turno seguinte a IA não
+    // repete o campo — a marca gravada impede a pergunta em loop.
+    const r = avaliarQualificacao({
+      ...base,
+      tipoImovel: "Terreno",
+      detalhesImovel: marcaClasseImovel("residencial"),
+    });
+    expect(r.qualificado).toBe(true);
+    // A última marca vale.
+    const det = `${marcaClasseImovel("terreno_em_condominio")}\n${marcaClasseImovel("terreno_fora_condominio")}`;
+    expect(classeConfirmada(det)).toBe("terreno_fora_condominio");
+  });
+
+  it("terreno sem saber se é em condomínio → a Heloísa precisa perguntar", () => {
+    const r = avaliarQualificacao({ ...base, tipoImovel: "Terreno" });
+    expect(r.recusaDefinitiva).toBeNull();
+    expect(r.faltando.some((x) => /condomínio/.test(x))).toBe(true);
+  });
+
+  it("terreno fora de condomínio é recusa definitiva", () => {
+    const r = avaliarQualificacao({
+      ...base,
+      tipoImovel: "Terreno",
+      classeImovel: "terreno_fora_condominio",
+    });
+    expect(r.recusaDefinitiva).toBe("terreno_fora_condominio");
+  });
+
+  it("terreno em condomínio passa (pela conversa ou pela marca persistida)", () => {
+    expect(
+      avaliarQualificacao({ ...base, tipoImovel: "Terreno", classeImovel: "terreno_em_condominio" })
+        .qualificado,
+    ).toBe(true);
+    expect(
+      avaliarQualificacao({
+        ...base,
+        tipoImovel: "Terreno",
+        detalhesImovel: marcaClasseImovel("terreno_em_condominio"),
+      }).qualificado,
+    ).toBe(true);
+  });
+
+  it("cadastro 'Terreno' mas o cliente conta que é casa → vale a conversa", () => {
+    const r = avaliarQualificacao({ ...base, tipoImovel: "Terreno", classeImovel: "residencial" });
+    expect(r.qualificado).toBe(true);
+  });
+
+  it("'Outro' (valor real do simulador) vai pra revisão manual, sem recusa", () => {
+    const r = avaliarQualificacao({ ...base, tipoImovel: "Outro" });
+    expect(r.qualificado).toBe(false);
+    expect(r.recusaDefinitiva).toBeNull();
+  });
+});
+
+describe("avaliarQualificacao — renda e financiamento", () => {
+  it("renda abaixo de R$ 5 mil sem cônjuge → manual", () => {
+    const r = avaliarQualificacao({ ...base, rendaMensalCentavos: 400_000 });
+    expect(r.qualificado).toBe(false);
+    expect(r.reprovados.some((x) => /renda/.test(x))).toBe(true);
+  });
+
+  it("renda baixa compondo com cônjuge até R$ 8 mil passa", () => {
+    const r = avaliarQualificacao({
+      ...base,
+      rendaMensalCentavos: 400_000,
+      rendaConjugeCentavos: 400_000,
+    });
+    expect(r.qualificado).toBe(true);
+  });
+
+  it("sem renda informada não bloqueia", () => {
+    expect(avaliarQualificacao({ ...base, rendaMensalCentavos: null }).qualificado).toBe(true);
+  });
+
+  it("cliente diz que é financiado (cadastro 'Quitado') → precisa do saldo", () => {
+    const r = avaliarQualificacao({ ...base, imovelFinanciado: true });
+    expect(r.faltando).toContain("saldo devedor do financiamento");
   });
 });

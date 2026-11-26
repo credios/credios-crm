@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { montarFatos } from "@/lib/sdr/fluxo";
+import {
+  montarFatos,
+  msgManual,
+  msgRecusaImovel,
+  reprovacaoDispensaDocumentos,
+} from "@/lib/sdr/fluxo";
 import { avaliarQualificacao } from "@/lib/sdr/qualificacao";
 import type { Qualificacao } from "@/lib/whatsapp/heloisa";
 
@@ -61,6 +66,30 @@ describe("montarFatos", () => {
     expect(f.temImovelGarantia).toBe(true);
   });
 
+  it("valor corrigido pelo cliente na conversa vale mais que o do simulador", () => {
+    // Pediu R$ 350 mil sobre imóvel de R$ 580 mil (LTV 60,3%) — caso real da
+    // auditoria em que o valor novo não era reavaliado.
+    const f = montarFatos(lead({ valorImovelCentavos: 58_000_000 }), {
+      valor_credito_reais: 350_000,
+      tem_imovel_garantia: "sim",
+      imovel_regularizado: "sim",
+      pendencia_bloqueante: "nao",
+    });
+    expect(f.valorCreditoCentavos).toBe(35_000_000);
+    expect(avaliarQualificacao(f).reprovados.some((x) => /LTV/.test(x))).toBe(true);
+  });
+
+  it("leva renda (com cônjuge só se ele compõe), saldo e classe do imóvel pro motor", () => {
+    const f = montarFatos(
+      lead({ rendaMensalCentavos: 300_000, conjugeCompoeRenda: false, conjugeRendaCentavos: 900_000 }),
+      { saldo_devedor_reais: 120_000, classe_imovel: "terreno_em_condominio", imovel_financiado: "sim" },
+    );
+    expect(f.rendaConjugeCentavos).toBe(0);
+    expect(f.saldoDevedorCentavos).toBe(12_000_000);
+    expect(f.classeImovel).toBe("terreno_em_condominio");
+    expect(f.imovelFinanciado).toBe(true);
+  });
+
   it("fluxo completo: fatos montados de um lead qualificável passam na avaliação", () => {
     const f = montarFatos(lead(), {
       tem_imovel_garantia: "sim",
@@ -68,5 +97,20 @@ describe("montarFatos", () => {
       pendencia_bloqueante: "nao",
     });
     expect(avaliarQualificacao(f).qualificado).toBe(true);
+  });
+});
+
+describe("mensagens do fluxo", () => {
+  it("fila manual sem link quando documento não resolve (valor, LTV, renda)", () => {
+    expect(reprovacaoDispensaDocumentos(["crédito abaixo de R$ 100.000"])).toBe(true);
+    expect(reprovacaoDispensaDocumentos(["LTV 70% acima de 60%"])).toBe(true);
+    expect(reprovacaoDispensaDocumentos(["imóvel não regularizado"])).toBe(false);
+    expect(msgManual("Ana", null)).not.toContain("http");
+    expect(msgManual("Ana", "https://crm.credios.com.br/portal/x")).toContain("/portal/x");
+  });
+
+  it("recusa de imóvel explica o motivo e não promete nada", () => {
+    expect(msgRecusaImovel("Ana", "rural")).toMatch(/rural/);
+    expect(msgRecusaImovel("Ana", "terreno_fora_condominio")).toMatch(/condomínio/);
   });
 });

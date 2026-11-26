@@ -12,6 +12,9 @@ const ESTADOS_BOT_ATIVO = [
   "em_andamento",
   "agendando",
   "remarcando",
+  // "Agora não" virou pausa (26/11/2026): se o cliente escrever depois, a
+  // Heloísa retoma — então o consultor assumindo também precisa selar aqui.
+  "optout",
 ];
 
 /**
@@ -19,14 +22,16 @@ const ESTADOS_BOT_ATIVO = [
  * reatribuiu o lead manualmente) → o bot CEDE A VEZ: encerra a qualificação
  * por WhatsApp pra não conversar/ofertar horários por cima do atendimento
  * humano (caso Claudio/Geovana, auditoria de 2026-07-06). Se o cliente
- * escrever depois, a Heloísa dá o fecho padrão uma única vez e silencia.
+ * escrever depois, a Heloísa não retoma o roteiro: responde só dúvidas gerais
+ * (no máx. 1 mensagem a cada 3h) e avisa o consultor (responder.ts →
+ * conversaPosQualificacao, desde 26/11/2026).
  *
  * PREEMPTIVO desde 17/07/2026 (caso Adriano): se a Heloísa ainda NEM abordou
  * (status null), a ação manual também sela o lead como "concluida" — o
  * proativo (webhook/cron) encontra o claim ocupado e nunca dispara. Cliente
  * atendido por humano não recebe abertura automática depois.
  *
- * No-op só quando já concluiu ou optout. Best-effort: nunca lança.
+ * No-op só quando já concluiu. Best-effort: nunca lança.
  */
 export async function cederVezAoHumano(
   leadId: string,
@@ -50,7 +55,7 @@ export async function cederVezAoHumano(
         .set({ qualifWhatsappStatus: "concluida", qualifWhatsappEm: new Date() })
         .where(and(eq(leads.id, leadId), isNull(leads.qualifWhatsappStatus)))
         .returning({ id: leads.id });
-      if (claimed.length === 0) return false; // já concluida/optout
+      if (claimed.length === 0) return false; // já concluida
       preemptivo = true;
     }
 
@@ -60,7 +65,7 @@ export async function cederVezAoHumano(
       tipo: "evento_sistema",
       conteudo: preemptivo
         ? "Heloísa não vai abordar este lead: atendimento manual em curso — abertura automática suprimida."
-        : "Bot cedeu a vez: consultor assumiu o atendimento — a Heloísa não envia mais mensagens automáticas neste lead.",
+        : "Bot cedeu a vez: consultor assumiu o atendimento — a Heloísa não conduz mais a conversa; se o cliente escrever, ela só responde dúvidas gerais e avisa o consultor.",
       metadata: { canal: "whatsapp_ia", automatico: true, handoff: motivo, preemptivo } as never,
     });
     console.log(`[handoff] bot cedeu a vez no lead ${leadId} (${motivo})`);

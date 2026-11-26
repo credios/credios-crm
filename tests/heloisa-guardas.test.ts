@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
+
+describe("afirmaAgendamento (trava anti-reunião-fantasma)", () => {
+  // Frases REAIS da auditoria de 26/11/2026: a IA confirmou e nenhuma reunião
+  // foi criada. A trava antiga deixou passar todas.
+  it.each([
+    "Confirmado: segunda-feira, 02/11 às 08:30",
+    "Ficou confirmado sexta-feira, 21/08 às 08:30 com o nosso consultor 📅",
+    "Fechado, sexta 21/08 às 08:00",
+    "Confirmado então: hoje… 17:30",
+    "Confirmado pra segunda-feira, 23/11 às 08:00",
+    "Vou deixar agendado pra hoje, sexta às 17h30",
+    "Perfeito! Está marcado para amanhã às 10h 🙂",
+    "Combinado, quinta às 15h!",
+  ])("pega: %s", (texto) => {
+    expect(afirmaAgendamento(texto)).toBe(true);
+  });
+
+  it.each([
+    "Tenho segunda às 08:30 ou terça às 17:00 — qual fica melhor pra você?",
+    "Pode ser amanhã às 10h?",
+    "Um instante, vou confirmar na agenda",
+    "Sem problema! O consultor fala com você por mensagem 🙂",
+    "Qual horário fica melhor pra você?",
+  ])("não pega: %s", (texto) => {
+    expect(afirmaAgendamento(texto)).toBe(false);
+  });
+});
+
+describe("ehOptOut", () => {
+  it("reconhece o botão 'Agora não' com ou sem acento", () => {
+    expect(ehOptOut("Agora não")).toBe(true);
+    expect(ehOptOut("  agora nao ")).toBe(true);
+  });
+  it("não confunde com frases maiores", () => {
+    expect(ehOptOut("agora não posso, me chama amanhã")).toBe(false);
+  });
+});
+
+describe("querMexerNaReuniao", () => {
+  it("detecta pedido de remarcação/cancelamento", () => {
+    expect(querMexerNaReuniao("Pode reagendar?")).toBe(true);
+    expect(querMexerNaReuniao("não vou conseguir participar hoje")).toBe(true);
+    expect(querMexerNaReuniao("preciso cancelar")).toBe(true);
+  });
+  it("ignora conversa comum", () => {
+    expect(querMexerNaReuniao("Quais documentos vocês precisam?")).toBe(false);
+  });
+});

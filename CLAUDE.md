@@ -840,3 +840,21 @@ Plano e números em `docs/plano-enxugar-crm.md`.
 - **Duplicidade por CPF** roda em todo caminho que grava CPF (criação por webhook e manual, enriquecimento do simulador, edição): `src/lib/leads/duplicidade-cpf.ts`. Caminho novo que grave CPF tem que chamar `registrarDuplicidadeCpf`.
 - **Fontes no repositório** (`src/app/fonts/`, `next/font/local`, 2026-10-30): com `next/font/google` o build da Vercel falhava às vezes ao baixar a fonte. Não voltar a usar `next/font/google`.
 - **Ficam como estão:** Painel executivo, visões salvas, solicitação de score, Direct Data, `test-emails`/`desqualificar-lead`, tipos de interação, Atividades/Consultores e o cron `google-ads-retry`.
+
+---
+
+## 16. Heloísa — revisão de 26/11/2026 (decisões do owner)
+
+Auditoria de 236 conversas (jul–nov/2026) e correções. Código em `src/lib/whatsapp/` (`responder.ts`, `heloisa.ts`, `guardas.ts`, `midia.ts`, `janela.ts`) e `src/lib/sdr/`.
+
+- **Modelo:** `claude-sonnet-5-5`, pensamento adaptativo com esforço `low` e **saída estruturada** (`output_config.format`, `RESPOSTA_SCHEMA`). Sonnet 5.5 não aceita `thinking: disabled`.
+- **Política de imóvel:** terreno só **dentro de condomínio**; imóvel **rural** não. Nesses casos a Heloísa recusa e o lead vira `desqualificado` ("Imóvel não atende critérios"). A confirmação de terreno em condomínio fica em `leads.tipo_imovel_detalhes` (`marcaClasseImovel` — a classe dita na conversa fica gravada ali). O motor também passou a checar renda (régua do funil, igual à agenda pública) e o saldo devedor informado na conversa.
+- **Lembrete de reunião:** WhatsApp **só com a janela de 24h aberta**; fechada, só e-mail. Não existe template de lembrete aprovado no Meta.
+- **Agrupamento:** o webhook registra cada mensagem na hora, mostra "digitando…", espera 8s e responde o lote numa mensagem só. Cada lote é marcado `tratado` no metadata da mensagem.
+- **Pós-qualificação:** a Heloísa **responde** (dúvidas gerais, documentos, link do portal) em vez de silenciar; o que é do caso vai pro consultor por alerta. Com o consultor já atendendo, no máx. 1 resposta a cada 3h.
+- **Pedido de atendente:** a Heloísa diz que o consultor vai entrar em contato, para o questionário, atribui um consultor se não houver (régua do SDR) e alerta por e-mail.
+- **Consultor ausente na reunião:** quando o cliente avisa que ninguém entrou, vira evento na timeline (`alerta_consultor_ausente` + `reuniao_cliente_aguardou`) e e-mail urgente — não é no-show do cliente.
+- **Só o código confirma reunião e manda link:** a IA nunca escreve "confirmado/agendado" nem URL; a trava `afirmaAgendamento` troca qualquer confirmação sem evento criado por um pedido de confirmação.
+- **"Agora não"** é pausa, não descadastro: se o cliente escrever depois, a conversa continua.
+- **Fotos e PDFs** recebidos no WhatsApp vão pros documentos do lead (categoria "Recebidos pelo WhatsApp") e a Heloísa lê o conteúdo.
+- **Pendente:** suporte a usernames do WhatsApp (BSUID) — mensagem sem telefone no payload ainda é só registrada no log.

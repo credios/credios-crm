@@ -84,6 +84,30 @@ export async function enviarProativoWhatsapp(opts: {
     return { sent: false };
   }
 
+  // O cliente JÁ escreveu (ex.: mensagem pronta do botão de WhatsApp do site)
+  // → a conversa começou; a abertura chegaria no meio dela (17 casos até
+  // 26/11/2026: pergunta repetida, "Agora não" virando descadastro). Marca o
+  // estado pro cron não tentar de novo.
+  const clienteJaEscreveu = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, opts.leadId),
+        eq(interacoes.tipo, "whatsapp_recebido"),
+        sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
+      ),
+    )
+    .limit(1);
+  if (clienteJaEscreveu.length > 0) {
+    await db
+      .update(leads)
+      .set({ qualifWhatsappStatus: "em_andamento" })
+      .where(and(eq(leads.id, opts.leadId), isNull(leads.qualifWhatsappStatus)));
+    console.log("[proativo] cliente já está conversando — abertura não enviada " + opts.leadId);
+    return { sent: false };
+  }
+
   // Não reabre conversa proativa num número que JÁ está em conversa com a Heloísa
   // (outro lead com o mesmo telefone, qualif já setado). WhatsApp é uma thread por
   // número — re-simulação cria lead novo no mesmo número e dispararia a abertura de

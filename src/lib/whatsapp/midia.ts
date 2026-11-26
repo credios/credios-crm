@@ -1,0 +1,132 @@
+import "server-only";
+
+import crypto from "node:crypto";
+
+import type Anthropic from "@anthropic-ai/sdk";
+
+import { interacoes, leadDocumentos } from "../../../db/schema";
+import { db } from "@/lib/db";
+import { createAdminClient, DOCUMENTOS_BUCKET } from "@/lib/supabase/admin";
+import { baixarMidiaWhatsApp } from "@/lib/whatsapp/meta";
+
+// Fotos e PDFs que o cliente manda no WhatsApp. Antes a Heloísa respondia
+// "pode me mandar por texto?" e o arquivo se perdia (ex.: cliente mandou duas
+// propostas aprovadas de outro banco e o lead foi perdido por taxa no mesmo
+// dia). Agora: (1) o arquivo vai pros documentos do lead, na categoria
+// "Recebidos pelo WhatsApp"; (2) a Heloísa enxerga o conteúdo na resposta.
+
+const MAX_ARQUIVO = 25 * 1024 * 1024; // mesmo teto do portal
+// Limite da API é 5 MB por imagem medido no base64 (~4/3 do binário).
+const MAX_IMAGEM_IA = Math.floor((5 * 1024 * 1024 * 3) / 4) - 1024;
+const MAX_PDF_IA = 10 * 1024 * 1024;
+
+const EXT: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "application/pdf": "pdf",
+};
+const IMAGEM_IA = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+
+/** Mime sem parâmetros ("image/jpeg; codecs=…" → "image/jpeg"). */
+function mimeBase(mime: string): string {
+  return mime.split(";")[0]!.trim().toLowerCase();
+}
+
+/** O arquivo é documento que vale guardar no lead (foto ou PDF)? */
+export function midiaGuardavel(mime: string): boolean {
+  return mimeBase(mime) in EXT;
+}
+
+/**
+ * Baixa do Meta e guarda nos documentos do lead. Retorna o caminho no storage
+ * (ou null se não deu — o recebimento segue normal, só sem o arquivo).
+ */
+export async function salvarMidiaNoLead(
+  leadId: string,
+  mediaId: string,
+  nomeArquivo: string | undefined,
+): Promise<{ storagePath: string; mime: string } | null> {
+  const midia = await baixarMidiaWhatsApp(mediaId);
+  if (!midia) return null;
+  const mime = mimeBase(midia.mime);
+  if (!midiaGuardavel(mime) || midia.data.byteLength === 0 || midia.data.byteLength > MAX_ARQUIVO) {
+    return null;
+  }
+  const storagePath = `${leadId}/whatsapp/${crypto.randomUUID()}.${EXT[mime]}`;
+  const supabase = createAdminClient();
+  const { error } = await supabase.storage
+    .from(DOCUMENTOS_BUCKET)
+    .upload(storagePath, new Uint8Array(midia.data), { contentType: mime, upsert: false });
+  if (error) {
+    console.error("[whatsapp/midia] storage falhou:", error);
+    return null;
+  }
+  const rotulo = mime === "application/pdf" ? "PDF enviado pelo WhatsApp" : "Foto enviada pelo WhatsApp";
+  try {
+    await db.insert(leadDocumentos).values({
+      leadId,
+      tipo: "whatsapp",
+      categoria: "whatsapp",
+      rotulo,
+      storagePath,
+      filenameOriginal: (nomeArquivo ?? `${rotulo}.${EXT[mime]}`).slice(0, 300),
+      mime,
+      tamanhoBytes: midia.data.byteLength,
+      origem: "whatsapp",
+    });
+    await db.insert(interacoes).values({
+      leadId,
+      autorId: null,
+      tipo: "documento_recebido",
+      conteudo: `Documento recebido pelo WhatsApp: ${rotulo}${nomeArquivo ? ` (${nomeArquivo})` : ""}`,
+      metadata: { tipo: "whatsapp", categoria: "whatsapp", storagePath } as never,
+    });
+  } catch (e) {
+    await supabase.storage.from(DOCUMENTOS_BUCKET).remove([storagePath]).catch(() => {});
+    console.error("[whatsapp/midia] registro falhou:", e);
+    return null;
+  }
+  return { storagePath, mime };
+}
+
+/**
+ * Bloco de conteúdo pra Heloísa "ver" o arquivo (imagem ou PDF), lendo do
+ * storage. Null quando o formato/tamanho não serve (ex.: HEIC) — ela recebe só
+ * o aviso em texto de que chegou um arquivo.
+ */
+export async function blocoMidiaParaIA(
+  storagePath: string,
+  mime: string,
+): Promise<Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null> {
+  const m = mimeBase(mime);
+  if (!IMAGEM_IA.has(m) && m !== "application/pdf") return null;
+  try {
+    const { data, error } = await createAdminClient().storage
+      .from(DOCUMENTOS_BUCKET)
+      .download(storagePath);
+    if (error || !data) return null;
+    const buf = Buffer.from(await data.arrayBuffer());
+    if (m === "application/pdf") {
+      if (buf.byteLength > MAX_PDF_IA) return null;
+      return {
+        type: "document",
+        source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") },
+      };
+    }
+    if (buf.byteLength > MAX_IMAGEM_IA) return null;
+    return {
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: m as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+        data: buf.toString("base64"),
+      },
+    };
+  } catch (e) {
+    console.error("[whatsapp/midia] leitura pra IA falhou:", e);
+    return null;
+  }
+}

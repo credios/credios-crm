@@ -1,12 +1,13 @@
 import "server-only";
 
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 
 import { interacoes, leads as leadsTable, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { sendNaoSeguiremosEmail } from "@/lib/notifications/email";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
 import { cancelarReuniao } from "@/lib/sdr/agendar";
+import { janela24hAberta } from "@/lib/whatsapp/janela";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 
 // Efeitos de ENCERRAMENTO de lead (desqualificado/perdido) sobre reuniões e
@@ -22,8 +23,6 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 //     que aceita contato automatizado (CGI sem parceiro). Condomínio e
 //     cliente de parceiro são avisados pelo consultor.
 
-const JANELA_24H_MS = 24 * 60 * 60 * 1000;
-
 function primeiroNome(nome: string | null): string {
   return (nome ?? "").trim().split(/\s+/)[0] ?? "";
 }
@@ -35,16 +34,6 @@ function msgNaoSeguiremos(nome: string | null, tinhaReuniao: boolean): string {
     `Nossa equipe analisou o seu caso com carinho e, neste momento, não vamos conseguir avançar com a sua operação de crédito com garantia de imóvel.${tinhaReuniao ? " A conversa que estava marcada já foi cancelada — você não precisa fazer nada." : ""}`,
     "Sabemos que isso pode mudar com o tempo. Se a sua situação se transformar lá na frente, vai ser um prazer olhar o seu caso de novo. Obrigada pela confiança! 🙏",
   ].join("\n\n");
-}
-
-async function janela24hAberta(leadId: string): Promise<boolean> {
-  const [ult] = await db
-    .select({ criadoEm: interacoes.criadoEm })
-    .from(interacoes)
-    .where(and(eq(interacoes.leadId, leadId), eq(interacoes.tipo, "whatsapp_recebido")))
-    .orderBy(desc(interacoes.criadoEm))
-    .limit(1);
-  return !!ult && Date.now() - ult.criadoEm.getTime() < JANELA_24H_MS;
 }
 
 type LeadRow = typeof leadsTable.$inferSelect;

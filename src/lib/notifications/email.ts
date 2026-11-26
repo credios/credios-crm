@@ -533,6 +533,62 @@ export async function sendReuniaoLembreteEmail(params: {
   }
 }
 
+function escaparHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Alerta da Heloísa pro consultor: o cliente pediu atendente, está esperando
+ * na reunião, trouxe algo que só o consultor resolve, ou voltou a escrever
+ * depois de desqualificado. Interno (layout do CRM), com a mensagem do cliente
+ * citada e o botão pro lead.
+ */
+export async function sendAlertaHeloisaEmail(params: {
+  to: string;
+  lead: Lead;
+  assunto: string;
+  titulo: string;
+  intro: string;
+  mensagemCliente: string;
+  urgente?: boolean;
+}): Promise<{ ok: boolean; reason?: string }> {
+  if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
+  if (!params.to) return { ok: false, reason: "destinatário vazio" };
+  const citacao = params.mensagemCliente.trim()
+    ? `<blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #94a3b8;background:#f8fafc;color:#334155;white-space:pre-wrap">${escaparHtml(params.mensagemCliente.slice(0, 1500))}</blockquote>`
+    : "";
+  const html = renderEmailLayout({
+    preheader: `${params.lead.nome} — ${params.titulo}`,
+    eyebrow: params.titulo,
+    eyebrowTone: params.urgente ? "warning" : "info",
+    title: params.lead.nome,
+    intro: params.intro,
+    contentHtml: `${citacao}${buildLeadKpis(params.lead)}`,
+    ctas: [{ href: appUrl(`/leads/${params.lead.id}`), label: "Abrir lead no CRM" }],
+  });
+  try {
+    const result = await resend.emails.send({
+      from,
+      to: params.to,
+      replyTo,
+      subject: params.assunto,
+      html,
+    });
+    if (result.error) {
+      console.error("[email-alerta-heloisa] resend error:", result.error);
+      return { ok: false, reason: result.error.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("[email-alerta-heloisa] envio falhou:", err);
+    return { ok: false, reason: err instanceof Error ? err.message : "erro" };
+  }
+}
+
 /**
  * Alerta do watchdog do SDR: leads parados há 24h+ numa fase de DECISÃO do bot
  * (agendando/remarcando) — cliente viu os horários e sumiu, ou algo travou.

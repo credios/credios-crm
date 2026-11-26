@@ -1,5 +1,13 @@
 import { freeBusy, type BusyInterval } from "@/lib/calendar/google";
 import { isBusinessDayBrt, startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
+import { ehFeriadoNacional } from "@/lib/horario-comercial";
+
+/** Dia útil de verdade: seg–sex e não é feriado nacional (já ofertou Finados). */
+export function diaDeReuniao(ymd: string): boolean {
+  if (!isBusinessDayBrt(ymd)) return false;
+  // Meio-dia BRT: longe da virada de dia em qualquer fuso de execução.
+  return !ehFeriadoNacional(new Date(startOfDayBrt(ymd).getTime() + 12 * 3_600_000));
+}
 
 // Parâmetros de oferta de horários (ajustáveis aqui; viram tela configurável na
 // Fase 3). Reunião rápida (10–15 min); reservamos um bloco de 30 min com folga.
@@ -110,7 +118,7 @@ export async function horariosDisponiveis(
   let diasUteis = 0;
   for (let offset = 0; offset < 14 && diasUteis < DIAS_UTEIS_FRENTE; offset++) {
     const ymd = toYmdInBrt(new Date(agora + offset * 864e5));
-    if (!isBusinessDayBrt(ymd)) continue;
+    if (!diaDeReuniao(ymd)) continue;
     diasUteis++;
     const inicioDia = startOfDayBrt(ymd).getTime(); // 00:00 BRT (em UTC)
     for (let m = HORA_INICIO * 60; m + DURACAO_MIN <= HORA_FIM * 60; m += PASSO_MIN) {
@@ -149,7 +157,7 @@ export async function horarioEstaLivre(
     return { ok: false, motivo: "passado", fimISO };
   }
   const ymd = toYmdInBrt(inicio);
-  if (!isBusinessDayBrt(ymd)) return { ok: false, motivo: "fora_horario", fimISO };
+  if (!diaDeReuniao(ymd)) return { ok: false, motivo: "fora_horario", fimISO };
   const inicioDia = startOfDayBrt(ymd).getTime();
   const minutosNoDia = (inicio.getTime() - inicioDia) / 60_000;
   if (minutosNoDia < HORA_INICIO * 60 || minutosNoDia + DURACAO_MIN > HORA_FIM * 60) {
