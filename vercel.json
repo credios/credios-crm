@@ -31,6 +31,10 @@
     {
       "path": "/api/cron/cadencia-gc",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/pre-analise",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

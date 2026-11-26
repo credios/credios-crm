@@ -59,6 +59,9 @@ import { checkPermission, isAdminOrGerente } from "@/lib/auth/permissions";
 import { ehCgi } from "@/lib/produtos";
 import { buscarCondominio } from "@/lib/condominio/persist";
 import { db } from "@/lib/db";
+import { situacaoDocumentos } from "@/lib/documentos/leitura";
+import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
+import { LeadPreAnaliseCard } from "@/components/leads/lead-pre-analise-card";
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
 import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import type { CadastroPf } from "@/lib/score/cadastro-pf";
@@ -393,6 +396,14 @@ export default async function LeadDetailPage({ params }: Props) {
             </Suspense>
           )}
 
+          {/* Pré-análise de crédito a partir dos documentos — só CRM e nunca
+              pro marketing (documentos são tela operacional, §5). */}
+          {cgi && !isMarketing && (
+            <Suspense fallback={<SkeletonLeadBancos />}>
+              <PreAnaliseBlock leadId={lead.id} />
+            </Suspense>
+          )}
+
           {cgi && !isMarketing && (
             <Suspense fallback={<SkeletonLeadBancos />}>
               <DocumentosBlock
@@ -657,6 +668,32 @@ async function DocumentosBlock({
       docs={docs}
       canGerarLink={canGerarLink}
       leadTemEmail={leadTemEmail}
+    />
+  );
+}
+
+async function PreAnaliseBlock({ leadId }: { leadId: string }) {
+  const [pre, docs] = await Promise.all([
+    ultimaPreAnalise(leadId).catch(() => null),
+    situacaoDocumentos(leadId).catch(() => null),
+  ]);
+  return (
+    <LeadPreAnaliseCard
+      leadId={leadId}
+      preAnalise={
+        pre
+          ? {
+              semaforo: pre.semaforo,
+              resultado: pre.resultado,
+              dados: pre.dados,
+              arquivos: pre.arquivos.length,
+              origem: pre.origem,
+              geradaEm: pre.geradaEm,
+            }
+          : null
+      }
+      docsFaltando={docs ? docs.faltando.map((i) => i.rotulo) : []}
+      temDocumentos={Boolean(docs?.algumRecebido)}
     />
   );
 }
