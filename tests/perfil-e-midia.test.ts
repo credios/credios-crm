@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
 import { decidirMidia, imovelForaDaPolitica, valorDoEvento, valorFaixaReais } from "@/lib/capi/regras";
-import { minutosUteisEntre } from "@/lib/horario-comercial";
+import { minutosUteisEntre, primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 import { calcularPerfil } from "@/lib/leads/perfil";
 import { matchesConditions } from "@/lib/routing/conditions";
 
@@ -92,5 +92,21 @@ describe("minutos de horário comercial", () => {
     expect(
       minutosUteisEntre(new Date("2026-12-05T13:00:00Z"), new Date("2026-12-05T15:00:00Z")),
     ).toBe(0);
+  });
+});
+
+describe("antecedência mínima de reunião: 2 horas úteis", () => {
+  const brt = (s: string) => new Date(`${s}-03:00`);
+  const em = (s: string) => primeiroInicioComAntecedencia(brt(s)).toISOString();
+  // 2026-12-04 é sexta; 2026-12-07 é segunda.
+  it("dentro do expediente soma 2 horas", () => {
+    expect(em("2026-12-07T10:00:00")).toBe(brt("2026-12-07T12:00:00").toISOString());
+  });
+  it("fim do dia joga o resto para o dia útil seguinte", () => {
+    expect(em("2026-12-07T17:00:00")).toBe(brt("2026-12-08T09:00:00").toISOString());
+  });
+  it("sexta à tarde e fim de semana só liberam na segunda", () => {
+    expect(em("2026-12-04T17:30:00")).toBe(brt("2026-12-07T09:30:00").toISOString());
+    expect(em("2026-12-05T11:00:00")).toBe(brt("2026-12-07T10:00:00").toISOString());
   });
 });

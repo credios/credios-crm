@@ -120,3 +120,27 @@ export function minutosUteisEntre(desde: Date, ate: Date = new Date()): number {
   }
   return minutos;
 }
+
+/**
+ * Antecedência mínima para o cliente marcar reunião (owner, 29/11/2026): 2 horas
+ * ÚTEIS, para o consultor conseguir ver o convite antes.
+ */
+export const ANTECEDENCIA_REUNIAO_MIN_UTEIS = 120;
+
+/**
+ * Primeiro instante em que já passaram `minutos` de horário comercial a partir
+ * de `agora`. Ex.: sexta 17h + 120 → segunda 9h.
+ */
+export function primeiroInicioComAntecedencia(
+  agora: Date = new Date(),
+  minutos: number = ANTECEDENCIA_REUNIAO_MIN_UTEIS,
+): Date {
+  let t = agora.getTime();
+  let acumulados = 0;
+  const limite = t + 15 * 86_400_000;
+  while (acumulados < minutos && t < limite) {
+    if (dentroHorarioComercial(new Date(t))) acumulados += 1;
+    t += 60_000;
+  }
+  return new Date(t);
+}

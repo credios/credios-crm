@@ -8,6 +8,7 @@ import {
   moverEvento,
 } from "@/lib/calendar/google";
 import { db } from "@/lib/db";
+import { avisarConsultorReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
 import { consultarScoreLead } from "@/lib/score/directd";
 
 const TZ = "America/Sao_Paulo";
@@ -38,6 +39,8 @@ export type DadosAgendamento = {
   clienteEmail?: string | null;
   inicioISO: string;
   fimISO: string;
+  /** Onde o cliente marcou (vai no aviso ao consultor). Padrão: Heloísa. */
+  marcadaPor?: "heloisa" | "site";
 };
 
 export type ReuniaoAgendada = {
@@ -86,8 +89,10 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
       reuniaoId: r!.id,
       eventId: ev.eventId,
       consultorId: d.consultorId,
+      marcada_por: d.marcadaPor ?? "heloisa",
     } as never,
   });
+  await avisarConsultorReuniao(r!.id); // não lança
 
   // Reunião marcada = lead quente → busca o score automaticamente (dedup 30d
   // por CPF na lib; sem CPF vira no-op). Best-effort: falha na Direct Data
@@ -182,6 +187,7 @@ export async function remarcarReuniao(
     conteudo: `📅 Reunião remarcada — ${rot}${r.meetLink ? ` · ${r.meetLink}` : ""}`,
     metadata: { canal: "whatsapp_ia", reuniaoId, remarcada: true, consultorId: r.consultorId } as never,
   });
+  await avisarConsultorReuniao(reuniaoId); // não lança
 
   return { meetLink: r.meetLink, rotulo: rot };
 }

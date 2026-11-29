@@ -1,6 +1,6 @@
 import { freeBusy, type BusyInterval } from "@/lib/calendar/google";
 import { isBusinessDayBrt, startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
-import { ehFeriadoNacional } from "@/lib/horario-comercial";
+import { ehFeriadoNacional, primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 
 /** Dia útil de verdade: seg–sex e não é feriado nacional (já ofertou Finados). */
 export function diaDeReuniao(ymd: string): boolean {
@@ -13,7 +13,6 @@ export function diaDeReuniao(ymd: string): boolean {
 // Fase 3). Reunião rápida (10–15 min); reservamos um bloco de 30 min com folga.
 const DURACAO_MIN = 30; // bloco reservado na agenda
 const PASSO_MIN = 30; // grade de horários (08:00, 08:30, …)
-const ANTECEDENCIA_MIN = 120; // 2h de antecedência mínima
 const DIAS_UTEIS_FRENTE = 5; // janela de busca
 const HORA_INICIO = 8; // 08:00 BRT
 const HORA_FIM = 18; // 18:00 BRT (último início = 17:30, termina às 18:00)
@@ -111,7 +110,7 @@ export async function horariosDisponiveis(
   max = MAX_SLOTS,
 ): Promise<Slot[]> {
   const agora = Date.now();
-  const minInicio = agora + ANTECEDENCIA_MIN * 60_000;
+  const minInicio = primeiroInicioComAntecedencia(new Date(agora)).getTime(); // 2h úteis
 
   // gera candidatos varrendo dias úteis à frente
   const candidatos: { inicio: Date; fim: Date }[] = [];
@@ -153,7 +152,7 @@ export async function horarioEstaLivre(
   const inicio = new Date(inicioISO);
   const fim = new Date(inicio.getTime() + DURACAO_MIN * 60_000);
   const fimISO = fim.toISOString();
-  if (inicio.getTime() < Date.now() + ANTECEDENCIA_MIN * 60_000) {
+  if (inicio.getTime() < primeiroInicioComAntecedencia().getTime()) {
     return { ok: false, motivo: "passado", fimISO };
   }
   const ymd = toYmdInBrt(inicio);

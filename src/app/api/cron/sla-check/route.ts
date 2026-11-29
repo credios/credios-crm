@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 
 import { logAction } from "@/lib/audit";
 import { varrerAvisosDeLeadA } from "@/lib/notifications/aviso-lead-consultor";
+import { varrerAvisosDeReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
 import { checkSlaPrimeiroContato } from "@/lib/sla/check";
 import { sendSlaAlertEmail } from "@/lib/sla/notify";
 
@@ -26,6 +27,10 @@ export async function GET(request: NextRequest) {
   const result = await checkSlaPrimeiroContato();
   const avisosEnviados = await varrerAvisosDeLeadA().catch((e) => {
     console.error("[sla-check] varredura de avisos falhou:", e);
+    return 0;
+  });
+  const avisosDeReuniao = await varrerAvisosDeReuniao().catch((e) => {
+    console.error("[sla-check] varredura de avisos de reunião falhou:", e);
     return 0;
   });
 
@@ -54,6 +59,7 @@ export async function GET(request: NextRequest) {
     candidates: result.candidates,
     newAlerts: result.newAlerts.length,
     avisosEnviados,
+    avisosDeReuniao,
     alerts: result.newAlerts.map((a) => ({
       alertaId: a.alertaId,
       leadId: a.leadId,

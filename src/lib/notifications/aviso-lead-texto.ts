@@ -29,3 +29,66 @@ export function variaveisDoAviso(input: {
     reais(input.valorImovelCentavos),
   ];
 }
+
+// ── Modelo `aviso_reuniao_consultor` ──
+//   "Olá, {{1}}! Uma reunião foi {{2}} e está na sua agenda.
+//    Cliente: {{3}} / Quando: {{4}} (horário de Brasília) / Telefone: {{5}}
+//    Crédito pedido: {{6}} / Imóvel: {{7}} / Link da reunião: {{8}}" + botão "Abrir no CRM".
+
+const fmtQuando = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  weekday: "long",
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export function situacaoDaReuniao(remarcada: boolean, marcadaPor: string | null): string {
+  if (remarcada) return "remarcada pelo cliente com a Heloísa";
+  return marcadaPor === "site" ? "marcada pelo cliente no site" : "marcada pelo cliente com a Heloísa";
+}
+
+export function variaveisDaReuniao(input: {
+  consultorNome: string;
+  situacao: string;
+  leadNome: string;
+  perfil: string | null;
+  produto: string;
+  inicio: Date;
+  telefone: string;
+  valorCreditoCentavos: number | null;
+  valorImovelCentavos: number | null;
+  tipoImovel: string | null;
+  cidade: string | null;
+  estado: string | null;
+  meetLink: string | null;
+}): string[] {
+  const p = fmtQuando.formatToParts(input.inicio);
+  const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  const marca =
+    input.produto === "CONDOMINIO"
+      ? " (condomínio)"
+      : input.perfil === "A1" || input.perfil === "A2"
+        ? ` (lead ${input.perfil})`
+        : "";
+  const local = [input.cidade, input.estado].filter(Boolean).join("/");
+  const imovel = [
+    input.valorImovelCentavos == null ? null : reais(input.valorImovelCentavos),
+    input.tipoImovel,
+    local || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return [
+    variavelLimpa(input.consultorNome.split(/\s+/)[0] ?? input.consultorNome),
+    variavelLimpa(input.situacao),
+    variavelLimpa(`${input.leadNome}${marca}`, 80),
+    `${g("weekday")}, ${g("day")}/${g("month")} às ${g("hour")}:${g("minute")}`,
+    variavelLimpa(input.telefone),
+    reais(input.valorCreditoCentavos),
+    variavelLimpa(imovel, 100),
+    variavelLimpa(input.meetLink ?? "sem link (ver o convite na agenda)", 100),
+  ];
+}

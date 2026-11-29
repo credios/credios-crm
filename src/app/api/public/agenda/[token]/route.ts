@@ -200,6 +200,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     clienteEmail: lead.email,
     inicioISO: new Date(inicioISO).toISOString(),
     fimISO: chk.fimISO,
+    marcadaPor: "site",
   });
 
   // Move o lead no funil + atribui + SUPRIME a Heloísa (cliente já agendou —

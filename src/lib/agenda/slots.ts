@@ -1,19 +1,18 @@
 import { freeBusy } from "@/lib/calendar/google";
 import { isBusinessDayBrt, startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
+import { primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 
 // Grade da AGENDA PÚBLICA (tela de sucesso do simulador) — parâmetros do owner
 // (2026-07-06): blocos de 15 min, inícios de 08:00 a 19:30 (inclusive), sempre
 // 2 dias (dia atual — ou próximo útil — e o dia útil seguinte), fuso de
-// Brasília. Reunião rápida e assertiva de ~15 min. Antecedência mínima dá
-// fôlego pro consultor ver o convite antes de o cliente entrar no Meet.
+// Brasília. Reunião rápida e assertiva de ~15 min. Antecedência mínima de 2
+// horas ÚTEIS (owner, 29/11/2026: reunião em cima da hora passava sem ninguém
+// ver) — ver primeiroInicioComAntecedencia.
 
 const DURACAO_MIN = 15;
 const PASSO_MIN = 15;
 const HORA_INICIO_MIN = 8 * 60; // 08:00
 const ULTIMO_INICIO_MIN = 19 * 60 + 30; // 19:30 (inclusive)
-// 1h após o preenchimento do formulário (owner, 2026-07-09; antes 2h) —
-// speed-to-lead: o cliente ainda está quente e o consultor tem fôlego.
-const ANTECEDENCIA_MIN = 60;
 
 export type SlotPublico = { inicioISO: string; hora: string };
 export type DiaAgenda = {
@@ -88,7 +87,7 @@ function livre(inicioMs: number, busy: Busy[]): boolean {
  * 2 dias com pelo menos o primeiro utilizável.
  */
 export async function diasAgendaPublica(consultorEmail: string): Promise<DiaAgenda[]> {
-  const minInicioMs = Date.now() + ANTECEDENCIA_MIN * 60_000;
+  const minInicioMs = primeiroInicioComAntecedencia().getTime();
 
   // Escolhe d1: primeiro dia útil (a partir de hoje BRT) com candidato viável.
   let d1 = diaUtilOuProximo(toYmdInBrt(new Date()));
