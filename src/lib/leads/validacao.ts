@@ -1,6 +1,7 @@
 // "Lead validado" (métrica de decisão da campanha): Perfil A, score ≥ 650, nenhum
 // impeditivo e valores confirmados — pela Heloísa (qualificação aprovada) ou
-// pelo consultor depois de falar com o cliente. Marca uma vez e avisa a Meta.
+// pela reunião realizada. Sem botão nem selo na tela: é só um carimbo para
+// medir a campanha. Marca uma vez e avisa a Meta.
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
@@ -55,7 +56,7 @@ export async function validarLead(
     autorId,
     tipo: "evento_sistema",
     conteudo: autorId
-      ? "Lead validado pelo consultor (score, imóvel e valores confirmados)."
+      ? "Lead validado na reunião (score, imóvel e valores confirmados)."
       : "Lead validado: a Heloísa confirmou os valores e o score passa da política.",
     metadata: { kind: "lead_validado", score } as never,
   });

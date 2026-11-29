@@ -86,7 +86,7 @@ function LeadKanbanCardImpl({
           {lead.nome}
         </Link>
         <div className="flex items-center gap-1 shrink-0 mt-0.5">
-          <PerfilBadge perfil={lead.perfilLead} validado={!!lead.validadoEm} />
+          <PerfilBadge perfil={lead.perfilLead} compacto />
           {/* Valores suspeitos: vai em primeiro pq é qualidade do dado
               em si (renda/imóvel/crédito potencialmente errados).
               Cor gold em vez de destructive: erro de digitação ≠ urgência. */}

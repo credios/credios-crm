@@ -872,7 +872,8 @@ Plano: documento "Plano Meta Ads — CGI Renda AAA". Regras que o código passou
 
 - **Perfil do lead** (só CGI, coluna gerada `leads.perfil_lead`, espelho em `src/lib/leads/perfil.ts`): A1 = imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil; A2 = demais com imóvel ≥ R$ 1 mi. Roteamento por regra `perfil_in` (editável em Configurações; a migration 0061 cria as duas desligadas — ligar depois do deploy). Prazo do 1º toque **humano**: 15 minutos de horário comercial, com alerta ao consultor.
 - **Heloísa × consultor no Perfil A:** abertura na hora; ela só cede com mudança de status, reunião, ligação **atendida** ou o botão "Assumi o atendimento". Apresenta-se como **assistente virtual** da equipe.
-- **Validado** (`validado_em`): só Perfil A, score ≥ 650, imóvel na política e valores confirmados (Heloísa ou botão do consultor).
+- **Validado** (`validado_em`): só Perfil A, score ≥ 650, imóvel na política e valores confirmados (Heloísa ou reunião realizada). Carimbo de medição de mídia: sem botão nem selo na tela (owner, 29/11/2026). Também não há botão de enviar simulação no lead.
+- **Etiqueta de perfil:** aparece em todo lead A1/A2, inclusive encerrado; na Lista é a coluna "Perfil". Corte do evento `Lead` fica em imóvel ≥ R$ 500 mil (owner).
 - **Conversions API** (`src/lib/capi/`): a regra de conversão mora em `regras.ts` e o site obedece (`midia` na resposta do webhook). Valor por **faixa do imóvel**, nunca valor real, renda, score ou comissão. Um evento por lead (`capi_eventos`). Nomes neutros (a Meta bloqueia indicador financeiro no nome). Indicação de parceiro não envia evento.
 - **Regra temporária** (férias): condição `valida_ate`. Uma regra ativa com SÓ essa condição e ação "atribuir usuário" também manda na agenda pública e na Heloísa (`src/lib/routing/cobertura.ts`).
 - Agenda da tela de sucesso: Perfil A sempre vê (exceto rural e terreno fora de condomínio), com o consultor do nível; fora do Perfil A, pedido ≥ R$ 500 mil → sócio.

@@ -123,7 +123,6 @@ export function LeadList({
               >
                 {row.original.nome}
               </Link>
-              <PerfilBadge perfil={row.original.perfilLead} validado={!!row.original.validadoEm} />
               {row.original.produto !== "CGI" && (
                 <Badge variant="default" className="text-[10px] shrink-0">
                   {PRODUTO_LABEL_CURTO[row.original.produto as Produto] ??
@@ -133,6 +132,16 @@ export function LeadList({
             </div>
           );
         },
+      },
+      {
+        accessorKey: "perfilLead",
+        header: "Perfil",
+        cell: ({ row }) =>
+          row.original.perfilLead === "A1" || row.original.perfilLead === "A2" ? (
+            <PerfilBadge perfil={row.original.perfilLead} />
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         accessorKey: "status",

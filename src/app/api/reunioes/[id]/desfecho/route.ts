@@ -9,6 +9,7 @@ import { aoMudarStatusCadencia } from "@/lib/cadencia/engine";
 import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
 import { db } from "@/lib/db";
 import { capiEvento } from "@/lib/capi/dispatch";
+import { validarLead } from "@/lib/leads/validacao";
 import { ehCgi } from "@/lib/produtos";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
@@ -120,6 +121,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   // Reunião que aconteceu é o marco de mídia (agendada não vale: muita falta).
   if (resultado === "realizada" && ehCgi(lead)) {
     after(() => capiEvento(lead, "MeetingDone", { origem: "crm" }));
+    // Reunião feita confirma os valores: carimba o lead (só marca se for
+    // Perfil A com score ≥ 650; nos demais casos não faz nada).
+    after(() => validarLead(lead, user.id));
   }
 
   const meta = extractRequestMeta(request);

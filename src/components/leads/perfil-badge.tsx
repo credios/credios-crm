@@ -1,33 +1,39 @@
+import { Star } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
-/** Selo do Perfil A (A1/A2). Não renderiza nada para os demais. */
+export const PERFIL_CRITERIO: Record<"A1" | "A2", string> = {
+  A1: "Imóvel de R$ 2 milhões ou mais, ou de R$ 1 milhão com pedido a partir de R$ 500 mil.",
+  A2: "Imóvel de R$ 1 milhão ou mais, com pedido abaixo de R$ 500 mil.",
+};
+
+/**
+ * Etiqueta de qualidade do lead (A1/A2). Não renderiza nada para os demais.
+ * `compacto` tira a palavra "Perfil" onde a largura é curta (Kanban).
+ */
 export function PerfilBadge({
   perfil,
-  validado,
+  compacto,
   className,
 }: {
   perfil: string | null | undefined;
-  validado?: boolean;
+  compacto?: boolean;
   className?: string;
 }) {
   if (perfil !== "A1" && perfil !== "A2") return null;
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-bold leading-none",
         perfil === "A1"
-          ? "bg-amber-500 text-white"
-          : "border border-amber-500/60 text-amber-700 dark:text-amber-400",
+          ? "border-amber-500 bg-amber-400 text-amber-950"
+          : "border-amber-500 bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
         className,
       )}
-      title={
-        perfil === "A1"
-          ? "Perfil A1: imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil"
-          : "Perfil A2: imóvel ≥ R$ 1 mi"
-      }
+      title={`Perfil ${perfil}: ${PERFIL_CRITERIO[perfil]}`}
     >
-      {perfil}
-      {validado ? " ✓" : ""}
+      <Star className={cn("size-3", perfil === "A1" && "fill-current")} aria-hidden />
+      {compacto ? perfil : `Perfil ${perfil}`}
     </span>
   );
 }

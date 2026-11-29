@@ -330,7 +330,7 @@ export default async function LeadDetailPage({ params }: Props) {
             <LeadPerfilCard
               leadId={lead.id}
               perfil={row.perfilLead}
-              validadoEm={row.validadoEm?.toISOString() ?? null}
+              status={row.status}
               botAtivo={row.qualifWhatsappStatus !== "concluida"}
               canEdit={canEdit}
             />

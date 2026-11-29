@@ -29,6 +29,11 @@ async function simulacoesEnviadas(leadId: string): Promise<{ credito: number; im
         eq(interacoes.tipo, "evento_sistema"),
         sql`${interacoes.metadata} ->> 'kind' = 'proposta_faixa_gerada'`,
         sql`${interacoes.metadata} ->> 'origem' = 'heloisa'`,
+        // Envio recusado pelo WhatsApp não conta: o cliente não recebeu.
+        sql`not exists (select 1 from ${interacoes} f
+              where f.lead_id = ${leadId}
+                and f.metadata ->> 'simulation_id' = ${interacoes.metadata} ->> 'simulation_id'
+                and f.metadata ->> 'entrega' = 'failed')`,
       ),
     )
     .orderBy(interacoes.criadoEm);
@@ -48,6 +53,7 @@ export async function simulacaoJaEnviada(leadId: string): Promise<boolean> {
         eq(interacoes.leadId, leadId),
         eq(interacoes.tipo, "whatsapp_enviado"),
         sql`${interacoes.metadata} ->> 'simulacao_enviada' = 'true'`,
+        sql`coalesce(${interacoes.metadata} ->> 'entrega', '') <> 'failed'`,
       ),
     )
     .limit(1);
@@ -123,7 +129,7 @@ export async function estadoSimulacao(lead: LeadRow): Promise<"enviada" | "previ
 export async function talvezEnviarSimulacao(
   phone: string,
   leadId: string,
-  opts: { comPergunta?: boolean; forcar?: boolean } = {},
+  opts: { comPergunta?: boolean } = {},
 ): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
@@ -138,12 +144,7 @@ export async function talvezEnviarSimulacao(
     if (ultima && (!valoresMudaram(ultima, atual) || anteriores.length >= MAX_SIMULACOES_POR_LEAD)) {
       return false;
     }
-    // `forcar`: o consultor pediu o envio pelo botão do lead (assumiu antes de
-    // a Heloísa mandar). Continua valendo a regra de não repetir.
-    if (
-      !ultima &&
-      ((await simulacaoJaEnviada(lead.id)) || (!opts.forcar && !(await heloisaJaFalou(lead.id))))
-    ) {
+    if (!ultima && ((await simulacaoJaEnviada(lead.id)) || !(await heloisaJaFalou(lead.id)))) {
       return false;
     }
 
