@@ -1,6 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { logAction } from "@/lib/audit";
+import { varrerAvisosDeLeadA } from "@/lib/notifications/aviso-lead-consultor";
 import { checkSlaPrimeiroContato } from "@/lib/sla/check";
 import { sendSlaAlertEmail } from "@/lib/sla/notify";
 
@@ -23,6 +24,10 @@ export async function GET(request: NextRequest) {
   }
 
   const result = await checkSlaPrimeiroContato();
+  const avisosEnviados = await varrerAvisosDeLeadA().catch((e) => {
+    console.error("[sla-check] varredura de avisos falhou:", e);
+    return 0;
+  });
 
   if (result.newAlerts.length > 0) {
     after(() => sendSlaAlertEmail(result.newAlerts));
@@ -48,6 +53,7 @@ export async function GET(request: NextRequest) {
     inBusinessHours: result.inBusinessHours,
     candidates: result.candidates,
     newAlerts: result.newAlerts.length,
+    avisosEnviados,
     alerts: result.newAlerts.map((a) => ({
       alertaId: a.alertaId,
       leadId: a.leadId,

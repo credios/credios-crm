@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 
+import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { enviarTextoWhatsApp, marcarLidaEDigitando } from "@/lib/whatsapp/meta";
@@ -187,7 +188,10 @@ export async function POST(request: NextRequest) {
         };
         const r = await registrarEntrada(msg.from, entrada);
         if (r.tipo === "sem_lead") {
-          await enviarTextoWhatsApp(msg.from, msgNaoIdentificado());
+          // Consultor respondendo ao aviso de lead não é cliente: silêncio.
+          if (!(await ehNumeroDaEquipe(msg.from))) {
+            await enviarTextoWhatsApp(msg.from, msgNaoIdentificado());
+          }
         } else if (r.tipo === "registrada") {
           ultimaPorTelefone.set(msg.from, { leadId: r.leadId, interacaoId: r.interacaoId });
         }

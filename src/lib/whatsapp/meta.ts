@@ -84,6 +84,7 @@ export async function enviarTemplateWhatsApp(
   templateName: string,
   languageCode: string,
   variaveis: string[] = [],
+  opts: { botaoUrlSufixo?: string } = {},
 ): Promise<{ ok: boolean; status: number; error?: string; id?: string }> {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -95,10 +96,19 @@ export async function enviarTemplateWhatsApp(
       error: "credenciais ausentes (WHATSAPP_ACCESS_TOKEN/WHATSAPP_PHONE_NUMBER_ID)",
     };
   }
-  const components =
+  const components: Record<string, unknown>[] =
     variaveis.length > 0
       ? [{ type: "body", parameters: variaveis.map((v) => ({ type: "text", text: v })) }]
       : [];
+  // Botão de link dinâmico: o Meta completa a URL do modelo com este sufixo.
+  if (opts.botaoUrlSufixo) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: opts.botaoUrlSufixo }],
+    });
+  }
   try {
     const resp = await fetch(`${GRAPH}/${phoneId}/messages`, {
       method: "POST",
