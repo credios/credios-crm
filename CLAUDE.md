@@ -870,7 +870,7 @@ Auditoria de 236 conversas (jul–nov/2026) e correções. Código em `src/lib/w
 
 Plano: documento "Plano Meta Ads — CGI Renda AAA". Regras que o código passou a ter:
 
-- **Perfil do lead** (só CGI, coluna gerada `leads.perfil_lead`, espelho em `src/lib/leads/perfil.ts`): A1 = imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil; A2 = demais com imóvel ≥ R$ 1 mi. Roteamento por regra `perfil_in` (editável em Configurações). Prazo do 1º toque **humano**: 15 minutos de horário comercial, com alerta ao consultor.
+- **Perfil do lead** (só CGI, coluna gerada `leads.perfil_lead`, espelho em `src/lib/leads/perfil.ts`): A1 = imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil; A2 = demais com imóvel ≥ R$ 1 mi. Roteamento por regra `perfil_in` (editável em Configurações; a migration 0061 cria as duas desligadas — ligar depois do deploy). Prazo do 1º toque **humano**: 15 minutos de horário comercial, com alerta ao consultor.
 - **Heloísa × consultor no Perfil A:** abertura na hora; ela só cede com mudança de status, reunião, ligação **atendida** ou o botão "Assumi o atendimento". Apresenta-se como **assistente virtual** da equipe.
 - **Validado** (`validado_em`): só Perfil A, score ≥ 650, imóvel na política e valores confirmados (Heloísa ou botão do consultor).
 - **Conversions API** (`src/lib/capi/`): a regra de conversão mora em `regras.ts` e o site obedece (`midia` na resposta do webhook). Valor por **faixa do imóvel**, nunca valor real, renda, score ou comissão. Um evento por lead (`capi_eventos`). Nomes neutros (a Meta bloqueia indicador financeiro no nome). Indicação de parceiro não envia evento.
