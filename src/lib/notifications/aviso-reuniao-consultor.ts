@@ -15,7 +15,7 @@ import { situacaoDaReuniao, variaveisDaReuniao } from "./aviso-lead-texto";
 const MODELO = "aviso_reuniao_consultor";
 const TIPO = "aviso_reuniao_whatsapp";
 /** Reuniões marcadas antes disso não geram aviso. */
-const INICIO = "2026-11-29T15:00:00-03:00";
+const INICIO = "2026-11-29T14:40:00-03:00";
 
 export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean> {
   try {
