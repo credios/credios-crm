@@ -8,40 +8,34 @@
 //   META_ACCESS_TOKEN     - System User token com permissão de manage_ads
 //   META_TEST_EVENT_CODE  - opcional; usado pra testar em modo "test events" antes de live
 //
-// Eventos mapeados:
-//   lead_created   → "Lead" (standard Meta event)
-//   lead_qualified → "SubmitApplication" (mais alta intent)
-//   lead_closed    → "Purchase"
+// Nomes de evento e valores: src/lib/capi/regras.ts.
 // ============================================================================
 
-import { hashEmail, hashName, hashPhone } from "./hashing";
+import { hashEmail, hashName, hashPhone, sha256Hex } from "./hashing";
 import type { CapiAdapter, CapiResult, LeadConversionInput } from "./types";
 
-const META_API_VERSION = "v21.0";
-
-function metaEventName(event: LeadConversionInput["event"]): string {
-  switch (event) {
-    case "lead_created":
-      return "Lead";
-    case "lead_qualified":
-      return "SubmitApplication";
-    case "lead_closed":
-      return "Purchase";
-  }
-}
+const META_API_VERSION = "v25.0";
 
 /**
- * `action_source` diz ao Meta ONDE a conversão aconteceu, e ele usa isso pra
- * atribuição e pra checar consistência com o evento do browser.
+ * `action_source` diz ao Meta ONDE a conversão aconteceu.
  *
- *   lead_created → o usuário preencheu um formulário no site  → "website"
- *                  (exige `event_source_url`, e é o evento que deduplica com
- *                  o `Lead` do pixel)
- *   demais       → mudança de estágio dentro do CRM, sem usuário na frente da
- *                  tela → "system_generated"
+ *   ação do visitante no site → "website" (o Meta exige `client_user_agent`;
+ *     sem ele caímos em "system_generated" pra o evento não ser recusado — a
+ *     deduplicação com o pixel continua valendo por event_name + event_id)
+ *   mudança registrada no CRM → "system_generated", no formato de evento de CRM
  */
-function metaActionSource(event: LeadConversionInput["event"]): string {
-  return event === "lead_created" ? "website" : "system_generated";
+function metaActionSource(input: LeadConversionInput): "website" | "system_generated" {
+  return input.origem === "site" && input.clientUserAgent?.trim() ? "website" : "system_generated";
+}
+
+/** Cidade/UF no formato do Meta: minúsculas, sem acento, espaço ou pontuação. */
+function normalizarLocal(v: string | null | undefined): string | null {
+  const n = (v ?? "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+  return n || null;
 }
 
 /**
@@ -94,8 +88,8 @@ export const metaCapiAdapter: CapiAdapter = {
     const emailHash = hashEmail(input.email);
     const phoneHash = hashPhone(input.phone);
     const firstNameHash = hashName(input.firstName ?? null);
-    const cityHash = hashName(input.city ?? null);
-    const stateHash = hashName(input.state ?? null);
+    const cityHash = hashName(normalizarLocal(input.city));
+    const stateHash = hashName(normalizarLocal(input.state));
     if (emailHash) userData.em = emailHash;
     if (phoneHash) userData.ph = phoneHash;
     if (firstNameHash) userData.fn = firstNameHash;
@@ -103,7 +97,7 @@ export const metaCapiAdapter: CapiAdapter = {
     if (stateHash) userData.st = stateHash;
     // fbc/fbp vão CRUS — o Meta rejeita esses dois hasheados (são
     // identificadores dele, não PII nossa).
-    const fbc = buildFbc(input.fbc, input.clickIds.fbclid, input.eventTime);
+    const fbc = buildFbc(input.fbc, input.fbclid, input.eventTime);
     if (fbc) userData.fbc = fbc;
     const fbp = input.fbp?.trim();
     if (fbp) userData.fbp = fbp;
@@ -118,24 +112,38 @@ export const metaCapiAdapter: CapiAdapter = {
       };
     }
 
+    userData.country = sha256Hex("br");
+    if (input.externalId) userData.external_id = sha256Hex(input.externalId);
+
+    const actionSource = metaActionSource(input);
+    if (actionSource === "website") {
+      userData.client_user_agent = input.clientUserAgent!.trim();
+      const ip = input.clientIp?.trim();
+      if (ip) userData.client_ip_address = ip;
+    }
+
+    const customData: Record<string, unknown> = {};
+    if (input.value != null) {
+      customData.currency = input.currency;
+      customData.value = input.value;
+    }
+    if (input.origem === "crm") {
+      customData.event_source = "crm";
+      customData.lead_event_source = "Credios CRM";
+    }
+
     const payload: Record<string, unknown> = {
       data: [
         {
-          event_name: metaEventName(input.event),
+          event_name: input.event,
           event_time: Math.floor(input.eventTime.getTime() / 1000),
           event_id: input.eventId,
-          action_source: metaActionSource(input.event),
-          ...(input.eventSourceUrl
+          action_source: actionSource,
+          ...(actionSource === "website" && input.eventSourceUrl
             ? { event_source_url: input.eventSourceUrl }
             : {}),
           user_data: userData,
-          custom_data:
-            input.valueCents != null
-              ? {
-                  currency: input.currency,
-                  value: input.valueCents / 100,
-                }
-              : undefined,
+          ...(Object.keys(customData).length > 0 ? { custom_data: customData } : {}),
         },
       ],
     };

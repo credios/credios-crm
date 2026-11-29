@@ -196,6 +196,8 @@ async function rawQuery(
       origem: leadsTable.origem,
       dispositivo: leadsTable.dispositivo,
       produto: leadsTable.produto,
+      perfilLead: leadsTable.perfilLead,
+      validadoEm: leadsTable.validadoEm,
       consultorId: leadsTable.consultorId,
       consultorNome: usersTable.nome,
       valorCreditoCentavos: leadsTable.valorCreditoCentavos,

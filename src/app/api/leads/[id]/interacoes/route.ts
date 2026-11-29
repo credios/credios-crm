@@ -156,7 +156,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       .set({ ultimoContato: now })
       .where(eq(leadsTable.id, id));
     // Consultor contatou o cliente → o bot (Heloísa) cede a vez, se estava ativo.
-    await cederVezAoHumano(id, "contato_manual");
+    // Perfil A: só se assumiu de fato (reunião ou ligação atendida).
+    await cederVezAoHumano(id, "contato_manual", {
+      assumiu:
+        data.tipo === "reuniao" ||
+        (data.tipo === "ligacao" &&
+          (data.metadata as { atendida?: unknown } | undefined)?.atendida === true),
+    });
     // Conversa viva → empurra o próximo lembrete da cadência (+2d).
     await reagendarPorInteracao(id);
   }

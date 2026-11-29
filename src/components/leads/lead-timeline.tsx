@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { formatLong, formatRelative } from "@/lib/formatters/date";
 import { useInteracoesRealtime } from "@/lib/realtime/use-interacoes-realtime";
@@ -189,6 +190,7 @@ export function LeadTimeline({
   const [loadingMore, setLoadingMore] = useState(false);
   const [tipo, setTipo] = useState<string>(WHATSAPP_UI_VALUE);
   const [conteudo, setConteudo] = useState("");
+  const [atendida, setAtendida] = useState(false);
   const [pending, setPending] = useState(false);
   const [flashIds, setFlashIds] = useState<Set<string>>(new Set());
 
@@ -248,7 +250,11 @@ export function LeadTimeline({
     const res = await fetch(`/api/leads/${leadId}/interacoes`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ tipo: tipoToSave, conteudo: conteudo.trim() || null }),
+      body: JSON.stringify({
+        tipo: tipoToSave,
+        conteudo: conteudo.trim() || null,
+        ...(tipoToSave === "ligacao" ? { metadata: { atendida } } : {}),
+      }),
     });
     setPending(false);
     if (!res.ok) {
@@ -260,6 +266,7 @@ export function LeadTimeline({
     }
     toast.success("Interação registrada");
     setConteudo("");
+    setAtendida(false);
     // Realtime + refresh do server vão atualizar a lista.
   }
 
@@ -341,6 +348,16 @@ export function LeadTimeline({
                 </SelectContent>
               </Select>
             </div>
+            {tipo === "ligacao" && (
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox
+                  checked={atendida}
+                  onCheckedChange={(v) => setAtendida(v === true)}
+                  disabled={pending}
+                />
+                Cliente atendeu
+              </label>
+            )}
             <Textarea
               placeholder="Descrição da ligação, conteúdo da mensagem, retorno do cliente…"
               rows={3}

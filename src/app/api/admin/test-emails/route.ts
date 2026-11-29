@@ -195,6 +195,15 @@ async function buildSamples(adminNome: string): Promise<
     ultimoContato: null,
     createdAt: new Date(),
     updatedAt: new Date(),
+    clientIp: null,
+    clientUserAgent: null,
+    metaCampaignId: null,
+    metaAdsetId: null,
+    metaAdId: null,
+    imovelTitular: null,
+    perfilLead: "padrao",
+    validadoEm: null,
+    validadoPor: null,
     createdBy: null,
   };
 
@@ -205,6 +214,7 @@ async function buildSamples(adminNome: string): Promise<
       leadNome: "Maria da Silva (TESTE)",
       consultorId: "u1",
       atribuidoEm: new Date(Date.now() - 45 * 60_000),
+      perfil: null,
     },
     {
       alertaId: "alert-2",
@@ -212,6 +222,7 @@ async function buildSamples(adminNome: string): Promise<
       leadNome: "Pedro Souza (TESTE)",
       consultorId: "u2",
       atribuidoEm: new Date(Date.now() - 90 * 60_000),
+      perfil: null,
     },
   ];
 

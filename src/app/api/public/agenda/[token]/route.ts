@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
 import { interacoes, leads as leadsTable, users as usersTable } from "../../../../../../db/schema";
 import { consultorAgendaEmail, elegivelAgendaPublica } from "@/lib/agenda/prequal";
 import { diasAgendaPublica, validarSlotPublico } from "@/lib/agenda/slots";
+import { capiEvento } from "@/lib/capi/dispatch";
+import { valorDoEvento } from "@/lib/capi/regras";
 import { validarAgendaToken } from "@/lib/agenda/token";
 import { aoMudarStatusCadencia } from "@/lib/cadencia/engine";
 import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
@@ -69,7 +71,11 @@ async function consultorPorEmail(email: string) {
   return u ?? null;
 }
 
-type LeadRow = { consultorId: string | null; valorCreditoCentavos: number | null };
+type LeadRow = {
+  consultorId: string | null;
+  valorCreditoCentavos: number | null;
+  perfilLead: string | null;
+};
 
 /**
  * Quem pode agendar: lead que passa na pré-qualificação do simulador OU lead
@@ -95,7 +101,7 @@ async function resolverConsultor(lead: LeadRow) {
       .limit(1);
     if (u) return u;
   }
-  return consultorPorEmail(consultorAgendaEmail(lead.valorCreditoCentavos));
+  return consultorPorEmail(consultorAgendaEmail(lead.valorCreditoCentavos, lead.perfilLead));
 }
 
 /** GET → grade de horários (2 dias) do consultor certo pro lead. */
@@ -278,12 +284,18 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }).catch((e) => console.error("[agenda-publica] email consultor falhou:", e));
 
   console.log(`[agenda-publica] reunião marcada pelo cliente: lead ${lead.id} → ${ag.rotulo}`);
+  after(() => capiEvento(lead, "Schedule", { origem: "site" }));
   return NextResponse.json(
     {
       ok: true,
       quando: ag.rotulo,
       meetLink: ag.meetLink,
       consultor: consultor.nome.split(/\s+/)[0] ?? consultor.nome,
+      // Par do evento no navegador (mesmo id = o Meta deduplica).
+      metaEvent: {
+        eventId: `${lead.id}:Schedule`,
+        valor: valorDoEvento("Schedule", lead.valorImovelCentavos),
+      },
     },
     { status: 201, headers },
   );

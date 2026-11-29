@@ -107,3 +107,16 @@ export function dentroHorarioComercial(date: Date = new Date()): boolean {
   if (ehFeriadoNacional(date)) return false;
   return true;
 }
+
+/**
+ * Minutos de horário comercial entre `desde` e `ate` (resolução de 1 minuto,
+ * limitado a 10 dias — o suficiente pra qualquer prazo de atendimento).
+ */
+export function minutosUteisEntre(desde: Date, ate: Date = new Date()): number {
+  const fim = Math.min(ate.getTime(), desde.getTime() + 10 * 86_400_000);
+  let minutos = 0;
+  for (let t = desde.getTime(); t + 60_000 <= fim; t += 60_000) {
+    if (dentroHorarioComercial(new Date(t))) minutos += 1;
+  }
+  return minutos;
+}

@@ -123,7 +123,7 @@ export async function estadoSimulacao(lead: LeadRow): Promise<"enviada" | "previ
 export async function talvezEnviarSimulacao(
   phone: string,
   leadId: string,
-  opts: { comPergunta?: boolean } = {},
+  opts: { comPergunta?: boolean; forcar?: boolean } = {},
 ): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
@@ -138,7 +138,14 @@ export async function talvezEnviarSimulacao(
     if (ultima && (!valoresMudaram(ultima, atual) || anteriores.length >= MAX_SIMULACOES_POR_LEAD)) {
       return false;
     }
-    if (!ultima && ((await simulacaoJaEnviada(lead.id)) || !(await heloisaJaFalou(lead.id)))) return false;
+    // `forcar`: o consultor pediu o envio pelo botão do lead (assumiu antes de
+    // a Heloísa mandar). Continua valendo a regra de não repetir.
+    if (
+      !ultima &&
+      ((await simulacaoJaEnviada(lead.id)) || (!opts.forcar && !(await heloisaJaFalou(lead.id))))
+    ) {
+      return false;
+    }
 
     const config = await getSimulacaoConfig();
     const sim = buildProposta(

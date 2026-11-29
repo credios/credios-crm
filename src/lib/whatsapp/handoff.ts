@@ -1,7 +1,24 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { ehPerfilA } from "@/lib/leads/perfil";
+
+/**
+ * Condição SQL de "um humano está atendendo este lead". Para o Perfil A só
+ * contam os sinais de que o consultor assumiu (ver cederVezAoHumano).
+ */
+export function condicaoHumanoNoLead(leadId: string, perfil: string | null) {
+  const base = [eq(interacoes.leadId, leadId), isNotNull(interacoes.autorId)];
+  if (!ehPerfilA(perfil)) return and(...base);
+  return and(
+    ...base,
+    sql`(${interacoes.tipo}::text IN ('reuniao', 'mudanca_status')
+      OR ${interacoes.metadata} ->> 'atendida' = 'true'
+      OR ${interacoes.metadata} ->> 'atendeu' = 'true'
+      OR ${interacoes.metadata} ->> 'assumiu' = 'true')`,
+  );
+}
 
 /**
  * Estados em que o bot está ATIVO numa conversa — pode voltar a falar sozinho
@@ -31,13 +48,29 @@ const ESTADOS_BOT_ATIVO = [
  * proativo (webhook/cron) encontra o claim ocupado e nunca dispara. Cliente
  * atendido por humano não recebe abertura automática depois.
  *
+ * PERFIL A (plano da campanha, 29/11/2026): o consultor fala em minutos e a
+ * Heloísa é quem valida o lead — então ela só cede quando o consultor MUDA O
+ * STATUS ou ASSUME de fato (`assumiu`: ligação atendida, reunião ou o botão
+ * "Assumi o atendimento"). Ligação sem resposta, mensagem enviada e
+ * reatribuição não a desligam.
+ *
  * No-op só quando já concluiu. Best-effort: nunca lança.
  */
 export async function cederVezAoHumano(
   leadId: string,
   motivo: "contato_manual" | "status_manual" | "atribuicao_manual",
+  opts: { assumiu?: boolean } = {},
 ): Promise<boolean> {
   try {
+    if (motivo !== "status_manual" && !opts.assumiu) {
+      const [lead] = await db
+        .select({ perfil: leads.perfilLead })
+        .from(leads)
+        .where(eq(leads.id, leadId))
+        .limit(1);
+      if (ehPerfilA(lead?.perfil)) return false;
+    }
+
     // 1ª tentativa: bot ATIVO em conversa → cede a vez.
     const updated = await db
       .update(leads)

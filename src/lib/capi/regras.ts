@@ -1,0 +1,113 @@
+// Regra de conversão de mídia (plano da campanha Meta Ads, 29/11/2026).
+// FONTE ÚNICA: navegador (via resposta do webhook) e Conversions API obedecem
+// ao que sai daqui. Puro — testável.
+//
+// Valor por faixa do imóvel declarado (nunca o valor real, renda ou score):
+//   < R$ 500 mil ........ sem Lead, sem valor (só SimDone)
+//   R$ 500 mil – 1 mi ... 200
+//   R$ 1 – 2 mi ......... 500
+//   R$ 2 – 4 mi ......... 1.000
+//   ≥ R$ 4 mi ........... 1.500 (teto)
+
+import { SCORE_MINIMO_REUNIAO, scoreLiberaConversao } from "@/lib/politica-credito";
+import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
+
+/** Nomes dos eventos enviados à Meta. Neutros de propósito: nada de indicador
+ *  financeiro no nome (a Meta bloqueia desde set/2025). */
+export type EventoMeta =
+  | "PartialLead"
+  | "SimDone"
+  | "Lead"
+  | "LeadPlus"
+  | "Schedule"
+  | "QualifiedLead"
+  | "MeetingDone"
+  | "SubmitApplication"
+  | "InNegotiation"
+  | "Purchase";
+
+/** Multiplicador do valor da faixa por etapa (chance de fechar em cada uma). */
+export const MULTIPLICADOR_ETAPA: Record<EventoMeta, number | null> = {
+  PartialLead: null,
+  SimDone: null,
+  Lead: 1,
+  LeadPlus: 1,
+  Schedule: 2,
+  QualifiedLead: 3,
+  MeetingDone: 6,
+  SubmitApplication: 8,
+  InNegotiation: 14,
+  Purchase: 40,
+};
+
+const FAIXA_PISO_REAIS = 200;
+
+export function valorFaixaReais(valorImovelCentavos: number | null | undefined): number | null {
+  const v = valorImovelCentavos ?? 0;
+  if (v < 50_000_000) return null;
+  if (v < 100_000_000) return FAIXA_PISO_REAIS;
+  if (v < 200_000_000) return 500;
+  if (v < 400_000_000) return 1_000;
+  return 1_500;
+}
+
+/** Valor do evento em reais. Purchase nunca sai sem valor. */
+export function valorDoEvento(
+  evento: EventoMeta,
+  valorImovelCentavos: number | null | undefined,
+): number | null {
+  const mult = MULTIPLICADOR_ETAPA[evento];
+  if (mult == null) return null;
+  const base = valorFaixaReais(valorImovelCentavos) ?? (evento === "Purchase" ? FAIXA_PISO_REAIS : null);
+  return base == null ? null : base * mult;
+}
+
+const semAcento = (s: string) =>
+  s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/** Tipo de imóvel fora da política: rural, ou terreno fora de condomínio. */
+export function imovelForaDaPolitica(
+  tipoImovel: string | null | undefined,
+  detalhes?: string | null,
+): boolean {
+  const tipo = semAcento(tipoImovel ?? "");
+  if (/rural|sitio|fazenda|chacara/.test(tipo)) return true;
+  if (/terreno|lote/.test(tipo)) return !/condominio/.test(`${tipo} ${semAcento(detalhes ?? "")}`);
+  return false;
+}
+
+export type LeadParaMidia = {
+  produto?: string | null;
+  status?: string | null;
+  valorImovelCentavos?: number | null;
+  valorCreditoCentavos?: number | null;
+  tipoImovel?: string | null;
+  tipoImovelDetalhes?: string | null;
+};
+
+export type DecisaoMidia = {
+  /** Dispara `Lead` (evento de otimização da Fase 1)? */
+  lead: boolean;
+  /** Dispara `LeadPlus` (Perfil A com score comprovado)? */
+  leadPlus: boolean;
+  /** Valor em reais da faixa, ou null. */
+  valor: number | null;
+};
+
+/**
+ * `Lead`: imóvel ≥ R$ 500 mil e score liberado (sem score = libera, como no
+ * gate de sempre). `LeadPlus`: exige Perfil A, imóvel dentro da política e
+ * score ≥ 650 CONHECIDO — é a única prova que a pessoa não digita.
+ */
+export function decidirMidia(lead: LeadParaMidia, score: number | null): DecisaoMidia {
+  const elegivel = (lead.produto ?? "CGI") === "CGI" && lead.status !== "desqualificado";
+  const valor = elegivel ? valorFaixaReais(lead.valorImovelCentavos) : null;
+  const liberaLead = valor != null && scoreLiberaConversao(score);
+  const leadPlus =
+    liberaLead &&
+    ehPerfilA(calcularPerfil(lead)) &&
+    !imovelForaDaPolitica(lead.tipoImovel, lead.tipoImovelDetalhes) &&
+    score != null &&
+    score >= SCORE_MINIMO_REUNIAO;
+  return { lead: liberaLead, leadPlus, valor: liberaLead ? valor : null };
+}

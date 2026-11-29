@@ -5,7 +5,8 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { slaAlertas } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { dentroHorarioComercial } from "@/lib/horario-comercial";
+import { dentroHorarioComercial, minutosUteisEntre } from "@/lib/horario-comercial";
+import { ehPerfilA, SLA_PERFIL_A_MINUTOS_UTEIS } from "@/lib/leads/perfil";
 
 const SLA_PRIMEIRO_CONTATO_MINUTES = 30;
 
@@ -15,6 +16,8 @@ export type NewSlaAlert = {
   leadNome: string;
   consultorId: string;
   atribuidoEm: Date | null;
+  /** 'A1' | 'A2' quando o alerta é do prazo de 15 minutos úteis. */
+  perfil: "A1" | "A2" | null;
 };
 
 export type SlaCheckResult = {
@@ -37,6 +40,9 @@ export type SlaCheckResult = {
  * Trigger: lead status='novo' atribuído há mais de 30min E sem interação
  * manual nos últimos 30min E agora dentro do horário comercial.
  *
+ * PERFIL A: prazo de 15 minutos de HORÁRIO COMERCIAL contados da atribuição, e
+ * só toque HUMANO conta (a abertura da Heloísa não resolve).
+ *
  * Performance: query única set-based (sem N+1). Computa todos os candidatos,
  * verifica última interação manual via subquery LATERAL, insere todos os
  * que faltam num só INSERT ... SELECT.
@@ -51,24 +57,47 @@ export async function checkSlaPrimeiroContato(
   const cutoff = new Date(now.getTime() - SLA_PRIMEIRO_CONTATO_MINUTES * 60_000);
   const cutoffIso = cutoff.toISOString();
 
+  const cutoffPerfilAIso = new Date(
+    now.getTime() - SLA_PERFIL_A_MINUTOS_UTEIS * 60_000,
+  ).toISOString();
+
   // Candidatos elegíveis = leads novos atribuídos antes do cutoff, sem
-  // interação MANUAL após o cutoff e sem alerta ativo.
-  const candidatesRows = await db.execute<{
+  // interação MANUAL após o cutoff e sem alerta ativo. Perfil A: atribuídos há
+  // 15+ minutos e sem nenhum toque humano desde a atribuição (o recorte em
+  // minutos úteis é feito abaixo).
+  const linhas = await db.execute<{
     id: string;
     nome: string;
     consultor_id: string;
     atribuido_em: string;
+    perfil_lead: string | null;
   }>(sql.raw(`
-    SELECT l.id, l.nome, l.consultor_id, l.atribuido_em::text
+    SELECT l.id, l.nome, l.consultor_id, l.atribuido_em::text, l.perfil_lead
     FROM public.leads l
     WHERE l.status = 'novo'
       AND l.consultor_id IS NOT NULL
-      AND l.atribuido_em <= '${cutoffIso}'
-      AND NOT EXISTS (
-        SELECT 1 FROM public.interacoes i
-        WHERE i.lead_id = l.id
-          AND i.tipo NOT IN ('mudanca_status', 'mudanca_atribuicao', 'evento_sistema')
-          AND i.criado_em > '${cutoffIso}'
+      AND (
+        (
+          COALESCE(l.perfil_lead, 'padrao') NOT IN ('A1', 'A2')
+          AND l.atribuido_em <= '${cutoffIso}'
+          AND NOT EXISTS (
+            SELECT 1 FROM public.interacoes i
+            WHERE i.lead_id = l.id
+              AND i.tipo NOT IN ('mudanca_status', 'mudanca_atribuicao', 'evento_sistema')
+              AND i.criado_em > '${cutoffIso}'
+          )
+        )
+        OR (
+          l.perfil_lead IN ('A1', 'A2')
+          AND l.atribuido_em <= '${cutoffPerfilAIso}'
+          AND l.atribuido_em > now() - interval '4 days'
+          AND NOT EXISTS (
+            SELECT 1 FROM public.interacoes i
+            WHERE i.lead_id = l.id
+              AND i.autor_id IS NOT NULL
+              AND i.tipo NOT IN ('mudanca_status', 'mudanca_atribuicao', 'anotacao')
+          )
+        )
       )
       AND NOT EXISTS (
         SELECT 1 FROM public.sla_alertas s
@@ -77,6 +106,12 @@ export async function checkSlaPrimeiroContato(
           AND s.resolvido_em IS NULL
       )
   `));
+
+  const candidatesRows = linhas.filter(
+    (l) =>
+      !ehPerfilA(l.perfil_lead) ||
+      minutosUteisEntre(new Date(l.atribuido_em), now) >= SLA_PERFIL_A_MINUTOS_UTEIS,
+  );
 
   if (candidatesRows.length === 0) {
     return { evaluatedAt: now, inBusinessHours: true, candidates: 0, newAlerts: [] };
@@ -113,6 +148,7 @@ export async function checkSlaPrimeiroContato(
       leadNome: c.nome,
       consultorId: c.consultor_id,
       atribuidoEm: new Date(c.atribuido_em),
+      perfil: ehPerfilA(c.perfil_lead) ? c.perfil_lead : null,
     });
   }
 

@@ -3,6 +3,7 @@ import "server-only";
 import { Resend } from "resend";
 
 import type { InferSelectModel } from "drizzle-orm";
+import { ehPerfilA } from "@/lib/leads/perfil";
 import type { leads as leadsTable } from "../../../db/schema";
 import {
   CLIENT_EMAIL_FROM,
@@ -34,6 +35,12 @@ function formatBrl(centavos: number | null | undefined): string {
   }).format(centavos / 100);
 }
 
+/** Marca o Perfil A no assunto (com o prazo, no e-mail do consultor). */
+function marcaPerfil(lead: Lead, comPrazo = false): string {
+  if (!ehPerfilA(lead.perfilLead)) return "";
+  return comPrazo ? `[${lead.perfilLead} · ligar em 15 min] ` : `[${lead.perfilLead}] `;
+}
+
 /**
  * Notifica admins por e-mail sobre cada novo lead que entra no CRM,
  * independente do horário comercial. Falha silenciosamente (apenas loga) —
@@ -52,7 +59,7 @@ export async function sendNewLeadEmail(
     return { ok: false, reason: "nenhum destinatário" };
 
   const valor = formatBrl(lead.valorCreditoCentavos);
-  const subject = `Novo lead: ${lead.nome} — ${valor}`;
+  const subject = `${marcaPerfil(lead)}Novo lead: ${lead.nome} — ${valor}`;
   const html = renderNewLeadEmail({ lead });
 
   try {
@@ -87,7 +94,7 @@ export async function sendLeadAssignedEmail(
   if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
   if (!recipientEmail) return { ok: false, reason: "destinatário vazio" };
 
-  const subject = `Novo lead pra você: ${lead.nome}`;
+  const subject = `${marcaPerfil(lead, true)}Novo lead pra você: ${lead.nome}`;
   const html = renderLeadAssignedEmail({ lead, consultorNome: recipientNome });
 
   try {
@@ -905,7 +912,7 @@ export async function sendLeadEnrichedEmail(
     return { ok: false, reason: "nenhum destinatário" };
 
   const valor = formatBrl(lead.valorCreditoCentavos);
-  const subject = `Cadastro completo: ${lead.nome} — ${valor}`;
+  const subject = `${marcaPerfil(lead, true)}Cadastro completo: ${lead.nome} — ${valor}`;
   const html = renderLeadEnrichedEmail({ lead });
 
   try {

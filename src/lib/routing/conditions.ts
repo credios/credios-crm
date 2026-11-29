@@ -1,4 +1,5 @@
 import { dentroHorarioComercial } from "@/lib/horario-comercial";
+import { calcularPerfil } from "@/lib/leads/perfil";
 import { PRODUTO_PADRAO } from "@/lib/produtos";
 
 import type { RoutingContext, RuleCondicoes } from "./types";
@@ -52,6 +53,10 @@ export function matchesConditions(
   }
   if (conds.produto_in?.length) {
     if (!conds.produto_in.includes(ctx.produto ?? PRODUTO_PADRAO)) return false;
+  }
+  if (conds.perfil_in?.length) {
+    const perfil = calcularPerfil(ctx);
+    if (!perfil || !conds.perfil_in.includes(perfil)) return false;
   }
   if (conds.horario_comercial != null) {
     const dentro = ctx.horarioComercial ?? dentroHorarioComercial();

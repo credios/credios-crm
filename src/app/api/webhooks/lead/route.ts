@@ -14,6 +14,9 @@ import {
 } from "../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { capiOnLeadCreated } from "@/lib/capi/dispatch";
+import { decidirMidia } from "@/lib/capi/regras";
+import { atendimentoDoLead } from "@/lib/leads/atendimento";
+import { ehPerfilA } from "@/lib/leads/perfil";
 import { db } from "@/lib/db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { consultarCadastroPfLead } from "@/lib/score/cadastro-pf";
@@ -59,6 +62,7 @@ import { extractTrackingFromUrl } from "@/lib/tracking/url-fallback";
 import {
   emptyToNull,
   normalizarCpf,
+  normalizarImovelTitular,
   normalizarWhatsapp,
   reaisParaCentavos,
   webhookLeadPayloadSchema,
@@ -248,6 +252,50 @@ function tokenAgendaSeElegivel(
   }
 }
 
+/**
+ * Nenhum Perfil A fica sem consultor. Só age quando o lead (já existente) não
+ * tem dono — quem já foi atribuído não muda. Best-effort.
+ */
+async function atribuirPerfilASemDono(leadId: string): Promise<void> {
+  try {
+    const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+    if (!lead || lead.consultorId || !ehPerfilA(lead.perfilLead)) return;
+    const routing = await aplicarRoteamento(
+      {
+        valorCreditoCentavos: lead.valorCreditoCentavos,
+        valorImovelCentavos: lead.valorImovelCentavos,
+        estado: lead.estado,
+        origem: lead.origem,
+        tipoImovel: lead.tipoImovel,
+        produto: lead.produto,
+      },
+      realRoutingDeps,
+    );
+    if (!routing.consultorId) return;
+    await db
+      .update(leads)
+      .set({ consultorId: routing.consultorId, atribuidoEm: new Date() })
+      .where(eq(leads.id, leadId));
+    await db.insert(interacoes).values({
+      leadId,
+      autorId: null,
+      tipo: "mudanca_atribuicao",
+      conteudo: `Lead atribuído automaticamente (${routing.regraAplicada})`,
+      metadata: { automatico: true, routing } as never,
+    });
+    const [consultor] = await db
+      .select({ email: usersTable.email, nome: usersTable.nome })
+      .from(usersTable)
+      .where(eq(usersTable.id, routing.consultorId))
+      .limit(1);
+    if (consultor?.email) {
+      after(() => sendLeadAssignedEmail(lead, consultor.email, consultor.nome));
+    }
+  } catch (e) {
+    console.error("[webhook] atribuição de Perfil A falhou:", e);
+  }
+}
+
 export async function POST(request: NextRequest) {
   // Rate limit da spec (§10): 60 req/min por IP.
   if (!rateLimit(`webhook:${clientIp(request.headers)}`, 60, 60_000)) {
@@ -371,6 +419,15 @@ export async function POST(request: NextRequest) {
           // escrever o `_fbc`, então a etapa final ainda pode trazer o valor.
           fbp: setIf(emptyToNull(payload.fbp ?? null), existing.fbp),
           fbc: setIf(emptyToNull(payload.fbc ?? null), existing.fbc),
+          clientIp: setIf(emptyToNull(payload.client_ip ?? null), existing.clientIp),
+          clientUserAgent: setIf(
+            emptyToNull(payload.client_user_agent ?? null),
+            existing.clientUserAgent,
+          ),
+          metaCampaignId: setIf(emptyToNull(payload.meta_campaign_id ?? null), existing.metaCampaignId),
+          metaAdsetId: setIf(emptyToNull(payload.meta_adset_id ?? null), existing.metaAdsetId),
+          metaAdId: setIf(emptyToNull(payload.meta_ad_id ?? null), existing.metaAdId),
+          imovelTitular: setIf(normalizarImovelTitular(payload.imovel_titular), existing.imovelTitular),
           valoresSuspeitos: valoresSuspeitos as never,
           // Preserva o payload original da 1ª etapa e anexa o da 2ª, sem perder
           // histórico de atribuição.
@@ -410,6 +467,10 @@ export async function POST(request: NextRequest) {
         }`,
         metadata: (duplicidadeCpf ? { duplicidade_lead_existente_id: duplicidadeCpf } : {}) as never,
       });
+
+      // Virou Perfil A só agora (valores mudaram na 2ª etapa) e está sem dono:
+      // roteia — nenhum Perfil A fica sem consultor.
+      await atribuirPerfilASemDono(existing.id);
 
       // ── Pré-qualificação automática do site ──────────────────────────
       // O /continuar-simulacao recusou o lead (renda/saldo devedor fora da
@@ -520,6 +581,7 @@ export async function POST(request: NextRequest) {
       // de documentos, sem agenda pública, sem Heloísa).
       const contatoEnriched = aceitaContatoAutomatizado(enrichedLead);
 
+      const finalEnriched = cgiEnriched && payload.notify !== false;
       const portalUrlEnriched = contatoEnriched
         ? await invitePortal({
             leadId: existing.id,
@@ -563,10 +625,8 @@ export async function POST(request: NextRequest) {
       // `meta_event_id`. Sem esse filtro o evento sairia duas vezes com ids
       // diferentes — a intermediária com o fallback, a final com o id do
       // browser — e o Meta contaria duas conversões.
-      if (cgiEnriched && payload.notify !== false) {
-        after(() =>
-          capiOnLeadCreated(enrichedLead, metaEventId, conversaoLiberadaEnriched),
-        );
+      if (finalEnriched) {
+        after(() => capiOnLeadCreated(enrichedLead, metaEventId, scoreEnriched));
       }
       if (agendaTokenEnriched) {
         // Marca a oferta da agenda — o cron do proativo espera 7 min a partir daqui.
@@ -585,8 +645,15 @@ export async function POST(request: NextRequest) {
         notify: payload.notify,
         completo: contatoEnriched && !!enrichedLead.objetivoCredito,
         qualifStatusAtual: existing.qualifWhatsappStatus,
-        deferirParaCron: !!agendaTokenEnriched,
+        // Perfil A não espera a agenda: a abertura sai na hora.
+        deferirParaCron: !!agendaTokenEnriched && !ehPerfilA(enrichedLead.perfilLead),
       });
+
+      const midiaEnriched =
+        finalEnriched && enrichedLead.objetivoCredito
+          ? decidirMidia(enrichedLead, scoreEnriched)
+          : null;
+      const atendimentoEnriched = finalEnriched ? await atendimentoDoLead(enrichedLead) : null;
 
       return NextResponse.json(
         {
@@ -599,6 +666,9 @@ export async function POST(request: NextRequest) {
           ...(conversaoLiberadaEnriched !== undefined
             ? { conversaoLiberada: conversaoLiberadaEnriched }
             : {}),
+          // Decisão dos eventos da Meta (o navegador obedece à mesma regra).
+          ...(midiaEnriched ? { midia: midiaEnriched } : {}),
+          atendimento: atendimentoEnriched,
         },
         { status: 200 },
       );
@@ -862,6 +932,12 @@ export async function POST(request: NextRequest) {
       // na URL: ou o fbevents os escreveu no browser, ou não temos.
       fbp: emptyToNull(payload.fbp ?? null),
       fbc: emptyToNull(payload.fbc ?? null),
+      clientIp: emptyToNull(payload.client_ip ?? null),
+      clientUserAgent: emptyToNull(payload.client_user_agent ?? null),
+      metaCampaignId: emptyToNull(payload.meta_campaign_id ?? null),
+      metaAdsetId: emptyToNull(payload.meta_adset_id ?? null),
+      metaAdId: emptyToNull(payload.meta_ad_id ?? null),
+      imovelTitular: normalizarImovelTitular(payload.imovel_titular),
       rede: emptyToNull(payload.rede ?? null),
       dispositivo: emptyToNull(payload.dispositivo ?? null),
       palavraChave: emptyToNull(payload.palavra_chave ?? null),
@@ -1063,7 +1139,7 @@ export async function POST(request: NextRequest) {
   // enriquecimento: a CAPI dispara independente do browser, então antes do
   // gate ela furaria a supressão.
   if (cgi) {
-    after(() => capiOnLeadCreated(newLead, metaEventId, conversaoLiberadaCriacao));
+    after(() => capiOnLeadCreated(newLead, metaEventId, scoreCriacao));
   }
 
   if (agendaTokenCreated) {
@@ -1083,8 +1159,12 @@ export async function POST(request: NextRequest) {
     notify: payload.notify,
     completo: contato && !!newLead.objetivoCredito,
     qualifStatusAtual: newLead.qualifWhatsappStatus,
-    deferirParaCron: !!agendaTokenCreated,
+    deferirParaCron: !!agendaTokenCreated && !ehPerfilA(newLead.perfilLead),
   });
+
+  const completoCriacao = cgi && payload.notify !== false && !!newLead.objetivoCredito;
+  const midiaCriacao = completoCriacao ? decidirMidia(newLead, scoreCriacao) : null;
+  const atendimentoCriacao = completoCriacao ? await atendimentoDoLead(newLead) : null;
 
   return NextResponse.json(
     {
@@ -1097,6 +1177,8 @@ export async function POST(request: NextRequest) {
       ...(conversaoLiberadaCriacao !== undefined
         ? { conversaoLiberada: conversaoLiberadaCriacao }
         : {}),
+      ...(midiaCriacao ? { midia: midiaCriacao } : {}),
+      atendimento: atendimentoCriacao,
     },
     { status: 201 },
   );

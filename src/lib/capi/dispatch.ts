@@ -1,34 +1,21 @@
 // ============================================================================
-// CAPI dispatcher — envia evento pra TODAS as plataformas configuradas
-// em paralelo, sem bloquear umas pelas outras.
+// CAPI dispatcher — Conversions API da Meta
 // ============================================================================
-// Quando uma plataforma não está configurada (env var ausente), retorna
-// `skipped: true` em vez de erro. Logs ficam em console pra o admin
-// monitorar no Vercel logs.
-//
-// Uso:
-//   await dispatchCapi({
-//     event: "lead_created",
-//     eventTime: new Date(),
-//     eventId: lead.id + ":created",
-//     email: lead.email,
-//     phone: lead.whatsapp,
-//     valueCents: null,
-//     currency: "BRL",
-//     clickIds: { fbclid: lead.fbclid, ttclid: lead.ttclid, ... },
-//   });
+// Quais eventos saem e com que valor: src/lib/capi/regras.ts.
+// Um envio por lead+evento: src/lib/capi/registro.ts.
+// Sem env vars configuradas o adapter devolve `skipped` (não é erro).
 // ============================================================================
 
 import { metaCapiAdapter } from "./meta";
+import { decidirMidia, valorDoEvento, type EventoMeta } from "./regras";
+import { enviarEventoUmaVez } from "./registro";
 import type { CapiAdapter, CapiResult, LeadConversionInput } from "./types";
 
 // Só Meta. Os adapters de TikTok e LinkedIn saíram em 2026-10-28 (nenhum lead
 // dessas origens na história); voltam pelo git se houver campanha lá.
 const ADAPTERS: CapiAdapter[] = [metaCapiAdapter];
 
-export async function dispatchCapi(
-  input: LeadConversionInput,
-): Promise<CapiResult[]> {
+export async function dispatchCapi(input: LeadConversionInput): Promise<CapiResult[]> {
   const results = await Promise.all(
     ADAPTERS.map(async (adapter) => {
       try {
@@ -43,143 +30,126 @@ export async function dispatchCapi(
     }),
   );
 
-  // Log de erros (skipped não é erro — é "não configurado")
   for (const r of results) {
     if (!r.ok && !("skipped" in r && r.skipped)) {
-      console.error(
-        `[capi] ${r.platform} falhou pra evento ${input.event}:`,
-        r.error,
-      );
+      console.error(`[capi] ${r.platform} falhou no evento ${input.event}:`, r.error);
     }
   }
 
   return results;
 }
 
-// ── Eventos de funil (qualificação/fechamento) ──────────────────────────────
-// Chamado pelo hub de mudança de estágio (google-ads/dispatcher.onLeadStageChange,
-// que TODOS os caminhos de status já invocam). eventId estável por lead+evento
-// → as plataformas dedupam reenvios (Meta/TikTok dedupe por event_id).
-
-const CAPI_QUALIFIED_STAGES = new Set([
-  "aguardando_documentacao",
-  "documentacao_enviada",
-  "aguardando_cadastro",
-  "em_negociacao",
-]);
-
 export type CapiLeadFields = {
   id: string;
+  produto?: string | null;
+  status?: string | null;
   email?: string | null;
   whatsapp?: string | null;
   nome?: string | null;
   cidade?: string | null;
   estado?: string | null;
-  comissaoCentavos?: number | null;
   fbclid?: string | null;
   fbp?: string | null;
   fbc?: string | null;
-  ttclid?: string | null;
-  liFatId?: string | null;
-  gclid?: string | null;
-  msclkid?: string | null;
+  clientIp?: string | null;
+  clientUserAgent?: string | null;
+  paginaEntrada?: string | null;
+  objetivoCredito?: string | null;
+  valorImovelCentavos?: number | null;
+  valorCreditoCentavos?: number | null;
+  tipoImovel?: string | null;
+  tipoImovelDetalhes?: string | null;
+  parceiroId?: string | null;
+  parceiroPortalId?: string | null;
+  origem?: string | null;
+  createdAt?: Date | null;
 };
 
-// ── Evento de topo (lead_created) ───────────────────────────────────────────
-
-/**
- * Dispara o `Lead` server-side — o par do `fbq('track','Lead')` do site.
- *
- * Duas regras que parecem detalhe e definem se a campanha aprende ou desaprende:
- *
- * 1. **Só para cadastro COMPLETO e não recusado.** O simulador cria um lead
- *    PARCIAL (nome + telefone) antes de conhecer renda e saldo devedor; boa
- *    parte deles é recusada depois pela pré-qualificação em
- *    /continuar-simulacao. Mandar `Lead` no parcial ensinaria a Meta a comprar
- *    exatamente o público que o nosso próprio filtro rejeita — e é o oposto do
- *    motivo de ligar a CAPI. O browser já usa esse mesmo critério (o pixel só
- *    dispara `Lead` no cadastro completo qualificado), então os dois lados
- *    ficam falando do mesmo evento.
- *
- * 2. **`eventId` = o `meta_event_id` gerado no browser**, quando existir. Pixel
- *    e CAPI só deduplicam quando mandam event_name + event_id IDÊNTICOS. Com
- *    ids diferentes o Meta conta duas conversões para o mesmo lead e infla
- *    justamente o sinal de topo. O fallback `<id>:lead_created` é estável por
- *    lead, então também é idempotente contra reenvio — só não casa com o
- *    browser (caso do lead que chegou sem o pixel ter rodado).
- *
- * 3. **Obedece ao gate de score.** `conversaoLiberada: false` cancela o envio.
- *    Sem isso o gate seria decorativo: o browser suprimiria o evento e o
- *    servidor mandaria assim mesmo — e a CAPI existe justamente pra disparar
- *    independente do browser. `undefined` (gate não pedido) = envia.
- */
-export async function capiOnLeadCreated(
-  lead: CapiLeadFields & {
-    objetivoCredito?: string | null;
-    status?: string | null;
-    createdAt?: Date | null;
-    paginaEntrada?: string | null;
-  },
-  metaEventId?: string | null,
-  conversaoLiberada?: boolean,
+/** Envia UM evento do lead (uma vez por lead+evento). */
+export async function capiEvento(
+  lead: CapiLeadFields,
+  evento: EventoMeta,
+  opts: { origem: "site" | "crm"; eventId?: string | null; quando?: Date } = { origem: "crm" },
 ): Promise<void> {
-  if (!lead.objetivoCredito) return; // parcial — ainda não é conversão
-  if (lead.status === "desqualificado") return; // recusado pela pré-qualificação
-  if (conversaoLiberada === false) return; // reprovado no gate de score
+  // Indicação de parceiro não veio de mídia: não alimenta o algoritmo.
+  if (lead.parceiroId || lead.parceiroPortalId) return;
+  // Teste da equipe (navegador marcado em credios.com.br/interno) também não.
+  if (lead.origem === "Teste Interno") return;
 
-  await dispatchCapi({
-    event: "lead_created",
-    eventTime: lead.createdAt ?? new Date(),
-    eventId: metaEventId?.trim() || `${lead.id}:lead_created`,
-    email: lead.email ?? null,
-    phone: lead.whatsapp ?? null,
-    valueCents: null,
-    currency: "BRL",
-    clickIds: {
+  const eventId = opts.eventId?.trim() || `${lead.id}:${evento}`;
+  const value = valorDoEvento(evento, lead.valorImovelCentavos);
+  await enviarEventoUmaVez(lead.id, evento, eventId, value, () =>
+    dispatchCapi({
+      event: evento,
+      eventTime: opts.quando ?? new Date(),
+      eventId,
+      origem: opts.origem,
+      email: lead.email ?? null,
+      phone: lead.whatsapp ?? null,
+      firstName: lead.nome?.split(" ")[0] ?? null,
+      city: lead.cidade ?? null,
+      state: lead.estado ?? null,
+      externalId: lead.id,
+      value,
+      currency: "BRL",
       fbclid: lead.fbclid ?? null,
-      ttclid: lead.ttclid ?? null,
-      li_fat_id: lead.liFatId ?? null,
-      gclid: lead.gclid ?? null,
-      msclkid: lead.msclkid ?? null,
-    },
-    fbp: lead.fbp ?? null,
-    fbc: lead.fbc ?? null,
-    eventSourceUrl: lead.paginaEntrada ?? null,
-    firstName: lead.nome?.split(" ")[0] ?? null,
-    city: lead.cidade ?? null,
-    state: lead.estado ?? null,
-  });
+      fbp: lead.fbp ?? null,
+      fbc: lead.fbc ?? null,
+      eventSourceUrl: lead.paginaEntrada ?? null,
+      clientIp: lead.clientIp ?? null,
+      clientUserAgent: lead.clientUserAgent ?? null,
+    }),
+  );
 }
 
-export async function capiOnStageChange(
+/**
+ * Eventos do cadastro no site — o par dos eventos do pixel.
+ *
+ *   parcial (sem objetivo de crédito) → só `PartialLead`
+ *   completo e não recusado → `SimDone` sempre; `Lead` e `LeadPlus` conforme
+ *   `decidirMidia` (a MESMA decisão devolvida ao navegador)
+ *
+ * `metaEventId` é o eventID gerado no navegador: pixel e servidor só
+ * deduplicam com nome + id idênticos.
+ */
+export async function capiOnLeadCreated(
   lead: CapiLeadFields,
-  newStatus: string,
+  metaEventId: string | null | undefined,
+  score: number | null,
 ): Promise<void> {
-  const event = CAPI_QUALIFIED_STAGES.has(newStatus)
-    ? ("lead_qualified" as const)
-    : newStatus === "fechado"
-      ? ("lead_closed" as const)
-      : null;
-  if (!event) return;
-  await dispatchCapi({
-    event,
-    eventTime: new Date(),
-    eventId: `${lead.id}:${event}`,
-    email: lead.email ?? null,
-    phone: lead.whatsapp ?? null,
-    valueCents: event === "lead_closed" ? (lead.comissaoCentavos ?? null) : null,
-    currency: "BRL",
-    clickIds: {
-      fbclid: lead.fbclid ?? null,
-      ttclid: lead.ttclid ?? null,
-      li_fat_id: lead.liFatId ?? null,
-      gclid: lead.gclid ?? null,
-      msclkid: lead.msclkid ?? null,
-    },
-    fbp: lead.fbp ?? null,
-    fbc: lead.fbc ?? null,
-    firstName: lead.nome?.split(" ")[0] ?? null,
-    city: lead.cidade ?? null,
-    state: lead.estado ?? null,
-  });
+  if (lead.status === "desqualificado") return; // recusado pela pré-qualificação
+  const quando = new Date();
+  if (!lead.objetivoCredito) {
+    await capiEvento(lead, "PartialLead", { origem: "site", quando });
+    return;
+  }
+
+  const decisao = decidirMidia(lead, score);
+  const eventos: EventoMeta[] = ["SimDone"];
+  if (decisao.lead) eventos.push("Lead");
+  if (decisao.leadPlus) eventos.push("LeadPlus");
+  await Promise.all(
+    eventos.map((evento) =>
+      capiEvento(lead, evento, { origem: "site", eventId: metaEventId, quando }),
+    ),
+  );
+}
+
+const ETAPAS_DOCUMENTACAO = new Set([
+  "aguardando_documentacao",
+  "documentacao_enviada",
+  "aguardando_cadastro",
+]);
+
+/** Eventos de etapa do CRM. Cada um sai uma única vez por lead. */
+export async function capiOnStageChange(lead: CapiLeadFields, newStatus: string): Promise<void> {
+  const eventos: EventoMeta[] = [];
+  if (newStatus === "reuniao_agendada") eventos.push("Schedule");
+  if (ETAPAS_DOCUMENTACAO.has(newStatus)) eventos.push("SubmitApplication");
+  // Quem pula direto pra negociação também passou pela documentação.
+  if (newStatus === "em_negociacao") eventos.push("SubmitApplication", "InNegotiation");
+  if (newStatus === "fechado") eventos.push("Purchase");
+  for (const evento of eventos) {
+    await capiEvento(lead, evento, { origem: "crm" });
+  }
 }

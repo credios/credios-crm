@@ -863,3 +863,16 @@ Auditoria de 236 conversas (jul–nov/2026) e correções. Código em `src/lib/w
 - **Fotos de documento** são o caso comum: a IA lê cada foto (rotação corrigida, reduzida, JPEG) e entende página solta de documento maior; a matrícula vale pela data da página da certidão. No CRM, o PDF por tipo (e o ZIP dos bancos) junta as fotos na ordem em que chegaram. O ZIP **não** inclui `whatsapp`/`whatsapp_outro` (arquivos fora da lista, ex.: proposta de outro banco). HEIC mandado como *arquivo* não abre (o sharp da Vercel não decodifica HEVC) — a Heloísa pede de novo como foto. O portal mostra tudo que chega pelo WhatsApp nas mesmas chaves (inclui IR e extratos de quem compõe renda).
 - **Pré-análise de crédito** (`src/lib/pre-analise/`, só CRM — nunca vai pro cliente nem pro marketing): quando a documentação essencial fica completa, o cron `pre-analise` (a cada 30 min; o botão no card gera na hora) manda os documentos pro Opus 5.5, que só EXTRAI os dados (matrícula/ônus, IPTU, IR, extratos, nascimento); o semáforo sai da política em código (`politica.ts`), decisões do owner: **idade máxima de 80 anos ao fim do contrato**; **comprometimento de 30% é teto mas com flexibilidade** (empresário, alto padrão, valor alto) → acima disso é alerta, nunca impeditivo; **penhora e indisponibilidade ativas são impeditivas**; LTV > 60% também. Fica como evento `pre_analise` na timeline (sem tabela nova) e no card "Pré-análise de crédito" do lead (botão refazer). Consultor recebe e-mail quando é automática.
 - **Pendente:** suporte a usernames do WhatsApp (BSUID) — mensagem sem telefone no payload ainda é só registrada no log.
+
+---
+
+## 17. Campanha Meta Ads CGI — sinal e atendimento (29/11/2026)
+
+Plano: documento "Plano Meta Ads — CGI Renda AAA". Regras que o código passou a ter:
+
+- **Perfil do lead** (só CGI, coluna gerada `leads.perfil_lead`, espelho em `src/lib/leads/perfil.ts`): A1 = imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil; A2 = demais com imóvel ≥ R$ 1 mi. Roteamento por regra `perfil_in` (editável em Configurações). Prazo do 1º toque **humano**: 15 minutos de horário comercial, com alerta ao consultor.
+- **Heloísa × consultor no Perfil A:** abertura na hora; ela só cede com mudança de status, reunião, ligação **atendida** ou o botão "Assumi o atendimento". Apresenta-se como **assistente virtual** da equipe.
+- **Validado** (`validado_em`): só Perfil A, score ≥ 650, imóvel na política e valores confirmados (Heloísa ou botão do consultor).
+- **Conversions API** (`src/lib/capi/`): a regra de conversão mora em `regras.ts` e o site obedece (`midia` na resposta do webhook). Valor por **faixa do imóvel**, nunca valor real, renda, score ou comissão. Um evento por lead (`capi_eventos`). Nomes neutros (a Meta bloqueia indicador financeiro no nome). Indicação de parceiro não envia evento.
+- Agenda da tela de sucesso: Perfil A sempre vê (exceto rural e terreno fora de condomínio), com o consultor do nível; fora do Perfil A, pedido ≥ R$ 500 mil → sócio.
+

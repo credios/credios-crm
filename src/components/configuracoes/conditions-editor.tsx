@@ -21,11 +21,17 @@ import { CANONICAL_SOURCES } from "@/lib/tracking/taxonomy";
 // Lista de sources usada nas condições de roteamento. Vem da taxonomia
 // canônica em vez do enum ORIGENS legado — alinha com tracking_sources.
 const ORIGENS_AVAILABLE = CANONICAL_SOURCES.map((s) => s.source);
+const PERFIL_LABEL: Record<string, string> = {
+  A1: "A1 — imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil",
+  A2: "A2 — demais com imóvel ≥ R$ 1 mi",
+  padrao: "Padrão — imóvel abaixo de R$ 1 mi",
+};
 import type { RuleCondicoes } from "@/lib/routing/types";
 import { cn } from "@/lib/utils";
 
 const TIPOS_CONDICAO = [
   { key: "produto_in", label: "Produto (lista permitida)", kind: "produto_multi" },
+  { key: "perfil_in", label: "Perfil do lead (CGI)", kind: "perfil_multi" },
   { key: "valor_credito_min", label: "Valor crédito mínimo (R$)", kind: "money" },
   { key: "valor_credito_max", label: "Valor crédito máximo (R$)", kind: "money" },
   { key: "valor_imovel_min", label: "Valor imóvel mínimo (R$)", kind: "money" },
@@ -135,6 +141,7 @@ function defaultValueFor(key: CondKey): unknown {
     case "origem_in":
     case "tipo_imovel_in":
     case "produto_in":
+    case "perfil_in":
       return [];
     case "horario_comercial":
       return true;
@@ -207,6 +214,17 @@ function renderEditor(
           onChange={onChange as (v: string[]) => void}
           disabled={disabled}
           gridClassName="grid grid-cols-1 sm:grid-cols-2 gap-2"
+        />
+      );
+    case "perfil_in":
+      return (
+        <CheckboxList
+          options={["A1", "A2", "padrao"]}
+          labels={PERFIL_LABEL}
+          value={Array.isArray(value) ? (value as string[]) : []}
+          onChange={onChange as (v: string[]) => void}
+          disabled={disabled}
+          gridClassName="grid grid-cols-1 gap-2"
         />
       );
     case "horario_comercial":

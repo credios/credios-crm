@@ -21,6 +21,8 @@ export type RuleCondicoes = {
   tipo_imovel_in?: string[];
   /** Produtos (src/lib/produtos.ts). Ausente = vale pra qualquer produto. */
   produto_in?: string[];
+  /** Perfis do lead (src/lib/leads/perfil.ts): 'A1', 'A2', 'padrao'. */
+  perfil_in?: string[];
   /** true = só vale dentro do horário comercial; false = só fora; ausente = não importa. */
   horario_comercial?: boolean;
 };

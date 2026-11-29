@@ -216,6 +216,7 @@ function summarizeConditions(c: RuleCondicoes): string {
   if (c.estado_in?.length) bits.push(`UF ∈ {${c.estado_in.join(",")}}`);
   if (c.origem_in?.length) bits.push(`origem ∈ {${c.origem_in.join(",")}}`);
   if (c.tipo_imovel_in?.length) bits.push(`imóvel ∈ {${c.tipo_imovel_in.join(",")}}`);
+  if (c.perfil_in?.length) bits.push(`perfil ∈ {${c.perfil_in.join(",")}}`);
   if (c.horario_comercial != null)
     bits.push(c.horario_comercial ? "horário comercial" : "fora do horário");
   return bits.length === 0 ? "qualquer lead (sem condições)" : bits.join(" + ");

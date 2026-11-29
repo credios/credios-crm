@@ -158,6 +158,17 @@ export const webhookLeadPayloadSchema = z
     fbp: z.string().trim().optional().or(z.literal("")),
     fbc: z.string().trim().optional().or(z.literal("")),
     meta_event_id: z.string().trim().optional().or(z.literal("")),
+    // Definidos pelo SERVIDOR do site (nunca pelo navegador) — correspondência
+    // da Conversions API.
+    client_ip: z.string().trim().max(64).optional().or(z.literal("")),
+    client_user_agent: z.string().trim().max(1000).optional().or(z.literal("")),
+    // IDs do anúncio, dos parâmetros de URL.
+    meta_campaign_id: z.string().trim().max(64).optional().or(z.literal("")),
+    meta_adset_id: z.string().trim().max(64).optional().or(z.literal("")),
+    meta_ad_id: z.string().trim().max(64).optional().or(z.literal("")),
+    site_source: z.string().trim().max(64).optional().or(z.literal("")),
+    /** 'proprio' | 'empresa_holding' | 'familiar' (outro valor é ignorado). */
+    imovel_titular: z.string().trim().max(40).optional().or(z.literal("")),
 
     /**
      * Landings de mídia paga (/lp, /lp-simulador) pedem o GATE DE SCORE da
@@ -182,6 +193,12 @@ export const webhookLeadPayloadSchema = z
   .passthrough();
 
 export type WebhookLeadPayload = z.infer<typeof webhookLeadPayloadSchema>;
+
+const TITULARES_IMOVEL = new Set(["proprio", "empresa_holding", "familiar"]);
+
+export function normalizarImovelTitular(v: string | null | undefined): string | null {
+  return v && TITULARES_IMOVEL.has(v) ? v : null;
+}
 
 /** Normaliza string vazia ou whitespace para null (DB-friendly). */
 export function emptyToNull(v: string | undefined | null): string | null {

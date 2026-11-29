@@ -14,6 +14,7 @@ import {
 } from "@/lib/leads/credito-total";
 import { formatRelative, isEsfriando } from "@/lib/formatters/date";
 import type { LeadRow } from "@/lib/leads/list-leads";
+import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 import { cn } from "@/lib/utils";
 
@@ -85,6 +86,7 @@ function LeadKanbanCardImpl({
           {lead.nome}
         </Link>
         <div className="flex items-center gap-1 shrink-0 mt-0.5">
+          <PerfilBadge perfil={lead.perfilLead} validado={!!lead.validadoEm} />
           {/* Valores suspeitos: vai em primeiro pq é qualidade do dado
               em si (renda/imóvel/crédito potencialmente errados).
               Cor gold em vez de destructive: erro de digitação ≠ urgência. */}

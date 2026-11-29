@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+
+import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
+import { decidirMidia, imovelForaDaPolitica, valorDoEvento, valorFaixaReais } from "@/lib/capi/regras";
+import { minutosUteisEntre } from "@/lib/horario-comercial";
+import { calcularPerfil } from "@/lib/leads/perfil";
+import { matchesConditions } from "@/lib/routing/conditions";
+
+const mi = 100_000_000;
+const mil = 100_000;
+
+describe("calcularPerfil", () => {
+  const p = (imovel: number, credito: number, produto = "CGI") =>
+    calcularPerfil({ produto, valorImovelCentavos: imovel, valorCreditoCentavos: credito });
+
+  it("A1: pedido ≥ 500 mil com imóvel ≥ 1 mi, ou imóvel ≥ 2 mi", () => {
+    expect(p(mi, 500 * mil)).toBe("A1");
+    expect(p(2 * mi, 100 * mil)).toBe("A1");
+  });
+  it("A2: imóvel de 1 a 2 mi com pedido menor", () => {
+    expect(p(mi, 499 * mil)).toBe("A2");
+  });
+  it("padrão abaixo de 1 mi; sem perfil fora do CGI", () => {
+    expect(p(99 * 1_000_000, 600 * mil)).toBe("padrao");
+    expect(p(3 * mi, mi, "CONDOMINIO")).toBeNull();
+  });
+});
+
+describe("faixa de valor e decisão de mídia", () => {
+  it("faixas do plano", () => {
+    expect(valorFaixaReais(49_999_999)).toBeNull();
+    expect(valorFaixaReais(50_000_000)).toBe(200);
+    expect(valorFaixaReais(mi)).toBe(500);
+    expect(valorFaixaReais(2 * mi)).toBe(1000);
+    expect(valorFaixaReais(4 * mi)).toBe(1500);
+    expect(valorDoEvento("SubmitApplication", mi)).toBe(4000);
+    expect(valorDoEvento("SimDone", mi)).toBeNull();
+  });
+
+  it("LeadPlus exige Perfil A, score ≥ 650 conhecido e imóvel na política", () => {
+    const lead = { produto: "CGI", valorImovelCentavos: mi, tipoImovel: "Casa de rua" };
+    expect(decidirMidia(lead, 650)).toEqual({ lead: true, leadPlus: true, valor: 500 });
+    expect(decidirMidia(lead, 649).leadPlus).toBe(false);
+    expect(decidirMidia(lead, null)).toMatchObject({ lead: true, leadPlus: false });
+    expect(decidirMidia({ ...lead, tipoImovel: "Rural" }, 800).leadPlus).toBe(false);
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 80_000_000 }, 800).leadPlus).toBe(false);
+  });
+
+  it("terreno só dentro de condomínio", () => {
+    expect(imovelForaDaPolitica("Terreno")).toBe(true);
+    expect(imovelForaDaPolitica("Terreno em condomínio")).toBe(false);
+    expect(imovelForaDaPolitica("Sala comercial")).toBe(false);
+  });
+});
+
+describe("agenda do Perfil A", () => {
+  const base = {
+    valorCreditoCentavos: 600 * mil,
+    valorImovelCentavos: 2 * mi,
+    rendaMensalCentavos: 100_000,
+    tipoImovel: "Sala comercial",
+  };
+  it("vê a agenda mesmo com imóvel comercial e renda baixa; rural não", () => {
+    expect(elegivelAgendaPublica(base)).toBe(true);
+    expect(elegivelAgendaPublica({ ...base, tipoImovel: "Rural" })).toBe(false);
+    expect(elegivelAgendaPublica({ ...base, valorImovelCentavos: 80_000_000 })).toBe(false);
+  });
+});
+
+describe("roteamento por perfil", () => {
+  const ctx = {
+    valorCreditoCentavos: 100 * mil,
+    valorImovelCentavos: mi,
+    estado: "SC",
+    origem: null,
+    tipoImovel: null,
+  };
+  it("perfil_in casa com o perfil calculado", () => {
+    expect(matchesConditions(ctx, { perfil_in: ["A2"] })).toBe(true);
+    expect(matchesConditions(ctx, { perfil_in: ["A1"] })).toBe(false);
+  });
+});
+
+describe("minutos de horário comercial", () => {
+  // 2026-12-07 é segunda-feira; BRT = UTC-3.
+  it("conta só das 8h às 18h em dia útil", () => {
+    const sexta = new Date("2026-12-04T20:50:00Z"); // sex 17:50
+    const segunda = new Date("2026-12-07T11:10:00Z"); // seg 08:10
+    expect(minutosUteisEntre(sexta, segunda)).toBe(20);
+  });
+  it("zero no fim de semana", () => {
+    expect(
+      minutosUteisEntre(new Date("2026-12-05T13:00:00Z"), new Date("2026-12-05T15:00:00Z")),
+    ).toBe(0);
+  });
+});

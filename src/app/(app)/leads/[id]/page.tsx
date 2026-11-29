@@ -16,6 +16,7 @@ import {
 } from "../../../../../db/schema";
 import { LeadBancosCard } from "@/components/leads/lead-bancos-card";
 import { LeadDetailHeader } from "@/components/leads/lead-detail-header";
+import { LeadPerfilCard } from "@/components/leads/lead-perfil-card";
 import {
   LeadDocumentosCard,
   type LeadDoc,
@@ -56,6 +57,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
 import { checkPermission, isAdminOrGerente } from "@/lib/auth/permissions";
+import { ehPerfilA } from "@/lib/leads/perfil";
 import { ehCgi } from "@/lib/produtos";
 import { buscarCondominio } from "@/lib/condominio/persist";
 import { db } from "@/lib/db";
@@ -324,6 +326,16 @@ export default async function LeadDetailPage({ params }: Props) {
             min-w-0 nos filhos do grid evita que conteúdo largo (GCLID, URL) empurre
             a coluna além da largura do viewport no mobile. */}
         <div className="min-w-0 space-y-6">
+          {cgi && !isMarketing && ehPerfilA(row.perfilLead) && (
+            <LeadPerfilCard
+              leadId={lead.id}
+              perfil={row.perfilLead}
+              validadoEm={row.validadoEm?.toISOString() ?? null}
+              botAtivo={row.qualifWhatsappStatus !== "concluida"}
+              canEdit={canEdit}
+            />
+          )}
+
           {condominio ? (
             <>
               <LeadCondominioCard lead={lead} condominio={condominio} canEdit={canEdit} />

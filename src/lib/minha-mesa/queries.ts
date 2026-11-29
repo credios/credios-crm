@@ -107,6 +107,8 @@ export type FilaItem = {
   score: number;
   /** Presente quando o card tem ação de 1 toque (cadência / reunião). */
   acao?: FilaAcao;
+  /** 'A1' | 'A2' para o selo no card. */
+  perfil?: string | null;
 };
 
 const SCORE: Record<FilaItemTipo, number> = {
@@ -200,8 +202,27 @@ export async function getFilaFazerAgora(
     if (!ex || item.score > ex.score) byLead.set(item.leadId, item);
   }
 
+  // Selo do Perfil A + prioridade: lead novo de Perfil A vai pro topo.
+  const ids = Array.from(byLead.keys());
+  const perfis = ids.length
+    ? await db
+        .select({ id: leadsTable.id, perfil: leadsTable.perfilLead })
+        .from(leadsTable)
+        .where(and(inArray(leadsTable.id, ids), inArray(leadsTable.perfilLead, ["A1", "A2"])))
+    : [];
+  for (const p of perfis) {
+    const item = byLead.get(p.id);
+    if (item) item.perfil = p.perfil;
+  }
+  const urgente = (i: FilaItem) => (i.perfil && i.status === "novo" ? 1 : 0);
+
   return Array.from(byLead.values())
-    .sort((a, b) => b.score - a.score || (b.valorCreditoCentavos ?? 0) - (a.valorCreditoCentavos ?? 0))
+    .sort(
+      (a, b) =>
+        urgente(b) - urgente(a) ||
+        b.score - a.score ||
+        (b.valorCreditoCentavos ?? 0) - (a.valorCreditoCentavos ?? 0),
+    )
     .slice(0, 30);
 }
 

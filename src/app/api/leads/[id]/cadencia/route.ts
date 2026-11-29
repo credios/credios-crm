@@ -144,7 +144,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       }
       await db.update(leadsTable).set({ ultimoContato: agora }).where(eq(leadsTable.id, id));
       await resolveSlaAlertsForLead(id);
-      await cederVezAoHumano(id, "contato_manual");
+      await cederVezAoHumano(id, "contato_manual", { assumiu: atendeu });
       await avancarPasso(lead, "executou");
       return NextResponse.json({ ok: true, waUrl: waUrlLigacao });
     }

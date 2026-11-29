@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 import { leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { ehPerfilA } from "@/lib/leads/perfil";
 import type { Slot } from "@/lib/calendar/disponibilidade";
 import type { FatosQualificacao } from "@/lib/sdr/qualificacao";
 import { perguntaAdiantarDocumentos } from "@/lib/documentos/essenciais";
@@ -82,6 +83,23 @@ export async function escolherConsultor(
     (await userPorEmail(alto ? EMAIL_ALTO : EMAIL_PADRAO)) ??
     (await userPorEmail(alto ? EMAIL_PADRAO : EMAIL_ALTO))
   );
+}
+
+/**
+ * Quem cuida deste lead. Perfil A tem dono desde a criação e não muda pela
+ * régua de valor: vale o consultor atribuído; sem ele, o do nível.
+ */
+export async function consultorParaLead(lead: {
+  perfilLead: string | null;
+  consultorId: string | null;
+  valorCreditoCentavos: number | null;
+}): Promise<ConsultorSel | null> {
+  if (ehPerfilA(lead.perfilLead)) {
+    const atual = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
+    if (atual) return atual;
+    return escolherConsultor(lead.perfilLead === "A1" ? CREDITO_LIMITE_CENTAVOS : 0);
+  }
+  return escolherConsultor(lead.valorCreditoCentavos);
 }
 
 /** Consultor já atribuído ao lead (pra fase de agendamento). */

@@ -30,6 +30,7 @@ import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { formatRelative, isEsfriando } from "@/lib/formatters/date";
 import { formatPhoneBr, whatsappUrl } from "@/lib/formatters/phone";
 import type { LeadRow, ListLeadsResult } from "@/lib/leads/list-leads";
+import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 import { useLeadsRealtime } from "@/lib/realtime/use-leads-realtime";
 import { cn } from "@/lib/utils";
@@ -122,6 +123,7 @@ export function LeadList({
               >
                 {row.original.nome}
               </Link>
+              <PerfilBadge perfil={row.original.perfilLead} validado={!!row.original.validadoEm} />
               {row.original.produto !== "CGI" && (
                 <Badge variant="default" className="text-[10px] shrink-0">
                   {PRODUTO_LABEL_CURTO[row.original.produto as Produto] ??

@@ -278,6 +278,31 @@ export const leads = pgTable(
      */
     fbp: text("fbp"),
     fbc: text("fbc"),
+    // Correspondência da Conversions API (0061): IP e navegador do visitante,
+    // repassados pelo servidor do site no envio do formulário.
+    clientIp: text("client_ip"),
+    clientUserAgent: text("client_user_agent"),
+    // IDs do anúncio de origem (parâmetros de URL da Meta) — chave firme pra
+    // cruzar lead e gasto.
+    metaCampaignId: text("meta_campaign_id"),
+    metaAdsetId: text("meta_adset_id"),
+    metaAdId: text("meta_ad_id"),
+    /** 'proprio' | 'empresa_holding' | 'familiar' — titularidade do imóvel. */
+    imovelTitular: text("imovel_titular"),
+    /** 'A1' | 'A2' | 'padrao' (só CGI) — coluna gerada; régua espelhada em
+     *  src/lib/leads/perfil.ts. */
+    perfilLead: text("perfil_lead").generatedAlwaysAs(
+      sql`CASE
+        WHEN produto <> 'CGI' THEN NULL
+        WHEN valor_imovel_centavos >= 200000000 THEN 'A1'
+        WHEN valor_imovel_centavos >= 100000000 AND valor_credito_centavos >= 50000000 THEN 'A1'
+        WHEN valor_imovel_centavos >= 100000000 THEN 'A2'
+        ELSE 'padrao'
+      END`,
+    ),
+    /** Score ≥ 650, sem impeditivo e valores confirmados (Heloísa ou consultor). */
+    validadoEm: timestamp("validado_em", { withTimezone: true }),
+    validadoPor: uuid("validado_por").references(() => users.id, { onDelete: "set null" }),
     rede: text("rede"),
     dispositivo: text("dispositivo"),
     palavraChave: text("palavra_chave"),
@@ -684,6 +709,29 @@ export const duplicidadesPendentes = pgTable("duplicidades_pendentes", {
     .notNull()
     .defaultNow(),
 });
+
+// ============================================================================
+// capi_eventos — eventos enviados à Conversions API da Meta (um por lead+evento)
+// ============================================================================
+
+export const capiEventos = pgTable(
+  "capi_eventos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    evento: text("evento").notNull(),
+    eventId: text("event_id").notNull(),
+    valor: integer("valor"),
+    status: text("status").notNull().default("pendente"),
+    erro: text("erro"),
+    tentativas: integer("tentativas").notNull().default(0),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+    enviadoEm: timestamp("enviado_em", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("capi_eventos_lead_evento").on(t.leadId, t.evento)],
+);
 
 // ============================================================================
 // sla_alertas — tracking de violações de SLA

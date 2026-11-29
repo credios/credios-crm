@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { interacoes, leads, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -12,7 +12,7 @@ import {
   type OpcoesTurno,
   type Sinal,
 } from "@/lib/whatsapp/heloisa";
-import { aceitaContatoAutomatizado } from "@/lib/produtos";
+import { aceitaContatoAutomatizado, ehCgi } from "@/lib/produtos";
 import { isSystemTerminal, SYSTEM_STATUS_LABEL } from "@/lib/status/canonical";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
 import {
@@ -27,6 +27,8 @@ import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { ultimaConsultaScore } from "@/lib/score/directd";
 import { registrarSupressaoPorScore, scoreBloqueiaReuniao } from "@/lib/score/gate";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
+import { validarLead } from "@/lib/leads/validacao";
+import { capiEvento } from "@/lib/capi/dispatch";
 import {
   sendAlertaHeloisaEmail,
   sendLeadAssignedEmail,
@@ -51,7 +53,7 @@ import {
 } from "@/lib/sdr/qualificacao";
 import {
   consultorDoLead,
-  escolherConsultor,
+  consultorParaLead,
   montarFatos,
   msgConfirmacao,
   msgConfirmarHorario,
@@ -65,6 +67,7 @@ import {
   type ConsultorSel,
 } from "@/lib/sdr/fluxo";
 import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
+import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
@@ -123,7 +126,7 @@ function primeiroNome(lead: Lead): string {
 /** Lead não encontrado → convida a simular e deixa claro que não localizou. */
 export function msgNaoIdentificado(): string {
   return [
-    "Oi! Sou a Heloísa, da Credios 👋",
+    "Oi! Sou a Heloísa, assistente virtual da Credios 👋",
     "Não localizei um cadastro seu por aqui. Pra começar, é só fazer a sua simulação (rápida e gratuita):",
     SIMULADOR_URL,
     "Assim que você preencher, um consultor já entra em contato 🙂",
@@ -134,7 +137,7 @@ export function msgNaoIdentificado(): string {
 function msgDesqualificado(lead: Lead): string {
   const nome = primeiroNome(lead);
   return [
-    `Oi${nome ? `, ${nome}` : ""}! Sou a Heloísa, da Credios 👋`,
+    `Oi${nome ? `, ${nome}` : ""}! Sou a Heloísa, assistente virtual da Credios 👋`,
     "Obrigada pelo seu contato e interesse no crédito com garantia de imóvel.",
     "Neste momento, não conseguimos seguir com a sua solicitação. Se algo mudar, a gente te avisa. Um abraço!",
   ].join("\n\n");
@@ -691,7 +694,7 @@ async function alertarEquipe(
 async function passarParaConsultor(lead: Lead, mensagemCliente: string, nota: string): Promise<string> {
   let consultor: ConsultorSel | null = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
   if (!consultor) {
-    consultor = await escolherConsultor(lead.valorCreditoCentavos);
+    consultor = await consultorParaLead(lead);
     if (consultor) {
       await db
         .update(leads)
@@ -811,6 +814,12 @@ async function marcarReuniaoAgendada(lead: Lead, consultorId: string): Promise<v
   }
   // reuniao_agendada não tem cadência de follow-up → limpa estado anterior.
   if (deveMover) await aoMudarStatusCadencia(lead.id, "reuniao_agendada");
+  // Reunião marcada pela Heloísa: o evento nasce no CRM.
+  if (ehCgi(lead)) {
+    await capiEvento(lead, "Schedule", { origem: "crm" }).catch((e) =>
+      console.error("[sdr] CAPI Schedule falhou:", e),
+    );
+  }
 }
 
 /** Reunião que importa pra conversa pós-qualificação: futura, ou que começou há pouco. */
@@ -978,11 +987,14 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn, docsCompletos: boolean): 
 
   // ── Qualificado → roteia por valor e oferta horários ──
   if (aval.qualificado) {
+    // Valores confirmados na conversa + critérios aprovados → tenta marcar o
+    // lead como validado (só marca com score ≥ 650). Não bloqueia a resposta.
+    await validarLead(lead, null).catch((e) => console.error("[sdr] validação falhou:", e));
     // GATE DE SCORE: score consultado < corte → NÃO oferece reunião. A
     // qualificação conclui normalmente e o caso vai pra análise manual do
     // consultor (regra do owner; sem score = fail-open, oferta normal).
     if (await scoreBloqueiaReuniao(lead.id)) {
-      const consultorGate = await escolherConsultor(lead.valorCreditoCentavos);
+      const consultorGate = await consultorParaLead(lead);
       if (consultorGate) {
         await db
           .update(leads)
@@ -1012,7 +1024,7 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn, docsCompletos: boolean): 
       };
     }
 
-    const consultor = await escolherConsultor(lead.valorCreditoCentavos);
+    const consultor = await consultorParaLead(lead);
     if (consultor) {
       const slots = await horariosDisponiveis(consultor.email);
       if (slots.length) {
@@ -1207,7 +1219,7 @@ async function conversaPosQualificacao(
     db
       .select({ id: interacoes.id })
       .from(interacoes)
-      .where(and(eq(interacoes.leadId, lead.id), isNotNull(interacoes.autorId)))
+      .where(condicaoHumanoNoLead(lead.id, lead.perfilLead))
       .limit(1),
     db
       .select({ criadoEm: interacoes.criadoEm })

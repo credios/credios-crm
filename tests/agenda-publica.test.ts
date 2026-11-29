@@ -76,10 +76,15 @@ describe("elegivelAgendaPublica", () => {
 });
 
 describe("consultorAgendaEmail", () => {
-  it("acima de 500k → Gabriel; 500k ou menos → Rodrigo", () => {
-    expect(consultorAgendaEmail(50_000_001)).toBe(AGENDA_CONSULTOR_ALTO);
-    expect(consultorAgendaEmail(50_000_000)).toBe(AGENDA_CONSULTOR_PADRAO);
+  it("a partir de 500k → Gabriel; abaixo → Rodrigo", () => {
+    expect(consultorAgendaEmail(50_000_000)).toBe(AGENDA_CONSULTOR_ALTO);
+    expect(consultorAgendaEmail(49_999_999)).toBe(AGENDA_CONSULTOR_PADRAO);
     expect(consultorAgendaEmail(10_000_000)).toBe(AGENDA_CONSULTOR_PADRAO);
+  });
+
+  it("Perfil A segue o nível, não o valor", () => {
+    expect(consultorAgendaEmail(10_000_000, "A1")).toBe(AGENDA_CONSULTOR_ALTO);
+    expect(consultorAgendaEmail(90_000_000, "A2")).toBe(AGENDA_CONSULTOR_PADRAO);
   });
 });
 

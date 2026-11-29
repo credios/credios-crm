@@ -1,5 +1,6 @@
 "use client";
 
+import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 
@@ -87,6 +88,7 @@ export function MobileLeadCards({ rows, emptyAction }: Props) {
                     <p className="text-[15px] font-semibold tracking-[-0.005em] truncate">
                       {lead.nome}
                     </p>
+                    <PerfilBadge perfil={lead.perfilLead} />
                   </div>
                   <div>
                     <p className="font-mono tabular-nums text-base font-semibold text-foreground">

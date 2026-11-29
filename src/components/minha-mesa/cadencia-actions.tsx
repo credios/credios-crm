@@ -190,7 +190,7 @@ export function CadenciaActions({ leadId, whatsapp, acao, onResolved }: Props) {
           )}
           <div className="flex items-center gap-1.5 flex-wrap">
             <Button size="sm" disabled={!!pending}
-              onClick={() => void registrar("ligacao", "Atendeu", "Boa ligação! Contato registrado.", "atendeu")}
+              onClick={() => void registrar("ligacao", "Atendeu", "Boa ligação! Contato registrado.", "atendeu", { atendida: true })}
               className="bg-emerald-600 hover:bg-emerald-600/90 text-white">
               {pending === "atendeu" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
               Liguei — atendeu

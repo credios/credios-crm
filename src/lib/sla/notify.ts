@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Resend } from "resend";
 
 import { users as usersTable } from "../../../db/schema";
@@ -44,10 +44,24 @@ export async function sendSlaAlertEmail(
     .from(usersTable)
     .where(and(eq(usersTable.perfil, "admin"), eq(usersTable.ativo, true)));
   const recipients = admins.map((a) => a.email).filter(Boolean);
+  // Perfil A: o consultor dono do lead também recebe o aviso.
+  const donos = novos.filter((n) => n.perfil).map((n) => n.consultorId);
+  if (donos.length) {
+    const extras = await db
+      .select({ email: usersTable.email })
+      .from(usersTable)
+      .where(and(inArray(usersTable.id, donos), eq(usersTable.ativo, true)));
+    for (const e of extras) {
+      if (e.email && !recipients.includes(e.email)) recipients.push(e.email);
+    }
+  }
   if (recipients.length === 0) return { ok: false, reason: "nenhum admin ativo" };
 
   const html = renderSlaAlertEmail({ novos });
-  const subject = `${novos.length} lead${novos.length === 1 ? "" : "s"} sem 1º contato (>30min)`;
+  const perfilA = novos.filter((n) => n.perfil);
+  const subject = perfilA.length
+    ? `Perfil A sem 1º contato (>15 min úteis): ${perfilA.length} de ${novos.length}`
+    : `${novos.length} lead${novos.length === 1 ? "" : "s"} sem 1º contato (>30min)`;
 
   try {
     const result = await resend.emails.send({
@@ -92,11 +106,11 @@ export function renderSlaAlertEmail(params: { novos: NewSlaAlert[] }): string {
   });
 
   return renderEmailLayout({
-    preheader: `${novos.length} lead${novos.length === 1 ? "" : "s"} aguardando 1º contato há mais de 30min`,
+    preheader: `${novos.length} lead${novos.length === 1 ? "" : "s"} aguardando o 1º contato`,
     eyebrow: "Alerta SLA",
     eyebrowTone: "danger",
     title: `${novos.length} lead${novos.length === 1 ? "" : "s"} sem primeiro contato`,
-    intro: `Detectados às ${horario} (BRT). Todos passaram do SLA de 30min desde a atribuição. Cobrar consultor ou reatribuir.`,
+    intro: `Detectados às ${horario} (BRT). Passaram do prazo desde a atribuição (15 minutos úteis no Perfil A, 30 minutos nos demais). Ligar agora ou reatribuir.`,
     contentHtml: `${kpiRow([
       { label: "Pendentes", value: String(novos.length), tone: "danger" },
     ])}${cards}`,

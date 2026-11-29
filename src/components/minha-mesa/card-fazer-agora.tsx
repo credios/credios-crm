@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { CadenciaActions } from "./cadencia-actions";
 import { QuickActionsToolbar } from "./quick-actions-toolbar";
+import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { StatusBadge } from "@/components/leads/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
@@ -71,6 +72,7 @@ export function CardFazerAgora({ item, onResolved, readOnly = false }: Props) {
             >
               {item.leadNome}
             </Link>
+            <PerfilBadge perfil={item.perfil} />
             <StatusBadge status={item.status} className="shrink-0" />
           </div>
           <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-muted-foreground">

@@ -3,6 +3,7 @@ import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
+import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
 // Template aprovado (WABA) que abre a conversa proativa da Heloísa.
@@ -46,6 +47,7 @@ export async function enviarProativoWhatsapp(opts: {
       parceiroId: leads.parceiroId,
       parceiroPortalId: leads.parceiroPortalId,
       source: leads.source,
+      perfilLead: leads.perfilLead,
     })
     .from(leads)
     .where(eq(leads.id, opts.leadId))
@@ -62,7 +64,7 @@ export async function enviarProativoWhatsapp(opts: {
   const humano = await db
     .select({ id: interacoes.id })
     .from(interacoes)
-    .where(and(eq(interacoes.leadId, opts.leadId), isNotNull(interacoes.autorId)))
+    .where(condicaoHumanoNoLead(opts.leadId, alvo.perfilLead))
     .limit(1);
   if (humano.length > 0) {
     const sealed = await db
