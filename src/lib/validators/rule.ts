@@ -17,6 +17,7 @@ export const ruleCondicoesSchema = z
     produto_in: z.array(z.enum(PRODUTOS)).min(1).optional(),
     perfil_in: z.array(z.enum(["A1", "A2", "padrao"])).min(1).optional(),
     horario_comercial: z.boolean().optional(),
+    valida_ate: z.iso.date("Data inválida").optional(),
   })
   .strict();
 

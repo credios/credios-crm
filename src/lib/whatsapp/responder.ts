@@ -52,6 +52,7 @@ import {
   marcaClasseImovel,
 } from "@/lib/sdr/qualificacao";
 import {
+  consultorDaAgenda,
   consultorDoLead,
   consultorParaLead,
   montarFatos,
@@ -891,7 +892,7 @@ async function fluxoSdr(lead: Lead, turn: HeloisaTurn, docsCompletos: boolean): 
 
   // ── Fase de agendamento: o cliente escolheu um horário? ──
   if (fase === "agendando") {
-    const consultor = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
+    const consultor = lead.consultorId ? await consultorDaAgenda(lead.consultorId) : null;
     if (consultor && turn.agendar?.inicio) {
       const chk = await horarioEstaLivre(consultor.email, turn.agendar.inicio);
       if (chk.ok) {
@@ -1434,7 +1435,7 @@ async function decidirResposta(
   // Na fase de agendamento, injeta os horários livres do consultor no contexto.
   let slots: Slot[] | undefined;
   if (sdrOn && status === "agendando" && lead.consultorId) {
-    const c = await consultorDoLead(lead.consultorId);
+    const c = await consultorDaAgenda(lead.consultorId);
     if (c) slots = await horariosDisponiveis(c.email);
   }
   const opts: OpcoesTurno = { slots, ...extra };

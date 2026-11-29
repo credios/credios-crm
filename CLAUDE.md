@@ -874,5 +874,6 @@ Plano: documento "Plano Meta Ads — CGI Renda AAA". Regras que o código passou
 - **Heloísa × consultor no Perfil A:** abertura na hora; ela só cede com mudança de status, reunião, ligação **atendida** ou o botão "Assumi o atendimento". Apresenta-se como **assistente virtual** da equipe.
 - **Validado** (`validado_em`): só Perfil A, score ≥ 650, imóvel na política e valores confirmados (Heloísa ou botão do consultor).
 - **Conversions API** (`src/lib/capi/`): a regra de conversão mora em `regras.ts` e o site obedece (`midia` na resposta do webhook). Valor por **faixa do imóvel**, nunca valor real, renda, score ou comissão. Um evento por lead (`capi_eventos`). Nomes neutros (a Meta bloqueia indicador financeiro no nome). Indicação de parceiro não envia evento.
+- **Regra temporária** (férias): condição `valida_ate`. Uma regra ativa com SÓ essa condição e ação "atribuir usuário" também manda na agenda pública e na Heloísa (`src/lib/routing/cobertura.ts`).
 - Agenda da tela de sucesso: Perfil A sempre vê (exceto rural e terreno fora de condomínio), com o consultor do nível; fora do Perfil A, pedido ≥ R$ 500 mil → sócio.
 

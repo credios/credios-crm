@@ -219,6 +219,7 @@ function summarizeConditions(c: RuleCondicoes): string {
   if (c.perfil_in?.length) bits.push(`perfil ∈ {${c.perfil_in.join(",")}}`);
   if (c.horario_comercial != null)
     bits.push(c.horario_comercial ? "horário comercial" : "fora do horário");
+  if (c.valida_ate) bits.push(`válida até ${c.valida_ate.split("-").reverse().join("/")}`);
   return bits.length === 0 ? "qualquer lead (sem condições)" : bits.join(" + ");
 }
 

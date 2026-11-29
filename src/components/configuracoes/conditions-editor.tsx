@@ -40,6 +40,7 @@ const TIPOS_CONDICAO = [
   { key: "origem_in", label: "Origem (lista permitida)", kind: "origem_multi" },
   { key: "tipo_imovel_in", label: "Tipo de imóvel (lista permitida)", kind: "tipo_multi" },
   { key: "horario_comercial", label: "Apenas em horário comercial", kind: "bool" },
+  { key: "valida_ate", label: "Válida até (regra temporária)", kind: "date" },
 ] as const;
 
 type CondKey = (typeof TIPOS_CONDICAO)[number]["key"];
@@ -145,6 +146,8 @@ function defaultValueFor(key: CondKey): unknown {
       return [];
     case "horario_comercial":
       return true;
+    case "valida_ate":
+      return new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   }
 }
 
@@ -225,6 +228,15 @@ function renderEditor(
           onChange={onChange as (v: string[]) => void}
           disabled={disabled}
           gridClassName="grid grid-cols-1 gap-2"
+        />
+      );
+    case "valida_ate":
+      return (
+        <Input
+          type="date"
+          value={typeof value === "string" ? value : ""}
+          disabled={disabled}
+          onChange={(ev) => onChange(ev.currentTarget.value)}
         />
       );
     case "horario_comercial":

@@ -25,6 +25,8 @@ export type RuleCondicoes = {
   perfil_in?: string[];
   /** true = só vale dentro do horário comercial; false = só fora; ausente = não importa. */
   horario_comercial?: boolean;
+  /** "AAAA-MM-DD": último dia (Brasília) em que a regra vale. Ausente = sem prazo. */
+  valida_ate?: string;
 };
 
 export type AcaoAtribuirUsuario = {
@@ -71,6 +73,8 @@ export type RoutingContext = {
    * `dentroHorarioComercial(new Date())`. Útil em tests pra fixar o tempo.
    */
   horarioComercial?: boolean;
+  /** Override do relógio para `valida_ate` (testes). */
+  agora?: Date;
 };
 
 export type RoutingResult = {

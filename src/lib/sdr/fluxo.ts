@@ -4,6 +4,7 @@ import type { InferSelectModel } from "drizzle-orm";
 import { leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { ehPerfilA } from "@/lib/leads/perfil";
+import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import type { Slot } from "@/lib/calendar/disponibilidade";
 import type { FatosQualificacao } from "@/lib/sdr/qualificacao";
 import { perguntaAdiantarDocumentos } from "@/lib/documentos/essenciais";
@@ -78,6 +79,8 @@ async function userPorEmail(email: string): Promise<ConsultorSel | null> {
 export async function escolherConsultor(
   valorCreditoCentavos: number | null,
 ): Promise<ConsultorSel | null> {
+  const cobertura = await consultorDeCobertura();
+  if (cobertura) return cobertura;
   const alto = (valorCreditoCentavos ?? 0) >= CREDITO_LIMITE_CENTAVOS;
   return (
     (await userPorEmail(alto ? EMAIL_ALTO : EMAIL_PADRAO)) ??
@@ -94,6 +97,8 @@ export async function consultorParaLead(lead: {
   consultorId: string | null;
   valorCreditoCentavos: number | null;
 }): Promise<ConsultorSel | null> {
+  const cobertura = await consultorDeCobertura();
+  if (cobertura) return cobertura;
   if (ehPerfilA(lead.perfilLead)) {
     const atual = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
     if (atual) return atual;
@@ -102,7 +107,12 @@ export async function consultorParaLead(lead: {
   return escolherConsultor(lead.valorCreditoCentavos);
 }
 
-/** Consultor já atribuído ao lead (pra fase de agendamento). */
+/** Em quem marcar reunião: a cobertura temporária, se houver; senão o do lead. */
+export async function consultorDaAgenda(consultorId: string): Promise<ConsultorSel | null> {
+  return (await consultorDeCobertura()) ?? (await consultorDoLead(consultorId));
+}
+
+/** Consultor já atribuído ao lead (pra alertas). */
 export async function consultorDoLead(consultorId: string): Promise<ConsultorSel | null> {
   const [u] = await db
     .select({ id: users.id, email: users.email, nome: users.nome })

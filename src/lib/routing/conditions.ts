@@ -2,7 +2,30 @@ import { dentroHorarioComercial } from "@/lib/horario-comercial";
 import { calcularPerfil } from "@/lib/leads/perfil";
 import { PRODUTO_PADRAO } from "@/lib/produtos";
 
-import type { RoutingContext, RuleCondicoes } from "./types";
+import type { RoutingContext, RoutingRule, RuleCondicoes } from "./types";
+
+const DIA_BRT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" });
+
+/** A regra ainda vale nesse instante? Sem prazo = sempre. */
+export function dentroDaValidade(validaAte: string | undefined, agora: Date = new Date()): boolean {
+  return !validaAte || DIA_BRT.format(agora) <= validaAte;
+}
+
+/**
+ * Regra de cobertura temporária: ativa, atribui a um usuário e tem SÓ o prazo
+ * como condição. As regras chegam em ordem de prioridade.
+ */
+export function regraDeCobertura(rules: RoutingRule[], agora: Date = new Date()): RoutingRule | null {
+  return (
+    rules.find(
+      (r) =>
+        r.ativa &&
+        r.acao === "atribuir_usuario" &&
+        Object.keys(r.condicoes).join() === "valida_ate" &&
+        dentroDaValidade(r.condicoes.valida_ate, agora),
+    ) ?? null
+  );
+}
 
 /**
  * Avalia se TODAS as condições da regra batem com o contexto do lead.
@@ -58,6 +81,7 @@ export function matchesConditions(
     const perfil = calcularPerfil(ctx);
     if (!perfil || !conds.perfil_in.includes(perfil)) return false;
   }
+  if (!dentroDaValidade(conds.valida_ate, ctx.agora)) return false;
   if (conds.horario_comercial != null) {
     const dentro = ctx.horarioComercial ?? dentroHorarioComercial();
     if (conds.horario_comercial !== dentro) return false;

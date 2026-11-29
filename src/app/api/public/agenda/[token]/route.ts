@@ -3,6 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 
 import { interacoes, leads as leadsTable, users as usersTable } from "../../../../../../db/schema";
 import { consultorAgendaEmail, elegivelAgendaPublica } from "@/lib/agenda/prequal";
+import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import { diasAgendaPublica, validarSlotPublico } from "@/lib/agenda/slots";
 import { capiEvento } from "@/lib/capi/dispatch";
 import { valorDoEvento } from "@/lib/capi/regras";
@@ -93,6 +94,8 @@ function podeAgendar(
 
 /** Consultor dono da agenda: o do lead, se atribuído; senão a régua por valor. */
 async function resolverConsultor(lead: LeadRow) {
+  const cobertura = await consultorDeCobertura();
+  if (cobertura) return cobertura;
   if (lead.consultorId) {
     const [u] = await db
       .select({ id: usersTable.id, email: usersTable.email, nome: usersTable.nome })

@@ -7,6 +7,7 @@ import { users } from "../../../db/schema";
 import { AGENDA_CONSULTOR_ALTO, AGENDA_CONSULTOR_PADRAO } from "@/lib/agenda/prequal";
 import { db } from "@/lib/db";
 import { dentroHorarioComercial, obterHoraBrt } from "@/lib/horario-comercial";
+import { consultorDeCobertura } from "@/lib/routing/cobertura";
 
 import { ehPerfilA } from "./perfil";
 
@@ -35,7 +36,9 @@ export async function atendimentoDoLead(lead: {
   const filtro = lead.consultorId
     ? eq(users.id, lead.consultorId)
     : eq(users.email, nivel === "A1" ? AGENDA_CONSULTOR_ALTO : AGENDA_CONSULTOR_PADRAO);
-  const [u] = await db.select({ nome: users.nome }).from(users).where(filtro).limit(1);
+  const u =
+    (await consultorDeCobertura()) ??
+    (await db.select({ nome: users.nome }).from(users).where(filtro).limit(1))[0];
   if (!u) return null;
   return { nivel, consultor: u.nome.split(/\s+/)[0] ?? u.nome, quando: quandoFalaremos() };
 }
