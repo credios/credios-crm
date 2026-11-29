@@ -43,8 +43,10 @@ ALTER TABLE "capi_eventos" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 
 -- Roteamento em dois níveis (editável em Configurações → Roteamento).
 -- A1 → sócio (perfil admin, primeiro nome Gabriel); A2 → consultor Rodrigo.
+-- As regras nascem DESLIGADAS: o motor anterior ignora `perfil_in` e trataria
+-- cada uma como "vale para todo lead". Ligar só depois do deploy do código novo.
 INSERT INTO "regras_roteamento" ("nome", "ativa", "prioridade", "condicoes", "acao", "parametros")
-SELECT 'Perfil A1 → Gabriel', true, 100,
+SELECT 'Perfil A1 → Gabriel', false, 100,
        jsonb_build_object('perfil_in', jsonb_build_array('A1')),
        'atribuir_usuario',
        jsonb_build_object('usuario_id', u."id")
@@ -54,7 +56,7 @@ WHERE u."perfil" = 'admin' AND u."ativo" AND u."nome" ILIKE 'Gabriel%'
 LIMIT 1;--> statement-breakpoint
 
 INSERT INTO "regras_roteamento" ("nome", "ativa", "prioridade", "condicoes", "acao", "parametros")
-SELECT 'Perfil A2 → Rodrigo', true, 90,
+SELECT 'Perfil A2 → Rodrigo', false, 90,
        jsonb_build_object('perfil_in', jsonb_build_array('A2')),
        'atribuir_usuario',
        jsonb_build_object('usuario_id', u."id")
