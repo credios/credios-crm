@@ -29,6 +29,15 @@ export const LIMITE_DIAS_UTEIS_PRIMEIRO_CONTATO = 2;
 /** Decisão 26: reunião sem desfecho há mais de 7 dias vira decisão. */
 export const LIMITE_DIAS_REUNIAO_SEM_DESFECHO = 7;
 
+/**
+ * Passo de cadência atrasado há 7 dias ou mais, com o cliente sem contato há
+ * pelo menos `DIAS_SEM_CONTATO`, já não é "o que fazer hoje": a cadência parou
+ * e a pergunta é "ainda vale?". Sai de Hoje e entra na faxina (Decidir), com
+ * Manter/Encerrar e a dose de 20 por dia. Em produção, 94% dos passos vencidos
+ * estavam nessa situação (64 deles com mais de 30 dias de atraso).
+ */
+export const DIAS_CADENCIA_PARADA = 7;
+
 /** Prazo do primeiro contato, em minutos de horário comercial. */
 export const PRAZO_PRIMEIRO_CONTATO_MIN = 30;
 /** Perfil A: o primeiro toque humano vale em 15 minutos (CLAUDE.md §17). */
@@ -332,6 +341,23 @@ export type Classificacao = {
   score: number;
   instrucao: string | null;
 };
+
+/**
+ * A cadência do lead parou? Vale para passo de mensagem ou ligação (o passo de
+ * decisão já cai em Decidir por conta própria). Sem data de contato conhecida,
+ * conta como sem contato. A faxina (`qFaxina`) usa a mesma regra em SQL.
+ */
+export function cadenciaParada(f: {
+  passoTipo: "mensagem" | "ligacao" | "decisao";
+  atrasoDias: number;
+  diasSemContato: number | null;
+}): boolean {
+  return (
+    f.passoTipo !== "decisao" &&
+    f.atrasoDias >= DIAS_CADENCIA_PARADA &&
+    (f.diasSemContato == null || f.diasSemContato >= DIAS_SEM_CONTATO)
+  );
+}
 
 function prazoPrimeiroContato(perfil: string | null): number {
   return perfil === "A1" || perfil === "A2"

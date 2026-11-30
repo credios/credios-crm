@@ -83,7 +83,7 @@ export function FilaMesa({ grupos, faxina, somenteLeitura }: Props) {
 function rodapeFaxina({ hoje, aguardando }: { hoje: number; aguardando: number }) {
   if (hoje === 0 && aguardando === 0) return undefined;
   const partes: string[] = [];
-  if (hoje > 0) partes.push(`${hoje} ${hoje === 1 ? "lead antigo entrou" : "leads antigos entraram"} hoje na faxina`);
+  if (hoje > 0) partes.push(`${hoje} ${hoje === 1 ? "lead parado entrou" : "leads parados entraram"} hoje na faxina`);
   if (aguardando > 0) {
     partes.push(`${aguardando} ${aguardando === 1 ? "espera" : "esperam"} os próximos dias (até 20 por dia)`);
   }

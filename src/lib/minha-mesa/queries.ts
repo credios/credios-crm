@@ -34,7 +34,9 @@ import { condicoesAtalhoSaude } from "@/lib/leads/busca";
 import { NAO_CONTATO_TIPOS } from "@/lib/leads/interacao-tipos";
 import {
   ALTO_VALOR_CENTAVOS,
+  DIAS_CADENCIA_PARADA,
   DIAS_SEM_CONTATO,
+  cadenciaParada,
   classificar,
   diasCorridos,
   montarGrupos,
@@ -504,6 +506,10 @@ async function qCadenciaDue(
       ? Math.max(0, Math.floor((agora.getTime() - r.cadenciaProximaEm.getTime()) / MS_DIA))
       : 0;
     const referencia = r.ultimoContato ?? r.atribuidoEm;
+    const diasSemContato = referencia ? diasCorridos(referencia, agora) : null;
+    // Cadência parada há uma semana ou mais: não é tarefa de hoje, é decisão
+    // (a faxina, em `qFaxina`, pega esse lead com Manter/Encerrar).
+    if (cadenciaParada({ passoTipo: passo.tipo, atrasoDias, diasSemContato })) continue;
 
     // Prévia: a mensagem do passo (ou a de apoio da ligação), sem criar link nenhum.
     const previa = passo.templateId
@@ -534,7 +540,7 @@ async function qCadenciaDue(
           titulo: passo.titulo,
           energia: passo.energia,
           atrasoDias,
-          diasSemContato: referencia ? diasCorridos(referencia, agora) : null,
+          diasSemContato,
         },
         agora,
         {
@@ -638,9 +644,10 @@ async function qAltoValorParado(
 const FAXINA_QUOTA_DIA = 20;
 
 /**
- * Leads em status com cadência mas SEM cadência ativa (antigos, de antes do
- * playbook executável) e sem contato há 5+ dias. O consultor decide em 1 toque:
- * retomar a cadência ou encerrar. Dosado em 20/dia pra não afogar a Mesa.
+ * Leads em status com cadência que não andam: SEM cadência ativa (antigos, de
+ * antes do playbook executável) ou com o passo vencido há 7+ dias, e sem
+ * contato há 5+ dias. O consultor decide em 1 toque: retomar a cadência ou
+ * encerrar. Dosado em 20/dia pra não afogar a Mesa.
  */
 async function qFaxina(
   consultorId: string,
@@ -669,7 +676,12 @@ async function qFaxina(
     doProduto(produto),
     notInArray(leadsTable.status, STATUS_TERMINAIS),
     leadTemCadencia(comCadencia),
-    sql`${leadsTable.cadenciaPasso} is null`,
+    // Sem cadência ativa, OU com a cadência parada há `DIAS_CADENCIA_PARADA`
+    // dias ou mais (os mesmos que tiram o passo de "Hoje", em `qCadenciaDue`).
+    or(
+      isNull(leadsTable.cadenciaPasso),
+      sql`${leadsTable.cadenciaProximaEm} <= now() - interval '${sql.raw(String(DIAS_CADENCIA_PARADA))} days'`,
+    ),
     sql`coalesce(${leadsTable.ultimoContato}, ${leadsTable.atribuidoEm}, ${leadsTable.createdAt}) < now() - ${SEM_CONTATO}`,
   );
 

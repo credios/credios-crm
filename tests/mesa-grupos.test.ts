@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cadenciaParada,
   classificar,
+  DIAS_CADENCIA_PARADA,
   diasUteisEntre,
   duracaoCurta,
   LIMITE_ITENS_POR_GRUPO,
@@ -324,5 +326,33 @@ describe("montarGrupos", () => {
     const g = montarGrupos([]);
     expect(g.agora).toEqual({ total: 0, atrasados: 0, itens: [] });
     expect(g.hoje.total + g.decidir.total).toBe(0);
+  });
+});
+
+describe("cadenciaParada — passo vencido há uma semana vira decisão", () => {
+  const base = { passoTipo: "mensagem" as const, atrasoDias: 3, diasSemContato: 10 };
+
+  it("passo de mensagem ou ligação com 7 dias ou mais de atraso e sem contato há 5+ dias", () => {
+    expect(DIAS_CADENCIA_PARADA).toBe(7);
+    expect(cadenciaParada({ ...base, atrasoDias: 7 })).toBe(true);
+    expect(cadenciaParada({ ...base, passoTipo: "ligacao", atrasoDias: 126 })).toBe(true);
+  });
+
+  it("até 6 dias de atraso continua sendo tarefa de hoje", () => {
+    expect(cadenciaParada({ ...base, atrasoDias: 6 })).toBe(false);
+    expect(cadenciaParada({ ...base, atrasoDias: 0 })).toBe(false);
+  });
+
+  it("cliente com contato recente não é lead parado, mesmo com o passo velho", () => {
+    expect(cadenciaParada({ ...base, atrasoDias: 30, diasSemContato: 4 })).toBe(false);
+    expect(cadenciaParada({ ...base, atrasoDias: 30, diasSemContato: 5 })).toBe(true);
+  });
+
+  it("sem data de contato conhecida conta como sem contato", () => {
+    expect(cadenciaParada({ ...base, atrasoDias: 30, diasSemContato: null })).toBe(true);
+  });
+
+  it("passo de decisão não passa por aqui: ele já é Decidir", () => {
+    expect(cadenciaParada({ ...base, passoTipo: "decisao", atrasoDias: 30 })).toBe(false);
   });
 });
