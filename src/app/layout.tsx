@@ -14,22 +14,26 @@ const jakarta = localFont({
   weight: "400 700",
   variable: "--font-plus-jakarta-sans",
   display: "swap",
-  preload: true,
+  preload: false,
 });
 
+// Space Grotesk e Jakarta só carregam onde os portais ainda as usam; o CRM
+// interno usa uma família só (Inter), plano de design D1.
 const grotesk = localFont({
   src: "./fonts/SpaceGrotesk-latin.woff2",
   weight: "500 700",
   variable: "--font-space-grotesk",
   display: "swap",
-  preload: true,
+  preload: false,
 });
 
+// Inter variável (eixo wght 100–900, conferido no arquivo): família do CRM.
 const inter = localFont({
   src: "./fonts/Inter-latin.woff2",
-  weight: "400 500",
+  weight: "400 700",
   variable: "--font-inter",
   display: "swap",
+  preload: true,
 });
 
 const outfit = localFont({

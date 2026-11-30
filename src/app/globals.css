@@ -147,13 +147,56 @@
   --color-fg-subtle: var(--fg-subtle);
   --color-fg-faint: var(--fg-faint);
 
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* Utilitários dos tokens semânticos novos (plano de design, seção 4). */
+  --color-surface-page: var(--surface-page);
+  --color-sunken: var(--surface-sunken);
+  --color-raised: var(--surface-raised);
+  --color-selected: var(--surface-selected);
+  --color-hover: var(--surface-hover);
+  --color-active: var(--surface-active);
+  --color-fg-primary: var(--text-primary);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-tertiary: var(--text-tertiary);
+  --color-fg-faint-2: var(--text-faint);
+  --color-line: var(--border-default);
+  --color-line-subtle: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-brand: var(--brand);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-hover: var(--primary-soft-hover);
+  --color-primary-soft-fg: var(--primary-soft-fg);
+  --color-gold-soft-fg: var(--gold-soft-fg);
+  --color-gold-text: var(--gold-text);
+  --color-success: var(--success);
+  --color-success-fg: var(--success-fg);
+  --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-fg: var(--warning-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-border: var(--warning-border);
+  --color-danger: var(--danger);
+  --color-danger-fg: var(--danger-fg);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-border: var(--danger-border);
+  --color-danger-solid: var(--danger-solid);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-chart-other: var(--chart-other);
+}
+
+/* Raios: fora do `inline` para o escopo do CRM poder sobrescrever. Os valores
+   padrão são os de sempre (6, 8, 10, 14, 18, 22 e 26 px), então os portais e o
+   login não mudam. */
+@theme {
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.375rem;
+  --radius-4xl: 1.625rem;
 }
 
 /* =========================================================================
@@ -211,6 +254,62 @@
   --chart-3: #10b981; /* emerald */
   --chart-4: #8b5cf6; /* violet */
   --chart-5: #f43f5e; /* rose */
+
+  /* === Tokens semânticos do plano de design (superfícies, texto, ação, semântica) === */
+  --surface-page: #ffffff;
+  --surface-sunken: #f8f6f0;
+  --surface-muted: #f0ede5;
+  --surface-raised: #ffffff;
+  --surface-hover: rgb(20 30 48 / 0.04);
+  --surface-active: rgb(20 30 48 / 0.07);
+  --surface-selected: #eef3fe;
+  --surface-overlay: rgb(14 22 35 / 0.45);
+
+  --text-primary: #141e30;
+  --text-secondary: #566073;
+  --text-tertiary: #656e82;
+  --text-faint: #8a93a5;
+  --text-link: #3863cc;
+
+  --border-subtle: rgb(20 30 48 / 0.08);
+  --border-default: rgb(20 30 48 / 0.12);
+  --border-strong: rgb(20 30 48 / 0.2);
+  --border-focus: #4b7be5;
+
+  --brand: #4b7be5;
+  --primary-hover: #2c4fa8;
+  --primary-active: #213d80;
+  --primary-soft: #eef3fe;
+  --primary-soft-hover: #dce6fd;
+  --primary-soft-fg: #2c4fa8;
+  --gold-soft-fg: #735524;
+  --gold-text: #735524;
+
+  --success: #12996b;
+  --success-fg: #0f7a55;
+  --success-bg: #e7f5ee;
+  --success-border: #b8e0d3;
+  --warning: #d97706;
+  --warning-fg: #9a5b0a;
+  --warning-bg: #fdf2dc;
+  --warning-border: #f2cfa8;
+  --danger: #d92d20;
+  --danger-fg: #b42318;
+  --danger-bg: #fdecea;
+  --danger-border: #f4c4c1;
+  --danger-solid: #c8291f;
+
+  --elevation-xs: 0 1px 2px rgb(20 30 48 / 0.06);
+  --elevation-md: 0 4px 12px -2px rgb(20 30 48 / 0.1), 0 2px 4px -2px rgb(20 30 48 / 0.06);
+  --elevation-lg: 0 16px 40px -8px rgb(20 30 48 / 0.18), 0 4px 12px -4px rgb(20 30 48 / 0.1);
+
+  --row-h: 36px;
+  --control-h: 32px;
+  --chart-6: #008300;
+  --chart-7: #6250d6;
+  --chart-8: #e34948;
+  --chart-other: #98a0b0;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
   /* Sidebar — frosted leve sobre ivory */
   --sidebar: rgba(248, 246, 240, 0.92);
@@ -271,6 +370,58 @@
   --chart-3: #34d399;
   --chart-4: #a78bfa;
   --chart-5: #fb7185;
+
+  --surface-page: #0f1724;
+  --surface-sunken: #0b111b;
+  --surface-muted: #1e2632;
+  --surface-raised: #161f30;
+  --surface-hover: rgb(236 238 242 / 0.05);
+  --surface-active: rgb(236 238 242 / 0.08);
+  --surface-selected: #24324e;
+  --surface-overlay: rgb(4 8 14 / 0.6);
+
+  --text-primary: #eceef2;
+  --text-secondary: #a7afbf;
+  --text-tertiary: #8089a0;
+  --text-faint: #5a657c;
+  --text-link: #91b0f6;
+
+  --border-subtle: rgb(236 238 242 / 0.08);
+  --border-default: rgb(236 238 242 / 0.12);
+  --border-strong: rgb(236 238 242 / 0.2);
+  --border-focus: #6e94ee;
+
+  --brand: #6e94ee;
+  --primary-hover: #91b0f6;
+  --primary-active: #bccffb;
+  --primary-soft: #24324e;
+  --primary-soft-hover: #2d3d61;
+  --primary-soft-fg: #91b0f6;
+  --gold-soft-fg: #d9b05f;
+  --gold-text: #d9b05f;
+
+  --success: #4cc38a;
+  --success-fg: #4cc38a;
+  --success-bg: #1e363d;
+  --success-border: #26504b;
+  --warning: #e5a84b;
+  --warning-fg: #e5a84b;
+  --warning-bg: #333234;
+  --warning-border: #544838;
+  --danger: #f2857b;
+  --danger-fg: #f2857b;
+  --danger-bg: #352d3b;
+  --danger-border: #583e47;
+  --danger-solid: #f2857b;
+
+  --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elevation-md: 0 4px 12px -2px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.4);
+  --elevation-lg: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+
+  --chart-6: #0ca30c;
+  --chart-7: #9085e9;
+  --chart-8: #e66767;
+  --chart-other: #5a657c;
 
   --sidebar: rgba(20, 30, 48, 0.85);
   --sidebar-foreground: #f8f6f0;
@@ -539,4 +690,178 @@ html.reduce-motion *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/* =========================================================================
+   ESCOPO DO CRM INTERNO — plano de design (docs/plano-design-ux-crm.md, §5)
+
+   O layout do CRM (src/app/(app)/layout.tsx) marca um <div data-app="crm">.
+   Os seletores `:root:has([data-app="crm"])` ficam no <html> quando a página
+   é do CRM, então valem também para o que a biblioteca renderiza FORA da
+   árvore (diálogos, menus, popovers, toasts). Portais, agenda pública e login
+   não têm o atributo e continuam com os valores de cima.
+
+   Quando os portais forem redesenhados (fase própria), este escopo é removido
+   e os valores viram o padrão.
+   ========================================================================= */
+:root:has([data-app="crm"]) {
+  /* Superfícies e texto: página branca, marfim só na moldura */
+  --bg-base: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-muted: #f0ede5;
+  --bg-subtle: #f8f6f0;
+  --fg-base: #141e30;
+  --fg-muted: #566073; /* era #353d55 (9,96:1): o secundário não recuava */
+  --fg-subtle: #656e82;
+  --fg-faint: #8a93a5;
+
+  /* Ponte shadcn */
+  --primary: #3863cc; /* texto branco: 5,5:1 (o #4b7be5 dava 3,99:1) */
+  --muted-foreground: #566073;
+  --accent: #f4f2ec;
+  --destructive: #c8291f;
+  --border: rgb(20 30 48 / 0.12);
+  --input: rgb(20 30 48 / 0.2);
+  --ring: #4b7be5;
+  --sidebar: #f8f6f0;
+  --sidebar-accent: rgb(20 30 48 / 0.06);
+  --sidebar-border: rgb(20 30 48 / 0.08);
+  --gold-soft: #f6ebd1;
+
+  /* Gráficos: 8 posições validadas para daltonismo */
+  --chart-1: #4b7be5;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+
+  /* Uma família no CRM: Inter */
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-serif: var(--font-sans);
+  --font-mono: var(--font-sans);
+  --font-outfit: var(--font-sans);
+  --font-heading: var(--font-sans);
+
+  /* Texto base de 13 px; 11 px para selo e contador */
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: calc(20 / 13);
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(16 / 12);
+
+  /* Raios: 4 selo · 6 controle · 8 cartão · 12 diálogo */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-2xl: 12px;
+  --radius-3xl: 12px;
+  --radius-4xl: 12px;
+}
+
+.dark:has([data-app="crm"]) {
+  --bg-base: #0f1724;
+  --bg-elevated: #161f30;
+  --bg-muted: #1e2632;
+  --bg-subtle: #0b111b;
+  --fg-base: #eceef2;
+  --fg-muted: #a7afbf;
+  --fg-subtle: #8089a0;
+  --fg-faint: #5a657c;
+
+  --muted-foreground: #a7afbf;
+  --accent: #1e2632;
+  --destructive: #f2857b;
+  --border: rgb(236 238 242 / 0.12);
+  --input: rgb(236 238 242 / 0.2);
+  --sidebar: #0b111b;
+  --sidebar-accent: rgb(236 238 242 / 0.06);
+  --sidebar-border: rgb(236 238 242 / 0.08);
+
+  --chart-1: #5c86ea;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+}
+
+/* Densidade: altura da linha de tabela e do controle (substitui --density-*) */
+:root.dens-compact:has([data-app="crm"]) {
+  --row-h: 32px;
+  --control-h: 28px;
+}
+:root.dens-comfortable:has([data-app="crm"]) {
+  --row-h: 36px;
+  --control-h: 32px;
+}
+:root.dens-spacious:has([data-app="crm"]) {
+  --row-h: 44px;
+  --control-h: 36px;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: calc(20 / 14);
+}
+
+/* Celular: base de 14 px e alvos maiores */
+@media (max-width: 767px) {
+  :root:has([data-app="crm"]) {
+    --text-sm: 0.875rem;
+    --text-sm--line-height: calc(20 / 14);
+    --control-h: 40px;
+  }
+}
+
+/* --- Neutraliza, só no CRM, o que as telas ainda não migraram -------------
+   (vira código morto e sai na fase de limpeza) */
+
+/* Fonte: sem as variantes alternativas de letra da Jakarta (no Inter, cv11
+   troca o "a"), e sem zero cortado: dinheiro não é código. */
+:root:has([data-app="crm"]) body {
+  font-feature-settings: normal;
+}
+:root:has([data-app="crm"]) :is(.font-mono, [data-tabular], .tabular-nums) {
+  font-feature-settings: "tnum" 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sem vidro: superfícies opacas */
+:root:has([data-app="crm"]) :is(.surface-frosted, .surface-vibrant, .surface-ethereal) {
+  background: var(--surface-raised);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  border-color: var(--border-default);
+}
+:root:has([data-app="crm"]) [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Sombras: três níveis e mais nada */
+:root:has([data-app="crm"]) .shadow-elev-sm {
+  box-shadow: var(--elevation-xs);
+}
+:root:has([data-app="crm"]) .shadow-elev-md,
+:root:has([data-app="crm"]) .shadow-elev-lg,
+:root:has([data-app="crm"]) .shadow-elev-popover {
+  box-shadow: var(--elevation-md);
+}
+:root:has([data-app="crm"]) .shadow-gold-glow {
+  box-shadow: none;
+}
+
+/* Sem itálico decorativo (a serifa já virou Inter) */
+:root:has([data-app="crm"]) .font-serif {
+  font-style: normal;
+}
+
+/* Ícones: traço de 1,5 */
+:root:has([data-app="crm"]) .lucide {
+  stroke-width: 1.5;
+}
+
+/* Seleção de texto na cor da marca (era dourada) */
+:root:has([data-app="crm"]) ::selection,
+.dark:has([data-app="crm"]) ::selection {
+  background: color-mix(in oklch, var(--brand) 28%, transparent);
+  color: inherit;
 }
