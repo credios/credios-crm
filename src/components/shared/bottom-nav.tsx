@@ -1,6 +1,6 @@
 "use client";
 
-import { Flame, KanbanSquare, Search, User, Users } from "lucide-react";
+import { Flame, Menu, Search, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -10,73 +10,65 @@ type Item = {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  exact?: boolean;
-  /** Quando true, é um botão que abre command palette ao invés de Link. */
-  asPaletteTrigger?: boolean;
+  /** Caminhos que deixam o item ativo. */
+  matches?: string[];
+  /** Em vez de link, dispara um evento (busca rápida, menu lateral). */
+  evento?: string;
 };
 
+// Mesa · Leads · Buscar · Parceiros · Menu. O kanban não entra: arrastar entre
+// colunas não funciona bem no celular, e "Leads" já lembra a visão usada.
 const ITEMS: Item[] = [
-  { href: "/minha-mesa", label: "Mesa", icon: Flame, exact: true },
-  { href: "/leads", label: "Leads", icon: Users, exact: true },
-  { href: "/leads/kanban", label: "Kanban", icon: KanbanSquare },
-  { href: "#search", label: "Buscar", icon: Search, asPaletteTrigger: true },
-  { href: "/perfil", label: "Perfil", icon: User },
+  { href: "/minha-mesa", label: "Mesa", icon: Flame },
+  {
+    href: "/leads",
+    label: "Leads",
+    icon: Users,
+    matches: ["/leads", "/admin/leads-novos", "/negociacoes", "/duplicidades"],
+  },
+  { href: "#buscar", label: "Buscar", icon: Search, evento: "crm:command-palette:open" },
+  { href: "/parceiros", label: "Parceiros", icon: UserPlus },
+  { href: "#menu", label: "Menu", icon: Menu, evento: "crm:mobile-nav:open" },
 ];
-
-function isActive(pathname: string, href: string, exact?: boolean): boolean {
-  if (exact) return pathname === href;
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
 
 export function BottomNav() {
   const pathname = usePathname();
 
   return (
     <nav
-      className="surface-frosted fixed bottom-0 left-0 right-0 z-40 flex h-16 items-stretch justify-around rounded-none border-x-0 border-b-0 border-t pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-stretch justify-around border-t border-line bg-surface-page pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Navegação principal"
     >
       {ITEMS.map((item) => {
-        const active = !item.asPaletteTrigger && isActive(pathname, item.href, item.exact);
         const Icon = item.icon;
+        const classes =
+          "flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-2xs font-medium transition-colors";
 
-        if (item.asPaletteTrigger) {
+        if (item.evento) {
           return (
             <button
               key={item.href}
               type="button"
-              onClick={() =>
-                window.dispatchEvent(
-                  new CustomEvent("crm:command-palette:open"),
-                )
-              }
-              className="flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground transition-colors active:text-primary"
-              aria-label="Abrir busca"
+              onClick={() => window.dispatchEvent(new CustomEvent(item.evento!))}
+              className={cn(classes, "text-fg-secondary active:text-fg-primary")}
             >
-              <span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <Icon className="size-4" strokeWidth={2} />
-              </span>
+              <Icon className="size-5" />
+              {item.label}
             </button>
           );
         }
 
+        const alvos = item.matches ?? [item.href];
+        const ativo = alvos.some((a) => pathname === a || pathname.startsWith(`${a}/`));
         return (
           <Link
             key={item.href}
             href={item.href}
-            className={cn(
-              "flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors duration-fast",
-              active ? "text-primary" : "text-muted-foreground",
-            )}
-            aria-current={active ? "page" : undefined}
+            className={cn(classes, ativo ? "text-brand" : "text-fg-secondary")}
+            aria-current={ativo ? "page" : undefined}
           >
-            <Icon
-              className={cn("size-5", active && "text-primary")}
-              strokeWidth={active ? 2 : 1.75}
-            />
-            <span className={cn("font-medium", active && "text-primary")}>
-              {item.label}
-            </span>
+            <Icon className="size-5" />
+            {item.label}
           </Link>
         );
       })}

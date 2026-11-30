@@ -1,87 +1,91 @@
+/* eslint-disable react-hooks/set-state-in-effect */
+// O effect lê a última visão de Leads do localStorage depois da hidratação
+// (o servidor não tem acesso); padrão correto, o lint não distingue.
 "use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
+import type { Perfil } from "@/lib/auth/types";
+import type { ContadoresNav } from "@/lib/nav/contadores";
 import { cn } from "@/lib/utils";
 
-import { NAV_GROUPS } from "./nav-config";
+import { entradasDoMenu, itemAtivo } from "./nav-config";
 
 type Props = {
-  isAdmin: boolean;
-  isConsultor?: boolean;
-  isMarketing?: boolean;
+  perfil: Perfil;
+  contadores?: ContadoresNav;
   /** Quando renderizada dentro do Sheet mobile, callback para fechar ao clicar. */
   onNavigate?: () => void;
   className?: string;
 };
 
-function isActive(pathname: string, href: string, exact?: boolean): boolean {
-  if (exact) return pathname === href;
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
+const CHAVE_VISAO = "crm:leads-visao";
 
-export function Sidebar({
-  isAdmin,
-  isConsultor,
-  isMarketing,
-  onNavigate,
-  className,
-}: Props) {
+/**
+ * Menu lateral. Itens de 30 px, sem rótulos de grupo (são poucos): o que recua
+ * (ícone e texto secundários) e o que está ativo (fundo + texto principal +
+ * ícone na cor da marca). "Leads" abre na última visão que a pessoa usou
+ * (lista ou kanban), lembrada só neste navegador.
+ */
+export function Sidebar({ perfil, contadores, onNavigate, className }: Props) {
   const pathname = usePathname();
+  const [visaoLeads, setVisaoLeads] = useState<"lista" | "kanban">("lista");
+
+  useEffect(() => {
+    try {
+      if (pathname === "/leads/kanban") localStorage.setItem(CHAVE_VISAO, "kanban");
+      else if (pathname === "/leads") localStorage.setItem(CHAVE_VISAO, "lista");
+      setVisaoLeads(localStorage.getItem(CHAVE_VISAO) === "kanban" ? "kanban" : "lista");
+    } catch {
+      // Sem localStorage (janela privada, bloqueio): fica na lista.
+    }
+  }, [pathname]);
+
+  const entradas = entradasDoMenu(perfil);
 
   return (
-    <nav className={cn("flex h-full flex-col gap-5 py-3", className)}>
-      {NAV_GROUPS.map((group) => {
-        const visible = group.items.filter(
-          (i) =>
-            (!i.adminOnly || isAdmin) &&
-            !(isConsultor && i.hideForConsultor) &&
-            !(isMarketing && i.hideForMarketing),
-        );
-        if (visible.length === 0) return null;
+    <nav
+      aria-label="Principal"
+      className={cn("flex flex-col gap-0.5 overflow-y-auto px-2 py-2", className)}
+    >
+      {entradas.map((entrada, i) => {
+        if ("divider" in entrada) {
+          return <div key={`d${i}`} role="separator" className="my-2 h-px bg-line-subtle" />;
+        }
+        const Icon = entrada.icon;
+        const ativo = itemAtivo(pathname, entrada);
+        const href =
+          entrada.href === "/leads" && visaoLeads === "kanban" ? "/leads/kanban" : entrada.href;
+        const n = entrada.contador ? contadores?.[entrada.contador] : 0;
         return (
-          <div key={group.label}>
-            <p className="px-6 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-fg-subtle">
-              {group.label}
-            </p>
-            <ul className="space-y-0.5 px-3">
-              {visible.map((item) => {
-                const Icon = item.icon;
-                const active = isActive(pathname, item.href, item.exact);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      className={cn(
-                        "group/nav relative flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-[background,color] duration-fast ease-out-soft",
-                        active
-                          ? "bg-blue-50 font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-200"
-                          : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
-                      )}
-                      aria-current={active ? "page" : undefined}
-                    >
-                      {active && (
-                        <span
-                          aria-hidden
-                          className="absolute left-0 top-1/2 h-5 w-[3px] -translate-x-3 -translate-y-1/2 rounded-full bg-primary"
-                        />
-                      )}
-                      <Icon
-                        className={cn(
-                          "size-4 shrink-0 transition-colors",
-                          active && "text-primary",
-                        )}
-                        strokeWidth={active ? 2 : 1.75}
-                      />
-                      {item.label}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          <Link
+            key={entrada.href}
+            href={href}
+            onClick={onNavigate}
+            aria-current={ativo ? "page" : undefined}
+            className={cn(
+              "flex h-[30px] items-center gap-2 rounded-md px-2 text-sm transition-colors",
+              ativo
+                ? "bg-active font-medium text-fg-primary"
+                : "text-fg-secondary hover:bg-hover hover:text-fg-primary",
+            )}
+          >
+            <Icon
+              aria-hidden
+              className={cn("size-4 shrink-0", ativo ? "text-brand" : "text-fg-tertiary")}
+            />
+            <span className="truncate">{entrada.label}</span>
+            {n ? (
+              <span
+                className="ml-auto rounded-full bg-muted px-1.5 text-2xs font-medium tabular-nums text-fg-secondary"
+                title={`${n} sem dono`}
+              >
+                {n}
+              </span>
+            ) : null}
+          </Link>
         );
       })}
     </nav>

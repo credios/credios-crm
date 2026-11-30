@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, LogOut, User as UserIcon } from "lucide-react";
+import { LogOut, User as UserIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -45,8 +45,8 @@ export function UserMenu({ user }: Props) {
         throw new Error(`logout failed: ${res.status}`);
       }
     } catch (err) {
-      toast.error("Erro ao sair", {
-        description: err instanceof Error ? err.message : "Tente novamente",
+      toast.error("Não foi possível sair", {
+        description: err instanceof Error ? err.message : "Tente de novo.",
       });
       setPending(false);
       return;
@@ -59,17 +59,17 @@ export function UserMenu({ user }: Props) {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" className="gap-2 h-auto px-2 py-1">
-            <Avatar className="size-8">
-              <AvatarFallback className="text-xs">{initials(user.nome)}</AvatarFallback>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
+            aria-label={`Menu de ${user.nome}`}
+          >
+            <Avatar className="size-7">
+              <AvatarFallback className="text-2xs font-medium">
+                {initials(user.nome)}
+              </AvatarFallback>
             </Avatar>
-            <div className="hidden text-left sm:block">
-              <p className="text-sm font-medium leading-tight">{user.nome}</p>
-              <p className="text-xs text-muted-foreground leading-tight">
-                {PERFIL_LABEL[user.perfil]}
-              </p>
-            </div>
-            <ChevronDown className="hidden size-4 text-muted-foreground sm:block" />
           </Button>
         }
       />
@@ -77,6 +77,7 @@ export function UserMenu({ user }: Props) {
         <DropdownMenuLabel className="font-normal">
           <p className="text-sm font-medium">{user.nome}</p>
           <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{PERFIL_LABEL[user.perfil]}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem render={<Link href="/perfil" />}>

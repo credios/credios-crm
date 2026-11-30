@@ -3,12 +3,14 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 
+import type { Perfil } from "@/lib/auth/types";
+
 const CommandPalette = dynamic(
   () => import("./command-palette").then((m) => m.CommandPalette),
   { ssr: false },
 );
 
-export function CommandPaletteLoader() {
+export function CommandPaletteLoader({ perfil }: { perfil: Perfil }) {
   const [enabled, setEnabled] = useState(false);
   const [openOnMount, setOpenOnMount] = useState(false);
 
@@ -40,5 +42,7 @@ export function CommandPaletteLoader() {
     };
   }, []);
 
-  return enabled ? <CommandPalette defaultOpen={openOnMount} /> : null;
+  return enabled ? (
+    <CommandPalette defaultOpen={openOnMount} perfil={perfil} />
+  ) : null;
 }

@@ -6,6 +6,9 @@ import { checkPermission } from "@/lib/auth/permissions";
 import { atividadesFiltersSchema } from "@/lib/atividades/filters";
 import { computeKpis, listAtividades } from "@/lib/atividades/query";
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { RelatoriosSections } from "@/components/shared/secoes";
 
 type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -37,16 +40,10 @@ export default async function AtividadesPage({ searchParams }: Props) {
   const kpis = computeKpis(atividades);
 
   return (
+    <>
+      <PageWidth width="full" />
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
-          Atividades dos consultores
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Histórico cronológico de contatos e anotações por consultor. Acesso
-          restrito a admin e gerente.
-        </p>
-      </div>
+      <PageHeader title="Atividades" tabs={<RelatoriosSections />} />
 
       <AtividadesPageClient
         initialAtividades={atividades}
@@ -55,5 +52,6 @@ export default async function AtividadesPage({ searchParams }: Props) {
         filters={filters}
       />
     </div>
+    </>
   );
 }

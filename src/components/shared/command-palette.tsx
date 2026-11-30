@@ -5,7 +5,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   CommandDialog,
@@ -15,7 +15,10 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import type { Perfil } from "@/lib/auth/types";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
+
+import { ACOES, DESTINOS, type Destino } from "./nav-config";
 
 type LeadHit = {
   id: string;
@@ -27,14 +30,24 @@ type LeadHit = {
 
 type Props = {
   defaultOpen?: boolean;
+  perfil: Perfil;
 };
 
-export function CommandPalette({ defaultOpen = false }: Props) {
+export function CommandPalette({ defaultOpen = false, perfil }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<LeadHit[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const destinos = useMemo(
+    () => DESTINOS.filter((d) => d.perfis.includes(perfil)),
+    [perfil],
+  );
+  const acoes = useMemo(
+    () => ACOES.filter((a) => a.perfis.includes(perfil)),
+    [perfil],
+  );
 
   // Atalho global: Cmd/Ctrl + K + custom event do trigger inline.
   useEffect(() => {
@@ -72,7 +85,7 @@ export function CommandPalette({ defaultOpen = false }: Props) {
     setLoading(true);
     const t = setTimeout(async () => {
       const res = await fetch(
-        `/api/leads?q=${encodeURIComponent(query)}&pageSize=10`,
+        `/api/leads?q=${encodeURIComponent(query.trim())}&pageSize=10`,
         { cache: "no-store" },
       );
       if (cancelled) return;
@@ -90,55 +103,86 @@ export function CommandPalette({ defaultOpen = false }: Props) {
     };
   }, [query, open]);
 
-  function pick(leadId: string) {
-    router.push(`/leads/${leadId}`);
+  function fechar() {
     setOpen(false);
     setQuery("");
   }
 
+  function irPara(href: string) {
+    router.push(href);
+    fechar();
+  }
+
+  const buscando = query.trim().length >= 2;
+  // Aberta e vazia: só os destinos em destaque, para a lista não virar menu longo.
+  const destinosVisiveis = buscando ? destinos : destinos.filter((d) => d.destaque);
+
+  function itemDestino(d: Destino) {
+    return (
+      <CommandItem
+        key={d.href}
+        value={`${d.label} ${d.palavras ?? ""}`}
+        onSelect={() => irPara(d.href)}
+      >
+        {d.label}
+      </CommandItem>
+    );
+  }
+
   return (
-    <CommandDialog title="Busca rápida" description="Busque leads e ações do CRM" open={open} onOpenChange={setOpen}>
+    <CommandDialog
+      title="Busca rápida"
+      description="Busque leads ou vá para uma tela"
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setQuery("");
+      }}
+    >
       <CommandInput
-        placeholder="Buscar lead por nome, email, CPF, telefone…"
+        placeholder={
+          perfil === "marketing"
+            ? "Buscar lead por nome ou ir para…"
+            : "Buscar lead por nome, e-mail, CPF, telefone ou ir para…"
+        }
         value={query}
         onValueChange={setQuery}
       />
       <CommandList>
-        {query.length < 2 ? (
-          <CommandEmpty>Digite ao menos 2 caracteres.</CommandEmpty>
-        ) : loading ? (
-          <CommandEmpty>Buscando…</CommandEmpty>
-        ) : hits.length === 0 ? (
-          <CommandEmpty>Nenhum lead encontrado.</CommandEmpty>
-        ) : (
+        <CommandEmpty>{loading ? "Buscando…" : "Nada encontrado."}</CommandEmpty>
+
+        {hits.length > 0 && (
           <CommandGroup heading="Leads">
             {hits.map((h) => (
               <CommandItem
                 key={h.id}
-                value={`${h.nome} ${h.email ?? ""} ${h.id}`}
-                onSelect={() => pick(h.id)}
+                // O servidor já filtrou; o valor inclui o texto digitado para o
+                // filtro do cmdk não esconder resultado achado por CPF ou telefone.
+                value={`${h.nome} ${h.email ?? ""} ${h.whatsapp ?? ""} ${h.id} ${query}`}
+                onSelect={() => irPara(`/leads/${h.id}`)}
               >
-                <div className="flex items-center gap-3 w-full">
-                  <span
-                    aria-hidden
-                    className="size-1.5 shrink-0 rounded-full"
-                    style={{
-                      background: `var(--color-status-${h.status.replace(/_/g, "-")}, var(--color-charcoal-300))`,
-                    }}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{h.nome}</p>
-                    <p className="text-xs text-muted-foreground truncate font-mono">
-                      {h.email ?? h.whatsapp ?? "—"}
+                <div className="flex w-full items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{h.nome}</p>
+                    <p className="truncate text-xs text-fg-tertiary">
+                      {h.email ?? h.whatsapp ?? ""}
                     </p>
                   </div>
-                  <span className="text-[10px] uppercase tracking-wide text-muted-foreground shrink-0">
+                  <span className="shrink-0 text-xs text-fg-secondary">
                     {STATUS_LEAD_LABEL[h.status] ?? h.status}
                   </span>
                 </div>
               </CommandItem>
             ))}
           </CommandGroup>
+        )}
+
+        {destinosVisiveis.length > 0 && (
+          <CommandGroup heading="Ir para">{destinosVisiveis.map(itemDestino)}</CommandGroup>
+        )}
+
+        {!buscando && acoes.length > 0 && (
+          <CommandGroup heading="Ações">{acoes.map(itemDestino)}</CommandGroup>
         )}
       </CommandList>
     </CommandDialog>

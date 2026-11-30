@@ -23,13 +23,13 @@ export function CommandPaletteTrigger() {
     <button
       type="button"
       onClick={open}
-      className="group/cmd flex h-9 w-full max-w-md items-center gap-2 rounded-lg border border-border/70 bg-background/60 px-3 text-left text-sm text-muted-foreground shadow-elev-sm transition-[background,border,color] duration-fast ease-out-soft hover:border-border hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
-      aria-label="Abrir busca rápida (Command + K)"
+      className="flex h-8 w-full items-center gap-2 rounded-md border border-line-subtle bg-sunken px-2.5 text-left text-sm text-fg-tertiary transition-colors hover:border-line hover:text-fg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      aria-label="Abrir busca rápida"
     >
-      <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
-      <span className="flex-1 truncate">Buscar leads, ações…</span>
-      <kbd className="font-mono ml-auto inline-flex h-5 select-none items-center gap-0.5 rounded border border-border/70 bg-muted/60 px-1.5 text-[10px] font-medium text-muted-foreground">
-        <span className="text-xs leading-none">{isMac ? "⌘" : "Ctrl"}</span>
+      <Search className="size-3.5 shrink-0" />
+      <span className="flex-1 truncate">Buscar lead ou ir para…</span>
+      <kbd className="ml-auto inline-flex h-5 select-none items-center gap-0.5 rounded border border-line bg-surface-page px-1.5 text-2xs font-medium text-fg-tertiary">
+        <span>{isMac ? "⌘" : "Ctrl"}</span>
         <span>K</span>
       </kbd>
     </button>

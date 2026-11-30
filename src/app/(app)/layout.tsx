@@ -8,7 +8,8 @@ import { Header } from "@/components/shared/header";
 import { Sidebar } from "@/components/shared/sidebar";
 import { StaleVersionDetector } from "@/components/shared/stale-version-detector";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { isAdmin, shouldEnforceMfa } from "@/lib/auth/permissions";
+import { shouldEnforceMfa } from "@/lib/auth/permissions";
+import { getContadoresNav } from "@/lib/nav/contadores";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -43,23 +44,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }
   }
 
+  const contadores = await getContadoresNav(appUser.perfil, appUser.id);
+
   return (
     // data-app="crm": escopo dos tokens do CRM interno (plano de design, E2).
     // Os portais e o login não têm esse atributo e ficam como estão.
-    <div data-app="crm" className="flex min-h-screen bg-background">
-      <aside className="surface-frosted hidden md:flex w-60 shrink-0 flex-col rounded-none border-y-0 border-l-0 border-r">
-        <div className="flex h-16 flex-col justify-center gap-1 px-5">
+    <div data-app="crm" className="flex min-h-dvh bg-background">
+      {/* Sidebar fixa: acompanha a tela e rola por dentro, em vez de sumir
+          quando a página rola. Opaca, em marfim (moldura). */}
+      <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+        <div className="flex h-12 shrink-0 items-center gap-2 px-4">
           <CrediosLogo size="md" />
-          <span className="self-start font-mono text-[10px] uppercase tracking-[0.22em] text-gold-700 dark:text-gold-400 pl-7">
+          <span className="text-2xs font-medium uppercase tracking-wider text-gold-text">
             CRM
           </span>
         </div>
-        <Sidebar
-          isAdmin={isAdmin(appUser)}
-          isConsultor={appUser.perfil === "consultor"}
-          isMarketing={appUser.perfil === "marketing"}
-          className="flex-1"
-        />
+        <Sidebar perfil={appUser.perfil} contadores={contadores} className="flex-1" />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <Header
@@ -68,16 +68,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             email: appUser.email,
             perfil: appUser.perfil,
           }}
+          contadores={contadores}
         />
-        <main className="flex-1 overflow-y-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:p-6 md:pb-8 lg:p-8">
-          <div className="mx-auto w-full max-w-7xl">{children}</div>
+        <main className="flex-1 p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-8 md:pt-5 2xl:px-8">
+          {/* .page-shell: 1360 px; a página pede outra largura com <PageWidth> */}
+          <div className="page-shell mx-auto w-full">{children}</div>
         </main>
       </div>
       {/* A busca rápida vale para todos os perfis (marketing busca só por nome,
           regra em lib/leads/busca.ts). Antes o botão aparecia no cabeçalho do
           marketing e não abria nada. A navegação inferior segue só para quem
           atende leads. */}
-      <CommandPaletteLoader />
+      <CommandPaletteLoader perfil={appUser.perfil} />
       {appUser.perfil !== "marketing" && <BottomNav />}
       {/* Detecta deploy novo e mostra banner persistente "Recarregar".
           Evita o cenário onde consultor está com aba antiga e código novo

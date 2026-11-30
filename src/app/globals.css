@@ -97,6 +97,10 @@
   --ease-out-snappy: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-spring: cubic-bezier(0.5, 1.6, 0.4, 1);
   --ease-in-out-soft: cubic-bezier(0.83, 0, 0.17, 1);
+
+  /* Texto de 11 px para selo, contador e kbd (o menor tamanho informativo) */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(16 / 11);
 }
 
 /* =========================================================================
@@ -864,4 +868,18 @@ html.reduce-motion *::after {
 .dark:has([data-app="crm"]) ::selection {
   background: color-mix(in oklch, var(--brand) 28%, transparent);
   color: inherit;
+}
+
+/* --- Largura da página (plano de design, 4.8) -------------------------------
+   O layout do CRM envolve a página em `.page-shell` (1360 px). A página pede
+   outra largura incluindo `<PageWidth width="full" | "form" />` como filho
+   direto: lista, kanban e tabelas usam a tela toda; formulário usa 760 px. */
+.page-shell {
+  max-width: 85rem;
+}
+.page-shell:has(> [data-page-width="full"]) {
+  max-width: none;
+}
+.page-shell:has(> [data-page-width="form"]) {
+  max-width: 47.5rem;
 }

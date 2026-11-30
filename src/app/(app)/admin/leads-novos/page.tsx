@@ -1,12 +1,13 @@
-import { Inbox } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { LeadsNovosBoard } from "@/components/leads-novos/leads-novos-board";
-import { Badge } from "@/components/ui/badge";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { listLeadsNovosSemConsultor } from "@/lib/leads/list-leads-novos";
 import { fetchConsultoresAtivos } from "@/lib/reports/queries";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { LeadsSections } from "@/components/shared/secoes";
 
 // Página dynamic por auth (cookies). revalidate=60 cobre Data Cache de
 // fetchConsultoresAtivos (já cacheada em queries.ts). A query principal
@@ -26,29 +27,13 @@ export default async function LeadsNovosPage() {
   ]);
 
   return (
+    <>
+      <PageWidth width="full" />
     <div className="space-y-5">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <Inbox
-              className="size-6 text-primary"
-              strokeWidth={1.75}
-              aria-hidden
-            />
-            Leads novos
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Triagem do pool sem consultor · qualifique e atribua a um
-            consultor, ou desqualifique.
-          </p>
-        </div>
-        <Badge variant="soft">
-          {leads.length} {leads.length === 1 ? "lead" : "leads"} pendente
-          {leads.length === 1 ? "" : "s"}
-        </Badge>
-      </div>
+      <PageHeader title="Sem dono" count={leads.length} tabs={<LeadsSections />} />
 
       <LeadsNovosBoard initial={leads} consultores={consultores} />
     </div>
+    </>
   );
 }

@@ -30,7 +30,6 @@ import {
   TransicaoFiltros,
 } from "@/components/relatorios/transicao-filtros";
 import { renderSection } from "@/components/relatorios/render-section";
-import { Badge } from "@/components/ui/badge";
 import { logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
@@ -67,6 +66,8 @@ import {
   reportFiltersSchema,
   type ReportFilters as RFilters,
 } from "@/lib/validators/report";
+import { PageHeader } from "@/components/shared/page-header";
+import { RelatoriosSections } from "@/components/shared/secoes";
 
 // `force-dynamic` removido: a página já é dinâmica por usar cookies (auth)
 // e searchParams. Sem ele, o Next aplica o `revalidate = 60` ao Data Cache
@@ -129,27 +130,15 @@ export default async function RelatoriosPage({ searchParams }: Props) {
   return (
     <TransicaoFiltros>
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-            Relatórios
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Visão consolidada da operação ·{" "}
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-fg-subtle">
-              {period.label}
-            </span>
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <Badge variant={canSeeLiberado ? "soft-gold" : "soft"}>
-            {isMarketing ? "Visão de marketing" : "Acesso completo"}
-          </Badge>
+      <PageHeader
+        title="Relatórios"
+        tabs={<RelatoriosSections />}
+        actions={
           <Suspense fallback={null}>
             <AtualizacaoSection />
           </Suspense>
-        </div>
-      </div>
+        }
+      />
 
       <Suspense fallback={<FiltersSkeleton />}>
         <FiltersSection />

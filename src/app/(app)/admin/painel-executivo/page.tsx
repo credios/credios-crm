@@ -1,6 +1,5 @@
 import {
   Banknote,
-  Crown,
   DollarSign,
   Gauge,
   TrendingUp,
@@ -23,7 +22,6 @@ import { PercentisTempo } from "@/components/relatorios/percentis-tempo";
 import { PipelineEmReais } from "@/components/relatorios/pipeline-em-reais";
 import { ProjecaoMesCard } from "@/components/relatorios/projecao-mes";
 import { TopOrigens } from "@/components/relatorios/top-origens";
-import { Badge } from "@/components/ui/badge";
 import { logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
@@ -54,6 +52,8 @@ import {
   type ComparacaoMode,
   type ReportFilters as RFilters,
 } from "@/lib/validators/report";
+import { PageHeader } from "@/components/shared/page-header";
+import { RelatoriosSections } from "@/components/shared/secoes";
 
 // `force-dynamic` removido: dynamic naturalmente via cookies + searchParams.
 export const revalidate = 60;
@@ -105,26 +105,7 @@ export default async function PainelExecutivoPage({ searchParams }: Props) {
   return (
     <TransicaoFiltros>
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <Crown
-              className="size-6 text-gold-700 dark:text-gold-400"
-              strokeWidth={1.75}
-            />
-            Painel executivo
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Visão estratégica · acesso restrito ·{" "}
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-fg-subtle">
-              {period.label}
-            </span>
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="soft-gold">Admin</Badge>
-        </div>
-      </div>
+      <PageHeader title="Painel executivo" tabs={<RelatoriosSections />} />
 
       <ExecFilters />
 

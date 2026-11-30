@@ -23,7 +23,7 @@ type LogoProps = {
 
 const HEIGHT_MAP: Record<NonNullable<LogoProps["size"]>, number> = {
   sm: 20,
-  md: 28,
+  md: 24,
   lg: 40,
 };
 

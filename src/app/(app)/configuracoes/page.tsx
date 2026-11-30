@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, Building2, Calculator, Compass, ListChecks, MessageSquare, Route, Target, Users, Workflow } from "lucide-react";
+import { Activity, ArrowRight, Building2, Calculator, Compass, ListChecks, MessageSquare, Route, ShieldCheck, Target, Users, Workflow } from "lucide-react";
 import Link from "next/link";
 
 import {
@@ -78,6 +78,13 @@ const SECTIONS = [
     description:
       "Métricas da Heloísa em tempo real: proativos enviados, taxa de entrega, falhas e respostas dos clientes.",
     icon: Activity,
+  },
+  {
+    href: "/audit",
+    title: "Auditoria",
+    description:
+      "Trilha de eventos do sistema (LGPD): quem fez o quê, e quando.",
+    icon: ShieldCheck,
   },
 ];
 

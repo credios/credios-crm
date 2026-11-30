@@ -1,5 +1,4 @@
 import { aliasedTable, eq, isNull } from "drizzle-orm";
-import { Copy } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { duplicidadesPendentes, leads as leadsTable } from "../../../../db/schema";
@@ -7,6 +6,8 @@ import { DuplicidadeCard } from "@/components/leads/duplicidade-card";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import { PageHeader } from "@/components/shared/page-header";
+import { LeadsSections } from "@/components/shared/secoes";
 
 export const dynamic = "force-dynamic";
 
@@ -44,17 +45,11 @@ export default async function DuplicidadesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] flex items-center gap-2">
-          <Copy className="size-6 text-primary" strokeWidth={1.75} />
-          Duplicidades de CPF
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          O mesmo CPF entrou mais de uma vez pelo webhook. O lead novo foi criado
-          normalmente — aqui você decide se são casos separados legítimos ou se um
-          deles deve ser encerrado (faça isso na página do lead).
-        </p>
-      </div>
+      <PageHeader
+        title="Duplicidades de CPF"
+        tabs={<LeadsSections />}
+        description="O mesmo CPF entrou mais de uma vez. O lead novo foi criado normalmente: decida se são casos separados ou se um deles deve ser encerrado, na ficha do lead."
+      />
 
       {pendentes.length === 0 ? (
         <p className="text-sm text-muted-foreground italic">

@@ -11,6 +11,9 @@ import { getSavedLeadViews } from "@/lib/leads/saved-views";
 import { listActiveStatuses } from "@/lib/status/queries";
 import { listActiveSources } from "@/lib/tracking/resolver";
 import { listLeadsQuerySchema } from "@/lib/validators/lead";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { LeadsSections } from "@/components/shared/secoes";
 
 type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -44,14 +47,10 @@ export default async function KanbanPage({ searchParams }: Props) {
   ]);
 
   return (
+    <>
+      <PageWidth width="full" />
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Pipeline (Kanban)</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Arraste cards entre colunas pra mudar status. Drop em fechado,
-          desqualificado ou perdido abre modal pra confirmação.
-        </p>
-      </div>
+      <PageHeader title="Leads" tabs={<LeadsSections />} />
       <LeadKanban
         leads={leads}
         consultores={consultores}
@@ -65,5 +64,6 @@ export default async function KanbanPage({ searchParams }: Props) {
         savedViews={savedViews}
       />
     </div>
+    </>
   );
 }

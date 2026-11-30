@@ -1,24 +1,32 @@
 "use client";
 
 import { Menu } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import type { Perfil } from "@/lib/auth/types";
+import type { ContadoresNav } from "@/lib/nav/contadores";
 
 import { CrediosLogo } from "./credios-logo";
 import { Sidebar } from "./sidebar";
 
 export function MobileNav({
-  isAdmin,
-  isConsultor,
-  isMarketing,
+  perfil,
+  contadores,
 }: {
-  isAdmin: boolean;
-  isConsultor?: boolean;
-  isMarketing?: boolean;
+  perfil: Perfil;
+  contadores?: ContadoresNav;
 }) {
   const [open, setOpen] = useState(false);
+
+  // O item "Menu" da navegação inferior abre esta mesma folha.
+  useEffect(() => {
+    const abrir = () => setOpen(true);
+    window.addEventListener("crm:mobile-nav:open", abrir);
+    return () => window.removeEventListener("crm:mobile-nav:open", abrir);
+  }, []);
+
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger
@@ -35,17 +43,16 @@ export function MobileNav({
       />
       <SheetContent side="left" className="w-[88vw] max-w-xs p-0">
         <SheetHeader className="border-b p-4">
-          <SheetTitle className="flex flex-col items-start gap-1">
-            <CrediosLogo size="md" />
-            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-gold-700 dark:text-gold-400 pl-7">
+          <SheetTitle className="flex items-center gap-2">
+            <CrediosLogo size="sm" />
+            <span className="text-2xs font-medium uppercase tracking-wider text-gold-text">
               CRM
             </span>
           </SheetTitle>
         </SheetHeader>
         <Sidebar
-          isAdmin={isAdmin}
-          isConsultor={isConsultor}
-          isMarketing={isMarketing}
+          perfil={perfil}
+          contadores={contadores}
           onNavigate={() => setOpen(false)}
         />
       </SheetContent>

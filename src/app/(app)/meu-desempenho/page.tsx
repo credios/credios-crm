@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   ArrowDownUp,
   CheckCircle2,
@@ -40,6 +41,7 @@ import {
   fetchVolumePorDia,
 } from "@/lib/reports/queries";
 import { reportFiltersSchema } from "@/lib/validators/report";
+import { PageHeader } from "@/components/shared/page-header";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 60;
@@ -138,29 +140,32 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-            Meu desempenho
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {consultorVisualizado.nome}
-            </span>{" "}
-            ·{" "}
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-fg-subtle">
-              {period.label}
-            </span>
-          </p>
-        </div>
-        {podeVerOutros && consultores.length > 0 && (
-          <ConsultorPicker
-            consultores={consultores}
-            currentId={consultorVisualizadoId}
-            selfId={user.id}
-          />
-        )}
-      </div>
+      <PageHeader
+        title={
+          consultorVisualizadoId === user.id
+            ? "Meu desempenho"
+            : `Desempenho de ${consultorVisualizado.nome}`
+        }
+        actions={
+          <>
+            {isAdmin(user) && (
+              <Link
+                href={`/admin/consultores?consultor=${consultorVisualizadoId}`}
+                className="text-sm text-primary hover:underline"
+              >
+                Carteira por etapa
+              </Link>
+            )}
+            {podeVerOutros && consultores.length > 0 && (
+              <ConsultorPicker
+                consultores={consultores}
+                currentId={consultorVisualizadoId}
+                selfId={user.id}
+              />
+            )}
+          </>
+        }
+      />
 
       <DesempenhoFilters origens={await fetchOrigensDistintas()} />
 

@@ -1,4 +1,3 @@
-import { Handshake } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { FiltroProdutoMesa } from "@/components/minha-mesa/filtro-produto";
@@ -9,6 +8,9 @@ import { isAdmin } from "@/lib/auth/permissions";
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
 import { getNegociacoesAbertas } from "@/lib/negociacoes/queries";
 import { PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { LeadsSections } from "@/components/shared/secoes";
 
 export const revalidate = 30;
 export const maxDuration = 30;
@@ -55,32 +57,28 @@ export default async function NegociacoesPage({ searchParams }: Props) {
   const mostrarConsultor = scopeConsultorId === null;
 
   return (
+    <>
+      <PageWidth width="full" />
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <Handshake className="size-6 text-primary" strokeWidth={1.75} />
-            Em negociação
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {mostrarConsultor
-              ? "Negociações de todos os consultores — os leads na reta final."
-              : "Seus leads na reta final — os de maior chance de fechar. Mantenha o contato diário e acompanhe o andamento com o cliente e com os bancos."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <FiltroProdutoMesa
-            atual={produto}
-            consultorParam={admin && consultorParam ? consultorParam : null}
-            base="/negociacoes"
-          />
-          {admin && (
-            <ConsultorFilter consultores={consultores} value={selecionado} />
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Em negociação"
+        tabs={<LeadsSections />}
+        actions={
+          <>
+            <FiltroProdutoMesa
+              atual={produto}
+              consultorParam={admin && consultorParam ? consultorParam : null}
+              base="/negociacoes"
+            />
+            {admin && (
+              <ConsultorFilter consultores={consultores} value={selecionado} />
+            )}
+          </>
+        }
+      />
 
       <NegociacoesBoard items={items} mostrarConsultor={mostrarConsultor} />
     </div>
+    </>
   );
 }
