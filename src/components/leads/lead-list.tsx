@@ -66,22 +66,19 @@ type Props = {
 };
 
 /**
- * O que cada coluna sabe de si, além do que o TanStack pede. As larguras somam
- * 1.158 px (a área de conteúdo a 1440 px de janela, menos a borda); abaixo
- * disso saem, nesta ordem, Criado, Origem e o número do WhatsApp (vira ícone).
- * As quedas seguem a largura da tabela (container query), não a da janela:
- * a soma das colunas é que decide se cabe.
+ * O que cada coluna sabe de si, além do que o TanStack pede. Conforme a tabela
+ * estreita, saem, nesta ordem: o nome do consultor (sobram as iniciais, 1.220 px),
+ * o número do WhatsApp (vira ícone, 978 px), Origem (1.076 px) e Criado
+ * (1.160 px). As quedas seguem a largura da tabela (container query), não a da
+ * janela. O nome do lead absorve o que sobra e fica com 214 px ou mais em
+ * qualquer largura.
  *
- * Status tem 216 px (o plano dizia 200) e 240 px quando a tabela passa de
- * 1.180 px: o nome mais longo ("Aguardando documentação") pede 240 px de célula
- * com a fonte real (ícone, texto e respiro); abaixo de 1.180 px ele ainda sai
- * com reticências, para o nome do lead não encolher demais. Valor
- * tem 96 px, WhatsApp 144 e Últ. contato 132: com 88, 132 e 116 o "R$ 880 mil",
- * o telefone e o "● sem contato" vermelho saíam cortados com reticências (visto
- * em produção, com dados reais). O espaço veio da coluna Consultor (120) e do
- * nome, que fica com 176 px a 1440 px de janela (o nome completo está na dica);
- * os pontos em que as colunas somem seguem os mesmos, porque a soma das colunas
- * mais o nome continua 1.158 px.
+ * As larguras vêm do conteúdo real, medido em produção (fonte de 14 px):
+ * Status 240 (o "Aguardando documentação" pede 240 de célula: ícone, texto e
+ * respiro), Valor 96 (o "R$ 880 mil" pede ~90), WhatsApp 144 (o telefone),
+ * Últ. contato 132 (o "● sem contato" vermelho pede 130). Com 216, 88, 132 e
+ * 116 esses textos saíam cortados com reticências. Consultor tem 120 com o
+ * nome ("Rodrigo A.", abreviado a partir de 10 letras) e 48 só com o círculo.
  */
 type MetaColuna = {
   /** Largura do <col>: a coluna do nome não tem, ela absorve o que sobra. */
@@ -246,7 +243,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       {
         id: "status",
         header: "Status",
-        meta: meta({ col: "w-[216px] @min-[1180px]:w-[240px]", ordem: "status" }),
+        meta: meta({ col: "w-[240px]", ordem: "status" }),
         cell: ({ row }) => <StatusBadge status={row.original.status} variant="inline" />,
       },
       {
@@ -286,19 +283,26 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
     if (mostrarConsultor) {
       cols.push({
         id: "consultor",
-        header: "Consultor",
-        meta: meta({ col: "w-[120px]" }),
-        cell: ({ row }) =>
-          row.original.consultorNome ? (
-            <span className="flex min-w-0 items-center gap-1.5">
-              <ConsultorAvatar nome={row.original.consultorNome} className="size-5" dica={false} />
-              <span className="truncate" title={row.original.consultorNome}>
-                {nomeCurto(row.original.consultorNome, 10)}
+        // O nome cai para só as iniciais quando a tabela estreita (1.220 px);
+        // com poucos consultores o círculo basta e o nome fica na dica.
+        header: () => <span className="@max-[1219px]:sr-only">Consultor</span>,
+        meta: meta({ col: "w-12 @min-[1220px]:w-[120px]" }),
+        cell: ({ row }) => {
+          const nome = row.original.consultorNome;
+          return (
+            <span className="flex min-w-0 items-center gap-1.5" title={nome ?? "Sem dono"}>
+              <ConsultorAvatar nome={nome} className="size-5" dica={false} />
+              <span
+                className={cn(
+                  "hidden truncate @min-[1220px]:inline",
+                  !nome && "text-fg-tertiary",
+                )}
+              >
+                {nome ? nomeCurto(nome, 10) : "Sem dono"}
               </span>
             </span>
-          ) : (
-            <span className="text-fg-tertiary">Sem dono</span>
-          ),
+          );
+        },
       });
     }
 
