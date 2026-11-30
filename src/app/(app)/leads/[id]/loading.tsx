@@ -1,9 +1,5 @@
-import { SkeletonLeadDetail } from "@/components/shared/skeletons";
+import { FichaSkeleton } from "@/components/leads/lead-ficha-skeleton";
 
 export default function Loading() {
-  return (
-    <div role="status" aria-label="Carregando lead">
-      <SkeletonLeadDetail />
-    </div>
-  );
+  return <FichaSkeleton />;
 }

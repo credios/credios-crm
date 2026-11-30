@@ -1,16 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, Download, FileText, Link2, Loader2, Mail } from "lucide-react";
+import { Archive, Check, Circle, Download, FileText, Link2, Loader2, Mail } from "lucide-react";
 import { toast } from "sonner";
 
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 export type LeadDoc = {
   id: string;
@@ -21,6 +17,14 @@ export type LeadDoc = {
   tamanhoBytes: number | null;
   origem: string;
   createdAt: string;
+};
+
+/** Item da documentação essencial (o que o cliente precisa mandar). */
+export type DocEssencial = {
+  rotulo: string;
+  ok: boolean;
+  /** Por que ainda não está ok quando chegou algo que não serve. */
+  pendencia: string | null;
 };
 
 const CAT_LABEL: Record<string, string> = {
@@ -40,14 +44,21 @@ type TipoGroup = {
   origem: string;
 };
 
+/**
+ * Aba Documentos (plano de design, 3.2): a lista dos essenciais com o que já
+ * chegou e o que falta, os arquivos por tipo e o link do portal (copiar ou
+ * enviar por e-mail) no cabeçalho da seção.
+ */
 export function LeadDocumentosCard({
   leadId,
   docs,
+  essenciais = [],
   canGerarLink,
   leadTemEmail,
 }: {
   leadId: string;
   docs: LeadDoc[];
+  essenciais?: DocEssencial[];
   canGerarLink: boolean;
   leadTemEmail: boolean;
 }) {
@@ -73,13 +84,13 @@ export function LeadDocumentosCard({
       }
       if (enviarEmail) {
         if (json.emailSent) toast.success("E-mail enviado ao cliente com o link do portal.");
-        else toast.error(json.emailError ?? "Link gerado, mas o e-mail não saiu.");
+        else toast.error(json.emailError ?? "O link foi gerado, mas o e-mail não saiu.");
       } else {
         await navigator.clipboard.writeText(json.url).catch(() => {});
-        toast.success("Link do portal copiado para a área de transferência.");
+        toast.success("Link do portal copiado.");
       }
     } catch {
-      toast.error("Falha de conexão. Tente novamente.");
+      toast.error("Não foi possível gerar o link. Confira a conexão e tente de novo.");
     } finally {
       setBusy(null);
     }
@@ -106,74 +117,93 @@ export function LeadDocumentosCard({
   }, {});
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <FileText className="size-4 text-muted-foreground" aria-hidden />
-          Documentos
-          {tipos.length > 0 && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              {tipos.length}
-            </span>
-          )}
-        </CardTitle>
-        {canGerarLink && (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => gerar(false)} disabled={busy !== null}>
-              {busy === "link" ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
-              Copiar link
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => gerar(true)}
-              disabled={busy !== null || !leadTemEmail}
-              title={leadTemEmail ? undefined : "Lead sem e-mail cadastrado"}
-            >
-              {busy === "email" ? <Loader2 className="size-3.5 animate-spin" /> : <Mail className="size-3.5" />}
-              Enviar por e-mail
-            </Button>
-          </div>
+    <div className="space-y-2">
+      <Section
+        bare
+        title="Documentos"
+        action={
+          canGerarLink ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => gerar(false)} disabled={busy !== null}>
+                {busy === "link" ? <Loader2 className="animate-spin" /> : <Link2 />}
+                Copiar link do portal
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => gerar(true)}
+                disabled={busy !== null || !leadTemEmail}
+                title={leadTemEmail ? undefined : "Lead sem e-mail cadastrado"}
+              >
+                {busy === "email" ? <Loader2 className="animate-spin" /> : <Mail />}
+                Enviar por e-mail
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {essenciais.length > 0 && (
+          <ul className="divide-y divide-line-subtle rounded-lg border border-line-subtle">
+            {essenciais.map((i) => (
+              <li key={i.rotulo} className="flex items-start gap-2.5 px-3 py-2 text-sm">
+                {i.ok ? (
+                  <Check className="mt-0.5 size-4 shrink-0 text-success-fg" aria-hidden />
+                ) : (
+                  <Circle className="mt-0.5 size-4 shrink-0 text-fg-faint-2" aria-hidden />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="text-fg-primary">{i.rotulo}</span>
+                  {i.pendencia && (
+                    <span className="block text-xs text-warning-fg">{i.pendencia}</span>
+                  )}
+                </span>
+                <span className={cn("shrink-0 text-xs", i.ok ? "text-success-fg" : "text-fg-tertiary")}>
+                  {i.ok ? "recebido" : "faltando"}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
-      </CardHeader>
-      <CardContent>
+      </Section>
+
+      <Section title="Arquivos" className="mt-4 pt-4" action={
+        tipos.length > 0 ? (
+          <a
+            href={`/api/leads/${leadId}/documentos-zip`}
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-text-link hover:bg-hover"
+          >
+            <Archive className="size-3.5" aria-hidden /> Baixar tudo (.zip)
+          </a>
+        ) : undefined
+      }>
         {tipos.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nenhum documento recebido ainda. Gere o link do portal e envie ao cliente —
-            ele envia tudo por lá, com segurança.
+          <p className="text-sm text-fg-secondary">
+            Nenhum documento recebido ainda. Gere o link do portal e envie ao cliente: ele manda tudo
+            por lá, com segurança.
           </p>
         ) : (
           <div className="space-y-4">
-            <a
-              href={`/api/leads/${leadId}/documentos-zip`}
-              className="inline-flex items-center gap-2 rounded-md border border-border-soft bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <Archive className="size-4 text-primary" /> Baixar tudo (.zip)
-            </a>
-
             {Object.entries(porCategoria).map(([categoria, grupos]) => (
               <div key={categoria}>
-                <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <p className="mb-1.5 text-xs font-medium text-fg-secondary">
                   {CAT_LABEL[categoria] ?? categoria}
                 </p>
-                <ul className="space-y-1.5">
+                <ul className="divide-y divide-line-subtle rounded-lg border border-line-subtle">
                   {grupos.map((g) => (
-                    <li
-                      key={g.tipo}
-                      className="flex items-center gap-3 rounded-lg border border-border-soft bg-card px-3 py-2"
-                    >
-                      <FileText className="size-4 shrink-0 text-primary" aria-hidden />
+                    <li key={g.tipo} className="flex items-center gap-3 px-3 py-2">
+                      <FileText className="size-4 shrink-0 text-fg-tertiary" aria-hidden />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-foreground">{g.rotulo}</p>
-                        <p className="truncate text-xs text-muted-foreground">
+                        <p className="truncate text-sm font-medium text-fg-primary">{g.rotulo}</p>
+                        <p className="truncate text-xs text-fg-secondary">
                           {g.count} {g.count === 1 ? "arquivo" : "arquivos"}
                           {g.origem === "consultor" && " · anexado pelo consultor"}
                         </p>
                       </div>
                       <a
                         href={`/api/leads/${leadId}/documentos-pdf?tipo=${encodeURIComponent(g.tipo)}`}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-text-link hover:bg-hover"
                       >
-                        <Download className="size-3.5" /> Baixar PDF
+                        <Download className="size-3.5" aria-hidden /> Baixar PDF
                       </a>
                     </li>
                   ))}
@@ -182,7 +212,7 @@ export function LeadDocumentosCard({
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </Section>
+    </div>
   );
 }

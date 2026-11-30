@@ -1,19 +1,13 @@
 "use client";
 
-import { Landmark, Loader2, Plus } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -22,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
   BANCOS_PARCEIROS,
@@ -43,6 +38,15 @@ const STATUS_OPTIONS = Object.entries(STATUS_PROPOSTA_BANCO_LABEL);
 // Valor sentinela do select — nunca persiste: o nome digitado é o que vai pra API.
 const OUTRO_VALUE = "__outro__";
 
+/** Mostra o NOME do status no seletor, nunca a chave interna ("em_analise"). */
+function rotuloStatusBanco(v: unknown): string {
+  return typeof v === "string" ? (STATUS_PROPOSTA_BANCO_LABEL[v] ?? v) : "";
+}
+
+/**
+ * Bancos e propostas (plano de design, 3.2): tabela com o status de cada banco e
+ * "Adicionar banco" só quando se pede (antes o formulário ficava sempre aberto).
+ */
 export function LeadBancosCard({
   leadId,
   rows,
@@ -54,6 +58,7 @@ export function LeadBancosCard({
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
+  const [adicionando, setAdicionando] = useState(false);
   const [banco, setBanco] = useState("");
   const [bancoOutro, setBancoOutro] = useState("");
   const [status, setStatus] = useState("enviado");
@@ -65,11 +70,17 @@ export function LeadBancosCard({
     ? bancoOutro.trim().replace(/\s+/g, " ").slice(0, 80)
     : banco;
 
+  function fechar() {
+    setAdicionando(false);
+    setBanco("");
+    setBancoOutro("");
+    setStatus("enviado");
+    setObservacoes("");
+  }
+
   async function addBanco() {
     if (!bancoFinal) {
-      toast.error(
-        isOutro ? "Informe o nome do banco ou fundo" : "Selecione um banco",
-      );
+      toast.error(isOutro ? "Informe o nome do banco ou fundo." : "Escolha um banco.");
       return;
     }
     setPending(true);
@@ -85,16 +96,13 @@ export function LeadBancosCard({
     setPending(false);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error("Não foi possível salvar banco", {
+      toast.error("Não foi possível salvar o banco.", {
         description: typeof json.error === "string" ? json.error : undefined,
       });
       return;
     }
-    toast.success("Banco atualizado");
-    setBanco("");
-    setBancoOutro("");
-    setStatus("enviado");
-    setObservacoes("");
+    toast.success("Banco atualizado.");
+    fechar();
     startTransition(() => router.refresh());
   }
 
@@ -105,85 +113,87 @@ export function LeadBancosCard({
       body: JSON.stringify({ status: novoStatus, observacoes: row.observacoes }),
     });
     if (!res.ok) {
-      toast.error("Não foi possível atualizar status do banco");
+      toast.error("Não foi possível atualizar o status do banco. Tente de novo.");
       return;
     }
-    toast.success("Status do banco atualizado");
+    toast.success("Status do banco atualizado.");
     startTransition(() => router.refresh());
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Landmark className="size-4" /> Bancos e propostas
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Section
+      className="mt-4 pt-4"
+      title="Bancos e propostas"
+      action={
+        canEdit && !adicionando ? (
+          <Button size="sm" variant="outline" onClick={() => setAdicionando(true)}>
+            <Plus />
+            Adicionar banco
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="space-y-3">
         {rows.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-foreground/15 px-4 py-6 text-center space-y-1.5">
-            <p className="font-display text-sm font-semibold">
-              Sem bancos parceiros vinculados
-            </p>
-            <p className="font-serif italic text-xs text-muted-foreground">
-              Quando o lead avançar pra documentação enviada ou negociação,
-              registre aqui qual banco recebeu a proposta.
-            </p>
-          </div>
+          <p className="text-sm text-fg-secondary">
+            Nenhum banco vinculado. Quando o lead avançar para documentação enviada ou negociação,
+            registre aqui quem recebeu a proposta.
+          </p>
         ) : (
-          <div className="space-y-2">
-            {rows.map((row) => (
-              <div
-                key={row.id}
-                className="flex flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <p className="font-medium">{row.banco}</p>
-                  <p className="text-xs text-muted-foreground">
-                    enviado {formatRelative(row.enviadoEm)} · atualizado{" "}
-                    {formatRelative(row.atualizadoEm)}
-                  </p>
-                  {row.observacoes && (
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {row.observacoes}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline">
-                    {STATUS_PROPOSTA_BANCO_LABEL[row.status] ?? row.status}
-                  </Badge>
-                  {canEdit && (
-                    <Select
-                      value={row.status}
-                      onValueChange={(v) => v && updateStatus(row, v)}
-                    >
-                      <SelectTrigger className="h-8 w-40">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STATUS_OPTIONS.map(([value, label]) => (
-                          <SelectItem key={value} value={value}>
-                            {label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+          <Table>
+            <THead>
+              <Tr>
+                <Th>Banco</Th>
+                <Th>Status</Th>
+                <Th>Atualizado</Th>
+              </Tr>
+            </THead>
+            <TBody>
+              {rows.map((row) => (
+                <Tr key={row.id} className="h-auto">
+                  <Td className="py-2 align-top">
+                    <p className="font-medium text-fg-primary">{row.banco}</p>
+                    {row.observacoes && (
+                      <p className="mt-0.5 text-xs text-fg-secondary">{row.observacoes}</p>
+                    )}
+                  </Td>
+                  <Td className="py-2 align-top">
+                    {canEdit ? (
+                      <Select value={row.status} onValueChange={(v) => v && updateStatus(row, v)}>
+                        <SelectTrigger size="sm" className="w-40" aria-label={`Status de ${row.banco}`}>
+                          <SelectValue>{rotuloStatusBanco}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {STATUS_OPTIONS.map(([value, label]) => (
+                            <SelectItem key={value} value={value}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      rotuloStatusBanco(row.status)
+                    )}
+                  </Td>
+                  <Td className="py-2 align-top text-xs text-fg-secondary">
+                    enviado {formatRelative(row.enviadoEm)}
+                    <br />
+                    atualizado {formatRelative(row.atualizadoEm)}
+                  </Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
         )}
 
-        {canEdit && (
-          <div className="space-y-3 rounded-md border bg-muted/25 p-3">
+        {canEdit && adicionando && (
+          <div className="space-y-3 rounded-lg border border-line-subtle bg-sunken p-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Banco</Label>
                 <Select value={banco} onValueChange={(v) => setBanco(v ?? "")}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione" />
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Escolha" />
                   </SelectTrigger>
                   <SelectContent>
                     {BANCOS_PARCEIROS.map((b) => (
@@ -191,15 +201,13 @@ export function LeadBancosCard({
                         {b}
                       </SelectItem>
                     ))}
-                    <SelectItem value={OUTRO_VALUE}>
-                      Outro (banco ou fundo não listado)
-                    </SelectItem>
+                    <SelectItem value={OUTRO_VALUE}>Outro (banco ou fundo não listado)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               {isOutro && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="banco-outro-nome">Nome do banco/fundo</Label>
+                  <Label htmlFor="banco-outro-nome">Nome do banco ou fundo</Label>
                   <Input
                     id="banco-outro-nome"
                     value={bancoOutro}
@@ -212,8 +220,8 @@ export function LeadBancosCard({
               <div className="space-y-1.5">
                 <Label>Status</Label>
                 <Select value={status} onValueChange={(v) => setStatus(v ?? "enviado")}>
-                  <SelectTrigger>
-                    <SelectValue />
+                  <SelectTrigger className="w-full">
+                    <SelectValue>{rotuloStatusBanco}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {STATUS_OPTIONS.map(([value, label]) => (
@@ -231,18 +239,21 @@ export function LeadBancosCard({
                 rows={2}
                 value={observacoes}
                 onChange={(e) => setObservacoes(e.currentTarget.value)}
-                placeholder="Pendências, retorno do banco, condição recebida..."
+                placeholder="Pendências, retorno do banco, condição recebida…"
               />
             </div>
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={fechar} disabled={pending}>
+                Cancelar
+              </Button>
               <Button size="sm" onClick={addBanco} disabled={pending}>
-                {pending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-                Adicionar/atualizar banco
+                {pending ? <Loader2 className="animate-spin" /> : <Plus />}
+                Adicionar ou atualizar
               </Button>
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

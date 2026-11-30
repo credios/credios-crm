@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -65,7 +66,7 @@ export function ValoresSuspeitosBanner({ leadId, valoresSuspeitos }: Props) {
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           throw new Error(
-            (data as { error?: string }).error ?? "Falha na revisão",
+            (data as { error?: string }).error ?? "Não foi possível concluir a revisão",
           );
         }
         toast.success(
@@ -76,7 +77,7 @@ export function ValoresSuspeitosBanner({ leadId, valoresSuspeitos }: Props) {
         router.refresh();
       } catch (e) {
         toast.error(
-          e instanceof Error ? e.message : "Erro inesperado na revisão",
+          e instanceof Error ? e.message : "Não foi possível concluir a revisão. Tente de novo.",
         );
       } finally {
         setPendingAcao(null);
@@ -86,95 +87,49 @@ export function ValoresSuspeitosBanner({ leadId, valoresSuspeitos }: Props) {
 
   return (
     <>
-      <div
-        role="alert"
-        className="rounded-xl border border-gold-200/80 bg-gold-50/70 px-4 py-3.5 shadow-sm dark:border-gold-900/40 dark:bg-gold-950/30"
-      >
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-gold-100 text-gold-700 dark:bg-gold-900/50 dark:text-gold-300">
-            <AlertTriangle className="size-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h3 className="font-display text-sm font-semibold text-gold-900 dark:text-gold-100">
-              Valores suspeitos detectados
-            </h3>
-            <p className="mt-0.5 text-xs text-gold-800/90 dark:text-gold-200/90">
-              Possível erro de digitação (casas decimais). Revise antes de
-              prosseguir.
-            </p>
-
-            <div className="mt-3 overflow-hidden rounded-lg border border-gold-200/70 bg-background/70 dark:border-gold-900/40">
-              <table className="w-full text-xs">
-                <thead className="bg-gold-100/60 text-[10px] uppercase tracking-wider text-gold-900/80 dark:bg-gold-900/40 dark:text-gold-100/80">
-                  <tr>
-                    <th className="px-3 py-1.5 text-left font-medium">Campo</th>
-                    <th className="px-3 py-1.5 text-right font-medium">
-                      Informado
-                    </th>
-                    <th className="w-6 px-1"></th>
-                    <th className="px-3 py-1.5 text-right font-medium">
-                      Sugestão (÷1000)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="font-mono tabular-nums">
-                  {camposLista.map((campo) => {
-                    const valor = valoresSuspeitos.valoresOriginais[campo] ?? 0;
-                    const sugerido = Math.round(valor / 1000);
-                    return (
-                      <tr
-                        key={campo}
-                        className="border-t border-gold-100/80 dark:border-gold-900/40"
-                      >
-                        <td className="px-3 py-1.5 font-sans text-foreground">
-                          {CAMPO_LABEL[campo]}
-                        </td>
-                        <td className="px-3 py-1.5 text-right text-foreground/80 line-through decoration-destructive/60 decoration-1">
-                          {fmtReais.format(valor)}
-                        </td>
-                        <td className="px-1 text-center text-gold-700/60 dark:text-gold-300/60">
-                          <ArrowRight className="mx-auto size-3" />
-                        </td>
-                        <td className="px-3 py-1.5 text-right font-semibold text-gold-900 dark:text-gold-100">
-                          {fmtReais.format(sugerido)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                onClick={() => setConfirmingAcao("aceitar")}
-                disabled={isPending}
-                className="bg-gold-600 text-white hover:bg-gold-700 dark:bg-gold-500 dark:text-gold-50 dark:hover:bg-gold-400"
-              >
-                {pendingAcao === "aceitar" ? (
-                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="mr-1.5 size-3.5" />
-                )}
-                Aplicar correção (÷1000)
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setConfirmingAcao("manter")}
-                disabled={isPending}
-                className="border-gold-300 text-gold-900 hover:bg-gold-100 dark:border-gold-800 dark:text-gold-100 dark:hover:bg-gold-900/50"
-              >
-                {pendingAcao === "manter" ? (
-                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                ) : null}
-                Valores estão corretos
-              </Button>
-            </div>
-          </div>
+      <Alert variant="warning" className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
+        <AlertTriangle aria-hidden />
+        <div className="min-w-0 flex-1">
+          <AlertTitle>Valores suspeitos</AlertTitle>
+          <AlertDescription className="text-fg-primary">
+            Possível erro de digitação (casas decimais). Revise antes de prosseguir.
+            <ul className="mt-1 space-y-0.5 text-sm tabular-nums">
+              {camposLista.map((campo) => {
+                const valor = valoresSuspeitos.valoresOriginais[campo] ?? 0;
+                const sugerido = Math.round(valor / 1000);
+                return (
+                  <li key={campo} className="flex flex-wrap items-center gap-x-1.5">
+                    <span className="text-fg-secondary">{CAMPO_LABEL[campo]}:</span>
+                    <span className="line-through decoration-danger/60">{fmtReais.format(valor)}</span>
+                    <ArrowRight className="size-3 text-fg-tertiary" aria-hidden />
+                    <span className="font-medium">{fmtReais.format(sugerido)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </AlertDescription>
         </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirmingAcao("aceitar")}
+            disabled={isPending}
+          >
+            {pendingAcao === "aceitar" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
+            Aplicar correção (÷1000)
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirmingAcao("manter")}
+            disabled={isPending}
+          >
+            {pendingAcao === "manter" ? <Loader2 className="animate-spin" /> : null}
+            Valores estão corretos
+          </Button>
+        </div>
+      </Alert>
 
       {/* Confirmação extra pra evitar clique acidental. Ambas ações são
           reversíveis (admin pode editar campos manualmente depois), mas
@@ -183,7 +138,7 @@ export function ValoresSuspeitosBanner({ leadId, valoresSuspeitos }: Props) {
         open={confirmingAcao !== null}
         onOpenChange={(open) => !open && setConfirmingAcao(null)}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>
               {confirmingAcao === "aceitar"
@@ -194,21 +149,21 @@ export function ValoresSuspeitosBanner({ leadId, valoresSuspeitos }: Props) {
               {confirmingAcao === "aceitar" ? (
                 <>
                   Os valores dos campos suspeitos serão divididos por 1000 e o
-                  lead deixará de aparecer com a flag amarela. Ação registrada
-                  na timeline e no audit log.
+                  aviso deixará de aparecer. A ação fica registrada na
+                  atividade do lead e no histórico de auditoria.
                 </>
               ) : (
                 <>
                   Os valores informados pelo cliente serão mantidos como estão
-                  (lead high-net-worth ou similar). A flag será removida e a
-                  decisão fica registrada na timeline.
+                  (cliente de alto patrimônio, por exemplo). O aviso some e a
+                  decisão fica registrada na atividade do lead.
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-2">
+          <DialogFooter>
             <Button
-              variant="outline"
+              variant="ghost"
               onClick={() => setConfirmingAcao(null)}
               disabled={isPending}
             >
@@ -217,15 +172,8 @@ export function ValoresSuspeitosBanner({ leadId, valoresSuspeitos }: Props) {
             <Button
               onClick={() => confirmingAcao && submit(confirmingAcao)}
               disabled={isPending}
-              className={
-                confirmingAcao === "aceitar"
-                  ? "bg-gold-600 text-white hover:bg-gold-700"
-                  : ""
-              }
             >
-              {isPending ? (
-                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-              ) : null}
+              {isPending ? <Loader2 className="animate-spin" /> : null}
               Confirmar
             </Button>
           </DialogFooter>

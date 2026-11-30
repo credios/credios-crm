@@ -1,12 +1,15 @@
 "use client";
 
-import { Gauge, Loader2, Lock, RefreshCw } from "lucide-react";
+import { Loader2, Lock, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { Section } from "@/components/shared/section";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 // Score de crédito (Direct Data → QUOD) vinculado ao lead. Consulta manual é
 // PAGA e restrita a admin — sempre com confirmação explícita (anti-misclick),
@@ -14,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 // botão fica travado. Consulta automática acontece ao agendar reunião.
 //
 // Marketing vê o score (qualidade de lead por campanha) mas não pede consulta:
-// recebe o card em leitura pura, sem o botão de solicitar.
+// recebe a seção em leitura pura, sem o botão de solicitar.
 
 type Props = {
   leadId: string;
@@ -37,9 +40,9 @@ type Props = {
 const QUOD_MIN = 300;
 const QUOD_MAX = 1000;
 const FAIXAS_QUOD = [
-  { min: 300, max: 600, rotulo: "Alto índice de inadimplência", cor: "bg-rose-500" },
-  { min: 601, max: 700, rotulo: "Médio índice de inadimplência", cor: "bg-amber-500" },
-  { min: 701, max: 1000, rotulo: "Baixo índice de inadimplência", cor: "bg-emerald-500" },
+  { min: 300, max: 600, rotulo: "Alto índice de inadimplência", cor: "bg-danger" },
+  { min: 601, max: 700, rotulo: "Médio índice de inadimplência", cor: "bg-warning" },
+  { min: 701, max: 1000, rotulo: "Baixo índice de inadimplência", cor: "bg-success" },
 ] as const;
 
 function GuiaQuod({ score }: { score: number }) {
@@ -48,7 +51,7 @@ function GuiaQuod({ score }: { score: number }) {
       {/* Barra 300–1000 (escala real do QUOD) com marcador no score */}
       <div className="relative pt-2">
         <div
-          className="absolute top-0 size-2 -translate-x-1/2 rotate-45 rounded-[2px] bg-foreground"
+          className="absolute top-0 size-2 -translate-x-1/2 rotate-45 rounded-[2px] bg-fg-primary"
           style={{
             left: `${Math.min(100, Math.max(0, ((score - QUOD_MIN) / (QUOD_MAX - QUOD_MIN)) * 100))}%`,
           }}
@@ -70,16 +73,17 @@ function GuiaQuod({ score }: { score: number }) {
           return (
             <li
               key={f.min}
-              className={`flex items-center gap-1.5 text-[11px] ${
-                atual ? "font-semibold text-foreground" : "text-muted-foreground"
-              }`}
+              className={cn(
+                "flex items-center gap-1.5 text-xs",
+                atual ? "font-medium text-fg-primary" : "text-fg-secondary",
+              )}
             >
-              <span className={`size-1.5 rounded-full ${f.cor}`} aria-hidden />
-              <span className="font-mono tabular-nums">
+              <span className={cn("size-1.5 rounded-full", f.cor)} aria-hidden />
+              <span className="tabular-nums">
                 {f.min}–{f.max}
               </span>
               {f.rotulo}
-              {atual && <span className="text-fg-subtle">← este lead</span>}
+              {atual && <span className="text-fg-tertiary">← este lead</span>}
             </li>
           );
         })}
@@ -117,10 +121,10 @@ export function LeadScoreCard({
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     setPendingSol(null);
     if (!res.ok) {
-      toast.error("Não deu pra solicitar", { description: json.error ?? "Tente de novo." });
+      toast.error("Não foi possível solicitar a consulta.", { description: json.error ?? "Tente de novo." });
       return;
     }
-    toast.success("Solicitação enviada — o admin foi avisado por e-mail.");
+    toast.success("Solicitação enviada. O admin foi avisado por e-mail.");
     startTransition(() => router.refresh());
   }
 
@@ -135,10 +139,10 @@ export function LeadScoreCard({
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     setPendingSol(null);
     if (!res.ok) {
-      toast.error("Não deu certo", { description: json.error ?? "Tente de novo." });
+      toast.error("Não foi possível concluir.", { description: json.error ?? "Tente de novo." });
       return;
     }
-    toast.success(acao === "aprovar" ? "Aprovado — score consultado." : "Solicitação recusada.");
+    toast.success(acao === "aprovar" ? "Aprovado. Score consultado." : "Solicitação recusada.");
     startTransition(() => router.refresh());
   }
 
@@ -152,144 +156,109 @@ export function LeadScoreCard({
     setPending(false);
     setConfirmando(false);
     if (!res.ok) {
-      toast.error("Consulta falhou", {
+      toast.error("A consulta falhou.", {
         description: json.error ?? "Tente de novo em instantes.",
       });
       return;
     }
     toast.success(
-      json.data?.score != null
-        ? `Score consultado: ${json.data.score}`
-        : "Score consultado.",
+      json.data?.score != null ? `Score consultado: ${json.data.score}.` : "Score consultado.",
     );
     startTransition(() => router.refresh());
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Gauge className="size-4 text-muted-foreground" aria-hidden />
-          Score de crédito
-          <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            QUOD
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Section bare title="Score de crédito" action={<Badge variant="neutral">QUOD</Badge>}>
+      <div className="space-y-3">
         {consulta ? (
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <span className="font-display text-3xl font-semibold tabular-nums">
+          <div className="flex flex-wrap items-baseline gap-3">
+            <span className="text-2xl font-semibold leading-8 tabular-nums text-fg-primary">
               {consulta.score ?? "—"}
             </span>
             <div className="min-w-0">
-              {consulta.faixa && (
-                <p className="text-sm font-medium">{consulta.faixa}</p>
-              )}
-              <p className="text-xs text-muted-foreground">
+              {consulta.faixa && <p className="text-sm font-medium text-fg-primary">{consulta.faixa}</p>}
+              <p className="text-xs text-fg-secondary">
                 Consultado {idadeConsulta(consulta.criadoEm)} ·{" "}
                 {consulta.autorNome ?? "automático (reunião agendada)"}
               </p>
             </div>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            Nenhuma consulta de score ainda.
-          </p>
+          <p className="text-sm text-fg-secondary">Nenhuma consulta de score ainda.</p>
         )}
 
         {consulta?.score != null && <GuiaQuod score={consulta.score} />}
 
         {solicitacao && isAdmin && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
-            <p className="text-xs">
-              <span className="font-semibold">{solicitacao.solicitanteNome}</span>{" "}
-              solicitou a consulta de score {idadeConsulta(solicitacao.criadoEm)}.
-              Consulta paga na Direct Data — aprovar?
-            </p>
+          <Alert variant="warning" className="space-y-2">
+            <AlertDescription className="text-fg-primary">
+              <span className="font-medium">{solicitacao.solicitanteNome}</span> pediu a consulta de
+              score {idadeConsulta(solicitacao.criadoEm)}. A consulta é paga na Direct Data. Aprovar?
+            </AlertDescription>
             <div className="flex items-center gap-1.5">
-              <Button size="sm" onClick={() => void resolver("aprovar")} disabled={!!pendingSol}
-                className="bg-emerald-600 hover:bg-emerald-600/90 text-white">
-                {pendingSol === "aprovar" ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              <Button size="sm" variant="tonal" onClick={() => void resolver("aprovar")} disabled={!!pendingSol}>
+                {pendingSol === "aprovar" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                 Aprovar e consultar
               </Button>
               <Button size="sm" variant="outline" onClick={() => void resolver("recusar")} disabled={!!pendingSol}>
                 Recusar
               </Button>
             </div>
-          </div>
+          </Alert>
         )}
 
         {!temCpf ? (
-          <p className="text-xs text-muted-foreground">
-            Lead sem CPF — preencha o CPF para poder consultar.
-          </p>
+          <p className="text-xs text-fg-secondary">Lead sem CPF. Preencha o CPF para poder consultar.</p>
         ) : !isAdmin ? (
           !podeSolicitar ? (
-            <p className="text-xs text-muted-foreground">
-              <Lock className="size-3 inline mr-1" />
-              A consulta é paga e só o admin executa.
+            <p className="text-xs text-fg-secondary">
+              <Lock className="mr-1 inline size-3" aria-hidden />A consulta é paga e só o admin executa.
             </p>
           ) : solicitacao ? (
-            <p className="text-xs text-muted-foreground">
-              <Lock className="size-3 inline mr-1" />
-              Solicitação enviada {idadeConsulta(solicitacao.criadoEm)} — aguardando
-              aprovação do admin.
+            <p className="text-xs text-fg-secondary">
+              <Lock className="mr-1 inline size-3" aria-hidden />
+              Solicitação enviada {idadeConsulta(solicitacao.criadoEm)}. Aguardando aprovação do admin.
             </p>
           ) : (
-            <div className="flex items-center gap-2 flex-wrap">
-              <Button size="sm" variant="outline" disabled={!!pendingSol}
-                onClick={() => void solicitar()}>
-                {pendingSol === "solicitar" ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" disabled={!!pendingSol} onClick={() => void solicitar()}>
+                {pendingSol === "solicitar" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                 Solicitar consulta ao admin
               </Button>
-              <span className="text-xs text-muted-foreground">
-                A consulta é paga — o admin aprova e o score aparece aqui.
+              <span className="text-xs text-fg-secondary">
+                A consulta é paga: o admin aprova e o score aparece aqui.
               </span>
             </div>
           )
         ) : confirmando ? (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
-            <p className="text-xs">
-              Nova consulta <span className="font-semibold">paga</span> na
-              Direct Data
+          <Alert variant="warning" className="space-y-2">
+            <AlertDescription className="text-fg-primary">
+              Nova consulta <span className="font-medium">paga</span> na Direct Data
               {consulta && (
                 <>
                   {" "}
-                  — a última foi{" "}
-                  <span className="font-semibold">
-                    {idadeConsulta(consulta.criadoEm)}
-                  </span>
+                  — a última foi <span className="font-medium">{idadeConsulta(consulta.criadoEm)}</span>
                 </>
               )}
               . Confirmar?
-            </p>
+            </AlertDescription>
             <div className="flex items-center gap-1.5">
-              <Button size="sm" onClick={() => void consultar()} disabled={pending}>
-                {pending ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="size-3.5" />
-                )}
+              <Button size="sm" variant="tonal" onClick={() => void consultar()} disabled={pending}>
+                {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                 Confirmar consulta
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setConfirmando(false)}
-                disabled={pending}
-              >
+              <Button size="sm" variant="ghost" onClick={() => setConfirmando(false)} disabled={pending}>
                 Cancelar
               </Button>
             </div>
-          </div>
+          </Alert>
         ) : (
           <Button size="sm" variant="outline" onClick={() => setConfirmando(true)}>
-            <RefreshCw className="size-3.5" />
+            <RefreshCw />
             Consultar score
           </Button>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

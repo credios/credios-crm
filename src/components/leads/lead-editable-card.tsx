@@ -5,20 +5,22 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { DefinitionList, type CampoDef } from "@/components/shared/definition-list";
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Dica } from "@/components/ui/tooltip";
 
 type Props = {
   title: string;
+  /** Linha de apoio sob o título ("Imóvel dado em garantia"). */
   description?: string;
   canEdit: boolean;
-  /** Render dos campos em modo VIEW. Itens vazios → "—". */
-  view: { label: string; value: ReactNode }[];
+  /**
+   * Campos em modo de leitura. Campo vazio não aparece: o fim da seção diz quais
+   * faltam ("+ CPF, estado civil"). Aceita copiar, link e número como na
+   * `DefinitionList`.
+   */
+  view: { label: string; value: ReactNode; copiar?: string; href?: string; numerico?: boolean }[];
   /** Componente de form (controlled) renderizado em modo EDIT. */
   edit: ReactNode;
   /** Função de validação opcional. Retorna mensagem ou null. */
@@ -28,8 +30,19 @@ type Props = {
   /** Callback após save bem-sucedido (ex: reset state local). */
   onSavedReset?: () => void;
   leadId: string;
+  /** Primeira seção do painel: sem o fio de cima. */
+  primeira?: boolean;
 };
 
+function vazio(valor: ReactNode): boolean {
+  return valor == null || valor === "" || valor === "—" || valor === false;
+}
+
+/**
+ * Seção editável do painel de dados da ficha (plano de design, 5.11): título,
+ * lápis no hover e `DefinitionList` com os campos preenchidos. Edição POR
+ * SEÇÃO, como antes (decisão 23: nada de edição no próprio campo).
+ */
 export function LeadEditableCard({
   title,
   description,
@@ -40,6 +53,7 @@ export function LeadEditableCard({
   buildPayload,
   onSavedReset,
   leadId,
+  primeira,
 }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -65,12 +79,13 @@ export function LeadEditableCard({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      const msg = typeof json.error === "string" ? json.error : `Falha (${res.status})`;
+      const msg =
+        typeof json.error === "string" ? json.error : "Confira os campos e tente de novo.";
       setError(msg);
-      toast.error("Erro ao salvar", { description: msg });
+      toast.error(`Não foi possível salvar ${title.toLowerCase()}.`, { description: msg });
       return;
     }
-    toast.success("Salvo");
+    toast.success("Salvo.");
     setEditing(false);
     onSavedReset?.();
     startTransition(() => router.refresh());
@@ -82,51 +97,76 @@ export function LeadEditableCard({
     onSavedReset?.();
   }
 
+  const campos: CampoDef[] = view.map((v) => ({
+    label: v.label,
+    valor: v.value,
+    copiar: v.copiar,
+    href: v.href,
+    numerico: v.numerico,
+  }));
+  const tudoVazio = campos.every((c) => vazio(c.valor));
+
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <div className="min-w-0">
-          <CardTitle className="text-base">{title}</CardTitle>
-          {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-        </div>
-        {canEdit && !editing && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)} className="shrink-0">
-            <Pencil className="size-3.5" /> Editar
-          </Button>
-        )}
-      </CardHeader>
-      <CardContent>
-        {editing ? (
-          <div className="space-y-4">
-            <div>{edit}</div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="flex gap-2">
-              <Button onClick={handleSave} disabled={pending}>
-                {pending && <Loader2 className="size-4 animate-spin" />}
-                Salvar
-              </Button>
-              <Button variant="outline" onClick={handleCancel} disabled={pending}>
-                Cancelar
-              </Button>
-            </div>
+    <Section
+      bare={primeira}
+      className={primeira ? "group/secao" : "group/secao mt-4 pt-4"}
+      title={title}
+      action={
+        canEdit && !editing ? (
+          <Dica texto={`Editar ${title.toLowerCase()}`}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Editar ${title.toLowerCase()}`}
+              onClick={() => setEditing(true)}
+              className="opacity-0 transition-opacity group-hover/secao:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            >
+              <Pencil />
+            </Button>
+          </Dica>
+        ) : undefined
+      }
+    >
+      {description && !editing && (
+        <p className="-mt-2 mb-2 text-xs text-fg-tertiary">{description}</p>
+      )}
+      {editing ? (
+        <div className="space-y-3">
+          {edit}
+          {error && (
+            <p role="alert" className="text-sm text-danger-fg">
+              {error}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button size="sm" onClick={handleSave} disabled={pending}>
+              {pending && <Loader2 className="animate-spin" />}
+              Salvar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={handleCancel} disabled={pending}>
+              Cancelar
+            </Button>
           </div>
-        ) : (
-          <dl className="space-y-2.5 text-sm sm:grid sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1.5 sm:space-y-0">
-            {view.map(({ label, value }) => (
-              <div key={label} className="flex flex-col gap-0.5 sm:contents">
-                <dt className="text-xs text-muted-foreground sm:text-sm">{label}</dt>
-                <dd className="min-w-0 break-words">
-                  {value === null || value === undefined || value === "" ? (
-                    <span className="text-muted-foreground">—</span>
-                  ) : (
-                    value
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </CardContent>
-    </Card>
+        </div>
+      ) : tudoVazio ? (
+        <p className="py-1 text-sm text-fg-secondary">
+          Nenhum dado.
+          {canEdit && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="text-text-link hover:underline"
+              >
+                Preencher
+              </button>
+            </>
+          )}
+        </p>
+      ) : (
+        <DefinitionList campos={campos} />
+      )}
+    </Section>
   );
 }

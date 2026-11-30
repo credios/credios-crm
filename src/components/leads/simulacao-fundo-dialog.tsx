@@ -198,7 +198,7 @@ export function SimulacaoFundoDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !pending && onOpenChange(o)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Simulação do fundo</DialogTitle>
           <DialogDescription>
@@ -263,7 +263,7 @@ export function SimulacaoFundoDialog({
                   </SelectContent>
                 </Select>
               ) : (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-fg-secondary">
                   Sem IOF — para cessão de crédito ou nota comercial.
                 </p>
               )}
@@ -295,7 +295,7 @@ export function SimulacaoFundoDialog({
                   placeholder={TAXA_PADRAO}
                   disabled={pending}
                 />
-                <span className="text-right font-mono text-sm tabular-nums">
+                <span className="text-right text-sm font-medium tabular-nums">
                   {parcelas[i] != null ? brl(parcelas[i]!) : "—"}
                 </span>
                 <Button
@@ -317,7 +317,7 @@ export function SimulacaoFundoDialog({
             >
               <Plus className="size-4" /> Adicionar prazo
             </Button>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-fg-secondary">
               Até {MAX_PRAZOS_SIMULACAO_FUNDO} prazos de no máximo {PRAZO_MAX_SIMULACAO_FUNDO} meses,
               cada um com a sua taxa.
               {iof !== "nenhum" && " A parcela já inclui o IOF financiado."}

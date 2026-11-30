@@ -1,28 +1,44 @@
 "use client";
 
 import {
-  Copy,
-  FileDown,
-  Loader2,
-  MessageCircle,
   Check,
+  FileDown,
+  FileText,
+  Gauge,
+  Handshake,
+  Link2,
+  Loader2,
+  Mail,
+  MoreHorizontal,
   Trash2,
   UserPlus,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import { StatusBadge } from "./status-badge";
-import { BackButton } from "@/components/shared/back-button";
+import { LeadActionBar, useRegistrarContato } from "./lead-action-bar";
+import { LeadParceiroDialog } from "./lead-parceiro-editar";
+import { PerfilBadge } from "./perfil-badge";
+import { PropostaDialog, type PropostaConfig } from "./lead-proposta-card";
 import {
-  DesqualificacaoDialog,
-  FechamentoDialog,
-} from "./lead-status-dialogs";
+  type SimulacaoFundoDefaults,
+  SimulacaoFundoDialog,
+} from "./simulacao-fundo-dialog";
+import { StatusBadge } from "./status-badge";
+import { StatusMenu } from "./status-flow";
+import { EVENTO_SIMULACAO_FUNDO, EVENTO_TROCAR_CONSULTOR } from "./proximo-passo";
+import { WhatsappMenu, type TemplateMenu } from "./whatsapp-menu";
+import { useFichaAbas } from "./lead-ficha-abas";
+import { Money } from "@/components/shared/money";
+import { useStatusConfig } from "@/components/shared/status-config-provider";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -35,6 +51,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -42,332 +59,511 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { STATUS_LEAD_LABEL } from "@/lib/constants";
-import { BancosPicker } from "@/components/leads/bancos-picker";
+import { formatRelative, isEsfriando } from "@/lib/formatters/date";
 import {
-  type SimulacaoFundoDefaults,
-  SimulacaoFundoDialog,
-} from "@/components/leads/simulacao-fundo-dialog";
-import { formatBrlFromCents } from "@/lib/formatters/currency";
-import { whatsappUrl } from "@/lib/formatters/phone";
+  interpretarOrigem,
+  ORIGEM_PADRAO,
+  origemBruta,
+  registrarFichaAberta,
+} from "@/lib/nav/origem";
+import type { TemplateLeadVars } from "@/lib/templates";
+import { cn } from "@/lib/utils";
 
-type LeadHeaderData = {
+export type LeadHeaderData = {
   id: string;
   nome: string;
   status: string;
-  valorCreditoCentavos: number | null;
+  produto: string;
+  /** "A1" | "A2" | "padrao" | null (só CGI tem perfil). */
+  perfil: string | null;
   whatsapp: string | null;
   email: string | null;
-  produto?: string;
+  temCpf: boolean;
+  valorCreditoCentavos: number | null;
+  valorImovelCentavos: number | null;
+  rendaMensalCentavos: number | null;
+  /** ISO. */
+  ultimoContato: string | null;
+  consultorId: string | null;
+  consultorNome: string | null;
+  /** Só condomínio. */
+  condominio: {
+    unidades: number | null;
+    arrecadacaoMensalCentavos: number | null;
+    inadimplenciaBps: number | null;
+  } | null;
 };
-
-type StatusMeta = { key: string; label: string; eTerminal: boolean };
 
 type Props = {
   lead: LeadHeaderData;
   canEdit: boolean;
   canAssign: boolean;
   isAdmin: boolean;
+  isMarketing: boolean;
   consultores: { id: string; nome: string }[];
-  /** Status ATIVOS (vem do server). Usados pra montar o dropdown de mudança. */
-  statuses: StatusMeta[];
-  /** Null = sem botão de simulação do fundo (perfil ou produto não se aplica). */
-  simulacaoFundo?: SimulacaoFundoDefaults | null;
+  /** Null = sem "Simulação do fundo" (perfil ou produto não se aplica). */
+  simulacaoFundo: SimulacaoFundoDefaults | null;
+  /** Null = sem "Gerar proposta" (só CGI, e não para o marketing). */
+  proposta: PropostaConfig | null;
+  /** Null = quem vê não define parceiro (só admin e gerente). */
+  parceiros: { atual: string | null; lista: { id: string; nome: string }[] } | null;
+  /** Link do portal de documentos (só CGI, para quem edita). */
+  portalDocs: boolean;
+  /** "Consultar score" no menu (só admin, só CGI). */
+  consultarScore: boolean;
+  whatsappMenu: {
+    vars: TemplateLeadVars;
+    templates: TemplateMenu[];
+    statusRotulo: string;
+  };
 };
+
+function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/);
+  if (partes.length === 1) return partes[0]!.slice(0, 2).toUpperCase();
+  return (partes[0]![0]! + partes[partes.length - 1]![0]!).toUpperCase();
+}
+
+/** "Minha mesa /" — a origem do clique, gravada pelas telas de lista (2.4.9). */
+function MigalhaOrigem({ leadId }: { leadId: string }) {
+  const router = useRouter();
+  // A origem fica no navegador: no servidor vale o padrão ("Leads /").
+  const bruto = useSyncExternalStore(
+    () => () => {},
+    origemBruta,
+    () => "",
+  );
+  const origem = interpretarOrigem(bruto) ?? ORIGEM_PADRAO;
+  const outraFicha = useRef(false);
+
+  useEffect(() => {
+    outraFicha.current = registrarFichaAberta(leadId).veioDeOutraFicha;
+  }, [leadId]);
+
+  function voltar() {
+    // Voltar do navegador preserva filtros e rolagem; só vale se a página
+    // anterior é a origem (não outra ficha, não uma aba nova).
+    if (!outraFicha.current && typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push(origem.href);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={voltar}
+      className="inline-flex shrink-0 items-center gap-1 rounded-md text-sm text-fg-secondary outline-none hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      {origem.rotulo}
+      <span aria-hidden className="text-fg-faint-2">
+        /
+      </span>
+    </button>
+  );
+}
+
+function Destaque({
+  rotulo,
+  children,
+  principal,
+}: {
+  rotulo: string;
+  children: React.ReactNode;
+  principal?: boolean;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-fg-secondary">{rotulo}</dt>
+      <dd
+        className={cn(
+          "mt-0.5 tabular-nums text-fg-primary",
+          principal ? "text-base font-semibold" : "text-sm font-medium",
+        )}
+      >
+        {children}
+      </dd>
+    </div>
+  );
+}
 
 export function LeadDetailHeader({
   lead,
   canEdit,
   canAssign,
   isAdmin,
+  isMarketing,
   consultores,
-  statuses,
-  simulacaoFundo = null,
+  simulacaoFundo,
+  proposta,
+  parceiros,
+  portalDocs,
+  consultarScore,
+  whatsappMenu,
 }: Props) {
-  // Splita em terminais sistema (com tratamento especial) e o resto.
-  // Custom statuses entram no bloco "não-terminais" automaticamente.
-  const nonTerminals = statuses.filter(
-    (s) => !s.eTerminal && s.key !== "fechado",
-  );
-  const terminals = statuses.filter(
-    (s) => s.eTerminal || s.key === "fechado",
-  );
-  const labelByKey: Record<string, string> = {};
-  for (const s of statuses) labelByKey[s.key] = s.label;
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [openFechar, setOpenFechar] = useState(false);
-  const [openDesq, setOpenDesq] = useState<"desqualificado" | "perdido" | null>(null);
-  const [openReassign, setOpenReassign] = useState(false);
-  const [openBancosStatus, setOpenBancosStatus] = useState<
-    "documentacao_enviada" | "em_negociacao" | null
+  const statuses = useStatusConfig();
+  const { irPara } = useFichaAbas();
+  const { registrar, pending: registrando } = useRegistrarContato(lead.id);
+  const [dialogo, setDialogo] = useState<
+    "trocar" | "excluir" | "simulacao" | "proposta" | "parceiro" | null
   >(null);
-  const [openDelete, setOpenDelete] = useState(false);
-  const [openSimFundo, setOpenSimFundo] = useState(false);
-  const [pendingMark, setPendingMark] = useState(false);
-  const [pendingStatus, setPendingStatus] = useState(false);
+  const [portalOcupado, setPortalOcupado] = useState<"link" | "email" | null>(null);
 
-  const isFechado = lead.status === "fechado";
-  const wa = whatsappUrl(lead.whatsapp);
+  const encerrado = statuses.find((s) => s.key === lead.status)?.eTerminal ?? false;
+  const fechado = lead.status === "fechado";
+  const statusTravado = fechado && !isAdmin;
+  const condominio = lead.condominio;
 
-  async function changeStatus(novoStatus: string) {
-    if (novoStatus === "fechado") return setOpenFechar(true);
-    if (novoStatus === "desqualificado" || novoStatus === "perdido") {
-      setOpenDesq(novoStatus);
-      return;
-    }
-    if (novoStatus === "documentacao_enviada" || novoStatus === "em_negociacao") {
-      setOpenBancosStatus(novoStatus);
-      return;
-    }
-    setPendingStatus(true);
-    const res = await fetch(`/api/leads/${lead.id}/status`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: novoStatus }),
-    });
-    setPendingStatus(false);
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      toast.error("Falha ao mudar status", {
-        description: typeof json.error === "string" ? json.error : undefined,
+  const ltv =
+    lead.valorCreditoCentavos && lead.valorImovelCentavos
+      ? Math.round((lead.valorCreditoCentavos / lead.valorImovelCentavos) * 100)
+      : null;
+  const atrasado = !encerrado && isEsfriando(lead.ultimoContato);
+  const inadimplencia =
+    condominio?.inadimplenciaBps != null
+      ? `${(condominio.inadimplenciaBps / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`
+      : null;
+
+  async function gerarLinkPortal(enviarEmail: boolean) {
+    setPortalOcupado(enviarEmail ? "email" : "link");
+    try {
+      const res = await fetch(`/api/leads/${lead.id}/portal`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enviarEmail }),
       });
-      return;
+      const json = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        emailSent?: boolean;
+        emailError?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.url) {
+        toast.error("Não foi possível gerar o link.", { description: json.error });
+        return;
+      }
+      if (enviarEmail) {
+        if (json.emailSent) toast.success("E-mail enviado ao cliente com o link do portal.");
+        else toast.error("O link foi gerado, mas o e-mail não saiu.", { description: json.emailError });
+      } else {
+        await navigator.clipboard.writeText(json.url).catch(() => {});
+        toast.success("Link do portal copiado.");
+      }
+    } catch {
+      toast.error("Não foi possível gerar o link. Confira a conexão e tente de novo.");
+    } finally {
+      setPortalOcupado(null);
     }
-    toast.success(
-      `Status alterado para ${labelByKey[novoStatus] ?? STATUS_LEAD_LABEL[novoStatus] ?? novoStatus}`,
-    );
-    startTransition(() => router.refresh());
   }
 
-  async function markLastContact() {
-    setPendingMark(true);
-    const res = await fetch(`/api/leads/${lead.id}/interacoes`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      // Sempre tipo "contato" (genérico) — registra na timeline de contatos
-      // sem precisar especificar canal (WhatsApp/ligação/email).
-      body: JSON.stringify({ tipo: "contato", conteudo: "Último contato registrado" }),
-    });
-    setPendingMark(false);
-    if (!res.ok) {
-      toast.error("Não foi possível marcar último contato");
-      return;
-    }
-    toast.success("Último contato marcado");
-    startTransition(() => router.refresh());
-  }
+  const temMenuMais =
+    !isMarketing &&
+    (proposta || simulacaoFundo || portalDocs || canAssign || parceiros || consultarScore || isAdmin);
 
-  function copyEmail() {
-    if (!lead.email) return;
-    navigator.clipboard.writeText(lead.email);
-    toast.success("Email copiado");
-  }
-
-  const cssVarKey = lead.status.replace(/_/g, "-");
+  // O "Próximo passo" pede "Atribuir consultor" e "Simulação do fundo" por evento:
+  // os diálogos moram aqui, no cabeçalho.
+  useEffect(() => {
+    const trocar = () => canAssign && setDialogo("trocar");
+    const simular = () => simulacaoFundo && setDialogo("simulacao");
+    window.addEventListener(EVENTO_TROCAR_CONSULTOR, trocar);
+    window.addEventListener(EVENTO_SIMULACAO_FUNDO, simular);
+    return () => {
+      window.removeEventListener(EVENTO_TROCAR_CONSULTOR, trocar);
+      window.removeEventListener(EVENTO_SIMULACAO_FUNDO, simular);
+    };
+  }, [canAssign, simulacaoFundo]);
 
   return (
-    <div className="space-y-4">
-      <BackButton />
+    <>
+      {/* Faixa 1: fixa sob o cabeçalho do app (no celular, rola com a página). */}
+      <div className="border-b border-line-subtle bg-background pb-2 md:sticky md:top-12 md:z-20 md:-mx-6 md:-mt-5 md:flex md:h-[52px] md:items-center md:px-6 md:pb-0 2xl:-mx-8 2xl:px-8">
+        <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 md:flex-nowrap">
+          <div className="order-1 md:order-1">
+            <MigalhaOrigem leadId={lead.id} />
+          </div>
+          <h1 className="order-2 min-w-0 flex-1 truncate text-xl font-semibold tracking-tight text-fg-primary md:order-2 md:flex-none md:max-w-[40%]">
+            {lead.nome}
+          </h1>
+          {lead.perfil && (
+            <span className="order-6 md:order-3">
+              <PerfilBadge perfil={lead.perfil} />
+            </span>
+          )}
+          <span className="order-5 md:order-4">
+            {canEdit ? (
+              <StatusMenu
+                leadId={lead.id}
+                leadNome={lead.nome}
+                produto={lead.produto}
+                status={lead.status}
+                podeFechar={isAdmin}
+                disabled={statusTravado}
+                disabledMotivo="Só o admin reabre"
+                variant="control"
+                dataAtalho="status"
+              />
+            ) : (
+              <StatusBadge status={lead.status} variant="pill" />
+            )}
+          </span>
+          {fechado && (
+            <Badge variant="gold" className="order-7 md:order-5">
+              Operação concluída
+            </Badge>
+          )}
 
-      <div
-        className="surface-solid relative overflow-hidden rounded-2xl px-4 py-5 sm:px-6 sm:py-6"
-        style={{
-          backgroundImage: `radial-gradient(120% 120% at 0% 0%, color-mix(in oklch, var(--color-status-${cssVarKey}, var(--primary)) 14%, transparent) 0%, transparent 55%)`,
-        }}
-      >
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-3 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={lead.status} />
-              {isFechado && (
-                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-gold-700 dark:text-gold-400">
-                  · operação concluída
-                </span>
+          <span className="order-4 basis-full md:hidden" aria-hidden />
+          <span className="hidden flex-1 md:order-6 md:block" aria-hidden />
+
+          {!isMarketing && (
+            <div className="hidden items-center gap-2 md:order-7 md:flex">
+              <WhatsappMenu
+                leadId={lead.id}
+                whatsapp={lead.whatsapp}
+                lead={whatsappMenu.vars}
+                templates={whatsappMenu.templates}
+                statusRotulo={whatsappMenu.statusRotulo}
+                podeRegistrar={canEdit}
+                isAdmin={isAdmin}
+              />
+              {canEdit && (
+                <Button variant="outline" onClick={() => void registrar()} disabled={registrando}>
+                  {registrando ? <Loader2 className="animate-spin" /> : <Check />}
+                  Registrar contato
+                </Button>
               )}
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.02em] break-words">
-              {lead.nome}
-            </h1>
-            <p className="font-mono tabular-nums text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-              {formatBrlFromCents(lead.valorCreditoCentavos)}
-            </p>
-          </div>
+          )}
 
-          <div className="flex flex-wrap gap-2 lg:justify-end">
-            {wa && (
-              <Button
-                variant="outline"
-                nativeButton={false}
-                render={
-                  <a href={wa} target="_blank" rel="noopener noreferrer">
-                    <MessageCircle className="size-4" /> WhatsApp
-                  </a>
-                }
-              />
-            )}
-            {lead.email && (
-              <Button variant="outline" onClick={copyEmail}>
-                <Copy className="size-4" /> Email
-              </Button>
-            )}
-            {canEdit && (
-              <Button variant="outline" onClick={markLastContact} disabled={pendingMark}>
-                {pendingMark ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Check className="size-4" />
-                )}
-                Registrar contato
-              </Button>
-            )}
-            {simulacaoFundo && (
-              <Button variant="outline" onClick={() => setOpenSimFundo(true)}>
-                <FileDown className="size-4" /> Simulação do fundo
-              </Button>
-            )}
-            {canAssign && (
-              <Button variant="outline" onClick={() => setOpenReassign(true)}>
-                <UserPlus className="size-4" /> Trocar consultor
-              </Button>
-            )}
-            {canEdit && (
-              <>
-                {isFechado && !isAdmin ? (
-                  <Button
-                    variant="accent"
-                    disabled
-                    title="Lead fechado — só admin reabre"
-                  >
-                    Mudar status
-                  </Button>
-                ) : (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button variant="accent" disabled={pendingStatus}>
-                          {pendingStatus && (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          )}
-                          Mudar status
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuLabel>Em andamento</DropdownMenuLabel>
-                      {nonTerminals.map((s) => (
-                        <DropdownMenuItem
-                          key={s.key}
-                          onClick={() => changeStatus(s.key)}
-                        >
-                          {s.label}
-                        </DropdownMenuItem>
-                      ))}
+          {temMenuMais && (
+            <div className="order-3 md:order-8">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="icon" aria-label="Mais ações" title="Mais ações" />
+                  }
+                >
+                  <MoreHorizontal />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-72">
+                  {proposta && (
+                    <DropdownMenuItem onClick={() => setDialogo("proposta")}>
+                      <FileText />
+                      Gerar proposta em PDF
+                    </DropdownMenuItem>
+                  )}
+                  {simulacaoFundo && (
+                    <DropdownMenuItem onClick={() => setDialogo("simulacao")}>
+                      <FileDown />
+                      Simulação do fundo
+                    </DropdownMenuItem>
+                  )}
+                  {portalDocs && (
+                    <>
+                      <DropdownMenuItem
+                        disabled={portalOcupado !== null}
+                        onClick={() => void gerarLinkPortal(false)}
+                      >
+                        <Link2 />
+                        Copiar link do portal de documentos
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={portalOcupado !== null || !lead.email}
+                        onClick={() => void gerarLinkPortal(true)}
+                      >
+                        <Mail />
+                        {lead.email ? "Enviar o link por e-mail" : "Enviar o link por e-mail (falta o e-mail)"}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {canAssign && (
+                    <DropdownMenuItem onClick={() => setDialogo("trocar")}>
+                      <UserPlus />
+                      Trocar consultor
+                    </DropdownMenuItem>
+                  )}
+                  {parceiros && (
+                    <DropdownMenuItem onClick={() => setDialogo("parceiro")}>
+                      <Handshake />
+                      Definir parceiro que indicou
+                    </DropdownMenuItem>
+                  )}
+                  {consultarScore && (
+                    <DropdownMenuItem
+                      disabled={!lead.temCpf}
+                      onClick={() => irPara("credito")}
+                    >
+                      <Gauge />
+                      {lead.temCpf ? "Consultar score" : "Consultar score (falta o CPF)"}
+                    </DropdownMenuItem>
+                  )}
+                  {isAdmin && (
+                    <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuLabel>Encerrar</DropdownMenuLabel>
-                      {terminals.map((s) => {
-                        // 'fechado' é admin-only.
-                        if (s.key === "fechado" && !isAdmin) return null;
-                        return (
-                          <DropdownMenuItem
-                            key={s.key}
-                            onClick={() => changeStatus(s.key)}
-                            variant={
-                              s.key === "fechado" ? "default" : "destructive"
-                            }
-                          >
-                            {s.label}
-                            {s.key === "fechado" && (
-                              <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-gold-700 dark:text-gold-400">
-                                admin
-                              </span>
-                            )}
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </>
-            )}
-            {isAdmin && (
-              <Button
-                variant="outline"
-                onClick={() => setOpenDelete(true)}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                title="Excluir lead permanentemente"
-              >
-                <Trash2 className="size-4" />
-                Excluir
-              </Button>
-            )}
-          </div>
+                      <DropdownMenuItem
+                        className="text-danger-fg focus:text-danger-fg"
+                        onClick={() => setDialogo("excluir")}
+                      >
+                        <Trash2 />
+                        Excluir lead
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {!proposta && !simulacaoFundo && !portalDocs && !canAssign && !parceiros && !consultarScore && !isAdmin && (
+                    <DropdownMenuLabel>Nenhuma ação disponível</DropdownMenuLabel>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
         </div>
       </div>
 
-      {simulacaoFundo && openSimFundo && (
+      {/* Faixa 2: seis destaques; rola com a página. Campo vazio não aparece. */}
+      <dl className="hidden flex-wrap gap-x-10 gap-y-2 py-2 md:flex">
+        <Destaque rotulo="Valor buscado" principal>
+          <Money centavos={lead.valorCreditoCentavos} variant="inteiro" />
+        </Destaque>
+        {condominio ? (
+          <>
+            {condominio.unidades != null && (
+              <Destaque rotulo="Unidades">{condominio.unidades}</Destaque>
+            )}
+            {condominio.arrecadacaoMensalCentavos != null && (
+              <Destaque rotulo="Arrecadação mensal">
+                <Money centavos={condominio.arrecadacaoMensalCentavos} variant="inteiro" />
+              </Destaque>
+            )}
+            {inadimplencia && <Destaque rotulo="Inadimplência">{inadimplencia}</Destaque>}
+          </>
+        ) : (
+          <>
+            {lead.valorImovelCentavos != null && (
+              <Destaque rotulo="Valor do imóvel">
+                <Money centavos={lead.valorImovelCentavos} variant="inteiro" />
+              </Destaque>
+            )}
+            {ltv != null && <Destaque rotulo="LTV">{ltv}%</Destaque>}
+            {lead.rendaMensalCentavos != null && (
+              <Destaque rotulo="Renda mensal">
+                <Money centavos={lead.rendaMensalCentavos} variant="inteiro" />
+              </Destaque>
+            )}
+          </>
+        )}
+        <Destaque rotulo="Consultor">
+          {canAssign ? (
+            <button
+              type="button"
+              onClick={() => setDialogo("trocar")}
+              className="inline-flex items-center gap-1.5 rounded-md outline-none hover:text-text-link focus-visible:ring-2 focus-visible:ring-ring/60"
+              title="Trocar consultor"
+            >
+              <ConsultorNome nome={lead.consultorNome} />
+            </button>
+          ) : (
+            <ConsultorNome nome={lead.consultorNome} />
+          )}
+        </Destaque>
+        <Destaque rotulo="Último contato">
+          {lead.ultimoContato ? (
+            <span className={cn("inline-flex items-center gap-1.5", atrasado && "text-danger-fg")}>
+              {atrasado && <span aria-hidden className="size-1.5 rounded-full bg-danger" />}
+              {formatRelative(lead.ultimoContato)}
+            </span>
+          ) : (
+            <span className="font-normal text-fg-tertiary">sem contato</span>
+          )}
+        </Destaque>
+      </dl>
+
+      {/* Celular: uma linha com o que importa. */}
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 py-2.5 text-sm text-fg-secondary md:hidden">
+        <Money centavos={lead.valorCreditoCentavos} variant="curto" className="font-medium text-fg-primary" />
+        {ltv != null && <span>· LTV {ltv}%</span>}
+        <span className={cn(atrasado && "text-danger-fg")}>
+          · {lead.ultimoContato ? formatRelative(lead.ultimoContato) : "sem contato"}
+        </span>
+      </p>
+
+      {!isMarketing && (
+        <LeadActionBar
+          lead={{
+            id: lead.id,
+            nome: lead.nome,
+            produto: lead.produto,
+            status: lead.status,
+            whatsapp: lead.whatsapp,
+          }}
+          canEdit={canEdit}
+          isAdmin={isAdmin}
+          statusTravado={statusTravado}
+          whatsappMenu={whatsappMenu}
+        />
+      )}
+
+      {simulacaoFundo && dialogo === "simulacao" && (
         <SimulacaoFundoDialog
           open
-          onOpenChange={setOpenSimFundo}
+          onOpenChange={(o) => !o && setDialogo(null)}
           leadId={lead.id}
           leadNome={lead.nome}
           defaults={simulacaoFundo}
         />
       )}
-      <FechamentoDialog
-        open={openFechar}
-        onOpenChange={setOpenFechar}
-        leadId={lead.id}
-        leadNome={lead.nome}
-        produto={lead.produto}
-        onSuccess={() => {
-          setOpenFechar(false);
-          startTransition(() => router.refresh());
-        }}
-      />
-      {openDesq && (
-        <DesqualificacaoDialog
+      {proposta && dialogo === "proposta" && (
+        <PropostaDialog
+          leadId={lead.id}
+          {...proposta}
           open
-          onOpenChange={(o) => !o && setOpenDesq(null)}
+          onOpenChange={(o) => !o && setDialogo(null)}
+        />
+      )}
+      {parceiros && dialogo === "parceiro" && (
+        <LeadParceiroDialog
+          open
+          onOpenChange={(o) => !o && setDialogo(null)}
+          leadId={lead.id}
+          parceiroId={parceiros.atual}
+          parceiros={parceiros.lista}
+        />
+      )}
+      {dialogo === "trocar" && (
+        <ReassignDialog
+          open
+          onOpenChange={(o) => !o && setDialogo(null)}
           leadId={lead.id}
           leadNome={lead.nome}
-          status={openDesq}
+          consultores={consultores}
           onSuccess={() => {
-            setOpenDesq(null);
-            startTransition(() => router.refresh());
+            setDialogo(null);
+            router.refresh();
           }}
         />
       )}
-      <ReassignDialog
-        open={openReassign}
-        onOpenChange={setOpenReassign}
-        leadId={lead.id}
-        leadNome={lead.nome}
-        consultores={consultores}
-        onSuccess={() => {
-          setOpenReassign(false);
-          startTransition(() => router.refresh());
-        }}
-      />
-      {openBancosStatus && (
-        <BancosStatusDialog
+      {dialogo === "excluir" && (
+        <DeleteLeadDialog
           open
-          onOpenChange={(o) => !o && setOpenBancosStatus(null)}
+          onOpenChange={(o) => !o && setDialogo(null)}
           leadId={lead.id}
-          status={openBancosStatus}
-          onSuccess={() => {
-            setOpenBancosStatus(null);
-            startTransition(() => router.refresh());
-          }}
+          leadNome={lead.nome}
         />
       )}
-      <DeleteLeadDialog
-        open={openDelete}
-        onOpenChange={setOpenDelete}
-        leadId={lead.id}
-        leadNome={lead.nome}
-      />
-    </div>
+    </>
+  );
+}
+
+function ConsultorNome({ nome }: { nome: string | null }) {
+  if (!nome) return <span className="font-normal text-fg-tertiary">Sem dono</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Avatar size="sm">
+        <AvatarFallback className="text-2xs font-medium">{iniciais(nome)}</AvatarFallback>
+      </Avatar>
+      {nome}
+    </span>
   );
 }
 
@@ -395,12 +591,12 @@ function DeleteLeadDialog({
     setPending(false);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error("Falha ao excluir lead", {
+      toast.error("Não foi possível excluir o lead.", {
         description: typeof json.error === "string" ? json.error : undefined,
       });
       return;
     }
-    toast.success(`Lead "${leadNome}" excluído`);
+    toast.success(`Lead "${leadNome}" excluído.`);
     onOpenChange(false);
     router.push("/leads");
     router.refresh();
@@ -414,118 +610,38 @@ function DeleteLeadDialog({
         if (!o) setConfirmation("");
       }}
     >
-      <DialogContent>
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Excluir lead permanentemente</DialogTitle>
+          <DialogDescription>
+            Você vai excluir <strong className="font-medium text-fg-primary">{leadNome}</strong>. Não dá para desfazer.
+          </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 py-2 text-sm">
-          <p>
-            Você está prestes a excluir <strong>{leadNome}</strong>. Esta ação{" "}
-            <strong className="text-destructive">não pode ser desfeita</strong> e
-            também removerá:
-          </p>
-          <ul className="list-disc pl-5 text-muted-foreground space-y-0.5 text-[13px]">
-            <li>Toda a timeline de interações</li>
-                        <li>Bancos parceiros vinculados</li>
-            <li>Alertas de SLA e duplicidades</li>
+        <div className="space-y-3 text-sm">
+          <p className="text-fg-secondary">Também serão removidos:</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-fg-secondary">
+            <li>Todo o histórico de interações</li>
+            <li>Os bancos vinculados</li>
+            <li>Os alertas de prazo e as duplicidades</li>
           </ul>
-          <p className="text-muted-foreground">
-            Para confirmar, digite <code className="font-mono font-semibold text-foreground">excluir</code> abaixo:
+          <p className="text-fg-secondary">
+            Para confirmar, digite <strong className="font-medium text-fg-primary">excluir</strong>:
           </p>
-          <input
-            type="text"
+          <Input
             value={confirmation}
             onChange={(e) => setConfirmation(e.target.value)}
             placeholder="excluir"
             disabled={pending}
             autoFocus
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-destructive/40"
           />
         </div>
         <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={pending}
-          >
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancelar
           </Button>
-          <Button
-            variant="destructive"
-            onClick={handleConfirm}
-            disabled={pending || !matches}
-          >
-            {pending && <Loader2 className="size-4 animate-spin" />}
+          <Button variant="destructive-solid" onClick={handleConfirm} disabled={pending || !matches}>
+            {pending && <Loader2 className="animate-spin" />}
             Excluir permanentemente
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function BancosStatusDialog({
-  open,
-  onOpenChange,
-  leadId,
-  status,
-  onSuccess,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  leadId: string;
-  status: "documentacao_enviada" | "em_negociacao";
-  onSuccess: () => void;
-}) {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [pending, setPending] = useState(false);
-
-  function toggle(banco: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(banco)) next.delete(banco);
-      else next.add(banco);
-      return next;
-    });
-  }
-
-  async function handleConfirm() {
-    if (selected.size === 0) {
-      toast.error("Selecione ou informe ao menos um banco");
-      return;
-    }
-    setPending(true);
-    const res = await fetch(`/api/leads/${leadId}/status`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status, bancos: Array.from(selected) }),
-    });
-    setPending(false);
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      toast.error("Falha ao mudar status", {
-        description: typeof json.error === "string" ? json.error : undefined,
-      });
-      return;
-    }
-    toast.success(`Status alterado para ${STATUS_LEAD_LABEL[status]}`);
-    onSuccess();
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{STATUS_LEAD_LABEL[status]} · bancos enviados</DialogTitle>
-        </DialogHeader>
-        <BancosPicker selected={selected} onToggle={toggle} />
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
-            Cancelar
-          </Button>
-          <Button onClick={handleConfirm} disabled={pending}>
-            {pending && <Loader2 className="size-4 animate-spin" />}
-            Confirmar status
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -571,37 +687,35 @@ function ReassignDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Trocar consultor</DialogTitle>
         </DialogHeader>
-        <div className="py-2">
-          <Select value={consultorId} onValueChange={(v) => setConsultorId(v ?? "")} disabled={pending}>
-            <SelectTrigger>
-              <SelectValue>
-                {(v: unknown) => {
-                  if (!v) return "Escolha quem atende";
-                  if (v === "__pool__") return "Sem dono";
-                  return consultores.find((c) => c.id === v)?.nome ?? String(v);
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__pool__">Sem dono</SelectItem>
-              {consultores.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.nome}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <Select value={consultorId} onValueChange={(v) => setConsultorId(v ?? "")} disabled={pending}>
+          <SelectTrigger className="w-full">
+            <SelectValue>
+              {(v: unknown) => {
+                if (!v) return "Escolha quem atende";
+                if (v === "__pool__") return "Sem dono";
+                return consultores.find((c) => c.id === v)?.nome ?? String(v);
+              }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__pool__">Sem dono</SelectItem>
+            {consultores.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.nome}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancelar
           </Button>
           <Button onClick={handleConfirm} disabled={pending || !consultorId}>
-            {pending && <Loader2 className="size-4 animate-spin" />}
+            {pending && <Loader2 className="animate-spin" />}
             Confirmar
           </Button>
         </DialogFooter>

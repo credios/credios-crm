@@ -3,8 +3,10 @@
 import { useState } from "react";
 
 import { LeadEditableCard } from "./lead-editable-card";
+import { Money } from "@/components/shared/money";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import {
   Select,
   SelectContent,
@@ -19,7 +21,6 @@ import {
   type AssembleiaStatus,
 } from "@/lib/condominio/constants";
 import { isValidCnpj, isValidCpf, maskCnpj, maskCpf } from "@/lib/formatters/cpf-cnpj";
-import { formatBrlFromCents } from "@/lib/formatters/currency";
 
 /** Dados do condomínio como a página de detalhe entrega (datas em ISO). */
 export type CondominioDetailData = {
@@ -54,40 +55,36 @@ type LeadBase = {
   valorCreditoCentavos: number | null;
 };
 
-type Props = { lead: LeadBase; condominio: CondominioDetailData; canEdit: boolean };
+type Props = {
+  lead: LeadBase;
+  condominio: CondominioDetailData;
+  canEdit: boolean;
+  /** Primeira seção do painel: sem o fio de cima. */
+  primeira?: boolean;
+};
 
+/** Formulário em coluna única: o painel de dados tem 344 px. */
 function FormGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-3 sm:grid-cols-2">{children}</div>;
+  return <div className="grid gap-3">{children}</div>;
 }
 
 function FormField({
   label,
   children,
   htmlFor,
-  full,
 }: {
   label: string;
   children: React.ReactNode;
   htmlFor?: string;
+  /** Sem efeito em coluna única; mantido para as chamadas existentes. */
   full?: boolean;
 }) {
   return (
-    <div className={full ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}>
+    <div className="space-y-1.5">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
     </div>
   );
-}
-
-function reaisToCents(s: string): number | null {
-  if (!s || s.trim() === "") return null;
-  const n = Number(s);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100);
-}
-
-function centsToReaisStr(cents: number | null | undefined): string {
-  return cents == null ? "" : String(cents / 100);
 }
 
 function intOrNull(s: string): number | null {
@@ -116,8 +113,8 @@ function TriSelect({
 }) {
   return (
     <Select value={value} onValueChange={(v) => onChange(v ?? "")}>
-      <SelectTrigger>
-        <SelectValue placeholder="—">
+      <SelectTrigger className="w-full">
+        <SelectValue placeholder="Escolha">
           {(v: unknown) => (v === "true" ? "Sim" : v === "false" ? "Não" : null)}
         </SelectValue>
       </SelectTrigger>
@@ -136,7 +133,7 @@ const boolToTri = (v: boolean | null) => (v == null ? "" : String(v));
 // Condomínio
 // ============================================================================
 
-export function LeadCondominioCard({ lead, condominio: c, canEdit }: Props) {
+export function LeadCondominioCard({ lead, condominio: c, canEdit, primeira }: Props) {
   const [nome, setNome] = useState(lead.nome);
   const [cnpj, setCnpj] = useState(c.cnpj ? maskCnpj(c.cnpj) : "");
   const [cep, setCep] = useState(c.cep ?? "");
@@ -172,14 +169,15 @@ export function LeadCondominioCard({ lead, condominio: c, canEdit }: Props) {
   return (
     <LeadEditableCard
       title="Condomínio"
+      primeira={primeira}
       canEdit={canEdit}
       leadId={lead.id}
       view={[
         { label: "Nome", value: lead.nome },
-        { label: "CNPJ", value: c.cnpj ? maskCnpj(c.cnpj) : null },
+        { label: "CNPJ", value: c.cnpj ? maskCnpj(c.cnpj) : null, copiar: c.cnpj ? maskCnpj(c.cnpj) : undefined, numerico: true },
         { label: "Endereço", value: endereco || null },
         { label: "Administradora", value: c.administradora },
-        { label: "Unidades", value: c.numUnidades?.toString() ?? null },
+        { label: "Unidades", value: c.numUnidades?.toString() ?? null, numerico: true },
       ]}
       edit={
         <FormGrid>
@@ -219,8 +217,8 @@ export function LeadCondominioCard({ lead, condominio: c, canEdit }: Props) {
         </FormGrid>
       }
       validate={() => {
-        if (nome.trim().length < 2) return "Nome muito curto";
-        if (cnpj.trim() && !isValidCnpj(cnpj)) return "CNPJ inválido";
+        if (nome.trim().length < 2) return "O nome está curto demais.";
+        if (cnpj.trim() && !isValidCnpj(cnpj)) return "CNPJ inválido.";
         return null;
       }}
       buildPayload={() => ({
@@ -261,12 +259,12 @@ export function LeadSindicoCard({ lead, condominio: c, canEdit }: Props) {
   return (
     <LeadEditableCard
       title="Síndico"
-      description="WhatsApp e e-mail do síndico ficam no card Contato."
+      description="WhatsApp e e-mail do síndico ficam em Contato."
       canEdit={canEdit}
       leadId={lead.id}
       view={[
         { label: "Nome", value: c.sindicoNome },
-        { label: "CPF", value: c.sindicoCpf ? maskCpf(c.sindicoCpf) : null },
+        { label: "CPF", value: c.sindicoCpf ? maskCpf(c.sindicoCpf) : null, copiar: c.sindicoCpf ? maskCpf(c.sindicoCpf) : undefined, numerico: true },
         { label: "Síndico profissional", value: simNao(c.sindicoProfissional) },
         { label: "Fim do mandato", value: formatDateBr(c.sindicoMandatoFim) },
       ]}
@@ -292,7 +290,7 @@ export function LeadSindicoCard({ lead, condominio: c, canEdit }: Props) {
           </FormField>
         </FormGrid>
       }
-      validate={() => (cpf.trim() && !isValidCpf(cpf) ? "CPF inválido" : null)}
+      validate={() => (cpf.trim() && !isValidCpf(cpf) ? "CPF inválido." : null)}
       buildPayload={() => ({
         condominio: {
           sindicoNome: nome.trim() || null,
@@ -311,14 +309,14 @@ export function LeadSindicoCard({ lead, condominio: c, canEdit }: Props) {
 // ============================================================================
 
 export function LeadCondominioOperacaoCard({ lead, condominio: c, canEdit }: Props) {
-  const [valor, setValor] = useState(centsToReaisStr(lead.valorCreditoCentavos));
+  const [valor, setValor] = useState<number | null>(lead.valorCreditoCentavos);
   const [finalidade, setFinalidade] = useState(lead.objetivoCredito ?? "");
   const [detalhes, setDetalhes] = useState(c.finalidadeDetalhes ?? "");
   const [prazo, setPrazo] = useState(c.prazoDesejadoMeses?.toString() ?? "");
   const [obraOrcada, setObraOrcada] = useState(boolToTri(c.obraOrcada));
 
   function reset() {
-    setValor(centsToReaisStr(lead.valorCreditoCentavos));
+    setValor(lead.valorCreditoCentavos);
     setFinalidade(lead.objetivoCredito ?? "");
     setDetalhes(c.finalidadeDetalhes ?? "");
     setPrazo(c.prazoDesejadoMeses?.toString() ?? "");
@@ -331,33 +329,34 @@ export function LeadCondominioOperacaoCard({ lead, condominio: c, canEdit }: Pro
       canEdit={canEdit}
       leadId={lead.id}
       view={[
-        { label: "Produto", value: "Crédito para condomínio" },
         {
           label: "Valor do crédito",
           value:
-            lead.valorCreditoCentavos != null
-              ? formatBrlFromCents(lead.valorCreditoCentavos)
-              : null,
+            lead.valorCreditoCentavos != null ? (
+              <Money centavos={lead.valorCreditoCentavos} variant="inteiro" />
+            ) : null,
+          numerico: true,
         },
         { label: "Finalidade", value: lead.objetivoCredito },
         { label: "Detalhes", value: c.finalidadeDetalhes },
         {
           label: "Prazo desejado",
           value: c.prazoDesejadoMeses != null ? `${c.prazoDesejadoMeses} meses` : null,
+          numerico: true,
         },
         { label: "Obra já orçada", value: simNao(c.obraOrcada) },
       ]}
       edit={
         <FormGrid>
-          <FormField label="Valor do crédito (R$)" htmlFor="op-valor">
-            <Input id="op-valor" type="number" step="0.01" min="0" value={valor} onChange={(e) => setValor(e.currentTarget.value)} />
+          <FormField label="Valor do crédito" htmlFor="op-valor">
+            <MoneyInput id="op-valor" value={valor} onValueChange={setValor} decimals={0} />
           </FormField>
           <FormField label="Prazo desejado (meses)" htmlFor="op-prazo">
             <Input id="op-prazo" type="number" step="1" min="1" value={prazo} onChange={(e) => setPrazo(e.currentTarget.value)} />
           </FormField>
           <FormField label="Finalidade">
             <Select value={finalidade} onValueChange={(v) => setFinalidade(v ?? "")}>
-              <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
+              <SelectTrigger className="w-full"><SelectValue placeholder="Escolha" /></SelectTrigger>
               <SelectContent>
                 {FINALIDADES_CONDOMINIO.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
               </SelectContent>
@@ -373,13 +372,13 @@ export function LeadCondominioOperacaoCard({ lead, condominio: c, canEdit }: Pro
               maxLength={2000}
               value={detalhes}
               onChange={(e) => setDetalhes(e.currentTarget.value)}
-              className="w-full rounded-md border border-border-soft bg-card px-3 py-2 text-sm text-foreground placeholder:text-fg-subtle focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+              className="w-full resize-none rounded-lg border border-input bg-card px-2.5 py-2 text-sm text-fg-primary outline-none placeholder:text-fg-faint-2 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             />
           </FormField>
         </FormGrid>
       }
       buildPayload={() => ({
-        valorCreditoCentavos: reaisToCents(valor),
+        valorCreditoCentavos: valor,
         objetivoCredito: finalidade || null,
         condominio: {
           finalidadeDetalhes: detalhes.trim() || null,
@@ -397,18 +396,18 @@ export function LeadCondominioOperacaoCard({ lead, condominio: c, canEdit }: Pro
 // ============================================================================
 
 export function LeadCondominioFinanceiroCard({ lead, condominio: c, canEdit }: Props) {
-  const [arrecadacao, setArrecadacao] = useState(centsToReaisStr(c.arrecadacaoMensalCentavos));
+  const [arrecadacao, setArrecadacao] = useState<number | null>(c.arrecadacaoMensalCentavos);
   const [inadimplencia, setInadimplencia] = useState(
     c.inadimplenciaBps != null ? String(c.inadimplenciaBps / 100) : "",
   );
-  const [fundo, setFundo] = useState(centsToReaisStr(c.fundoReservaCentavos));
+  const [fundo, setFundo] = useState<number | null>(c.fundoReservaCentavos);
   const [assStatus, setAssStatus] = useState(c.assembleiaStatus ?? "");
   const [assData, setAssData] = useState(c.assembleiaData ?? "");
 
   function reset() {
-    setArrecadacao(centsToReaisStr(c.arrecadacaoMensalCentavos));
+    setArrecadacao(c.arrecadacaoMensalCentavos);
     setInadimplencia(c.inadimplenciaBps != null ? String(c.inadimplenciaBps / 100) : "");
-    setFundo(centsToReaisStr(c.fundoReservaCentavos));
+    setFundo(c.fundoReservaCentavos);
     setAssStatus(c.assembleiaStatus ?? "");
     setAssData(c.assembleiaData ?? "");
   }
@@ -421,16 +420,17 @@ export function LeadCondominioFinanceiroCard({ lead, condominio: c, canEdit }: P
 
   return (
     <LeadEditableCard
-      title="Saúde financeira e assembleia"
+      title="Financeiro"
       canEdit={canEdit}
       leadId={lead.id}
       view={[
         {
           label: "Arrecadação mensal",
           value:
-            c.arrecadacaoMensalCentavos != null
-              ? formatBrlFromCents(c.arrecadacaoMensalCentavos)
-              : null,
+            c.arrecadacaoMensalCentavos != null ? (
+              <Money centavos={c.arrecadacaoMensalCentavos} variant="inteiro" />
+            ) : null,
+          numerico: true,
         },
         {
           label: "Inadimplência",
@@ -438,13 +438,15 @@ export function LeadCondominioFinanceiroCard({ lead, condominio: c, canEdit }: P
             c.inadimplenciaBps != null
               ? `${(c.inadimplenciaBps / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`
               : null,
+          numerico: true,
         },
         {
           label: "Fundo de reserva",
           value:
-            c.fundoReservaCentavos != null
-              ? formatBrlFromCents(c.fundoReservaCentavos)
-              : null,
+            c.fundoReservaCentavos != null ? (
+              <Money centavos={c.fundoReservaCentavos} variant="inteiro" />
+            ) : null,
+          numerico: true,
         },
         {
           label: "Assembleia",
@@ -457,19 +459,19 @@ export function LeadCondominioFinanceiroCard({ lead, condominio: c, canEdit }: P
       ]}
       edit={
         <FormGrid>
-          <FormField label="Arrecadação mensal (R$)" htmlFor="fn-arr">
-            <Input id="fn-arr" type="number" step="0.01" min="0" value={arrecadacao} onChange={(e) => setArrecadacao(e.currentTarget.value)} />
+          <FormField label="Arrecadação mensal" htmlFor="fn-arr">
+            <MoneyInput id="fn-arr" value={arrecadacao} onValueChange={setArrecadacao} decimals={0} />
           </FormField>
           <FormField label="Inadimplência (%)" htmlFor="fn-inad">
             <Input id="fn-inad" type="number" step="0.01" min="0" max="100" value={inadimplencia} onChange={(e) => setInadimplencia(e.currentTarget.value)} />
           </FormField>
-          <FormField label="Fundo de reserva (R$)" htmlFor="fn-fundo">
-            <Input id="fn-fundo" type="number" step="0.01" min="0" value={fundo} onChange={(e) => setFundo(e.currentTarget.value)} />
+          <FormField label="Fundo de reserva" htmlFor="fn-fundo">
+            <MoneyInput id="fn-fundo" value={fundo} onValueChange={setFundo} decimals={0} />
           </FormField>
           <FormField label="Assembleia">
             <Select value={assStatus} onValueChange={(v) => setAssStatus(v ?? "")}>
-              <SelectTrigger>
-                <SelectValue placeholder="—">
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Escolha">
                   {(v: unknown) =>
                     typeof v === "string" && v
                       ? (ASSEMBLEIA_STATUS_LABEL[v as AssembleiaStatus] ?? v)
@@ -494,14 +496,14 @@ export function LeadCondominioFinanceiroCard({ lead, condominio: c, canEdit }: P
       validate={() => {
         const bps = inadimplenciaBps();
         return bps != null && (bps < 0 || bps > 10_000)
-          ? "Inadimplência deve ficar entre 0 e 100%"
+          ? "A inadimplência deve ficar entre 0 e 100%."
           : null;
       }}
       buildPayload={() => ({
         condominio: {
-          arrecadacaoMensalCentavos: reaisToCents(arrecadacao),
+          arrecadacaoMensalCentavos: arrecadacao,
           inadimplenciaBps: inadimplenciaBps(),
-          fundoReservaCentavos: reaisToCents(fundo),
+          fundoReservaCentavos: fundo,
           assembleiaStatus: assStatus || null,
           assembleiaData: assData || null,
         },

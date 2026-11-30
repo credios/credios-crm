@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, Loader2, PhoneMissed } from "lucide-react";
+import { Check, Loader2, PhoneMissed } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -8,16 +8,16 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-// Banner no topo do detalhe do lead quando há reunião passada sem desfecho:
-// a reunião ou aconteceu ou não — de qualquer forma o lead precisa mudar de
-// estágio. Mesmo objetivo do card da Mesa, com espaço pra um feedback curto.
+// Desfecho de uma reunião que já passou: ela aconteceu ou não — de qualquer
+// forma o lead precisa avançar de estágio. O registro abaixo já faz isso. É a
+// ação do "Próximo passo" da ficha (o texto e o prazo vêm dele); o mesmo
+// registro existe no cartão da Minha mesa.
 
 type Props = {
   reuniaoId: string;
-  quando: string; // "terça-feira, 01/07 às 14:00"
 };
 
-export function ReuniaoDesfechoBanner({ reuniaoId, quando }: Props) {
+export function ReuniaoDesfechoAcoes({ reuniaoId }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [pending, setPending] = useState<string | null>(null);
@@ -37,13 +37,15 @@ export function ReuniaoDesfechoBanner({ reuniaoId, quando }: Props) {
     setPending(null);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error("Não deu certo", { description: json.error ?? "Tente de novo." });
+      toast.error("Não foi possível registrar o desfecho.", {
+        description: json.error ?? "Tente de novo.",
+      });
       return;
     }
     toast.success(
       resultado === "realizada"
         ? "Reunião registrada como realizada."
-        : "No-show registrado — resgate iniciado.",
+        : "Registrado: a reunião não aconteceu. O resgate já entrou na sua fila.",
     );
     setResolvido(true);
     startTransition(() => router.refresh());
@@ -52,52 +54,23 @@ export function ReuniaoDesfechoBanner({ reuniaoId, quando }: Props) {
   if (resolvido) return null;
 
   return (
-    <div className="surface-solid rounded-xl border-l-4 border-l-destructive p-4">
-      <div className="flex items-center gap-2">
-        <CalendarClock className="size-4 text-destructive" strokeWidth={1.75} />
-        <p className="text-sm font-semibold">
-          A reunião de {quando} precisa de desfecho
-        </p>
-      </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Ela aconteceu ou não — de qualquer forma, o lead precisa avançar de
-        estágio. O registro abaixo já faz isso por você.
-      </p>
-      <div className="mt-3 flex items-center gap-1.5 flex-wrap">
-        <Input
-          value={nota}
-          onChange={(e) => setNota(e.target.value)}
-          placeholder="Feedback curto da reunião (opcional)"
-          className="h-8 text-sm max-w-xs"
-          maxLength={500}
-        />
-        <Button
-          size="sm"
-          disabled={!!pending}
-          onClick={() => void desfecho("realizada")}
-          className="bg-emerald-600 hover:bg-emerald-600/90 text-white"
-        >
-          {pending === "realizada" ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <Check className="size-3.5" />
-          )}
-          Realizada
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!!pending}
-          onClick={() => void desfecho("no_show")}
-        >
-          {pending === "no_show" ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <PhoneMissed className="size-3.5" />
-          )}
-          Não aconteceu
-        </Button>
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <Input
+        value={nota}
+        onChange={(e) => setNota(e.target.value)}
+        placeholder="Feedback curto (opcional)"
+        aria-label="Feedback curto da reunião (opcional)"
+        className="h-8 w-56 max-w-full"
+        maxLength={500}
+      />
+      <Button disabled={!!pending} onClick={() => void desfecho("realizada")}>
+        {pending === "realizada" ? <Loader2 className="animate-spin" /> : <Check />}
+        Realizada
+      </Button>
+      <Button variant="outline" disabled={!!pending} onClick={() => void desfecho("no_show")}>
+        {pending === "no_show" ? <Loader2 className="animate-spin" /> : <PhoneMissed />}
+        Não aconteceu
+      </Button>
     </div>
   );
 }

@@ -1,10 +1,19 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -15,13 +24,20 @@ import {
 
 const NENHUM = "__none__";
 
-/** Admin/gerente define (ou troca) o parceiro que indicou o lead. Só entram
- *  na lista parceiros habilitados no produto do lead — a API confere de novo. */
-export function LeadParceiroEditar({
+/**
+ * Definir (ou trocar) o parceiro que indicou o lead — admin e gerente, pelo menu
+ * "Mais" do cabeçalho. Só entram na lista parceiros habilitados no produto do
+ * lead; a API confere de novo.
+ */
+export function LeadParceiroDialog({
+  open,
+  onOpenChange,
   leadId,
   parceiroId,
   parceiros,
 }: {
+  open: boolean;
+  onOpenChange: (aberto: boolean) => void;
   leadId: string;
   parceiroId: string | null;
   parceiros: { id: string; nome: string }[];
@@ -40,23 +56,30 @@ export function LeadParceiroEditar({
         body: JSON.stringify({ parceiroId: valor === NENHUM ? null : valor }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) toast.error(typeof json.error === "string" ? json.error : "Não consegui salvar.");
-      else {
-        toast.success("Parceiro indicador atualizado.");
+      if (!res.ok) {
+        toast.error("Não foi possível salvar o parceiro.", {
+          description: typeof json.error === "string" ? json.error : "Tente de novo.",
+        });
+      } else {
+        toast.success("Parceiro que indicou atualizado.");
+        onOpenChange(false);
         router.refresh();
       }
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error("Não foi possível salvar o parceiro. Confira a conexão e tente de novo.");
     }
     setBusy(false);
   }
 
   return (
-    <div className="flex flex-wrap items-end gap-2 rounded-xl border bg-card p-4">
-      <div className="min-w-56 flex-1 space-y-1.5">
-        <p className="text-sm font-medium">Parceiro que indicou</p>
+    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+      <DialogContent size="sm">
+        <DialogHeader>
+          <DialogTitle>Parceiro que indicou</DialogTitle>
+          <DialogDescription>Só aparecem parceiros habilitados neste produto.</DialogDescription>
+        </DialogHeader>
         <Select value={valor} onValueChange={(v) => setValor(v ?? NENHUM)} disabled={busy}>
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue>
               {(v: unknown) =>
                 typeof v === "string" && v !== NENHUM
@@ -74,10 +97,16 @@ export function LeadParceiroEditar({
             ))}
           </SelectContent>
         </Select>
-      </div>
-      <Button size="sm" disabled={busy || !mudou} onClick={() => void salvar()}>
-        Salvar
-      </Button>
-    </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void salvar()} disabled={busy || !mudou}>
+            {busy && <Loader2 className="animate-spin" />}
+            Salvar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
