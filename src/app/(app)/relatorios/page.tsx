@@ -1,11 +1,3 @@
-import {
-  ArrowDownUp,
-  CheckCircle2,
-  Clock,
-  Snowflake,
-  Target,
-  Users,
-} from "lucide-react";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { Suspense } from "react";
@@ -22,7 +14,6 @@ import { PipelineStatusChart } from "@/components/relatorios/charts/pipeline-sta
 import { TempoMedioChart } from "@/components/relatorios/charts/tempo-medio";
 import { VolumePorDiaChart } from "@/components/relatorios/charts/volume-por-dia";
 import { DistribuicaoCards } from "@/components/relatorios/distribuicao-cards";
-import { KpiCard } from "@/components/relatorios/kpi-card";
 import { MqlSqlFunil } from "@/components/relatorios/mql-sql-funil";
 import { ReportFilters } from "@/components/relatorios/report-filters";
 import {
@@ -68,6 +59,9 @@ import {
 } from "@/lib/validators/report";
 import { PageHeader } from "@/components/shared/page-header";
 import { RelatoriosSections } from "@/components/shared/secoes";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { Skeleton } from "@/components/ui/skeleton";
+import { variacaoStat } from "@/lib/reports/variacao";
 
 // `force-dynamic` removido: a página já é dinâmica por usar cookies (auth)
 // e searchParams. Sem ele, o Next aplica o `revalidate = 60` ao Data Cache
@@ -129,7 +123,6 @@ export default async function RelatoriosPage({ searchParams }: Props) {
 
   return (
     <TransicaoFiltros>
-    <div className="space-y-6">
       <PageHeader
         title="Relatórios"
         tabs={<RelatoriosSections />}
@@ -145,7 +138,6 @@ export default async function RelatoriosPage({ searchParams }: Props) {
       </Suspense>
 
       <AreaRelatorio>
-
         {isAdminGerente && (
           <Suspense key={`${chave}:1`} fallback={null}>
             <QualidadeDadosSection period={period} />
@@ -164,13 +156,19 @@ export default async function RelatoriosPage({ searchParams }: Props) {
         {/* === Tier 2 (streaming) — cada Suspense renderiza independente. ===
             Uma query lenta/falha numa seção não derruba a página inteira;
             enquanto resolve, o usuário vê o skeleton da seção e o resto da
-            página já interativa. */}
+            página já interativa. Os gráficos ficam em grade de 2 colunas; só
+            tabela larga ocupa a linha inteira. */}
 
-        <Suspense key={`${chave}:3`} fallback={<SectionSkeleton h={320} />}>
-          <FunilSection filters={filters} period={period} />
-        </Suspense>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Suspense key={`${chave}:3`} fallback={<SectionSkeleton h={340} />}>
+            <FunilSection filters={filters} period={period} />
+          </Suspense>
+          <Suspense key={`${chave}:5`} fallback={<SectionSkeleton h={340} />}>
+            <VolumeSection filters={filters} period={period} />
+          </Suspense>
+        </div>
 
-        <Suspense key={`${chave}:4`} fallback={<SectionSkeleton h={460} />}>
+        <Suspense key={`${chave}:4`} fallback={<SectionSkeleton h={320} />}>
           <MqlSqlSection
             filters={filters}
             period={period}
@@ -178,41 +176,39 @@ export default async function RelatoriosPage({ searchParams }: Props) {
           />
         </Suspense>
 
-        <Suspense key={`${chave}:5`} fallback={<SectionSkeleton h={320} />}>
-          <VolumeSection filters={filters} period={period} />
-        </Suspense>
-
-        <Suspense key={`${chave}:6`} fallback={<SectionSkeleton h={400} />}>
-          <PipelineOrigemSection
+        <Suspense key={`${chave}:6`} fallback={<SectionSkeleton h={320} />}>
+          <PipelinePerdasSection
             filters={filters}
             period={period}
             hideFinancial={hideFinancial}
           />
         </Suspense>
 
-        <Suspense key={`${chave}:7`} fallback={<SectionSkeleton h={300} />}>
+        <Suspense key={`${chave}:7`} fallback={<SectionSkeleton h={260} />}>
+          <OrigemSection
+            filters={filters}
+            period={period}
+            hideFinancial={hideFinancial}
+          />
+        </Suspense>
+
+        <Suspense key={`${chave}:8`} fallback={<SectionSkeleton h={300} />}>
           <DistribuicoesSection filters={filters} period={period} />
         </Suspense>
 
-        {isAdminGerente && (
-          <Suspense key={`${chave}:8`} fallback={<SectionSkeleton h={280} />}>
-            <PerformanceConsultoresSection filters={filters} period={period} />
-          </Suspense>
-        )}
-
-        <Suspense key={`${chave}:9`} fallback={<SectionSkeleton h={300} />}>
-          <UfLossSection
+        <Suspense key={`${chave}:9`} fallback={<SectionSkeleton h={280} />}>
+          <ConsultoresUfSection
             filters={filters}
             period={period}
             hideFinancial={hideFinancial}
+            comConsultores={isAdminGerente}
           />
         </Suspense>
 
-        <Suspense key={`${chave}:10`} fallback={<SectionSkeleton h={400} />}>
+        <Suspense key={`${chave}:10`} fallback={<SectionSkeleton h={320} />}>
           <SaudeOperacionalSection filters={filters} period={period} />
         </Suspense>
       </AreaRelatorio>
-    </div>
     </TransicaoFiltros>
   );
 }
@@ -223,19 +219,11 @@ export default async function RelatoriosPage({ searchParams }: Props) {
 // ============================================================================
 
 function SectionSkeleton({ h }: { h: number }) {
-  return (
-    <div
-      className="surface-solid rounded-xl animate-pulse"
-      style={{ height: h }}
-      aria-hidden
-    />
-  );
+  return <Skeleton className="rounded-xl" style={{ height: h }} aria-hidden />;
 }
 
 function FiltersSkeleton() {
-  return (
-    <div className="surface-solid rounded-xl animate-pulse h-24" aria-hidden />
-  );
+  return <Skeleton className="mb-3 h-8 w-96 max-w-full rounded-lg" aria-hidden />;
 }
 
 async function AtualizacaoSection() {
@@ -257,17 +245,7 @@ async function FiltersSection() {
 }
 
 function KpisSkeleton() {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div
-          key={i}
-          className="surface-solid rounded-xl animate-pulse h-28"
-          aria-hidden
-        />
-      ))}
-    </div>
-  );
+  return <Skeleton className="h-[92px] rounded-xl" aria-hidden />;
 }
 
 async function KpisSection({
@@ -286,53 +264,51 @@ async function KpisSection({
       fetchKpis(filters, period),
       compPeriod ? fetchKpis(filters, compPeriod) : Promise.resolve(null),
     ]);
-    const conversaoPct = (kpisCurr.conversaoRolling90d.taxa * 100).toFixed(1);
-    // Só mostra deltas se a janela de comparação tem volume suficiente.
+    const conversaoPct = (kpisCurr.conversaoRolling90d.taxa * 100).toLocaleString("pt-BR", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    // Só mostra variação se a janela de comparação tem volume suficiente.
     // Em períodos longos (90d, ano…) a janela anterior cai antes da operação
     // existir (~1-2 leads) e o % explodia (ex.: +17300%). Ver isComparisonReliable.
     const comparavel = isComparisonReliable(kpisPrev?.leadsNovosCount);
     return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 stagger [&>*]:animate-fade-up">
-        <KpiCard
-          icon={Users}
+      <StatGroup>
+        <Stat
           label="Leads novos"
-          value={String(kpisCurr.leadsNovosCount)}
+          value={kpisCurr.leadsNovosCount.toLocaleString("pt-BR")}
           hint="entradas no período"
-          deltaPct={
+          delta={
             comparavel && kpisPrev
-              ? pctDelta(kpisCurr.leadsNovosCount, kpisPrev.leadsNovosCount)
-              : null
+              ? variacaoStat(pctDelta(kpisCurr.leadsNovosCount, kpisPrev.leadsNovosCount))
+              : undefined
           }
         />
-        <KpiCard
-          icon={ArrowDownUp}
+        <Stat
           label="Pipeline ativo"
-          value={String(kpisCurr.pipelineCount)}
-          hint={`${formatBrlShort(kpisCurr.pipelineValorCentavos)} buscado`}
+          value={kpisCurr.pipelineCount.toLocaleString("pt-BR")}
+          hint={`${formatBrlShort(kpisCurr.pipelineValorCentavos)} buscados`}
         />
-        <KpiCard
-          icon={CheckCircle2}
-          tone={canSeeLiberado ? "premium" : "default"}
+        <Stat
           label="Fechamentos"
-          value={String(kpisCurr.fechadosCount)}
+          value={kpisCurr.fechadosCount.toLocaleString("pt-BR")}
           hint={
             canSeeLiberado
-              ? `${formatBrlShort(kpisCurr.fechadosValorLiberadoCentavos)} liberado`
+              ? `${formatBrlShort(kpisCurr.fechadosValorLiberadoCentavos)} liberados`
               : "no período"
           }
-          deltaPct={
+          delta={
             comparavel && kpisPrev
-              ? pctDelta(kpisCurr.fechadosCount, kpisPrev.fechadosCount)
-              : null
+              ? variacaoStat(pctDelta(kpisCurr.fechadosCount, kpisPrev.fechadosCount))
+              : undefined
           }
         />
-        <KpiCard
-          icon={Target}
-          label="Taxa de conversão"
+        <Stat
+          label="Conversão"
           value={`${conversaoPct}%`}
-          hint="rolling 90d · novos → fechados"
+          hint="de novo a fechado, últimos 90 dias"
         />
-      </div>
+      </StatGroup>
     );
   });
 }
@@ -359,7 +335,7 @@ async function MqlSqlSection({
   period: PeriodRange;
   compPeriod: PeriodRange | null;
 }) {
-  return renderSection(ROTA, "MQL / SQL", async () => {
+  return renderSection(ROTA, "Funil de qualificação", async () => {
     const [resumo, resumoPrev, porOrigem] = await Promise.all([
       fetchMqlSql(filters, period),
       compPeriod ? fetchMqlSql(filters, compPeriod) : Promise.resolve(null),
@@ -382,7 +358,7 @@ async function VolumeSection({
   filters: RFilters;
   period: PeriodRange;
 }) {
-  return renderSection(ROTA, "Volume por dia", async () => {
+  return renderSection(ROTA, "Leads por dia", async () => {
     const rows = await fetchVolumePorDia(filters, period);
     return (
       <VolumePorDiaChart
@@ -394,7 +370,7 @@ async function VolumeSection({
   });
 }
 
-async function PipelineOrigemSection({
+async function PipelinePerdasSection({
   filters,
   period,
   hideFinancial,
@@ -403,19 +379,32 @@ async function PipelineOrigemSection({
   period: PeriodRange;
   hideFinancial: boolean;
 }) {
-  return renderSection(ROTA, "Pipeline e origens", async () => {
-    const [pipeline, origemRoi] = await Promise.all([
+  return renderSection(ROTA, "Pipeline e motivos de perda", async () => {
+    const [pipeline, lossReasons] = await Promise.all([
       fetchPipelineAtivoPorStatus(filters),
-      fetchOrigemROI(filters, period),
+      fetchLossReasons(filters, period),
     ]);
     return (
-      <div className="grid gap-4 lg:grid-cols-3 stagger [&>*]:animate-fade-up">
+      <div className="grid gap-6 lg:grid-cols-2">
         <PipelineStatusChart rows={pipeline} hideValue={hideFinancial} />
-        <div className="lg:col-span-2">
-          <OrigemROITable rows={origemRoi} hideValor={hideFinancial} />
-        </div>
+        <LossReasonsChart rows={lossReasons} />
       </div>
     );
+  });
+}
+
+async function OrigemSection({
+  filters,
+  period,
+  hideFinancial,
+}: {
+  filters: RFilters;
+  period: PeriodRange;
+  hideFinancial: boolean;
+}) {
+  return renderSection(ROTA, "Desempenho por origem", async () => {
+    const origemRoi = await fetchOrigemROI(filters, period);
+    return <OrigemROITable rows={origemRoi} hideValor={hideFinancial} />;
   });
 }
 
@@ -426,44 +415,38 @@ async function DistribuicoesSection({
   filters: RFilters;
   period: PeriodRange;
 }) {
-  return renderSection(ROTA, "Distribuições", async () => {
+  return renderSection(ROTA, "Perfil dos leads", async () => {
     const distrib = await fetchDistribuicoes(filters, period);
     return <DistribuicaoCards data={distrib} />;
   });
 }
 
-async function PerformanceConsultoresSection({
-  filters,
-  period,
-}: {
-  filters: RFilters;
-  period: PeriodRange;
-}) {
-  return renderSection(ROTA, "Performance dos consultores", async () => {
-    const rows = await fetchPerformanceConsultores(filters, period);
-    if (rows.length === 0) return null;
-    return <PerformanceConsultoresTable rows={rows} />;
-  });
-}
-
-async function UfLossSection({
+async function ConsultoresUfSection({
   filters,
   period,
   hideFinancial,
+  comConsultores,
 }: {
   filters: RFilters;
   period: PeriodRange;
   hideFinancial: boolean;
+  /** Admin e gerente veem o desempenho por consultor; o marketing não. */
+  comConsultores: boolean;
 }) {
-  return renderSection(ROTA, "UF e perdas", async () => {
-    const [perfUf, lossReasons] = await Promise.all([
+  return renderSection(ROTA, "Desempenho por consultor e estado", async () => {
+    const [consultores, perfUf] = await Promise.all([
+      comConsultores
+        ? fetchPerformanceConsultores(filters, period)
+        : Promise.resolve([]),
       fetchPerformancePorUf(filters, period),
-      fetchLossReasons(filters, period),
     ]);
+    const comTabelaConsultores = comConsultores && consultores.length > 0;
     return (
-      <div className="grid gap-4 lg:grid-cols-2 stagger [&>*]:animate-fade-up">
-        <PerformanceUfTable rows={perfUf} hideValor={hideFinancial} />
-        <LossReasonsChart rows={lossReasons} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        {comTabelaConsultores && <PerformanceConsultoresTable rows={consultores} />}
+        <div className={comTabelaConsultores ? undefined : "lg:col-span-2"}>
+          <PerformanceUfTable rows={perfUf} hideValor={hideFinancial} />
+        </div>
       </div>
     );
   });
@@ -486,61 +469,54 @@ async function SaudeOperacionalSection({
       fetchKpis(filters, period),
     ]);
     const conversaoTaxa = kpis.conversaoRolling90d.taxa;
-    const conversaoPct = (conversaoTaxa * 100).toFixed(1);
+    const conversaoPct = (conversaoTaxa * 100).toLocaleString("pt-BR", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    const funilSaudavel =
+      conversaoTaxa >= 0.15 ? "Sim" : conversaoTaxa >= 0.05 ? "Atenção" : "Crítico";
 
     return (
-      <section className="space-y-3">
-        <div>
-          <h2 className="font-display text-lg font-semibold tracking-tight">
-            Saúde operacional
-          </h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Sinais de atenção do dia-a-dia da operação.
-          </p>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <KpiCard
-            icon={Clock}
-            label="SLA 1º contato"
+      <div className="space-y-6">
+        <StatGroup>
+          <Stat
+            label="1º contato em até 30 min"
             value={`${(slaComp.rate * 100).toFixed(0)}%`}
+            delta={
+              slaComp.totalAtribuidos > 0
+                ? variacaoStat(pointsDelta(slaComp.rate * 100, 80), { sufixo: " pts", casas: 0 })
+                : undefined
+            }
             hint={
               slaComp.totalAtribuidos > 0
-                ? `${slaComp.dentroSla}/${slaComp.totalAtribuidos} dentro 30min · média ${slaComp.avgPrimeiroContatoMin?.toFixed(0) ?? "—"}min`
-                : "sem leads atribuídos"
-            }
-            deltaPct={
-              slaComp.totalAtribuidos > 0
-                ? pointsDelta(slaComp.rate * 100, 80)
-                : null
+                ? `da meta de 80% · média de ${slaComp.avgPrimeiroContatoMin?.toFixed(0) ?? "—"} min`
+                : "nenhum lead atribuído no período"
             }
           />
-          <KpiCard
-            icon={Snowflake}
-            label="Pipeline esfriando"
-            value={String(esfriandoGlobal.count)}
-            hint="leads ativos sem interação manual há 3+ dias"
+          <Stat
+            label="Sem contato há 5 dias"
+            value={esfriandoGlobal.count.toLocaleString("pt-BR")}
+            hint="leads ativos sem contato registrado"
           />
-          <KpiCard
-            icon={Target}
+          <Stat
             label="Funil saudável?"
-            value={
-              conversaoTaxa >= 0.15
-                ? "Sim"
-                : conversaoTaxa >= 0.05
-                  ? "Atenção"
-                  : "Crítico"
+            value={funilSaudavel}
+            tone={
+              funilSaudavel === "Crítico"
+                ? "danger"
+                : funilSaudavel === "Atenção"
+                  ? "warning"
+                  : undefined
             }
-            hint={`taxa ${conversaoPct}% · meta ≥ 15%`}
+            hint={`conversão de ${conversaoPct}% · meta de 15% ou mais`}
           />
-        </div>
+        </StatGroup>
 
         <TempoMedioChart rows={tempoMedio} />
-      </section>
+      </div>
     );
   });
 }
-
 
 async function QualidadeDadosSection({ period }: { period: PeriodRange }) {
   // Qualidade de dados nunca derruba a página — falhou, some.

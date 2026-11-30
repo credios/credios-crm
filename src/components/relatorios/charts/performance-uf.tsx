@@ -1,113 +1,58 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { formatBrlShort } from "@/lib/formatters/currency";
+import { Money } from "@/components/shared/money";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import type { PerformanceUfRow } from "@/lib/reports/queries";
-import { cn } from "@/lib/utils";
+
+import { ChartCard, VazioDoBloco } from "./chart-card";
 
 type Props = {
   rows: PerformanceUfRow[];
-  /** Marketing oculta R$ liberado. */
+  /** Quem não vê R$ liberado (gerente). */
   hideValor?: boolean;
 };
 
 export function PerformanceUfTable({ rows, hideValor }: Props) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Performance por estado</CardTitle>
-        <CardDescription>
-          Distribuição geográfica · ordenado por volume de leads
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground italic py-8 text-center">
-            Sem dados no período.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-foreground/8 text-left">
-                  <Th>UF</Th>
-                  <Th align="right">Leads</Th>
-                  <Th align="right">Em pipeline</Th>
-                  <Th align="right">R$ buscado</Th>
-                  {!hideValor && <Th align="right">R$ liberado</Th>}
-                  <Th align="right">Conversão</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const pct = Math.round(r.taxaConversao * 100);
-                  return (
-                    <tr
-                      key={r.uf}
-                      className="border-b border-foreground/5 transition-colors hover:bg-foreground/3"
-                    >
-                      <td className="px-2 py-2 font-medium font-mono">
-                        {r.uf}
-                      </td>
-                      <td className="px-2 py-2 text-right font-mono tabular-nums">
-                        {r.leadsCount}
-                      </td>
-                      <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground">
-                        {r.pipelineCount}
-                      </td>
-                      <td className="px-2 py-2 text-right font-mono tabular-nums">
-                        {formatBrlShort(r.totalBuscadoCentavos)}
-                      </td>
-                      {!hideValor && (
-                        <td className="px-2 py-2 text-right font-mono tabular-nums">
-                          {r.totalLiberadoCentavos > 0
-                            ? formatBrlShort(r.totalLiberadoCentavos)
-                            : "—"}
-                        </td>
-                      )}
-                      <td
-                        className={cn(
-                          "px-2 py-2 text-right font-mono tabular-nums",
-                          pct >= 30
-                            ? "text-emerald-700 dark:text-emerald-300"
-                            : pct >= 10
-                              ? "text-gold-700 dark:text-gold-400"
-                              : "text-muted-foreground",
-                        )}
-                      >
-                        {r.fechados > 0 ? `${pct}%` : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Th({
-  children,
-  align,
-}: {
-  children: React.ReactNode;
-  align?: "right";
-}) {
-  return (
-    <th
-      className={cn(
-        "px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle",
-        align === "right" && "text-right",
-      )}
+    <ChartCard
+      titulo="Desempenho por estado"
+      descricao="Do estado com mais leads para o com menos."
+      flush={rows.length > 0}
     >
-      {children}
-    </th>
+      {rows.length === 0 ? (
+        <VazioDoBloco>Nenhum lead neste período.</VazioDoBloco>
+      ) : (
+        <Table containerClassName="rounded-none border-x-0 border-b-0">
+          <THead>
+            <Tr className="hover:bg-transparent">
+              <Th className="w-full">UF</Th>
+              <Th numeric>Leads</Th>
+              <Th numeric>No pipeline</Th>
+              <Th numeric>Buscado</Th>
+              {!hideValor && <Th numeric>Liberado</Th>}
+              <Th numeric>Conversão</Th>
+            </Tr>
+          </THead>
+          <TBody>
+            {rows.map((r) => (
+              <Tr key={r.uf}>
+                <Td className="font-medium text-fg-primary">{r.uf}</Td>
+                <Td numeric className="max-w-none">{r.leadsCount}</Td>
+                <Td numeric className="max-w-none text-fg-secondary">{r.pipelineCount}</Td>
+                <Td numeric className="max-w-none">
+                  <Money centavos={r.totalBuscadoCentavos} />
+                </Td>
+                {!hideValor && (
+                  <Td numeric className="max-w-none">
+                    {r.totalLiberadoCentavos > 0 ? <Money centavos={r.totalLiberadoCentavos} /> : null}
+                  </Td>
+                )}
+                <Td numeric className="max-w-none">
+                  {r.fechados > 0 ? `${Math.round(r.taxaConversao * 100)}%` : null}
+                </Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </ChartCard>
   );
 }

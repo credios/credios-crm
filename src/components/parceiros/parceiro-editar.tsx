@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { DefinitionList, type CampoDef } from "@/components/shared/definition-list";
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -24,6 +25,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { formatCpfOrCnpj } from "@/lib/formatters/cpf-cnpj";
+import { formatPhoneNacional, whatsappUrl } from "@/lib/formatters/phone";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import {
   PARCEIRO_MOTIVO_PERDA_LABEL,
   PARCEIRO_SEGMENTO_LABEL,
@@ -31,8 +35,8 @@ import {
   type ParceiroSegmento,
 } from "@/lib/parceiros/constants";
 
-// Card de dados do parceiro com edição em dialog. CPF/CNPJ importa: é
-// pré-requisito do handoff pro portal (Partner.document é obrigatório lá).
+// Seção "Cadastro" do parceiro, com edição em diálogo. CPF/CNPJ importa: é
+// pré-requisito do contrato e do portal.
 
 type ParceiroDados = {
   id: string;
@@ -49,23 +53,14 @@ type ParceiroDados = {
   notas: string | null;
 };
 
-function fmtCpfCnpj(v: string | null): string {
-  if (!v) return "—";
-  const d = v.replace(/\D/g, "");
-  if (d.length === 11)
-    return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
-  if (d.length === 14)
-    return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
-  return v;
-}
-
 export function ParceiroEditar({
   parceiro,
-  consultorNome,
+  origem,
   motivoPerda,
 }: {
   parceiro: ParceiroDados;
-  consultorNome: string | null;
+  /** Nome da origem ("Site", "Indicação"…), já traduzido. */
+  origem: string;
   motivoPerda: string | null;
 }) {
   const router = useRouter();
@@ -111,67 +106,77 @@ export function ParceiroEditar({
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(json.error ?? "Não consegui salvar.");
+        toast.error(mensagemDeErro(json, "salvar o cadastro"));
         setBusy(false);
         return;
       }
-      toast.success("Dados atualizados.");
+      toast.success("Cadastro atualizado.");
       setOpen(false);
       router.refresh();
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("salvar o cadastro", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
 
-  const linhas: Array<[string, string]> = [
-    ["WhatsApp", parceiro.whatsapp ?? "—"],
-    ["E-mail", parceiro.email ?? "—"],
-    ["CPF/CNPJ", fmtCpfCnpj(parceiro.cpfCnpj)],
-    ["Responsável", consultorNome ?? "Triagem (sem dono)"],
+  const campos: CampoDef[] = [
+    { label: "Empresa", valor: parceiro.empresa },
+    {
+      label: "WhatsApp",
+      valor: parceiro.whatsapp ? formatPhoneNacional(parceiro.whatsapp) : null,
+      href: whatsappUrl(parceiro.whatsapp) ?? undefined,
+      copiar: parceiro.whatsapp ?? undefined,
+    },
+    {
+      label: "E-mail",
+      valor: parceiro.email,
+      href: parceiro.email ? `mailto:${parceiro.email}` : undefined,
+      copiar: parceiro.email ?? undefined,
+    },
+    { label: "Cidade/UF", valor: [parceiro.cidade, parceiro.estado].filter(Boolean).join("/") || null },
+    { label: "CPF/CNPJ", valor: formatCpfOrCnpj(parceiro.cpfCnpj) || null },
+    {
+      label: "Representante legal",
+      valor: parceiro.representanteNome
+        ? `${parceiro.representanteNome}${
+            parceiro.representanteCpf ? ` · CPF ${formatCpfOrCnpj(parceiro.representanteCpf)}` : ""
+          }`
+        : null,
+    },
   ];
-  if (parceiro.representanteNome) {
-    linhas.push([
-      "Representante legal",
-      `${parceiro.representanteNome}${parceiro.representanteCpf ? ` · CPF ${fmtCpfCnpj(parceiro.representanteCpf)}` : ""}`,
-    ]);
-  }
+  campos.push({ label: "Origem", valor: origem });
   if (motivoPerda) {
     const [chave, ...resto] = motivoPerda.split(":");
     const label =
       PARCEIRO_MOTIVO_PERDA_LABEL[chave as keyof typeof PARCEIRO_MOTIVO_PERDA_LABEL] ??
       chave;
-    linhas.push(["Motivo da perda", [label, resto.join(":").trim()].filter(Boolean).join(" — ")]);
+    campos.push({
+      label: "Motivo da perda",
+      valor: [label, resto.join(":").trim()].filter(Boolean).join(", "),
+    });
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">Dados do parceiro</CardTitle>
-        <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setOpen(true)}>
-          <Pencil className="size-3.5" /> Editar
+    <Section
+      title="Cadastro"
+      bare
+      action={
+        <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+          <Pencil className="size-4" /> Editar
         </Button>
-      </CardHeader>
-      <CardContent>
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-          {linhas.map(([label, valor]) => (
-            <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="font-medium">{valor}</dd>
-            </div>
-          ))}
-        </dl>
-        {parceiro.notas && (
-          <p className="mt-3 rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-            {parceiro.notas}
-          </p>
-        )}
-      </CardContent>
+      }
+    >
+      <DefinitionList campos={campos} vazioTexto="Nenhum dado de contato." />
+      {parceiro.notas && (
+        <p className="mt-3 rounded-lg bg-sunken px-3 py-2 text-sm text-fg-secondary">
+          {parceiro.notas}
+        </p>
+      )}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Editar parceiro</DialogTitle>
+            <DialogTitle>Editar cadastro</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
@@ -185,8 +190,14 @@ export function ParceiroEditar({
             <div className="space-y-1.5">
               <Label>Segmento</Label>
               <Select value={f.segmento} onValueChange={(v) => set("segmento", v ?? "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Selecione" />
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Selecione">
+                    {(v: unknown) =>
+                      typeof v === "string" && v
+                        ? (PARCEIRO_SEGMENTO_LABEL[v as ParceiroSegmento] ?? v)
+                        : null
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {PARCEIRO_SEGMENTOS.map((s) => (
@@ -210,7 +221,7 @@ export function ParceiroEditar({
               <Input
                 value={f.cpfCnpj}
                 onChange={(e) => set("cpfCnpj", e.target.value)}
-                placeholder="Necessário pro contrato"
+                placeholder="Necessário para o contrato"
               />
             </div>
             <div className="space-y-1.5">
@@ -255,6 +266,6 @@ export function ParceiroEditar({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </Section>
   );
 }

@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
 import { SimulacaoCondominioEditor } from "./simulacao-condominio-editor";
+import { AreaFormulario } from "@/components/configuracoes/configuracoes-nav";
+import { PageHeader } from "@/components/shared/page-header";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { getSimulacaoCondominioConfig } from "@/lib/simulador/config";
 
@@ -14,18 +16,12 @@ export default async function SimulacaoCondominioConfigPage() {
   const config = await getSimulacaoCondominioConfig();
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-          Simulação — condomínios
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Taxa por prazo e parâmetros da simulação em PDF que o parceiro habilitado em
-          condomínio gera no portal. Mudou aqui, vale na próxima simulação — as já
-          geradas mantêm as taxas da época.
-        </p>
-      </div>
+    <AreaFormulario>
+      <PageHeader
+        title="Condomínio"
+        description="Taxa por prazo e regras da simulação em PDF que o parceiro de condomínio gera no portal. As simulações já geradas mantêm as taxas da época."
+      />
       <SimulacaoCondominioEditor initial={config} />
-    </div>
+    </AreaFormulario>
   );
 }

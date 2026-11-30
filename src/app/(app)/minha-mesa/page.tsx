@@ -1,30 +1,27 @@
-import { ClipboardList } from "lucide-react";
-import Link from "next/link";
+import { Eye } from "lucide-react";
 import { redirect } from "next/navigation";
 
-import { BlocoCarteiraEmRisco } from "@/components/minha-mesa/bloco-carteira-em-risco";
-import { BlocoFaxina } from "@/components/minha-mesa/bloco-faxina";
-import { BlocoNovosParaMim } from "@/components/minha-mesa/bloco-novos-para-mim";
-import { BlocoProximasReunioes } from "@/components/minha-mesa/bloco-proximas-reunioes";
-import { BlocoSolicitacoesScore } from "@/components/minha-mesa/bloco-solicitacoes-score";
-import { FilaFazerAgora } from "@/components/minha-mesa/fila-fazer-agora";
+import { FilaMesa } from "@/components/minha-mesa/fila-mesa";
 import { FiltroProdutoMesa } from "@/components/minha-mesa/filtro-produto";
 import { MiniPlacar } from "@/components/minha-mesa/mini-placar";
-import { ConsultorPicker } from "@/components/relatorios/consultor-picker";
+import { TrilhoMesa, type PendenciasAdmin } from "@/components/minha-mesa/trilho";
+import { VerDe } from "@/components/minha-mesa/ver-de";
+import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
+import {
+  getContatosHoje,
+  getDuplicidadesPendentesCount,
+  getFilaMesa,
+  getProximasReunioes,
+  getSemContato,
+  getSolicitacoesScorePendentes,
+  getValoresARevisar,
+} from "@/lib/minha-mesa/queries";
+import { getContadoresNav } from "@/lib/nav/contadores";
 import { PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
 import { fetchConsultoresAtivos } from "@/lib/reports/queries";
-import {
-  getCarteiraEmRisco,
-  getFaxina,
-  getFilaFazerAgora,
-  getMiniPlacar,
-  getNovosParaMim,
-  getDuplicidadesPendentesCount,
-  getProximasReunioes,
-  getSolicitacoesScorePendentes,
-} from "@/lib/minha-mesa/queries";
 
 export const revalidate = 30;
 export const maxDuration = 30;
@@ -56,112 +53,98 @@ export default async function MinhaMesaPage({ searchParams }: Props) {
       ? (raw.produto as Produto)
       : null;
   const consultores = podeVerOutros ? await fetchConsultoresAtivos() : [];
-  const visualizado =
-    consultores.find((c) => c.id === consultorVisualizadoId) ?? {
-      id: user.id,
-      nome: user.nome,
-    };
+  const visualizado = consultores.find((c) => c.id === consultorVisualizadoId) ?? {
+    id: user.id,
+    nome: user.nome,
+  };
+  const admin = user.perfil === "admin";
 
   // Parceiros NÃO entram aqui: a Minha Mesa é exclusivamente a higiene do
   // relacionamento com CLIENTES. O pipeline de parceria (candidatos, triagem,
   // farming) vive só em /parceiros — misturar os dois tirava o foco do que
   // é urgente no funil de cliente.
-  const [placar, fila, novos, risco, faxina, reunioes, solicitacoesScore, duplicidades] =
+  const [fila, contatosHoje, reunioes, semContato, contadores, valores, solicitacoesScore, duplicidades] =
     await Promise.all([
-      getMiniPlacar(consultorVisualizadoId, produto),
-      getFilaFazerAgora(consultorVisualizadoId, produto),
-      getNovosParaMim(consultorVisualizadoId, produto),
-      getCarteiraEmRisco(consultorVisualizadoId, produto),
-      getFaxina(consultorVisualizadoId, produto),
+      getFilaMesa(consultorVisualizadoId, produto, visualizado.nome),
+      getContatosHoje(consultorVisualizadoId, produto),
       getProximasReunioes(consultorVisualizadoId, produto),
-      // Fila de aprovação do admin — global, independe da mesa visualizada.
-      user.perfil === "admin" ? getSolicitacoesScorePendentes() : Promise.resolve([]),
-      user.perfil === "admin" ? getDuplicidadesPendentesCount() : Promise.resolve(0),
+      getSemContato(consultorVisualizadoId, produto),
+      // Pendências do admin — globais, independem da mesa visualizada.
+      admin ? getContadoresNav(user.perfil, user.id) : Promise.resolve(null),
+      admin ? getValoresARevisar() : Promise.resolve(null),
+      admin ? getSolicitacoesScorePendentes() : Promise.resolve([]),
+      admin ? getDuplicidadesPendentesCount() : Promise.resolve(0),
     ]);
 
-  const primeiroNome = user.nome.split(" ")[0] || user.nome;
+  const pendencias: PendenciasAdmin | null =
+    admin && contadores && valores
+      ? {
+          semDono: contadores.semDono,
+          duplicidades,
+          valores,
+          solicitacoesScore,
+        }
+      : null;
+
+  // Mesmos filtros que a lista entende; o número do link e o total da lista batem.
+  const filtrosLista = new URLSearchParams({
+    ultimoContato: "esfriando",
+    consultorId: consultorVisualizadoId,
+  });
+  if (produto) filtrosLista.set("produto", produto);
+
+  const { agora, hoje, decidir } = fila.grupos;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <ClipboardList
-              className="size-6 text-primary"
-              strokeWidth={1.75}
+    <>
+      <PageHeader
+        title="Minha mesa"
+        actions={
+          <>
+            <FiltroProdutoMesa
+              atual={produto}
+              consultorParam={somenteLeitura ? consultorVisualizadoId : null}
             />
-            Minha mesa
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {somenteLeitura ? (
-              <>
-                Você está vendo a mesa de{" "}
-                <span className="font-medium text-foreground">{visualizado.nome}</span>{" "}
-                — <span className="font-medium text-amber-600">somente leitura</span>.
-              </>
-            ) : (
-              <>
-                {greeting()}, <span className="font-medium text-foreground">{primeiroNome}</span>.
-                Aqui está o que precisa da sua atenção agora.
-              </>
+            {podeVerOutros && consultores.length > 0 && (
+              <VerDe
+                consultores={consultores}
+                currentId={consultorVisualizadoId}
+                selfId={user.id}
+              />
             )}
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <FiltroProdutoMesa
-            atual={produto}
-            consultorParam={somenteLeitura ? consultorVisualizadoId : null}
-          />
-          {podeVerOutros && consultores.length > 0 && (
-            <ConsultorPicker
-              consultores={consultores}
-              currentId={consultorVisualizadoId}
-              selfId={user.id}
-            />
-          )}
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      <MiniPlacar data={placar} />
-
-      {user.perfil === "admin" && duplicidades > 0 && (
-        <Link
-          href="/duplicidades"
-          prefetch={false}
-          className="block surface-solid rounded-xl border-l-4 border-l-amber-400 px-4 py-3 text-sm hover:shadow-sm transition-shadow"
-        >
-          <span className="font-semibold">{duplicidades}</span> possíve
-          {duplicidades > 1 ? "is duplicidades" : "l duplicidade"} de CPF aguardando
-          revisão — <span className="text-primary font-medium">revisar agora</span>
-        </Link>
+      {somenteLeitura && (
+        <Alert variant="neutral" className="mb-4 py-2">
+          <Eye />
+          <AlertDescription>
+            Você está vendo a mesa de{" "}
+            <span className="font-medium text-fg-primary">{visualizado.nome}</span> — somente
+            leitura.
+          </AlertDescription>
+        </Alert>
       )}
 
-      {user.perfil === "admin" && <BlocoSolicitacoesScore items={solicitacoesScore} />}
+      <MiniPlacar
+        agora={{ total: agora.total, atrasados: agora.atrasados }}
+        hoje={hoje.total}
+        decidir={decidir.total}
+        contatosHoje={contatosHoje}
+      />
 
-      <BlocoProximasReunioes items={reunioes} />
-
-      {/* Faxina primeiro enquanto houver backlog — é o trabalho de onboarding
-          do playbook; some sozinha quando drenar. */}
-      <BlocoFaxina data={faxina} readOnly={somenteLeitura} />
-
-      <FilaFazerAgora items={fila} readOnly={somenteLeitura} />
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <BlocoNovosParaMim items={novos} />
-        <BlocoCarteiraEmRisco items={risco} />
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1280px]:grid-cols-[minmax(0,1fr)_320px]">
+        <FilaMesa grupos={fila.grupos} faxina={fila.faxina} somenteLeitura={somenteLeitura} />
+        <TrilhoMesa
+          reunioes={reunioes}
+          pendencias={pendencias}
+          semContato={{
+            total: semContato,
+            href: `/leads?${filtrosLista.toString()}`,
+          }}
+        />
       </div>
-    </div>
+    </>
   );
-}
-
-function greeting(): string {
-  const h = new Date().toLocaleString("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    hour: "2-digit",
-    hour12: false,
-  });
-  const hour = Number(h);
-  if (hour < 12) return "Bom dia";
-  if (hour < 18) return "Boa tarde";
-  return "Boa noite";
 }

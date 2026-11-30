@@ -1,12 +1,14 @@
 /**
- * Skeletons compartilhados — placeholders durante streaming/loading.
+ * Skeletons compartilhados: placeholders enquanto a página carrega.
  *
- * Princípios:
- *  - Match aproximado do layout real pra evitar reflow visível ao hidratar.
- *  - `animate-pulse` único no wrapper, não em cada filho (perf + visual).
- *  - Nenhum texto/ícone — só formas. Acessível: `aria-hidden + role="status"`
- *    no container externo dos consumers (loading.tsx faz isso).
- *  - Sem animação muito chamativa: pulse padrão do Tailwind é discreto.
+ * Seguem a geometria final do plano de design (3.0): linha de tabela de 36 px,
+ * cabeçalho de tabela de 32 px, controle de 32 px, grupo de números de 92 px,
+ * cartão do kanban de 84 px, ficha com painel de 344 px. Assim a página não
+ * "pula" quando o conteúdo chega.
+ *
+ *  - `animate-pulse` vem do `Skeleton` (único, discreto);
+ *  - só formas: nenhum texto nem ícone;
+ *  - quem usa envolve com `role="status"` e `aria-label` (loading.tsx).
  */
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,64 +25,67 @@ export function SkeletonBlock({
   return <Skeleton className={cn("h-4 w-full", className)} {...rest} />;
 }
 
-// ============================================================================
-// Lista de leads (tabela desktop)
-// ============================================================================
-
-export function SkeletonLeadList({ rows = 8 }: { rows?: number }) {
+/** Cabeçalho de página: título de 32 px e, às vezes, as abas de seção (36 px). */
+function SkeletonCabecalho({ abas = false }: { abas?: boolean }) {
   return (
-    <div className="space-y-4">
-      {/* filtros (busca + selects) */}
-      <Skeleton className="h-10 w-full" />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-9" />
-        ))}
-      </div>
+    <div className="mb-4 space-y-3">
+      <Skeleton className="h-8 w-40" />
+      {abas && <Skeleton className="h-9 w-full max-w-md" />}
+    </div>
+  );
+}
 
-      {/* toolbar */}
-      <div className="flex items-center justify-between gap-3">
-        <Skeleton className="h-9 w-40" />
-        <div className="flex gap-2">
-          <Skeleton className="h-9 w-32" />
-          <Skeleton className="h-9 w-28" />
-        </div>
-      </div>
+/** Barra de ferramentas: controles de 32 px. */
+function SkeletonFiltros({ n = 4 }: { n?: number }) {
+  return (
+    <div className="mb-3 flex flex-wrap gap-2">
+      {Array.from({ length: n }).map((_, i) => (
+        <Skeleton key={i} className="h-8 w-28" />
+      ))}
+    </div>
+  );
+}
 
-      {/* Linhas tabela (desktop) */}
-      <div className="surface-solid rounded-xl overflow-hidden p-0 hidden md:block">
-        <div className="border-b border-foreground/8 px-3 py-2.5">
+// ============================================================================
+// Lista de leads (tabela no computador, cartões no celular)
+// ============================================================================
+
+export function SkeletonLeadList({ rows = 12 }: { rows?: number }) {
+  return (
+    <div>
+      <SkeletonCabecalho abas />
+      <SkeletonFiltros n={4} />
+
+      {/* Tabela: cabeçalho de 32 px e linhas de 36 px */}
+      <div className="hidden overflow-hidden rounded-xl border border-line bg-card md:block">
+        <div className="flex h-8 items-center border-b border-line bg-sunken px-3">
           <Skeleton className="h-3 w-24" />
         </div>
         {Array.from({ length: rows }).map((_, i) => (
           <div
             key={i}
-            className="flex items-center gap-3 px-3 py-3 border-t border-foreground/5"
+            className="flex h-9 items-center gap-4 border-b border-line-subtle px-3 last:border-b-0"
           >
-            <Skeleton className="size-4 rounded" />
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-5 w-20 rounded-full" />
+            <Skeleton className="h-4 w-44" />
             <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-4 w-16" />
             <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-4 w-20" />
             <Skeleton className="ml-auto h-4 w-16" />
           </div>
         ))}
       </div>
 
-      {/* Cards mobile */}
+      {/* Cartões do celular */}
       <ul className="space-y-2 md:hidden">
         {Array.from({ length: 4 }).map((_, i) => (
-          <li key={i} className="surface-solid block rounded-xl p-3 space-y-2">
+          <li key={i} className="space-y-2 rounded-xl border border-line bg-card p-3">
             <div className="flex items-start justify-between gap-2">
               <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-5 w-16 rounded-full" />
+              <Skeleton className="h-5 w-16" />
             </div>
-            <Skeleton className="h-5 w-24" />
-            <div className="flex items-center justify-between">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="size-5 rounded-full" />
-            </div>
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-3 w-40" />
           </li>
         ))}
       </ul>
@@ -89,89 +94,42 @@ export function SkeletonLeadList({ rows = 8 }: { rows?: number }) {
 }
 
 // ============================================================================
-// Detalhe do lead — header + cards de seções + timeline
+// Ficha do lead: cabeçalho + painel de dados (344 px) + abas
 // ============================================================================
 
 export function SkeletonLeadDetail() {
   return (
-    <div className="space-y-6">
-      <Skeleton className="h-8 w-32" />
-      <div className="surface-solid rounded-2xl p-6 space-y-3">
-        <Skeleton className="h-5 w-24" />
-        <Skeleton className="h-9 w-72" />
-        <Skeleton className="h-7 w-40" />
-        <div className="flex gap-2 pt-2">
-          <Skeleton className="h-9 w-28" />
-          <Skeleton className="h-9 w-24" />
-          <Skeleton className="h-9 w-32" />
-        </div>
+    <div>
+      <div className="mb-4 flex items-center gap-3">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-8 w-32" />
+        <Skeleton className="ml-auto h-8 w-28" />
       </div>
-      <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
+      <Skeleton className="mb-6 h-14 w-full" />
+      <div className="grid gap-8 lg:grid-cols-[344px_minmax(0,1fr)]">
         <div className="space-y-6">
           {Array.from({ length: 3 }).map((_, i) => (
-            <SectionCardSkeleton key={i} fields={4} />
+            <SkeletonSecao key={i} campos={5} />
           ))}
         </div>
-        <SkeletonTimeline items={4} />
+        <div className="space-y-4">
+          <Skeleton className="h-9 w-full" />
+          <SkeletonTimeline items={5} />
+        </div>
       </div>
     </div>
   );
 }
 
-function SectionCardSkeleton({ fields = 4 }: { fields?: number }) {
+/** Seção de dados do painel: título e linhas de 28 px (rótulo e valor). */
+function SkeletonSecao({ campos = 4 }: { campos?: number }) {
   return (
-    <div className="surface-solid rounded-xl p-5 space-y-4">
-      <Skeleton className="h-5 w-32" />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {Array.from({ length: fields }).map((_, i) => (
-          <div key={i} className="space-y-1.5">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="h-5 w-full" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// Timeline
-// ============================================================================
-
-export function SkeletonTimeline({ items = 5 }: { items?: number }) {
-  return (
-    <div className="surface-solid rounded-xl p-5 space-y-4">
-      <Skeleton className="h-5 w-24" />
-      <ul className="relative space-y-4 before:absolute before:left-[13px] before:top-2 before:bottom-2 before:w-px before:bg-foreground/10">
-        {Array.from({ length: items }).map((_, i) => (
-          <li key={i} className="flex gap-3">
-            <Skeleton className="size-7 rounded-full shrink-0" />
-            <div className="flex-1 space-y-1.5 pt-1">
-              <Skeleton className="h-3 w-40" />
-              <Skeleton className="h-3 w-full" />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-// ============================================================================
-// Bancos parceiros do lead
-// ============================================================================
-
-export function SkeletonLeadBancos() {
-  return (
-    <div className="surface-solid rounded-xl p-5 space-y-3">
-      <Skeleton className="h-5 w-44" />
-      {Array.from({ length: 2 }).map((_, i) => (
-        <div
-          key={i}
-          className="flex items-center justify-between gap-3 border-t border-foreground/5 pt-2"
-        >
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-5 w-24 rounded-full" />
+    <div className="space-y-2">
+      <Skeleton className="h-4 w-28" />
+      {Array.from({ length: campos }).map((_, i) => (
+        <div key={i} className="flex h-7 items-center gap-3">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-4 flex-1" />
         </div>
       ))}
     </div>
@@ -179,39 +137,65 @@ export function SkeletonLeadBancos() {
 }
 
 // ============================================================================
-// Relatórios — KPIs + charts
+// Histórico (timeline)
+// ============================================================================
+
+export function SkeletonTimeline({ items = 5 }: { items?: number }) {
+  return (
+    <ul className="space-y-4">
+      {Array.from({ length: items }).map((_, i) => (
+        <li key={i} className="flex gap-3">
+          <Skeleton className="mt-1 size-3 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-1.5">
+            <Skeleton className="h-3 w-40" />
+            <Skeleton className="h-4 w-full" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ============================================================================
+// Bancos do lead
+// ============================================================================
+
+export function SkeletonLeadBancos() {
+  return (
+    <div className="space-y-3">
+      <Skeleton className="h-4 w-44" />
+      {Array.from({ length: 2 }).map((_, i) => (
+        <div
+          key={i}
+          className="flex h-9 items-center justify-between gap-3 border-t border-line-subtle"
+        >
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-5 w-24" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ============================================================================
+// Relatórios: filtros, grupo de números (92 px) e gráficos
 // ============================================================================
 
 export function SkeletonRelatorios() {
   return (
-    <div className="space-y-6">
-      <Skeleton className="h-8 w-40" />
+    <div>
+      <SkeletonCabecalho abas />
+      <SkeletonFiltros n={5} />
 
-      {/* filtros */}
-      <div className="flex flex-wrap gap-2">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-9 w-32" />
-        ))}
-      </div>
+      {/* Números: um grupo só, de 92 px */}
+      <Skeleton className="mb-6 h-[92px] w-full rounded-xl" />
 
-      {/* KPIs */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Gráficos, em duas colunas */}
+      <div className="grid gap-4 lg:grid-cols-2">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="surface-solid rounded-xl p-4 space-y-3">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="h-9 w-32" />
-            <Skeleton className="h-3 w-28" />
-          </div>
-        ))}
-      </div>
-
-      {/* charts (2 col) */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="surface-solid rounded-xl p-5 space-y-3">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-3 w-64" />
-            <Skeleton className="h-64 w-full mt-2" />
+          <div key={i} className="space-y-3 rounded-xl border border-line bg-card p-4">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-[260px] w-full" />
           </div>
         ))}
       </div>
@@ -220,7 +204,7 @@ export function SkeletonRelatorios() {
 }
 
 // ============================================================================
-// Kanban — esqueleto de colunas
+// Kanban: colunas de 222 a 272 px e cartões de 84 px
 // ============================================================================
 
 export function SkeletonKanban({
@@ -231,31 +215,19 @@ export function SkeletonKanban({
   cardsPerColumn?: number;
 }) {
   return (
-    <div className="space-y-4">
-      <Skeleton className="h-10 w-full" />
+    <div>
+      <SkeletonCabecalho abas />
+      <SkeletonFiltros n={4} />
       <div className="overflow-x-auto pb-2">
-        <div className="flex gap-3 min-h-[60vh]">
+        <div className="flex min-h-[60vh] gap-3">
           {Array.from({ length: columns }).map((_, c) => (
-            <div
-              key={c}
-              className="surface-frosted w-72 shrink-0 rounded-lg overflow-hidden"
-            >
-              <div className="px-3 py-2 border-b border-foreground/8">
+            <div key={c} className="w-[248px] shrink-0 rounded-lg bg-sunken p-1.5">
+              <div className="flex h-8 items-center px-1.5">
                 <Skeleton className="h-4 w-24" />
               </div>
-              <div className="p-1.5 space-y-1.5">
+              <div className="space-y-1.5">
                 {Array.from({ length: cardsPerColumn }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="surface-solid space-y-1.5 rounded-md p-2.5"
-                  >
-                    <Skeleton className="h-4 w-3/4" />
-                    <Skeleton className="h-4 w-20" />
-                    <div className="flex justify-between items-center pt-1">
-                      <Skeleton className="h-3 w-16" />
-                      <Skeleton className="size-5 rounded-full" />
-                    </div>
-                  </div>
+                  <Skeleton key={i} className="h-[84px] w-full rounded-lg" />
                 ))}
               </div>
             </div>

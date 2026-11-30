@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { dataIsoCurta } from "@/lib/reports/filtros-chips";
+
 import { ATIVIDADE_TIPOS, type AtividadeTipo } from "./types";
 
 // ============================================================================
@@ -40,6 +42,21 @@ export const PERIODO_LABELS: Record<AtividadesPeriodo, string> = {
   mes: "Mês corrente",
   personalizado: "Personalizado",
 };
+
+/** "Últimos 7 dias" ou, no personalizado, as duas datas. */
+export function resumoPeriodoAtividades(
+  periodo: AtividadesPeriodo,
+  dataDe?: string,
+  dataAte?: string,
+): string {
+  if (periodo !== "personalizado") return PERIODO_LABELS[periodo];
+  const de = dataIsoCurta(dataDe);
+  const ate = dataIsoCurta(dataAte);
+  if (de && ate) return `${de} – ${ate}`;
+  if (de) return `desde ${de}`;
+  if (ate) return `até ${ate}`;
+  return PERIODO_LABELS.personalizado;
+}
 
 /**
  * Resolve filtros pra um range [from, to) no timezone do servidor.

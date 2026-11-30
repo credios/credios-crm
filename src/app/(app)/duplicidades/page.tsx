@@ -2,11 +2,12 @@ import { aliasedTable, eq, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { duplicidadesPendentes, leads as leadsTable } from "../../../../db/schema";
-import { DuplicidadeCard } from "@/components/leads/duplicidade-card";
+import { DuplicidadesTabela } from "@/components/leads/duplicidade-card";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
 import { LeadsSections } from "@/components/shared/secoes";
 
 export const dynamic = "force-dynamic";
@@ -44,32 +45,22 @@ export default async function DuplicidadesPage() {
     .limit(50);
 
   return (
-    <div className="space-y-6">
+    <>
+      <PageWidth width="full" />
       <PageHeader
         title="Duplicidades de CPF"
+        count={pendentes.length}
         tabs={<LeadsSections />}
-        description="O mesmo CPF entrou mais de uma vez. O lead novo foi criado normalmente: decida se são casos separados ou se um deles deve ser encerrado, na ficha do lead."
       />
 
-      {pendentes.length === 0 ? (
-        <p className="text-sm text-muted-foreground italic">
-          Nenhuma duplicidade pendente. 🎉
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {pendentes.map((d) => (
-            <DuplicidadeCard
-              key={d.id}
-              dup={{
-                ...d,
-                criadoEm: d.criadoEm.toISOString(),
-                novoCriadoEm: d.novoCriadoEm.toISOString(),
-                existenteCriadoEm: d.existenteCriadoEm.toISOString(),
-              }}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+      <DuplicidadesTabela
+        duplicidades={pendentes.map((d) => ({
+          ...d,
+          criadoEm: d.criadoEm.toISOString(),
+          novoCriadoEm: d.novoCriadoEm.toISOString(),
+          existenteCriadoEm: d.existenteCriadoEm.toISOString(),
+        }))}
+      />
+    </>
   );
 }

@@ -1,53 +1,43 @@
 "use client";
 
-import {
-  Loader2,
-  MessageSquare,
-  Phone,
-  Send,
-  Shuffle,
-  StickyNote,
-  type LucideIcon,
-} from "lucide-react";
+import { Loader2, MessageSquare, Phone, Send, StickyNote, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { MudarStatusQuickDialog } from "./mudar-status-quick-dialog";
 import { NotaRapidaDialog } from "./nota-rapida-dialog";
+import { StatusMenu } from "@/components/leads/status-flow";
 import { Button } from "@/components/ui/button";
 import { whatsappUrl } from "@/lib/formatters/phone";
 
-/** Shape mínimo pra agir sobre um lead. FilaItem e NegociacaoAberta satisfazem. */
+/** Shape mínimo pra agir sobre um lead. `NegociacaoAberta` satisfaz. */
 export type QuickActionTarget = {
   leadId: string;
   leadNome: string;
   whatsapp: string | null;
   status: string;
+  produto?: string;
 };
 
 type Props = {
   item: QuickActionTarget;
   onResolved: () => void;
-  /** Inclui transições de encerramento (perdido/desqualificado) no "Mudar
-   *  status", com coleta de motivo. Usado na página de negociações. */
-  allowEncerrar?: boolean;
+  /** Só o admin fecha e reabre lead (CLAUDE.md §5): o menu de status esconde "Fechado". */
+  podeFechar?: boolean;
 };
 
-export function QuickActionsToolbar({
-  item,
-  onResolved,
-  allowEncerrar = false,
-}: Props) {
+/**
+ * Ações de um toque sobre um lead (Em negociação): abrir o WhatsApp, registrar
+ * ligação ou WhatsApp, anotar e mudar o status. Mudar status usa o fluxo único
+ * do sistema (`StatusMenu`): o próprio status é o controle, e fechar, encerrar e
+ * escolher banco abrem o diálogo certo.
+ */
+export function QuickActionsToolbar({ item, onResolved, podeFechar = false }: Props) {
   const [openNota, setOpenNota] = useState(false);
-  const [openStatus, setOpenStatus] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
 
   const wpHref = whatsappUrl(item.whatsapp);
 
-  async function registrarInteracao(
-    tipo: "ligacao" | "whatsapp_enviado",
-    label: string,
-  ) {
+  async function registrarInteracao(tipo: "ligacao" | "whatsapp_enviado", ok: string, falha: string) {
     setPendingAction(tipo);
     const res = await fetch(`/api/leads/${item.leadId}/interacoes`, {
       method: "POST",
@@ -57,52 +47,58 @@ export function QuickActionsToolbar({
     setPendingAction(null);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(`Não consegui registrar ${label}`, {
-        description:
-          typeof json.error === "string" ? json.error : `Falha ${res.status}`,
+      toast.error(`Não foi possível ${falha}.`, {
+        description: typeof json.error === "string" ? json.error : "Tente de novo.",
       });
       return;
     }
-    toast.success(`${label} registrado`);
+    toast.success(ok);
     onResolved();
   }
 
   return (
     <>
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex flex-wrap items-center gap-1">
         {wpHref && (
           <ActionButton
             icon={MessageSquare}
             label="WhatsApp"
+            tonal
+            title="Abre a conversa (não registra contato)"
             onClick={() => window.open(wpHref, "_blank", "noopener,noreferrer")}
-            tone="success"
           />
         )}
         <ActionButton
           icon={Phone}
           label="Liguei"
-          onClick={() => registrarInteracao("ligacao", "Ligação")}
+          title="Registrar ligação"
+          onClick={() => registrarInteracao("ligacao", "Ligação registrada.", "registrar a ligação")}
           loading={pendingAction === "ligacao"}
         />
         <ActionButton
           icon={Send}
-          label="WhatsApp ✓"
+          label="Mandei WhatsApp"
+          title="Registrar contato por WhatsApp"
           onClick={() =>
-            registrarInteracao("whatsapp_enviado", "WhatsApp enviado")
+            registrarInteracao("whatsapp_enviado", "WhatsApp registrado.", "registrar o WhatsApp")
           }
           loading={pendingAction === "whatsapp_enviado"}
-          title="Registrar que enviei WhatsApp"
-        />
-        <ActionButton
-          icon={Shuffle}
-          label="Mudar status"
-          onClick={() => setOpenStatus(true)}
         />
         <ActionButton
           icon={StickyNote}
           label="Anotar"
           onClick={() => setOpenNota(true)}
         />
+        <div className="ml-auto">
+          <StatusMenu
+            leadId={item.leadId}
+            leadNome={item.leadNome}
+            produto={item.produto}
+            status={item.status}
+            podeFechar={podeFechar}
+            onDone={onResolved}
+          />
+        </div>
       </div>
 
       <NotaRapidaDialog
@@ -115,18 +111,6 @@ export function QuickActionsToolbar({
           onResolved();
         }}
       />
-      <MudarStatusQuickDialog
-        open={openStatus}
-        onOpenChange={setOpenStatus}
-        leadId={item.leadId}
-        leadNome={item.leadNome}
-        statusAtual={item.status}
-        incluirEncerramento={allowEncerrar}
-        onSuccess={() => {
-          setOpenStatus(false);
-          onResolved();
-        }}
-      />
     </>
   );
 }
@@ -136,37 +120,26 @@ function ActionButton({
   label,
   onClick,
   loading,
-  tone,
+  tonal,
   title,
 }: {
   icon: LucideIcon;
   label: string;
   onClick: () => void;
   loading?: boolean;
-  tone?: "primary" | "success";
+  tonal?: boolean;
   title?: string;
 }) {
-  const toneCls =
-    tone === "success"
-      ? "border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
-      : tone === "primary"
-        ? "border-primary/30 text-primary hover:bg-primary/10"
-        : "";
   return (
     <Button
-      variant="outline"
+      variant={tonal ? "tonal" : "ghost"}
       size="sm"
       onClick={onClick}
       disabled={loading}
       title={title ?? label}
-      className={toneCls}
     >
-      {loading ? (
-        <Loader2 className="size-3.5 animate-spin" />
-      ) : (
-        <Icon className="size-3.5" />
-      )}
-      <span className="hidden sm:inline">{label}</span>
+      {loading ? <Loader2 className="animate-spin" /> : <Icon />}
+      {label}
     </Button>
   );
 }

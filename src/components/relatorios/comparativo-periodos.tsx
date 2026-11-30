@@ -1,20 +1,15 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { formatBrlShort } from "@/lib/formatters/currency";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { pctDelta } from "@/lib/reports/comparativos";
 import type { ComparativoRow } from "@/lib/reports/queries";
+import { variacaoStat } from "@/lib/reports/variacao";
 import { cn } from "@/lib/utils";
+
+import { ChartCard } from "./charts/chart-card";
 
 type Props = {
   rows: ComparativoRow[];
-  /** Label do período de comparação ("Período anterior" / "Ano passado"). */
+  /** Nome do período de comparação ("Período anterior equivalente" etc.). */
   comparisonLabel: string;
 };
 
@@ -23,114 +18,66 @@ function formatValue(v: number, formato: ComparativoRow["formato"]): string {
     case "centavos":
       return formatBrlShort(v);
     case "pct":
-      return `${v.toFixed(1)}%`;
+      return `${v.toFixed(1).replace(".", ",")}%`;
     case "dias":
-      return `${Math.round(v)}d`;
+      return `${Math.round(v)} d`;
     case "numero":
       return new Intl.NumberFormat("pt-BR").format(v);
   }
 }
 
+/** Menos de 2% de variação conta como estável: não ganha seta nem cor. */
+const LIMITE_ESTAVEL = 2;
+
 export function ComparativoPeriodos({ rows, comparisonLabel }: Props) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Comparativo de períodos</CardTitle>
-        <CardDescription>
-          Atual vs <span className="font-medium">{comparisonLabel}</span> · variação
-          em verde melhorou, vermelho piorou (estável: ±2%)
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-foreground/8 text-left">
-                <Th>Métrica</Th>
-                <Th align="right">Atual</Th>
-                <Th align="right">{comparisonLabel}</Th>
-                <Th align="right">Δ%</Th>
-                <Th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const delta = pctDelta(r.atual, r.anterior);
-                const tone =
-                  delta == null
-                    ? "neutral"
-                    : Math.abs(delta) < 2
-                      ? "neutral"
-                      : delta > 0
-                        ? "up"
-                        : "down";
-                const Icon =
-                  tone === "up"
-                    ? ArrowUpRight
-                    : tone === "down"
-                      ? ArrowDownRight
-                      : ArrowRight;
-                return (
-                  <tr
-                    key={r.metrica}
-                    className="border-b border-foreground/5 transition-colors hover:bg-foreground/3"
-                  >
-                    <td className="px-2 py-2.5 font-medium">{r.metrica}</td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                      {formatValue(r.atual, r.formato)}
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                      {formatValue(r.anterior, r.formato)}
-                    </td>
-                    <td
-                      className={cn(
-                        "px-2 py-2.5 text-right font-mono tabular-nums",
-                        tone === "up" && "text-emerald-700 dark:text-emerald-300",
-                        tone === "down" && "text-rose-700 dark:text-rose-300",
-                        tone === "neutral" && "text-muted-foreground",
-                      )}
-                    >
-                      {delta == null
-                        ? "—"
-                        : `${delta >= 0 ? "+" : ""}${delta.toFixed(1)}%`}
-                    </td>
-                    <td className="px-2 py-2.5">
-                      <Icon
-                        className={cn(
-                          "size-4",
-                          tone === "up" && "text-emerald-600",
-                          tone === "down" && "text-rose-600",
-                          tone === "neutral" && "text-muted-foreground",
-                        )}
-                        strokeWidth={1.75}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Th({
-  children,
-  align,
-}: {
-  children?: React.ReactNode;
-  align?: "right";
-}) {
-  return (
-    <th
-      className={cn(
-        "px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle",
-        align === "right" && "text-right",
-      )}
+    <ChartCard
+      titulo="Comparativo de períodos"
+      descricao={`Atual contra: ${comparisonLabel.toLowerCase()}. Variação abaixo de ${LIMITE_ESTAVEL}% é estável.`}
+      flush
     >
-      {children}
-    </th>
+      <Table containerClassName="rounded-none border-x-0 border-b-0">
+        <THead>
+          <Tr className="hover:bg-transparent">
+            <Th className="w-full">Métrica</Th>
+            <Th numeric>Atual</Th>
+            <Th numeric>Anterior</Th>
+            <Th numeric>Variação</Th>
+          </Tr>
+        </THead>
+        <TBody>
+          {rows.map((r) => {
+            const delta = pctDelta(r.atual, r.anterior);
+            // Em dias (ciclo de venda), cair é melhorar: a seta desce e fica verde.
+            const variacao =
+              delta == null || Math.abs(delta) < LIMITE_ESTAVEL
+                ? undefined
+                : variacaoStat(delta, { menorEMelhor: r.formato === "dias" });
+            return (
+              <Tr key={r.metrica}>
+                <Td className="font-medium text-fg-primary" title={r.metrica}>
+                  {r.metrica}
+                </Td>
+                <Td numeric className="max-w-none">{formatValue(r.atual, r.formato)}</Td>
+                <Td numeric className="max-w-none text-fg-secondary">
+                  {formatValue(r.anterior, r.formato)}
+                </Td>
+                <Td
+                  numeric
+                  className={cn(
+                    "max-w-none font-medium",
+                    variacao?.tone === "success" && "text-success-fg",
+                    variacao?.tone === "danger" && "text-danger-fg",
+                    !variacao && "font-normal text-fg-tertiary",
+                  )}
+                >
+                  {variacao?.texto ?? (delta == null ? "" : "estável")}
+                </Td>
+              </Tr>
+            );
+          })}
+        </TBody>
+      </Table>
+    </ChartCard>
   );
 }

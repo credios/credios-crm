@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PERFIL_LABEL, type Perfil } from "@/lib/auth/types";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 
 type Props = {
   open: boolean;
@@ -48,11 +49,11 @@ export function UserInviteDialog({ open, onOpenChange, onInvited }: Props) {
   async function onSubmit() {
     setError(null);
     if (!email.includes("@")) {
-      setError("Email inválido");
+      setError("Informe um e-mail válido.");
       return;
     }
     if (nome.trim().length < 2) {
-      setError("Nome muito curto");
+      setError("Informe o nome (mínimo de 2 letras).");
       return;
     }
     setPending(true);
@@ -64,12 +65,12 @@ export function UserInviteDialog({ open, onOpenChange, onInvited }: Props) {
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      const msg = typeof json.error === "string" ? json.error : `Falha (${res.status})`;
+      const msg = mensagemDeErro(json, "enviar o convite");
       setError(msg);
-      toast.error("Erro ao convidar", { description: msg });
+      toast.error(msg);
       return;
     }
-    toast.success("Convite enviado");
+    toast.success("Convite enviado.");
     reset();
     onInvited();
     onOpenChange(false);
@@ -85,21 +86,21 @@ export function UserInviteDialog({ open, onOpenChange, onInvited }: Props) {
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Convidar novo usuário</DialogTitle>
+          <DialogTitle>Convidar usuário</DialogTitle>
           <DialogDescription>
-            O usuário recebe email com link de signup. No primeiro login, define
-            nome (se vazio) e — se admin — configura 2FA.
+            A pessoa recebe um e-mail com o link de cadastro. No primeiro acesso,
+            confirma o nome e, se for administrador, configura o 2FA.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-2">
           {error && (
-            <Alert variant="destructive">
+            <Alert variant="danger">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <div className="space-y-1.5">
-            <Label htmlFor="inv-email">Email</Label>
+            <Label htmlFor="inv-email">E-mail</Label>
             <Input
               id="inv-email"
               type="email"

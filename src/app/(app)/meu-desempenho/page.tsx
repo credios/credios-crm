@@ -1,11 +1,3 @@
-import Link from "next/link";
-import {
-  ArrowDownUp,
-  CheckCircle2,
-  Target,
-  TrendingUp,
-  Users,
-} from "lucide-react";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
@@ -14,22 +6,31 @@ import { OrigemROITable } from "@/components/relatorios/charts/origem-roi";
 import { VolumePorDiaChart } from "@/components/relatorios/charts/volume-por-dia";
 import { ConsultorPicker } from "@/components/relatorios/consultor-picker";
 import { DesempenhoFilters } from "@/components/relatorios/desempenho-filters";
-import { HistoricoFechamentos } from "@/components/relatorios/historico-fechamentos";
 import { DisciplinaFollowupCard } from "@/components/relatorios/disciplina-followup";
-import { KpiCard } from "@/components/relatorios/kpi-card";
+import { HistoricoFechamentos } from "@/components/relatorios/historico-fechamentos";
+import { PipelinePorEtapa } from "@/components/relatorios/pipeline-por-etapa";
 import { SaudeCards } from "@/components/relatorios/saude-cards";
-import { disciplinaFollowup } from "@/lib/cadencia/metricas";
+import {
+  AreaRelatorio,
+  TransicaoFiltros,
+} from "@/components/relatorios/transicao-filtros";
+import { EmptyState } from "@/components/shared/empty-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { Stat, StatGroup } from "@/components/shared/stat";
 import { logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin, isAdminOrGerente } from "@/lib/auth/permissions";
+import { disciplinaFollowup } from "@/lib/cadencia/metricas";
 import { formatBrlShort } from "@/lib/formatters/currency";
-import { periodFromFilters } from "@/lib/reports/period";
+import { listLeadsAtivosByConsultor } from "@/lib/leads/list-leads-by-consultor";
 import {
   comparisonPeriod,
   isComparisonReliable,
   pctDelta,
   pointsDelta,
 } from "@/lib/reports/comparativos";
+import { agruparPorEtapa } from "@/lib/reports/etapas";
+import { periodFromFilters } from "@/lib/reports/period";
 import {
   fetchConsultoresAtivos,
   fetchConversionRates,
@@ -40,8 +41,9 @@ import {
   fetchSaudePipeline,
   fetchVolumePorDia,
 } from "@/lib/reports/queries";
+import { variacaoStat } from "@/lib/reports/variacao";
+import { listAllStatuses } from "@/lib/status/queries";
 import { reportFiltersSchema } from "@/lib/validators/report";
-import { PageHeader } from "@/components/shared/page-header";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 60;
@@ -96,6 +98,10 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
     origemRoi,
     saude,
     historico,
+    disciplina,
+    origens,
+    leadsAtivos,
+    statuses,
   ] = await Promise.all([
     // Métrica correta pra "meu desempenho": conta leads ATRIBUÍDOS no período,
     // não criados. Um lead criado no mês passado mas atribuído essa semana
@@ -111,13 +117,20 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
     canSeeFinancial
       ? fetchHistoricoFechamentos(consultorVisualizadoId, period)
       : Promise.resolve([]),
+    disciplinaFollowup(consultorVisualizadoId),
+    fetchOrigensDistintas(),
+    // "Pipeline ativo por etapa" veio da antiga tela Consultores (só admin).
+    canSeeFinancial
+      ? listLeadsAtivosByConsultor(consultorVisualizadoId)
+      : Promise.resolve([]),
+    canSeeFinancial ? listAllStatuses().catch(() => []) : Promise.resolve([]),
   ]);
 
   // Taxa local ao período: fechados / atribuídos no MESMO período (não rolling).
   const taxaCurr = kpisCurr.conversaoPeriodo.taxa;
   const taxaPrev = kpisPrev?.conversaoPeriodo.taxa ?? 0;
 
-  // Esconde deltas quando a janela de comparação não tem volume suficiente
+  // Esconde a variação quando a janela de comparação não tem volume suficiente
   // pra ser confiável (períodos longos caem antes da operação existir e o %
   // explode — ex.: +17300%). Ver isComparisonReliable.
   const comparavel = isComparisonReliable(kpisPrev?.atribuidosCount);
@@ -138,8 +151,13 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
     ),
   );
 
+  const semMovimento =
+    kpisCurr.atribuidosCount === 0 &&
+    kpisCurr.pipelineCount === 0 &&
+    historico.length === 0;
+
   return (
-    <div className="space-y-6">
+    <TransicaoFiltros>
       <PageHeader
         title={
           consultorVisualizadoId === user.id
@@ -147,118 +165,106 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
             : `Desempenho de ${consultorVisualizado.nome}`
         }
         actions={
-          <>
-            {isAdmin(user) && (
-              <Link
-                href={`/admin/consultores?consultor=${consultorVisualizadoId}`}
-                className="text-sm text-primary hover:underline"
-              >
-                Carteira por etapa
-              </Link>
-            )}
-            {podeVerOutros && consultores.length > 0 && (
-              <ConsultorPicker
-                consultores={consultores}
-                currentId={consultorVisualizadoId}
-                selfId={user.id}
-              />
-            )}
-          </>
+          podeVerOutros && consultores.length > 0 ? (
+            <ConsultorPicker
+              consultores={consultores}
+              currentId={consultorVisualizadoId}
+              selfId={user.id}
+            />
+          ) : undefined
         }
       />
 
-      <DesempenhoFilters origens={await fetchOrigensDistintas()} />
+      <DesempenhoFilters origens={origens} />
 
-      {/* KPIs — 4 cards com comparativo */}
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 stagger [&>*]:animate-fade-up">
-        <KpiCard
-          icon={Users}
-          label="Atribuídos"
-          value={String(kpisCurr.atribuidosCount)}
-          hint="atribuídos no período"
-          deltaPct={
-            comparavel && kpisPrev
-              ? pctDelta(kpisCurr.atribuidosCount, kpisPrev.atribuidosCount)
-              : null
-          }
+      <AreaRelatorio>
+        {/* Os quatro números, com variação contra o período anterior */}
+        <StatGroup>
+          <Stat
+            label="Atribuídos"
+            value={kpisCurr.atribuidosCount.toLocaleString("pt-BR")}
+            hint="atribuídos no período"
+            delta={
+              comparavel && kpisPrev
+                ? variacaoStat(pctDelta(kpisCurr.atribuidosCount, kpisPrev.atribuidosCount))
+                : undefined
+            }
+          />
+          <Stat
+            label="Pipeline ativo"
+            value={kpisCurr.pipelineCount.toLocaleString("pt-BR")}
+            hint={`${formatBrlShort(kpisCurr.pipelineValorCentavos)} buscados`}
+          />
+          <Stat
+            label="Fechamentos"
+            value={kpisCurr.fechadosCount.toLocaleString("pt-BR")}
+            hint={
+              canSeeFinancial
+                ? `${formatBrlShort(kpisCurr.fechadosValorLiberadoCentavos)} liberados · ${formatBrlShort(kpisCurr.fechadosComissaoCentavos)} de comissão`
+                : "no período"
+            }
+            delta={
+              comparavel && kpisPrev
+                ? variacaoStat(pctDelta(kpisCurr.fechadosCount, kpisPrev.fechadosCount))
+                : undefined
+            }
+          />
+          <Stat
+            label="Conversão"
+            value={`${(taxaCurr * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`}
+            hint="de atribuídos a fechados no período"
+            delta={
+              comparavel
+                ? variacaoStat(pointsDelta(taxaCurr * 100, taxaPrev * 100), { sufixo: " pts" })
+                : undefined
+            }
+          />
+        </StatGroup>
+
+        {/* Saúde da carteira: o número e o "Ver lista" contam os mesmos leads */}
+        <SaudeCards
+          semContato={saude.esfriando}
+          primeiroContatoAtrasado={saude.slaAtrasado}
+          aguardandoAcao={saude.aguardandoAcao}
+          consultorId={consultorVisualizadoId}
         />
-        <KpiCard
-          icon={ArrowDownUp}
-          label="Pipeline ativo"
-          value={String(kpisCurr.pipelineCount)}
-          hint={`${formatBrlShort(kpisCurr.pipelineValorCentavos)} buscado`}
-        />
-        <KpiCard
-          icon={CheckCircle2}
-          tone={canSeeFinancial && kpisCurr.fechadosCount > 0 ? "premium" : "default"}
-          label="Fechamentos"
-          value={String(kpisCurr.fechadosCount)}
-          hint={
-            canSeeFinancial
-              ? `${formatBrlShort(kpisCurr.fechadosValorLiberadoCentavos)} liberado · ${formatBrlShort(kpisCurr.fechadosComissaoCentavos)} comissão`
-              : "no período"
-          }
-          deltaPct={
-            comparavel && kpisPrev
-              ? pctDelta(kpisCurr.fechadosCount, kpisPrev.fechadosCount)
-              : null
-          }
-        />
-        <KpiCard
-          icon={Target}
-          label="Taxa de conversão"
-          value={`${(taxaCurr * 100).toFixed(1)}%`}
-          hint="atribuídos → fechados no período"
-          deltaPct={
-            comparavel ? pointsDelta(taxaCurr * 100, taxaPrev * 100) : null
-          }
-        />
-      </div>
 
-      {/* Saúde do pipeline pessoal */}
-      <SaudeCards
-        esfriando={saude.esfriando}
-        slaAtrasado={saude.slaAtrasado}
-        aguardandoAcao={saude.aguardandoAcao}
-        consultorId={consultorVisualizadoId}
-      />
+        {/* Disciplina de follow-up (playbook executável) */}
+        <DisciplinaFollowupCard data={disciplina} />
 
-      {/* Disciplina de follow-up (playbook executável) */}
-      <DisciplinaFollowupCard data={await disciplinaFollowup(consultorVisualizadoId)} />
-
-      {/* Funil pessoal */}
-      <ConversionFunnel stages={conversionRates} />
-
-      {/* Volume por dia */}
-      <VolumePorDiaChart rows={volume} />
-
-      {/* Performance por origem */}
-      <OrigemROITable rows={origemRoi} hideValor={hideValor} />
-
-      {/* Histórico de fechamentos (só admin vê valores) */}
-      {historico.length > 0 && (
-        <HistoricoFechamentos rows={historico} hideValor={hideValor} />
-      )}
-
-      {/* Estado vazio */}
-      {kpisCurr.atribuidosCount === 0 &&
-        kpisCurr.pipelineCount === 0 &&
-        historico.length === 0 && (
-          <div className="rounded-xl border border-dashed border-foreground/15 p-8 text-center">
-            <TrendingUp
-              className="mx-auto size-8 text-fg-faint"
-              strokeWidth={1.5}
-            />
-            <p className="mt-2 font-display text-base font-semibold">
-              Sem atividade no período
-            </p>
-            <p className="mt-1 font-serif italic text-sm text-muted-foreground">
-              {consultorVisualizadoId === user.id
+        {semMovimento ? (
+          <EmptyState
+            title="Sem atividade neste período"
+            description={
+              consultorVisualizadoId === user.id
                 ? "Você ainda não recebeu leads no período selecionado."
-                : `${consultorVisualizado.nome} não recebeu leads no período selecionado.`}
-            </p>
-          </div>
+                : `${consultorVisualizado.nome} não recebeu leads no período selecionado.`
+            }
+          />
+        ) : (
+          <>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <ConversionFunnel stages={conversionRates} />
+              <VolumePorDiaChart rows={volume} />
+            </div>
+
+            <OrigemROITable rows={origemRoi} hideValor={hideValor} />
+
+            {/* Histórico de fechamentos (só admin vê valores) */}
+            {historico.length > 0 && (
+              <HistoricoFechamentos rows={historico} hideValor={hideValor} />
+            )}
+
+            {/* Carteira por etapa: só o admin, vendo a si ou a outra pessoa */}
+            {canSeeFinancial && (
+              <PipelinePorEtapa
+                etapas={agruparPorEtapa(leadsAtivos, statuses)}
+                consultorId={consultorVisualizadoId}
+              />
+            )}
+          </>
         )}
-    </div>
+      </AreaRelatorio>
+    </TransicaoFiltros>
   );
 }

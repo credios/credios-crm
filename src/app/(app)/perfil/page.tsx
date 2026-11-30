@@ -5,14 +5,11 @@ import { MfaDisableButton } from "@/components/auth/mfa-disable-button";
 import { MfaEnrollForm } from "@/components/auth/mfa-enroll-form";
 import { ProfileForm } from "@/components/auth/profile-form";
 import { SetPasswordForm } from "@/components/auth/set-password-form";
+import { DefinitionList } from "@/components/shared/definition-list";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { Section } from "@/components/shared/section";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { PERFIL_LABEL } from "@/lib/auth/types";
@@ -30,82 +27,71 @@ export default async function PerfilPage() {
   const admin = isAdmin(appUser);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-          Meu perfil
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Atualize suas informações pessoais, segurança e aparência do CRM.
-        </p>
-      </div>
+    <>
+      <PageWidth width="form" />
+      <PageHeader
+        title="Meu perfil"
+        description="Aparência do CRM, segurança da conta e seus dados."
+      />
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Informações pessoais</CardTitle>
-            <CardDescription>
-              {appUser.email} • {PERFIL_LABEL[appUser.perfil]}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ProfileForm
-              defaults={{ nome: appUser.nome, whatsapp: appUser.whatsapp }}
-              action={updateProfileAction}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Senha</CardTitle>
-            <CardDescription>
-              Defina uma senha para login com email/senha (alternativa ao Google).
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <SetPasswordForm action={updatePasswordAction} />
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-start justify-between gap-4">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                Autenticação em duas etapas (TOTP)
-                {verifiedTotp && (
-                  <Badge variant="default" className="bg-emerald-600">
-                    ativo
-                  </Badge>
-                )}
-              </CardTitle>
-              <CardDescription>
-                {admin
-                  ? "Obrigatório para administradores."
-                  : "Recomendado para todas as contas."}
-              </CardDescription>
-            </div>
-            {verifiedTotp && !admin && (
-              <MfaDisableButton factorId={verifiedTotp.id} action={disableMfaAction} />
-            )}
-          </CardHeader>
-          <CardContent>
-            {verifiedTotp ? (
-              <p className="text-sm text-muted-foreground">
-                Fator <code className="rounded bg-muted px-1 py-0.5 text-xs">{verifiedTotp.friendly_name ?? verifiedTotp.id}</code>{" "}
-                cadastrado.
-                {admin && (
-                  <> Para trocar o fator, desative na sua conta Supabase e refaça o enroll.</>
-                )}
-              </p>
-            ) : (
-              <MfaEnrollForm redirectTo="/perfil" />
-            )}
-          </CardContent>
-        </Card>
-
+      <Section title="Aparência" bare>
         <AparenciaCard />
-      </div>
-    </div>
+      </Section>
+
+      <Section title="Segurança">
+        <div className="space-y-6">
+          <div>
+            <h3 className="text-sm font-medium text-fg-primary">Senha</h3>
+            <p className="mb-3 mt-0.5 text-sm text-fg-secondary">
+              Defina uma senha para entrar com e-mail e senha, além do Google.
+            </p>
+            <SetPasswordForm action={updatePasswordAction} />
+          </div>
+
+          <div className="border-t border-line-subtle pt-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-medium text-fg-primary">
+                  Verificação em duas etapas (2FA)
+                  {verifiedTotp && <Badge variant="success">Ativa</Badge>}
+                </h3>
+                <p className="mt-0.5 text-sm text-fg-secondary">
+                  {admin ? "Obrigatória para administradores." : "Recomendada para todas as contas."}
+                </p>
+              </div>
+              {verifiedTotp && !admin && (
+                <MfaDisableButton factorId={verifiedTotp.id} action={disableMfaAction} />
+              )}
+            </div>
+            <div className="mt-3">
+              {verifiedTotp ? (
+                <p className="text-sm text-fg-secondary">
+                  O aplicativo autenticador está configurado.
+                  {admin &&
+                    " Para trocar de aplicativo, um administrador pode redefinir o seu 2FA em Configurações, em Usuários."}
+                </p>
+              ) : (
+                <MfaEnrollForm redirectTo="/perfil" />
+              )}
+            </div>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Dados">
+        <DefinitionList
+          mostrarVazios
+          className="mb-4"
+          campos={[
+            { label: "E-mail", valor: appUser.email },
+            { label: "Perfil", valor: PERFIL_LABEL[appUser.perfil] },
+          ]}
+        />
+        <ProfileForm
+          defaults={{ nome: appUser.nome, whatsapp: appUser.whatsapp }}
+          action={updateProfileAction}
+        />
+      </Section>
+    </>
   );
 }

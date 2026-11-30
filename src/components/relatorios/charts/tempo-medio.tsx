@@ -1,130 +1,76 @@
 "use client";
 
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { StatusBadge } from "@/components/leads/status-badge";
+import { useStatusConfig } from "@/components/shared/status-config-provider";
+import { formatarDuracaoHoras } from "@/lib/reports/formatacao";
 import type { TempoMedioRow } from "@/lib/reports/queries";
 
-import { ChartFrame } from "./chart-frame";
-import {
-  AXIS_TICK,
-  GRID_STROKE,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
-  TOOLTIP_STYLE,
-} from "./theme";
+import { ChartCard, VazioDoBloco } from "./chart-card";
+import { corDaEtapa } from "./theme";
 
-// Status NÃO-terminais que devem aparecer SEMPRE no chart, mesmo sem dado
-// (mostra "0h sem transições registradas" em vez de sumir).
-// Excluído: fechado, perdido, desqualificado (são finais).
-const NON_TERMINAL_STATUSES = [
-  "novo",
-  "aguardando_resposta",
-  "conversa_inicial",
-  "reuniao_agendada",
-  "aguardando_documentacao",
-  "documentacao_enviada",
-  "aguardando_cadastro",
-  "em_negociacao",
-] as const;
-
+/**
+ * Tempo médio em cada etapa. As etapas em andamento aparecem sempre, mesmo sem
+ * movimento no período (barra vazia, 0 h), para o gráfico não mudar de forma
+ * conforme o filtro.
+ */
 export function TempoMedioChart({ rows }: { rows: TempoMedioRow[] }) {
-  // Lookup das medições recebidas
-  const byStatus = new Map(rows.map((r) => [r.status, r]));
+  const statuses = useStatusConfig();
+  const encerrados = new Set(statuses.filter((s) => s.eTerminal).map((s) => s.key));
+  const porStatus = new Map(rows.map((r) => [r.status, r]));
 
-  // Sempre renderiza TODOS os não-terminais. Status sem dado vira 0h pra
-  // ficar visualmente coerente (não some do gráfico).
-  const data = NON_TERMINAL_STATUSES.map((status) => {
-    const r = byStatus.get(status);
-    return {
-      status: STATUS_LEAD_LABEL[status] ?? status,
-      horas: r ? Number(r.horasMedias.toFixed(1)) : 0,
-      transicoes: r?.transicoes ?? 0,
-    };
-  }).sort((a, b) => b.horas - a.horas);
+  const chaves = new Set<string>(
+    statuses.filter((s) => !s.eTerminal && s.ativo !== false).map((s) => s.key),
+  );
+  for (const r of rows) if (!encerrados.has(r.status)) chaves.add(r.status);
+
+  const data = Array.from(chaves)
+    .map((status) => {
+      const r = porStatus.get(status);
+      return {
+        status,
+        horas: r ? Number(r.horasMedias.toFixed(1)) : 0,
+        transicoes: r?.transicoes ?? 0,
+      };
+    })
+    .sort((a, b) => b.horas - a.horas);
+  const maximo = Math.max(...data.map((d) => d.horas), 1);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Tempo médio em cada status</CardTitle>
-        <CardDescription>
-          Horas entre entrar no status e sair (baseado em mudanças registradas).
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {data.length === 0 ? (
-          <p className="text-sm text-muted-foreground italic py-12 text-center">
-            Sem transições registradas no período.
-          </p>
-        ) : (
-          <ChartFrame height={280}>
-            {({ width, height }) => (
-              <BarChart
-                data={data}
-                layout="vertical"
-                margin={{ left: 100 }}
-                width={width}
-                height={height}
-              >
-                <defs>
-                  <linearGradient id="tempo-bar" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.55} />
-                    <stop offset="100%" stopColor="#8b5cf6" stopOpacity={0.95} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  horizontal={false}
-                  stroke={GRID_STROKE}
-                />
-                <XAxis
-                  type="number"
-                  tick={AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => `${v}h`}
-                />
-                <YAxis
-                  dataKey="status"
-                  type="category"
-                  width={140}
-                  tick={AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  formatter={(value, name) =>
-                    name === "horas"
-                      ? [`${Number(value)} h`, "Tempo médio"]
-                      : [String(value), String(name)]
-                  }
-                  contentStyle={TOOLTIP_STYLE}
-                  labelStyle={TOOLTIP_LABEL_STYLE}
-                  itemStyle={TOOLTIP_ITEM_STYLE}
-                  cursor={{
-                    fill: "color-mix(in oklch, var(--foreground) 4%, transparent)",
+    <ChartCard
+      titulo="Tempo médio em cada etapa"
+      descricao="Tempo entre entrar na etapa e sair dela, nas mudanças registradas no período."
+    >
+      {data.length === 0 ? (
+        <VazioDoBloco>Nenhuma mudança de etapa neste período.</VazioDoBloco>
+      ) : (
+        <ul className="space-y-2">
+          {data.map((d) => (
+            <li
+              key={d.status}
+              className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_4.5rem] sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_4.5rem] items-center gap-3"
+              title={
+                d.transicoes > 0
+                  ? `${d.transicoes} ${d.transicoes === 1 ? "mudança registrada" : "mudanças registradas"}`
+                  : "Nenhuma mudança registrada neste período"
+              }
+            >
+              <StatusBadge status={d.status} />
+              <span className="h-5 min-w-0">
+                <span
+                  className="block h-full rounded-r-[3px]"
+                  style={{
+                    width: `${Math.max((d.horas / maximo) * 100, d.horas > 0 ? 1.5 : 0)}%`,
+                    background: corDaEtapa(d.status, encerrados),
                   }}
                 />
-                <Bar dataKey="horas" fill="url(#tempo-bar)" radius={[0, 6, 6, 0]} />
-              </BarChart>
-            )}
-          </ChartFrame>
-        )}
-      </CardContent>
-    </Card>
+              </span>
+              <span className="text-right text-sm font-medium tabular-nums text-fg-primary">
+                {formatarDuracaoHoras(d.horas)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ChartCard>
   );
 }

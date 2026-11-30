@@ -33,7 +33,7 @@ export const ATIVIDADE_TIPOS: AtividadeTipo[] = [
 export const ATIVIDADE_TIPO_LABEL: Record<AtividadeTipo, string> = {
   whatsapp: "WhatsApp",
   ligacao: "Ligação",
-  email: "Email",
+  email: "E-mail",
   reuniao: "Reunião",
   contato: "Contato",
   documento_recebido: "Documento recebido",

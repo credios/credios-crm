@@ -259,7 +259,7 @@ export function SavedViewsMenu({ current, views }: Props) {
           </DialogHeader>
 
           {views.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground italic">
+            <p className="py-4 text-center text-sm text-muted-foreground">
               Nenhuma visualização salva.
             </p>
           ) : (
@@ -277,7 +277,7 @@ export function SavedViewsMenu({ current, views }: Props) {
                       <p className="text-sm font-medium truncate">
                         {view.nome}
                       </p>
-                      <p className="text-[11px] text-muted-foreground font-mono">
+                      <p className="text-2xs text-muted-foreground">
                         {view.viewMode === "kanban" ? "Kanban" : "Lista"} ·
                         criada {formatDateBr(view.createdAt)}
                       </p>

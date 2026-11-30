@@ -1,131 +1,80 @@
-import { ChevronRight } from "lucide-react";
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import type { ConversionStage } from "@/lib/reports/queries";
-import { cn } from "@/lib/utils";
 
-import { STATUS_COLOR } from "./theme";
+import { ChartCard, VazioDoBloco } from "./chart-card";
+import { corDaEtapa } from "./theme";
 
 type Props = {
   stages: ConversionStage[];
 };
 
+const pct = (n: number) =>
+  `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+
 /**
- * Funnel Hubspot-style: barras horizontais escalonadas + taxa de conversão
- * entre cada par adjacente. Inclui o "drop-off" — quem deixa o pipeline.
+ * Funil de conversão: uma barra por etapa, azul, com o nome à esquerda e o
+ * número à direita; a última coluna é a parcela da etapa anterior que chegou
+ * até ali. Fechado em verde.
  */
 export function ConversionFunnel({ stages }: Props) {
   if (stages.length === 0) {
     return (
-      <Card className="lg:col-span-2">
-        <CardHeader>
-          <CardTitle className="text-base">Funil de conversão</CardTitle>
-          <CardDescription>Sem dados no período.</CardDescription>
-        </CardHeader>
-      </Card>
+      <ChartCard titulo="Funil de conversão" descricao="Sem dados no período.">
+        <VazioDoBloco>Nenhum lead chegou neste período.</VazioDoBloco>
+      </ChartCard>
     );
   }
 
-  // Pega o "topo" pra normalizar a largura das barras
-  const topReached = stages[0]!.reachedFrom;
-  const overallRate =
-    topReached > 0 ? stages[stages.length - 1]!.reachedTo / topReached : 0;
+  const topo = stages[0]!.reachedFrom;
+  const ultimo = stages[stages.length - 1]!;
+  const taxaGlobal = topo > 0 ? ultimo.reachedTo / topo : 0;
 
-  // Monta lista flat de "estágios visíveis" (incluindo o último destino)
-  const visualRows: Array<{
-    status: string;
-    label: string;
-    reached: number;
-    pctOfTop: number;
-  }> = [];
-  for (const s of stages) {
-    visualRows.push({
-      status: s.fromStatus,
-      label: s.fromLabel,
-      reached: s.reachedFrom,
-      pctOfTop: topReached > 0 ? s.reachedFrom / topReached : 0,
-    });
-  }
-  // último "to"
-  const last = stages[stages.length - 1]!;
-  visualRows.push({
-    status: last.toStatus,
-    label: last.toLabel,
-    reached: last.reachedTo,
-    pctOfTop: topReached > 0 ? last.reachedTo / topReached : 0,
-  });
+  const linhas = [
+    ...stages.map((s) => ({ status: s.fromStatus, nome: s.fromLabel, n: s.reachedFrom })),
+    { status: ultimo.toStatus, nome: ultimo.toLabel, n: ultimo.reachedTo },
+  ];
 
   return (
-    <Card className="lg:col-span-2">
-      <CardHeader>
-        <CardTitle className="text-base">Funil de conversão</CardTitle>
-        <CardDescription>
-          {topReached > 0 ? (
-            <>
-              {topReached} leads no topo · taxa global{" "}
-              <span className="font-mono font-medium text-foreground">
-                {(overallRate * 100).toFixed(1)}%
+    <ChartCard
+      titulo="Funil de conversão"
+      descricao={
+        topo > 0 ? (
+          <>
+            {topo.toLocaleString("pt-BR")} leads no topo · {pct(taxaGlobal)} chegam ao fim. A
+            coluna da direita é a parcela da etapa anterior.
+          </>
+        ) : (
+          "Sem leads no período."
+        )
+      }
+    >
+      <ul className="space-y-2.5">
+        {linhas.map((l, i) => {
+          const largura = topo > 0 ? Math.max((l.n / topo) * 100, l.n > 0 ? 1.5 : 0) : 0;
+          const anterior = stages[i - 1];
+          return (
+            <li
+              key={l.status}
+              className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_2.5rem_3rem] sm:grid-cols-[minmax(0,11.5rem)_minmax(0,1fr)_2.5rem_3rem] items-center gap-3"
+            >
+              <span className="truncate text-sm text-fg-primary" title={l.nome}>
+                {l.nome}
               </span>
-            </>
-          ) : (
-            "Sem leads no período."
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="space-y-1.5">
-          {visualRows.map((row, idx) => {
-            const color =
-              STATUS_COLOR[row.status] ?? "var(--color-charcoal-400)";
-            const widthPct = Math.max(row.pctOfTop * 100, 4);
-            const conv = stages[idx - 1];
-            return (
-              <div key={row.status}>
-                {conv && (
-                  <div className="flex items-center gap-1.5 pl-2 py-1 text-[11px] text-muted-foreground">
-                    <ChevronRight className="size-3" strokeWidth={1.75} />
-                    <span className="font-mono tabular-nums">
-                      {(conv.rate * 100).toFixed(1)}%
-                    </span>{" "}
-                    seguem para próximo stage
-                    {conv.reachedFrom > conv.reachedTo && (
-                      <span className="text-rose-600 dark:text-rose-300 font-mono">
-                        · {conv.reachedFrom - conv.reachedTo} drop-off
-                      </span>
-                    )}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <div
-                    className={cn(
-                      "relative flex h-9 items-center rounded-md transition-all duration-base ease-out-soft",
-                    )}
-                    style={{
-                      width: `${widthPct}%`,
-                      minWidth: "120px",
-                      background: `color-mix(in oklch, ${color} 18%, transparent)`,
-                      borderLeft: `3px solid ${color}`,
-                    }}
-                  >
-                    <span className="px-3 text-[13px] font-medium truncate">
-                      {row.label}
-                    </span>
-                  </div>
-                  <span className="font-mono tabular-nums text-[13px] font-medium text-foreground shrink-0">
-                    {row.reached}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </CardContent>
-    </Card>
+              <span className="h-6 min-w-0">
+                <span
+                  className="block h-full rounded-r-[3px]"
+                  style={{ width: `${largura}%`, background: corDaEtapa(l.status) }}
+                />
+              </span>
+              <span className="text-right text-sm font-medium tabular-nums text-fg-primary">
+                {l.n.toLocaleString("pt-BR")}
+              </span>
+              <span className="text-right text-xs tabular-nums text-fg-tertiary">
+                {anterior ? pct(anterior.rate) : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </ChartCard>
   );
 }

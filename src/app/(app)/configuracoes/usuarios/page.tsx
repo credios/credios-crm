@@ -52,15 +52,5 @@ export default async function ConfiguracoesUsuariosPage() {
     createdAt: r.createdAt,
   })) as UserRow[];
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Usuários</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Convide novos membros, gerencie perfis e desative quem saiu.
-        </p>
-      </div>
-      <UsuariosPageClient users={users} currentUserId={user.id} />
-    </div>
-  );
+  return <UsuariosPageClient users={users} currentUserId={user.id} />;
 }

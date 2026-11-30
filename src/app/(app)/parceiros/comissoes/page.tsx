@@ -1,11 +1,17 @@
-import { ArrowLeft, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { ComissaoAcoes } from "@/components/parceiros/comissao-acoes";
+import { EmptyState } from "@/components/shared/empty-state";
+import { Money } from "@/components/shared/money";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { Section } from "@/components/shared/section";
+import { Stat, StatGroup } from "@/components/shared/stat";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
@@ -18,8 +24,8 @@ export const dynamic = "force-dynamic";
 const dataBr = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : null);
 const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
-// Comissões de parceiros — visão geral do admin: o que falta registrar
-// (caso a caso), o que está a pagar e o que já foi pago.
+// Comissões de parceiros: visão geral do admin. O que falta registrar (caso a
+// caso), o que está a pagar e o que já foi pago.
 export default async function ComissoesParceirosPage() {
   const user = await getAppUser();
   if (!user) redirect("/login");
@@ -35,146 +41,179 @@ export default async function ComissoesParceirosPage() {
   const totalPago = pagas.reduce((s, c) => s + c.valorCentavos, 0);
   const dia = hoje();
 
-  const linha = (c: (typeof comissoes)[number]) => {
-    const vencida = c.status !== "paga" && !!c.vencimento && c.vencimento < dia;
-    return (
-      <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-sm">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">
-            <Link href={`/parceiros/${c.parceiroId}`} className="hover:underline">
-              {c.parceiroNome}
-            </Link>
-            <span className="font-normal text-muted-foreground">
-              {" · "}
-              {c.leadId ? (
-                <Link href={`/leads/${c.leadId}`} className="hover:underline">
-                  {c.leadNome}
+  const tabela = (lista: typeof comissoes) => (
+    <Table>
+      <THead>
+        <Tr>
+          <Th>Parceiro</Th>
+          <Th>Operação</Th>
+          <Th>Cálculo</Th>
+          <Th numeric>Valor</Th>
+          <Th>Situação</Th>
+          <Th className="w-px">
+            <span className="sr-only">Ações</span>
+          </Th>
+        </Tr>
+      </THead>
+      <TBody>
+        {lista.map((c) => {
+          const vencida = c.status !== "paga" && !!c.vencimento && c.vencimento < dia;
+          return (
+            <Tr key={c.id}>
+              <Td className="min-w-36 font-medium text-fg-primary">
+                <Link href={`/parceiros/${c.parceiroId}`} className="hover:underline">
+                  {c.parceiroNome}
                 </Link>
-              ) : (
-                (c.descricao ?? "avulsa")
-              )}
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {c.produto ? `${PRODUTO_LABEL_CURTO[c.produto as Produto] ?? c.produto} · ` : ""}
-            {c.percentualBps != null && c.baseCentavos != null
-              ? `${(c.percentualBps / 100).toLocaleString("pt-BR")}% sobre ${formatBrlFromCents(c.baseCentavos)}`
-              : "valor caso a caso"}
-            {c.pagoEm ? ` · paga em ${dataBr(c.pagoEm)}` : ""}
-            {!c.pagoEm && c.vencimento ? ` · vence em ${dataBr(c.vencimento)}` : ""}
-          </p>
-        </div>
-        <span className="font-semibold tabular-nums">{formatBrlFromCents(c.valorCentavos)}</span>
-        {vencida ? (
-          <Badge variant="destructive">Vencida</Badge>
-        ) : (
-          <Badge variant={c.status === "paga" ? "default" : "outline"}>
-            {COMISSAO_STATUS_LABEL[c.status as ComissaoStatus] ?? c.status}
-          </Badge>
-        )}
-        <ComissaoAcoes
-          c={{
-            id: c.id,
-            parceiroId: c.parceiroId,
-            status: c.status,
-            valorCentavos: c.valorCentavos,
-            rotulo: `${c.parceiroNome} · ${c.leadNome ?? c.descricao ?? "comissão"}`,
-            pixChave: c.pixChave,
-            temComprovante: c.temComprovante,
-            temNota: c.temNota,
-          }}
-        />
-      </li>
-    );
-  };
+              </Td>
+              <Td className="min-w-36">
+                {c.leadId ? (
+                  <Link href={`/leads/${c.leadId}`} className="hover:underline">
+                    {c.leadNome}
+                  </Link>
+                ) : (
+                  (c.descricao ?? "Avulsa")
+                )}
+              </Td>
+              <Td className="min-w-48 text-xs text-fg-secondary">
+                {c.produto ? `${PRODUTO_LABEL_CURTO[c.produto as Produto] ?? c.produto} · ` : ""}
+                {c.percentualBps != null && c.baseCentavos != null
+                  ? `${(c.percentualBps / 100).toLocaleString("pt-BR")}% sobre ${formatBrlFromCents(c.baseCentavos)}`
+                  : "valor caso a caso"}
+                {c.pagoEm ? ` · paga em ${dataBr(c.pagoEm)}` : ""}
+                {!c.pagoEm && c.vencimento ? ` · vence em ${dataBr(c.vencimento)}` : ""}
+              </Td>
+              <Td numeric className="min-w-28 font-medium">
+                <Money centavos={c.valorCentavos} variant="exato" />
+              </Td>
+              <Td className="min-w-24">
+                {vencida ? (
+                  <Badge variant="danger">Vencida</Badge>
+                ) : (
+                  <Badge variant={c.status === "paga" ? "success" : "outline"}>
+                    {COMISSAO_STATUS_LABEL[c.status as ComissaoStatus] ?? c.status}
+                  </Badge>
+                )}
+              </Td>
+              <Td className="w-px min-w-72 max-w-none whitespace-normal">
+                <ComissaoAcoes
+                  c={{
+                    id: c.id,
+                    parceiroId: c.parceiroId,
+                    status: c.status,
+                    valorCentavos: c.valorCentavos,
+                    rotulo: `${c.parceiroNome} · ${c.leadNome ?? c.descricao ?? "comissão"}`,
+                    pixChave: c.pixChave,
+                    temComprovante: c.temComprovante,
+                    temNota: c.temNota,
+                  }}
+                />
+              </Td>
+            </Tr>
+          );
+        })}
+      </TBody>
+    </Table>
+  );
 
   return (
-    <div className="space-y-6">
-      <Link href="/parceiros" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" /> Parceiros
-      </Link>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-            Comissões de parceiros
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Em aberto: <strong className="text-foreground">{formatBrlFromCents(totalAberto)}</strong>
-            {" · "}Pago: <strong className="text-foreground">{formatBrlFromCents(totalPago)}</strong>
-          </p>
-        </div>
-        {/* `download`: arquivo gerado por rota de API, não navegação. */}
-        <a
-          href="/api/parceiros/comissoes/export"
-          download
-          className={buttonVariants({ variant: "outline", size: "sm", className: "gap-1.5" })}
-        >
-          <Download className="size-4" /> Exportar CSV
-        </a>
-      </div>
+    <>
+      <PageWidth width="full" />
+      <PageHeader
+        breadcrumb={
+          <Link
+            href="/parceiros"
+            className="text-sm font-normal text-fg-secondary hover:text-fg-primary"
+          >
+            Parceiros <span className="text-fg-faint-2">/</span>
+          </Link>
+        }
+        title="Comissões"
+        actions={
+          // `download`: arquivo gerado por rota de API, não navegação.
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={
+              <a href="/api/parceiros/comissoes/export" download>
+                <Download className="size-4" /> Exportar CSV
+              </a>
+            }
+          />
+        }
+      />
+
+      <StatGroup className="mb-2">
+        <Stat label="Em aberto" value={<Money centavos={totalAberto} variant="exato" />} />
+        <Stat label="Pago" value={<Money centavos={totalPago} variant="exato" />} />
+        <Stat
+          label="Fechadas sem comissão"
+          value={semComissao.length}
+          tone={semComissao.length > 0 ? "warning" : undefined}
+        />
+      </StatGroup>
 
       {semComissao.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              Operações fechadas sem comissão registrada ({semComissao.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-2 text-sm text-muted-foreground">
-              Em CGI a comissão é definida caso a caso: abra o parceiro e registre o valor.
-            </p>
-            <ul className="divide-y">
+        <Section title={`Operações fechadas sem comissão registrada (${semComissao.length})`}>
+          <p className="mb-3 text-sm text-fg-secondary">
+            Em CGI a comissão é definida caso a caso: abra o parceiro e registre o valor.
+          </p>
+          <Table>
+            <THead>
+              <Tr>
+                <Th>Cliente</Th>
+                <Th>Produto</Th>
+                <Th>Parceiro</Th>
+                <Th>Fechada em</Th>
+                <Th numeric>Valor liberado</Th>
+                <Th className="w-px">
+                  <span className="sr-only">Ações</span>
+                </Th>
+              </Tr>
+            </THead>
+            <TBody>
               {semComissao.map((l) => (
-                <li key={l.leadId} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <Link href={`/leads/${l.leadId}`} className="font-medium hover:underline">
+                <Tr key={l.leadId}>
+                  <Td className="min-w-36 font-medium text-fg-primary">
+                    <Link href={`/leads/${l.leadId}`} className="hover:underline">
                       {l.leadNome}
                     </Link>
-                    <p className="text-xs text-muted-foreground">
-                      {PRODUTO_LABEL_CURTO[l.produto as Produto] ?? l.produto} · {l.parceiroNome}
-                      {l.dataFechamento ? ` · fechado em ${dataBr(l.dataFechamento)}` : ""}
-                    </p>
-                  </div>
-                  <span className="tabular-nums text-muted-foreground">
-                    {l.valorLiberadoCentavos != null ? formatBrlFromCents(l.valorLiberadoCentavos) : "—"}
-                  </span>
-                  <Link
-                    href={`/parceiros/${l.parceiroId}`}
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
-                  >
-                    Registrar na ficha
-                  </Link>
-                </li>
+                  </Td>
+                  <Td className="text-fg-secondary">
+                    {PRODUTO_LABEL_CURTO[l.produto as Produto] ?? l.produto}
+                  </Td>
+                  <Td className="text-fg-secondary">{l.parceiroNome}</Td>
+                  <Td className="text-fg-secondary">{dataBr(l.dataFechamento) ?? "—"}</Td>
+                  <Td numeric>
+                    {l.valorLiberadoCentavos != null ? (
+                      <Money centavos={l.valorLiberadoCentavos} />
+                    ) : (
+                      "—"
+                    )}
+                  </Td>
+                  <Td className="w-px max-w-none">
+                    <Button
+                      variant="tonal"
+                      size="sm"
+                      nativeButton={false}
+                      render={<Link href={`/parceiros/${l.parceiroId}`}>Registrar na ficha</Link>}
+                    />
+                  </Td>
+                </Tr>
               ))}
-            </ul>
-          </CardContent>
-        </Card>
+            </TBody>
+          </Table>
+        </Section>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">A pagar ({abertas.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {abertas.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nenhuma comissão em aberto.</p>
-          ) : (
-            <ul className="divide-y">{abertas.map(linha)}</ul>
-          )}
-        </CardContent>
-      </Card>
+      <Section title={`A pagar (${abertas.length})`}>
+        {abertas.length === 0 ? (
+          <EmptyState size="section" title="Nenhuma comissão em aberto." />
+        ) : (
+          tabela(abertas)
+        )}
+      </Section>
 
-      {pagas.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Pagas ({pagas.length})</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-y">{pagas.map(linha)}</ul>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+      {pagas.length > 0 && <Section title={`Pagas (${pagas.length})`}>{tabela(pagas)}</Section>}
+    </>
   );
 }

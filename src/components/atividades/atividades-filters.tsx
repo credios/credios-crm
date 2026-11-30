@@ -1,226 +1,107 @@
 "use client";
 
-import { X } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FilterChip, Toolbar } from "@/components/shared/toolbar";
+import { CampoData, OpcoesUnica, RodapeDosFiltros } from "@/components/relatorios/filtros-ui";
+import { useFiltrosRelatorio } from "@/components/relatorios/transicao-filtros";
 import {
   PERIODO_LABELS,
+  resumoPeriodoAtividades,
   type AtividadesFilters as Filters,
   type AtividadesPeriodo,
 } from "@/lib/atividades/filters";
-import {
-  ATIVIDADE_TIPO_LABEL,
-  ATIVIDADE_TIPOS,
-} from "@/lib/atividades/types";
+import { ATIVIDADE_TIPO_LABEL, ATIVIDADE_TIPOS } from "@/lib/atividades/types";
+import { comParams } from "@/lib/reports/filtros-chips";
 
 type Props = {
   consultores: { id: string; nome: string }[];
   filters: Filters;
 };
 
-const PERIODO_VALUES: AtividadesPeriodo[] = [
-  "hoje",
-  "ontem",
-  "semana",
-  "30d",
-  "mes",
-  "personalizado",
-];
+const PERIODO_VALUES: AtividadesPeriodo[] = ["hoje", "ontem", "semana", "30d", "mes", "personalizado"];
 
+const TODOS = "__todos__";
+
+/** Filtros de Atividades: Período · Consultor · Tipo. Abre em "Últimos 7 dias". */
 export function AtividadesFilters({ consultores, filters }: Props) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const [, startTransition] = useTransition();
-  const [dataDe, setDataDe] = useState(filters.dataDe ?? "");
-  const [dataAte, setDataAte] = useState(filters.dataAte ?? "");
+  const { query: params, pendente, navegar } = useFiltrosRelatorio();
 
-  function setParam(key: string, value: string | null) {
-    const next = new URLSearchParams(params.toString());
-    if (value) next.set(key, value);
-    else next.delete(key);
-    startTransition(() => {
-      router.replace(`${pathname}?${next.toString()}`);
-    });
-  }
+  // Lê da URL (otimista); cai nos filtros que o servidor resolveu.
+  const periodo = (params.get("periodo") as AtividadesPeriodo | null) ?? filters.periodo;
+  const dataDe = params.get("dataDe") ?? filters.dataDe ?? "";
+  const dataAte = params.get("dataAte") ?? filters.dataAte ?? "";
+  const consultorId = params.get("consultorId");
+  const tipo = params.get("tipo");
 
-  function setMultiParams(updates: Record<string, string | null>) {
-    const next = new URLSearchParams(params.toString());
-    for (const [k, v] of Object.entries(updates)) {
-      if (v) next.set(k, v);
-      else next.delete(k);
-    }
-    startTransition(() => {
-      router.replace(`${pathname}?${next.toString()}`);
-    });
-  }
+  const consultor = consultorId ? consultores.find((c) => c.id === consultorId) : undefined;
+  const tipoNome =
+    tipo && tipo !== "__all__"
+      ? ATIVIDADE_TIPO_LABEL[tipo as keyof typeof ATIVIDADE_TIPO_LABEL] ?? null
+      : null;
 
-  function applyCustomRange() {
-    if (!dataDe || !dataAte) return;
-    setMultiParams({
-      periodo: "personalizado",
-      dataDe,
-      dataAte,
-    });
-  }
-
-  function clearAll() {
-    startTransition(() => router.replace(pathname));
-  }
-
-  const hasFilters =
-    filters.periodo !== "semana" ||
-    !!filters.consultorId ||
-    (!!filters.tipo && filters.tipo !== "__all__");
+  const filtrado = periodo !== "semana" || !!consultor || !!tipoNome;
 
   return (
-    <div className="rounded-lg border bg-card p-3 space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-1.5">
-          <Label className="text-xs">Período</Label>
-          <Select
-            value={filters.periodo}
-            onValueChange={(v) => {
-              if (v === "personalizado") {
-                // Inicializa input com hoje pra dar UX mínima
-                const today = new Date().toISOString().slice(0, 10);
-                setDataDe(today);
-                setDataAte(today);
-                setParam("periodo", "personalizado");
-              } else {
-                setMultiParams({
-                  periodo: v ?? "semana",
-                  dataDe: null,
-                  dataAte: null,
-                });
-              }
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PERIODO_VALUES.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {PERIODO_LABELS[p]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-xs">Consultor</Label>
-          <Select
-            value={filters.consultorId ?? "__all__"}
-            onValueChange={(v) => setParam("consultorId", v === "__all__" ? null : v)}
-          >
-            <SelectTrigger>
-              <SelectValue>
-                {(v: unknown) => {
-                  if (typeof v !== "string" || v === "__all__") {
-                    return <span className="text-muted-foreground">Todos</span>;
-                  }
-                  return (
-                    consultores.find((c) => c.id === v)?.nome ?? "Desconhecido"
-                  );
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">Todos</SelectItem>
-              {consultores.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.nome}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-xs">Tipo</Label>
-          <Select
-            value={filters.tipo ?? "__all__"}
-            onValueChange={(v) => setParam("tipo", v === "__all__" ? null : v)}
-          >
-            <SelectTrigger>
-              <SelectValue>
-                {(v: unknown) => {
-                  if (typeof v !== "string" || v === "__all__") {
-                    return <span className="text-muted-foreground">Todos</span>;
-                  }
-                  return ATIVIDADE_TIPO_LABEL[v as keyof typeof ATIVIDADE_TIPO_LABEL] ?? v;
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">Todos</SelectItem>
-              {ATIVIDADE_TIPOS.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {ATIVIDADE_TIPO_LABEL[t]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {hasFilters && (
-          <div className="flex items-end">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={clearAll}
-              className="h-9 w-full gap-1.5"
-            >
-              <X className="size-3.5" /> Limpar filtros
-            </Button>
+    <Toolbar>
+      <FilterChip label="Período" resumo={resumoPeriodoAtividades(periodo, dataDe, dataAte)}>
+        <OpcoesUnica
+          opcoes={PERIODO_VALUES.map((p) => ({ valor: p, rotulo: PERIODO_LABELS[p] }))}
+          valor={periodo}
+          manterAberto={["personalizado"]}
+          onEscolher={(v) => {
+            if (v === "personalizado") {
+              // Começa em hoje, para a tela já ter um intervalo válido.
+              const hoje = new Date().toISOString().slice(0, 10);
+              navegar(comParams(params, { periodo: v, dataDe: dataDe || hoje, dataAte: dataAte || hoje }));
+            } else {
+              navegar(comParams(params, { periodo: v === "semana" ? null : v, dataDe: null, dataAte: null }));
+            }
+          }}
+        />
+        {periodo === "personalizado" && (
+          <div className="mt-1 grid grid-cols-2 gap-2 border-t border-line-subtle px-1 pb-1">
+            <CampoData
+              rotulo="De"
+              valor={dataDe}
+              max={dataAte || undefined}
+              onChange={(v) => navegar(comParams(params, { dataDe: v || null }))}
+            />
+            <CampoData
+              rotulo="Até"
+              valor={dataAte}
+              min={dataDe || undefined}
+              onChange={(v) => navegar(comParams(params, { dataAte: v || null }))}
+            />
           </div>
         )}
-      </div>
+      </FilterChip>
 
-      {filters.periodo === "personalizado" && (
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end rounded-md border bg-muted/30 p-2.5">
-          <div className="space-y-1">
-            <Label htmlFor="dataDe" className="text-xs">
-              De
-            </Label>
-            <Input
-              id="dataDe"
-              type="date"
-              value={dataDe}
-              onChange={(e) => setDataDe(e.currentTarget.value)}
-              max={dataAte || undefined}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="dataAte" className="text-xs">
-              Até
-            </Label>
-            <Input
-              id="dataAte"
-              type="date"
-              value={dataAte}
-              onChange={(e) => setDataAte(e.currentTarget.value)}
-              min={dataDe || undefined}
-            />
-          </div>
-          <Button onClick={applyCustomRange} disabled={!dataDe || !dataAte}>
-            Aplicar
-          </Button>
-        </div>
-      )}
-    </div>
+      <FilterChip label="Consultor" resumo={consultor?.nome ?? null}>
+        <OpcoesUnica
+          opcoes={[
+            { valor: TODOS, rotulo: "Todos os consultores" },
+            ...consultores.map((c) => ({ valor: c.id, rotulo: c.nome })),
+          ]}
+          valor={consultorId ?? TODOS}
+          onEscolher={(v) => navegar(comParams(params, { consultorId: v === TODOS ? null : v }))}
+        />
+      </FilterChip>
+
+      <FilterChip label="Tipo" resumo={tipoNome}>
+        <OpcoesUnica
+          opcoes={[
+            { valor: TODOS, rotulo: "Todos os tipos" },
+            ...ATIVIDADE_TIPOS.map((t) => ({ valor: t, rotulo: ATIVIDADE_TIPO_LABEL[t] })),
+          ]}
+          valor={tipoNome ? (tipo as string) : TODOS}
+          onEscolher={(v) => navegar(comParams(params, { tipo: v === TODOS ? null : v }))}
+        />
+      </FilterChip>
+
+      <RodapeDosFiltros
+        pendente={pendente}
+        filtrado={filtrado}
+        onLimpar={() => navegar(new URLSearchParams())}
+      />
+    </Toolbar>
   );
 }

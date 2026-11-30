@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { ConfiguracoesShell } from "@/components/configuracoes/configuracoes-nav";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 
@@ -12,5 +13,5 @@ export default async function ConfiguracoesLayout({
   if (!isAdmin(appUser)) {
     redirect("/sem-permissao");
   }
-  return <>{children}</>;
+  return <ConfiguracoesShell>{children}</ConfiguracoesShell>;
 }

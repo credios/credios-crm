@@ -1,9 +1,3 @@
-import {
-  Banknote,
-  DollarSign,
-  Gauge,
-  TrendingUp,
-} from "lucide-react";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { Suspense } from "react";
@@ -12,7 +6,7 @@ import { ReceitaMensalExec } from "@/components/relatorios/charts/receita-mensal
 import { ComparativoPeriodos } from "@/components/relatorios/comparativo-periodos";
 import { DistribuicaoCards } from "@/components/relatorios/distribuicao-cards";
 import { ExecFilters } from "@/components/relatorios/exec-filters";
-import { KpiExecutive } from "@/components/relatorios/kpi-executive";
+import { Sparkline } from "@/components/relatorios/sparkline";
 import { renderSection } from "@/components/relatorios/render-section";
 import {
   AreaRelatorio,
@@ -54,6 +48,9 @@ import {
 } from "@/lib/validators/report";
 import { PageHeader } from "@/components/shared/page-header";
 import { RelatoriosSections } from "@/components/shared/secoes";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { Skeleton } from "@/components/ui/skeleton";
+import { variacaoStat } from "@/lib/reports/variacao";
 
 // `force-dynamic` removido: dynamic naturalmente via cookies + searchParams.
 export const revalidate = 60;
@@ -104,15 +101,13 @@ export default async function PainelExecutivoPage({ searchParams }: Props) {
 
   return (
     <TransicaoFiltros>
-    <div className="space-y-6">
       <PageHeader title="Painel executivo" tabs={<RelatoriosSections />} />
 
       <ExecFilters />
 
       <AreaRelatorio>
-
-        {/* KPIs estratégicos com sparklines — Suspense próprio pra não travar
-            o resto da página caso alguma das queries internas demore. */}
+        {/* Números estratégicos — Suspense próprio pra não travar o resto da
+            página caso alguma das queries internas demore. */}
         <Suspense key={`${chave}:1`} fallback={<KpisSkeleton />}>
           <KpisSection
             filters={filters}
@@ -123,17 +118,23 @@ export default async function PainelExecutivoPage({ searchParams }: Props) {
 
         {/* === Tier 2 (streaming) — cada seção pesada em Suspense isolado. === */}
 
-        <Suspense key={`${chave}:2`} fallback={<SectionSkeleton h={360} />}>
-          <ReceitaMensalSection filters={filters} />
-        </Suspense>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Suspense key={`${chave}:2`} fallback={<SectionSkeleton h={420} />}>
+            <ReceitaMensalSection filters={filters} />
+          </Suspense>
+          <Suspense key={`${chave}:3`} fallback={<SectionSkeleton h={420} />}>
+            <ProjecaoSection produto={filters.produto} />
+          </Suspense>
+        </div>
 
-        <Suspense key={`${chave}:3`} fallback={<SectionSkeleton h={400} />}>
-          <PipelineProjecaoSection produto={filters.produto} />
-        </Suspense>
-
-        <Suspense key={`${chave}:4`} fallback={<SectionSkeleton h={300} />}>
-          <PercentisSection period={period} produto={filters.produto} />
-        </Suspense>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Suspense key={`${chave}:8`} fallback={<SectionSkeleton h={280} />}>
+            <PipelineSection produto={filters.produto} />
+          </Suspense>
+          <Suspense key={`${chave}:4`} fallback={<SectionSkeleton h={280} />}>
+            <PercentisSection period={period} produto={filters.produto} />
+          </Suspense>
+        </div>
 
         {compMode !== "sem" && compPeriod && (
           <Suspense key={`${chave}:5`} fallback={<SectionSkeleton h={280} />}>
@@ -154,7 +155,6 @@ export default async function PainelExecutivoPage({ searchParams }: Props) {
           <TopOrigensSection period={period} produto={filters.produto} />
         </Suspense>
       </AreaRelatorio>
-    </div>
     </TransicaoFiltros>
   );
 }
@@ -165,27 +165,11 @@ export default async function PainelExecutivoPage({ searchParams }: Props) {
 // ============================================================================
 
 function SectionSkeleton({ h }: { h: number }) {
-  return (
-    <div
-      className="surface-solid rounded-xl animate-pulse"
-      style={{ height: h }}
-      aria-hidden
-    />
-  );
+  return <Skeleton className="rounded-xl" style={{ height: h }} aria-hidden />;
 }
 
 function KpisSkeleton() {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div
-          key={i}
-          className="surface-solid rounded-xl animate-pulse h-32"
-          aria-hidden
-        />
-      ))}
-    </div>
-  );
+  return <Skeleton className="h-[92px] rounded-xl" aria-hidden />;
 }
 
 async function KpisSection({
@@ -197,9 +181,9 @@ async function KpisSection({
   period: PeriodRange;
   compPeriod: PeriodRange | null;
 }) {
-  return renderSection(ROTA, "KPIs executivos", async () => {
-    // Tudo que os 4 KPI cards do topo precisam, em paralelo. Com fetchKpis
-    // e fetchSalesMetrics agora paralelizadas internamente, esta seção
+  return renderSection(ROTA, "Números do painel", async () => {
+    // Tudo que os 4 números do topo precisam, em paralelo. Com fetchKpis
+    // e fetchSalesMetrics paralelizadas internamente, esta seção
     // termina rápido mesmo em pico.
     const [kpisCurr, kpisPrev, salesCurr, salesPrev, spark] = await Promise.all([
       fetchKpis(filters, period),
@@ -211,88 +195,102 @@ async function KpisSection({
       fetchSparkRevenue(6, filters.produto),
     ]);
 
-    // Esconde deltas quando a janela de comparação não tem volume suficiente
-    // pra ser confiável (períodos longos caem antes da operação existir).
+    // Esconde a variação quando a janela de comparação não tem volume
+    // suficiente pra ser confiável (períodos longos caem antes da operação
+    // existir).
     const comparavel = isComparisonReliable(kpisPrev?.leadsNovosCount);
+    const contra = compPeriod ? `vs ${compPeriod.label.toLowerCase()}` : undefined;
 
     return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 stagger [&>*]:animate-fade-up">
-        <KpiExecutive
-          icon={DollarSign}
-          tone="premium"
+      <StatGroup>
+        <Stat
           label="Receita realizada"
           value={formatBrlShort(kpisCurr.fechadosComissaoCentavos)}
-          deltaPct={
+          delta={
             comparavel && kpisPrev
-              ? pctDelta(
-                  kpisCurr.fechadosComissaoCentavos,
-                  kpisPrev.fechadosComissaoCentavos,
+              ? variacaoStat(
+                  pctDelta(
+                    kpisCurr.fechadosComissaoCentavos,
+                    kpisPrev.fechadosComissaoCentavos,
+                  ),
                 )
-              : null
+              : undefined
           }
-          deltaLabel={`vs ${compPeriod?.label.toLowerCase() ?? "—"}`}
-          spark={spark.comissao}
+          hint={<HintComTendencia texto={contra} spark={spark.comissao} />}
         />
-        <KpiExecutive
-          icon={Banknote}
-          tone="growth"
+        <Stat
           label="Volume liberado"
           value={formatBrlShort(kpisCurr.fechadosValorLiberadoCentavos)}
-          deltaPct={
+          delta={
             comparavel && kpisPrev
-              ? pctDelta(
-                  kpisCurr.fechadosValorLiberadoCentavos,
-                  kpisPrev.fechadosValorLiberadoCentavos,
+              ? variacaoStat(
+                  pctDelta(
+                    kpisCurr.fechadosValorLiberadoCentavos,
+                    kpisPrev.fechadosValorLiberadoCentavos,
+                  ),
                 )
-              : null
+              : undefined
           }
-          deltaLabel={`vs ${compPeriod?.label.toLowerCase() ?? "—"}`}
-          spark={spark.liberado}
+          hint={<HintComTendencia texto={contra} spark={spark.liberado} />}
         />
-        <KpiExecutive
-          icon={TrendingUp}
+        <Stat
           label="Ticket médio"
           value={
             salesCurr.avgDealSizeCentavos > 0
               ? formatBrlShort(salesCurr.avgDealSizeCentavos)
               : "—"
           }
-          deltaPct={
+          delta={
             comparavel && salesPrev
-              ? pctDelta(
-                  salesCurr.avgDealSizeCentavos,
-                  salesPrev.avgDealSizeCentavos,
+              ? variacaoStat(
+                  pctDelta(salesCurr.avgDealSizeCentavos, salesPrev.avgDealSizeCentavos),
                 )
-              : null
+              : undefined
           }
-          deltaLabel={`vs ${compPeriod?.label.toLowerCase() ?? "—"}`}
-          spark={spark.ticketMedio}
+          hint={<HintComTendencia texto={contra} spark={spark.ticketMedio} />}
         />
-        <KpiExecutive
-          icon={Gauge}
+        <Stat
           label="Ciclo de venda"
           value={
             salesCurr.avgSalesCycleDays != null
-              ? `${salesCurr.avgSalesCycleDays.toFixed(0)}d`
+              ? `${salesCurr.avgSalesCycleDays.toFixed(0)} dias`
               : "—"
           }
-          deltaPct={
+          delta={
             comparavel &&
             salesPrev &&
             salesPrev.avgSalesCycleDays &&
             salesCurr.avgSalesCycleDays
-              ? -pointsDelta(
-                  salesCurr.avgSalesCycleDays,
-                  salesPrev.avgSalesCycleDays,
+              ? // Ciclo menor é melhor: a queda aparece em verde.
+                variacaoStat(
+                  pointsDelta(salesCurr.avgSalesCycleDays, salesPrev.avgSalesCycleDays),
+                  { sufixo: " dias", casas: 0, menorEMelhor: true },
                 )
-              : null
+              : undefined
           }
-          deltaLabel="dias · menor é melhor"
-          spark={spark.cicloMedio}
+          hint={<HintComTendencia texto="menor é melhor" spark={spark.cicloMedio} />}
         />
-      </div>
+      </StatGroup>
     );
   });
+}
+
+/** Linha de apoio do número: com o que se compara e a linha dos últimos meses. */
+function HintComTendencia({
+  texto,
+  spark,
+}: {
+  texto?: string;
+  spark?: { valor: number }[];
+}) {
+  return (
+    <>
+      <span className="min-w-0 truncate">{texto}</span>
+      {spark && spark.length >= 2 && (
+        <Sparkline points={spark} width={56} height={18} className="ml-auto shrink-0" />
+      )}
+    </>
+  );
 }
 
 async function ReceitaMensalSection({ filters }: { filters: RFilters }) {
@@ -302,18 +300,17 @@ async function ReceitaMensalSection({ filters }: { filters: RFilters }) {
   });
 }
 
-async function PipelineProjecaoSection({ produto }: { produto?: Produto }) {
-  return renderSection(ROTA, "Pipeline e projeção", async () => {
-    const [pipelineR$, proj] = await Promise.all([
-      fetchPipelineEmReais(produto),
-      fetchProjecaoMes(produto),
-    ]);
-    return (
-      <div className="grid gap-4 lg:grid-cols-2 stagger [&>*]:animate-fade-up">
-        <PipelineEmReais rows={pipelineR$} />
-        <ProjecaoMesCard proj={proj} />
-      </div>
-    );
+async function PipelineSection({ produto }: { produto?: Produto }) {
+  return renderSection(ROTA, "Pipeline em R$", async () => {
+    const rows = await fetchPipelineEmReais(produto);
+    return <PipelineEmReais rows={rows} />;
+  });
+}
+
+async function ProjecaoSection({ produto }: { produto?: Produto }) {
+  return renderSection(ROTA, "Projeção do mês", async () => {
+    const proj = await fetchProjecaoMes(produto);
+    return <ProjecaoMesCard proj={proj} />;
   });
 }
 

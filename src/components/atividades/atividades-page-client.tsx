@@ -8,12 +8,14 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 
-import { AtividadesFilters } from "./atividades-filters";
-import { AtividadesKpiCards } from "./atividades-kpi-cards";
-import { AtividadesTimeline } from "./atividades-timeline";
+import { AreaRelatorio, TransicaoFiltros } from "@/components/relatorios/transicao-filtros";
 import { Button } from "@/components/ui/button";
 import type { AtividadesFilters as Filters } from "@/lib/atividades/filters";
 import type { Atividade, AtividadesKpi } from "@/lib/atividades/types";
+
+import { AtividadesFilters } from "./atividades-filters";
+import { AtividadesKpiCards } from "./atividades-kpi-cards";
+import { AtividadesTimeline } from "./atividades-timeline";
 
 type Props = {
   initialAtividades: Atividade[];
@@ -71,36 +73,33 @@ export function AtividadesPageClient({
   }, [refresh]);
 
   return (
-    <div className="space-y-5">
-      <AtividadesFilters consultores={consultores} filters={filters} />
+    <TransicaoFiltros>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-4">
+          <AtividadesFilters consultores={consultores} filters={filters} />
+          <div className="flex h-(--control-h) items-center gap-2 text-xs text-fg-tertiary">
+            <span>
+              {initialAtividades.length}{" "}
+              {initialAtividades.length === 1 ? "atividade" : "atividades"} · atualizado{" "}
+              <RelativeTime fromEpochMs={lastRefreshed} nowEpochMs={tickNow} />
+            </span>
+            <Button variant="ghost" size="sm" onClick={refresh} disabled={isPending}>
+              {isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              Recarregar
+            </Button>
+          </div>
+        </div>
 
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          {initialAtividades.length}{" "}
-          {initialAtividades.length === 1 ? "atividade" : "atividades"} no
-          período · atualizado{" "}
-          <RelativeTime fromEpochMs={lastRefreshed} nowEpochMs={tickNow} />
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={refresh}
-          disabled={isPending}
-          className="h-7 gap-1.5"
-        >
-          {isPending ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="size-3.5" />
-          )}
-          Recarregar
-        </Button>
+        <AreaRelatorio>
+          <AtividadesKpiCards kpis={initialKpis} />
+          <AtividadesTimeline atividades={initialAtividades} />
+        </AreaRelatorio>
       </div>
-
-      <AtividadesKpiCards kpis={initialKpis} />
-
-      <AtividadesTimeline atividades={initialAtividades} />
-    </div>
+    </TransicaoFiltros>
   );
 }
 
@@ -118,7 +117,7 @@ function RelativeTime({
   if (diffSec < 10) return <span>agora</span>;
   if (diffSec < 60) return <span>há {diffSec}s</span>;
   const min = Math.floor(diffSec / 60);
-  if (min < 60) return <span>há {min}min</span>;
+  if (min < 60) return <span>há {min} min</span>;
   const hr = Math.floor(min / 60);
-  return <span>há {hr}h</span>;
+  return <span>há {hr} h</span>;
 }

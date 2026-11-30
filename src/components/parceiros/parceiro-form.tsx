@@ -1,11 +1,13 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { FormFooter } from "@/components/shared/form-footer";
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,19 +19,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { UFS } from "@/lib/constants";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import {
   PARCEIRO_ORIGEM_LABEL,
   PARCEIRO_ORIGENS,
   PARCEIRO_SEGMENTO_LABEL,
   PARCEIRO_SEGMENTOS,
+  type ParceiroSegmento,
 } from "@/lib/parceiros/constants";
 import { PRODUTO_LABEL, PRODUTOS_ATIVOS } from "@/lib/produtos";
 
 // Cadastro manual de parceiro (indicação, prospecção ativa, evento).
 // Só admin cadastra (a API barra os demais); ele escolhe o responsável ou
 // deixa na triagem.
-
-const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 
 type ConsultorOption = { id: string; nome: string };
 
@@ -95,83 +98,129 @@ export function ParceiroForm({
         error?: string;
       };
       if (!res.ok || !json.data) {
-        toast.error(json.error ?? "Não consegui salvar. Tente de novo.");
+        toast.error(mensagemDeErro(json, "cadastrar o parceiro"));
         setBusy(false);
         return;
       }
       toast.success("Parceiro cadastrado.");
       router.push(`/parceiros/${json.data.id}`);
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("cadastrar o parceiro", "Verifique a conexão e tente de novo."));
       setBusy(false);
     }
   }
 
   return (
     <form onSubmit={submit}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Dados do parceiro</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
+      <Section title="Dados do parceiro" bare>
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label>Nome *</Label>
-            <Input value={f.nome} onChange={(e) => set("nome", e.target.value)} required />
+            <Label htmlFor="pf-nome">
+              Nome <span className="text-danger-fg">*</span>
+            </Label>
+            <Input
+              id="pf-nome"
+              className="h-9"
+              value={f.nome}
+              onChange={(e) => set("nome", e.target.value)}
+              required
+            />
           </div>
           <div className="space-y-1.5">
-            <Label>Empresa</Label>
-            <Input value={f.empresa} onChange={(e) => set("empresa", e.target.value)} />
+            <Label htmlFor="pf-empresa">Empresa</Label>
+            <Input
+              id="pf-empresa"
+              className="h-9"
+              value={f.empresa}
+              onChange={(e) => set("empresa", e.target.value)}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>Segmento</Label>
             <Select value={f.segmento} onValueChange={(v) => set("segmento", v ?? "")}>
-              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue placeholder="Escolha o segmento">
+                  {(v: unknown) =>
+                    typeof v === "string" && v
+                      ? (PARCEIRO_SEGMENTO_LABEL[v as ParceiroSegmento] ?? v)
+                      : null
+                  }
+                </SelectValue>
+              </SelectTrigger>
               <SelectContent>
                 {PARCEIRO_SEGMENTOS.map((s) => (
-                  <SelectItem key={s} value={s}>{PARCEIRO_SEGMENTO_LABEL[s]}</SelectItem>
+                  <SelectItem key={s} value={s}>
+                    {PARCEIRO_SEGMENTO_LABEL[s]}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>WhatsApp</Label>
+            <Label htmlFor="pf-whatsapp">WhatsApp</Label>
             <Input
+              id="pf-whatsapp"
+              className="h-9"
               value={f.whatsapp}
               onChange={(e) => set("whatsapp", e.target.value)}
-              placeholder="(00) 00000-0000"
+              placeholder="(47) 99999-9999"
               inputMode="tel"
             />
           </div>
           <div className="space-y-1.5">
-            <Label>E-mail</Label>
+            <Label htmlFor="pf-email">E-mail</Label>
             <Input
+              id="pf-email"
+              className="h-9"
               value={f.email}
               onChange={(e) => set("email", e.target.value)}
               type="email"
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Cidade</Label>
-            <Input value={f.cidade} onChange={(e) => set("cidade", e.target.value)} />
+            <Label htmlFor="pf-cidade">Cidade</Label>
+            <Input
+              id="pf-cidade"
+              className="h-9"
+              value={f.cidade}
+              onChange={(e) => set("cidade", e.target.value)}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>UF</Label>
             <Select value={f.estado} onValueChange={(v) => set("estado", v ?? "")}>
-              <SelectTrigger><SelectValue placeholder="UF" /></SelectTrigger>
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue placeholder="UF" />
+              </SelectTrigger>
               <SelectContent>
                 {UFS.map((uf) => (
-                  <SelectItem key={uf} value={uf}>{uf}</SelectItem>
+                  <SelectItem key={uf} value={uf}>
+                    {uf}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
+        </div>
+      </Section>
+
+      <Section title="Origem e responsável">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>Origem</Label>
             <Select value={f.origem} onValueChange={(v) => set("origem", v ?? "")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue>
+                  {(v: unknown) =>
+                    PARCEIRO_ORIGEM_LABEL[v as (typeof PARCEIRO_ORIGENS)[number]] ?? String(v ?? "")
+                  }
+                </SelectValue>
+              </SelectTrigger>
               <SelectContent>
                 {PARCEIRO_ORIGENS.map((o) => (
-                  <SelectItem key={o} value={o}>{PARCEIRO_ORIGEM_LABEL[o]}</SelectItem>
+                  <SelectItem key={o} value={o}>
+                    {PARCEIRO_ORIGEM_LABEL[o]}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -180,51 +229,65 @@ export function ParceiroForm({
             <div className="space-y-1.5">
               <Label>Responsável</Label>
               <Select value={f.consultorId} onValueChange={(v) => set("consultorId", v ?? "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Deixar na triagem" />
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue placeholder="Deixar na triagem (sem dono)">
+                    {(v: unknown) =>
+                      typeof v === "string" && v
+                        ? (consultores.find((c) => c.id === v)?.nome ?? null)
+                        : null
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {consultores.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.nome}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           )}
-          <div className="space-y-2 sm:col-span-2">
-            <Label>Produtos que o parceiro pode indicar</Label>
-            {PRODUTOS_ATIVOS.map((p) => (
-              <label key={p} className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox
-                  checked={produtos.includes(p)}
-                  onCheckedChange={(v) =>
-                    setProdutos((prev) =>
-                      v === true
-                        ? Array.from(new Set([...prev, p]))
-                        : prev.filter((x) => x !== p),
-                    )
-                  }
-                />
-                {PRODUTO_LABEL[p]}
-              </label>
-            ))}
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>Notas</Label>
-            <Textarea
-              value={f.notas}
-              onChange={(e) => set("notas", e.target.value)}
-              rows={3}
-              placeholder="Contexto: quem indicou, volume esperado, observações…"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <Button type="submit" disabled={busy}>
-              {busy ? "Salvando…" : "Cadastrar parceiro"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </Section>
+
+      <Section title="O que o parceiro pode indicar">
+        <div className="space-y-2">
+          {PRODUTOS_ATIVOS.map((p) => (
+            <label key={p} className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                checked={produtos.includes(p)}
+                onCheckedChange={(v) =>
+                  setProdutos((prev) =>
+                    v === true ? Array.from(new Set([...prev, p])) : prev.filter((x) => x !== p),
+                  )
+                }
+              />
+              {PRODUTO_LABEL[p]}
+            </label>
+          ))}
+        </div>
+        <div className="mt-4 space-y-1.5">
+          <Label htmlFor="pf-notas">Notas (opcional)</Label>
+          <Textarea
+            id="pf-notas"
+            value={f.notas}
+            onChange={(e) => set("notas", e.target.value)}
+            rows={3}
+            placeholder="Contexto: quem indicou, volume esperado, observações"
+          />
+        </div>
+      </Section>
+
+      <FormFooter>
+        <Button type="button" variant="outline" className="h-9" onClick={() => router.back()} disabled={busy}>
+          Cancelar
+        </Button>
+        <Button type="submit" className="h-9" disabled={busy}>
+          {busy && <Loader2 className="size-4 animate-spin" />}
+          Cadastrar parceiro
+        </Button>
+      </FormFooter>
     </form>
   );
 }

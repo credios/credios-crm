@@ -1,5 +1,5 @@
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
-import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import {

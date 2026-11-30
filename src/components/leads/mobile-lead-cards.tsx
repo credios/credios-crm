@@ -1,152 +1,128 @@
 "use client";
 
-import { PerfilBadge } from "@/components/leads/perfil-badge";
-import { AlertTriangle } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import Link from "next/link";
 
+import { ConsultorAvatar } from "./lead-consultor";
 import { StatusBadge } from "./status-badge";
-import { EmptyState } from "@/components/shared/empty-state";
-import { EmptyLeads } from "@/components/shared/illustrations";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PerfilBadge } from "@/components/leads/perfil-badge";
+import { Money } from "@/components/shared/money";
+import { useStatusConfig } from "@/components/shared/status-config-provider";
 import { Badge } from "@/components/ui/badge";
-import { formatBrlShort } from "@/lib/formatters/currency";
+import { Dica } from "@/components/ui/tooltip";
 import {
   creditoTotalBuscadoCentavos,
   temSaldoDevedor,
 } from "@/lib/leads/credito-total";
-import { formatRelative, isEsfriando } from "@/lib/formatters/date";
 import type { LeadRow } from "@/lib/leads/list-leads";
+import { textoDeContato } from "@/lib/leads/tempo-relativo";
+import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 import { cn } from "@/lib/utils";
-
-function initials(nome: string | null): string {
-  if (!nome) return "?";
-  const parts = nome.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
 
 type Props = {
   rows: LeadRow[];
+  /** Há filtro ativo: o vazio pede para limpar, não para criar. */
+  filtrado?: boolean;
+  onLimparFiltros?: () => void;
   emptyAction?: React.ReactNode;
 };
 
-export function MobileLeadCards({ rows, emptyAction }: Props) {
+/**
+ * Lista de leads do celular, em cartões com a anatomia do cartão do kanban
+ * (plano de design, 3.13):
+ *
+ *   Nome                              [A1]
+ *   R$ 500 mil · ◔ Aguardando resposta
+ *   há 3 dias                         (AB)
+ *
+ * Cada cartão é um alvo de toque inteiro (mínimo de 44 px de altura).
+ */
+export function MobileLeadCards({ rows, filtrado, onLimparFiltros, emptyAction }: Props) {
+  const statuses = useStatusConfig();
+
   if (rows.length === 0) {
     return (
-      <div className="md:hidden">
-        <div className="surface-solid rounded-xl">
-          <EmptyState
-            illustration={<EmptyLeads />}
-            title="Nenhum lead encontrado"
-            description="Tente afrouxar os filtros — ou crie o primeiro lead manual."
-            action={emptyAction}
-          />
+      <div className="rounded-xl border border-line bg-card py-6 text-center md:hidden">
+        <p className="px-4 text-sm text-fg-secondary">
+          {filtrado ? "Nenhum lead com estes filtros." : "Nenhum lead ainda."}
+        </p>
+        <div className="pt-3">
+          {filtrado && onLimparFiltros ? (
+            <button
+              type="button"
+              onClick={onLimparFiltros}
+              className="h-11 px-4 text-sm font-medium text-text-link hover:underline"
+            >
+              Limpar filtros
+            </button>
+          ) : (
+            emptyAction
+          )}
         </div>
       </div>
     );
   }
 
   return (
-    <ul className="space-y-2 md:hidden stagger [&>*]:animate-fade-up">
+    <ul className="space-y-2 md:hidden">
       {rows.map((lead) => {
-        const cold = isEsfriando(lead.ultimoContato);
+        const encerrado = statuses.find((s) => s.key === lead.status)?.eTerminal ?? false;
+        const { texto, atraso } = textoDeContato(lead, { encerrado });
+        const financiado =
+          temSaldoDevedor(lead.saldoDevedorCentavos) && lead.valorCreditoCentavos != null;
+        const valor = financiado
+          ? creditoTotalBuscadoCentavos(lead.valorCreditoCentavos, lead.saldoDevedorCentavos)
+          : lead.valorCreditoCentavos;
+
         return (
           <li key={lead.id}>
             <Link
               href={`/leads/${lead.id}`}
               prefetch={false}
-              className={cn(
-                "surface-solid block rounded-xl p-3 active:bg-foreground/3 transition-colors",
-                (cold || lead.slaAtrasado) &&
-                  "ring-1 ring-destructive/40 border-l-[3px] border-l-destructive",
-              )}
+              className="flex min-h-[84px] flex-col justify-center gap-1 rounded-lg border border-line bg-raised px-3 py-2.5 transition-colors active:bg-hover"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-1.5">
-                    {lead.valoresSuspeitosPendentes && (
-                      <AlertTriangle
-                        className="size-3.5 text-gold-600 dark:text-gold-400 shrink-0"
-                        aria-label="Valores suspeitos"
-                        strokeWidth={1.75}
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-fg-primary">{lead.nome}</span>
+                  {lead.produto !== "CGI" && (
+                    <Badge variant="outline" className="shrink-0">
+                      {PRODUTO_LABEL_CURTO[lead.produto as Produto] ?? lead.produto}
+                    </Badge>
+                  )}
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  {lead.valoresSuspeitosPendentes && (
+                    <Dica texto="Valores suspeitos: aguardando revisão.">
+                      <CircleAlert
+                        className="size-3.5 text-warning-fg"
+                        aria-label="Valores suspeitos: aguardando revisão"
                       />
-                    )}
-                    {lead.slaAtrasado && (
-                      <AlertTriangle
-                        className="size-3.5 text-destructive shrink-0"
-                        aria-label="SLA"
-                        strokeWidth={1.75}
-                      />
-                    )}
-                    {cold && !lead.slaAtrasado && (
-                      <AlertTriangle
-                        className="size-3.5 text-destructive shrink-0"
-                        aria-label="Esfriando: 5+ dias sem contato"
-                        strokeWidth={1.75}
-                      />
-                    )}
-                    <p className="text-[15px] font-semibold tracking-[-0.005em] truncate">
-                      {lead.nome}
-                    </p>
-                    <PerfilBadge perfil={lead.perfilLead} />
-                  </div>
-                  <div>
-                    <p className="font-mono tabular-nums text-base font-semibold text-foreground">
-                      {formatBrlShort(lead.valorCreditoCentavos)}
-                    </p>
-                    {/* Imóvel financiado: total real da operação
-                        (valor buscado + saldo devedor a quitar). */}
-                    {temSaldoDevedor(lead.saldoDevedorCentavos) &&
-                      lead.valorCreditoCentavos != null && (
-                        <p className="font-mono tabular-nums text-[11px] leading-tight text-muted-foreground">
-                          total c/ saldo{" "}
-                          <span className="font-semibold text-foreground/70">
-                            {formatBrlShort(
-                              creditoTotalBuscadoCentavos(
-                                lead.valorCreditoCentavos,
-                                lead.saldoDevedorCentavos,
-                              ),
-                            )}
-                          </span>
-                        </p>
-                      )}
-                  </div>
-                </div>
-                <StatusBadge status={lead.status} className="shrink-0" />
+                    </Dica>
+                  )}
+                  <PerfilBadge perfil={lead.perfilLead} compacto />
+                </span>
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1 flex-wrap">
-                  {lead.origem && (
-                    <Badge variant="soft" className="text-[10px]">
-                      {lead.origem}
-                    </Badge>
+              <div className="flex items-center gap-1.5 text-xs text-fg-tertiary">
+                <Money centavos={valor} className="text-sm font-semibold text-fg-primary" />
+                <span aria-hidden>·</span>
+                <StatusBadge status={lead.status} className="min-w-0 text-xs text-fg-secondary" />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span
+                  className={cn(
+                    "flex min-w-0 items-center gap-1",
+                    atraso ? "text-danger-fg" : "text-fg-tertiary",
                   )}
-                  {lead.estado && (
-                    <Badge variant="outline" className="text-[10px]">
-                      {lead.estado}
-                    </Badge>
+                  suppressHydrationWarning
+                >
+                  {atraso && (
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger" />
                   )}
-                </div>
-                <div className="flex items-center gap-2 text-[11px] text-muted-foreground shrink-0">
-                  <span className="font-mono">
-                    {lead.ultimoContato
-                      ? formatRelative(lead.ultimoContato)
-                      : "sem contato"}
-                  </span>
-                  {lead.consultorNome ? (
-                    <Avatar className="size-5 ring-1 ring-foreground/10">
-                      <AvatarFallback
-                        className="text-[10px]"
-                        title={lead.consultorNome}
-                      >
-                        {initials(lead.consultorNome)}
-                      </AvatarFallback>
-                    </Avatar>
-                  ) : (
-                    <span className="font-mono italic">pool</span>
-                  )}
-                </div>
+                  <span className="truncate">{texto}</span>
+                </span>
+                <ConsultorAvatar nome={lead.consultorNome} />
               </div>
             </Link>
           </li>

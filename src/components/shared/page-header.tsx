@@ -37,7 +37,8 @@ export function PageHeader({
   return (
     <header className={cn("mb-4", className)}>
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        {/* min-w: no celular o título não some quando as ações cabem na mesma linha — se não cabem, elas descem. */}
+        <div className="flex min-w-[min(100%,9rem)] flex-1 items-baseline gap-2">
           {breadcrumb}
           <h1 className="truncate text-xl font-semibold tracking-tight text-fg-primary">
             {title}

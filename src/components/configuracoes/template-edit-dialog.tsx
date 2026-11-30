@@ -24,18 +24,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useStatusConfig } from "@/components/shared/status-config-provider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 import {
   PRODUTO_LABEL,
   PRODUTO_PADRAO,
   PRODUTOS_ATIVOS,
   type Produto,
 } from "@/lib/produtos";
+import { statusRotulo } from "@/lib/status/visual";
 import { renderTemplate, SAMPLE_CONDOMINIO, SAMPLE_LEAD } from "@/lib/templates";
-
-const STATUS_VALUES = Object.keys(STATUS_LEAD_LABEL);
 
 export type TemplateRow = {
   id: string;
@@ -57,7 +58,7 @@ type Props = {
 export function TemplateEditDialog({ open, onOpenChange, template, onSaved }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
         {open && (
           <TemplateForm
             key={template?.id ?? "new"}
@@ -91,6 +92,13 @@ function TemplateForm({
   const [ativa, setAtiva] = useState(template?.ativa ?? true);
   const [produto, setProduto] = useState<string>(template?.produto ?? PRODUTO_PADRAO);
   const [showPreview, setShowPreview] = useState(false);
+  const statuses = useStatusConfig();
+  // Etapas ativas, na ordem do funil. Etapas já marcadas na mensagem entram
+  // mesmo desativadas, para a pessoa poder tirá-las.
+  const opcoesStatus = statuses
+    .filter((s) => s.ativo !== false || statusAplicavel.includes(s.key))
+    .sort((a, b) => a.ordem - b.ordem)
+    .map((s) => s.key);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,15 +112,15 @@ function TemplateForm({
   async function onSubmit() {
     setError(null);
     if (nome.trim().length < 2) {
-      setError("Nome muito curto");
+      setError("Dê um nome à mensagem (mínimo de 2 letras).");
       return;
     }
     if (conteudo.trim().length < 5) {
-      setError("Conteúdo muito curto");
+      setError("Escreva o texto da mensagem.");
       return;
     }
     if (statusAplicavel.length === 0) {
-      setError("Selecione pelo menos 1 status aplicável");
+      setError("Marque pelo menos uma etapa em que a mensagem aparece.");
       return;
     }
 
@@ -136,13 +144,12 @@ function TemplateForm({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      const msg =
-        typeof json.error === "string" ? json.error : `Falha (${res.status})`;
+      const msg = mensagemDeErro(json, "salvar a mensagem");
       setError(msg);
-      toast.error("Erro ao salvar", { description: msg });
+      toast.error(msg);
       return;
     }
-    toast.success(template ? "Template atualizado" : "Template criado");
+    toast.success(template ? "Mensagem atualizada." : "Mensagem criada.");
     onSaved();
   }
 
@@ -154,10 +161,10 @@ function TemplateForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{template ? "Editar template" : "Novo template"}</DialogTitle>
+        <DialogTitle>{template ? "Editar mensagem" : "Nova mensagem"}</DialogTitle>
         <DialogDescription>
-          Variáveis suportadas:{" "}
-          <code className="text-xs">{"{{saudacao}}"}</code> (Bom dia / Boa tarde / Boa noite conforme horário),{" "}
+          Palavras que o sistema troca pelos dados do lead:{" "}
+          <code className="text-xs">{"{{saudacao}}"}</code> (Bom dia, Boa tarde ou Boa noite, conforme a hora),{" "}
           <code className="text-xs">{"{{nome}}"}</code>,{" "}
           <code className="text-xs">{"{{primeiro_nome}}"}</code>,{" "}
           <code className="text-xs">{"{{valor_credito}}"}</code>,{" "}
@@ -171,19 +178,19 @@ function TemplateForm({
 
       <div className="space-y-4 py-2">
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="danger">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
         <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="t-nome">Nome do template</Label>
+            <Label htmlFor="t-nome">Nome da mensagem</Label>
             <Input
               id="t-nome"
               value={nome}
               onChange={(e) => setNome(e.currentTarget.value)}
-              placeholder="Ex: Boas-vindas, Follow-up sem resposta…"
+              placeholder="Ex.: Boas-vindas, Retorno sem resposta"
               disabled={pending}
             />
           </div>
@@ -196,7 +203,7 @@ function TemplateForm({
         <div className="space-y-1.5">
           <Label>Produto</Label>
           <Select value={produto} onValueChange={(v) => setProduto(v ?? PRODUTO_PADRAO)} disabled={pending}>
-            <SelectTrigger className="sm:w-80">
+            <SelectTrigger className="w-full sm:w-80">
               <SelectValue>
                 {(v: unknown) => PRODUTO_LABEL[v as Produto] ?? String(v ?? "")}
               </SelectValue>
@@ -212,9 +219,9 @@ function TemplateForm({
         </div>
 
         <div className="space-y-1.5">
-          <Label>Status aplicáveis</Label>
-          <div className="grid gap-x-4 gap-y-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 rounded-md border bg-muted/30 p-3">
-            {STATUS_VALUES.map((s) => (
+          <Label>Etapas em que aparece</Label>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 rounded-lg border border-line-subtle bg-sunken p-3 sm:grid-cols-2">
+            {opcoesStatus.map((s) => (
               <label
                 key={s}
                 className="flex items-start gap-2 text-sm cursor-pointer leading-snug"
@@ -225,7 +232,7 @@ function TemplateForm({
                   disabled={pending}
                   className="mt-0.5 shrink-0"
                 />
-                <span>{STATUS_LEAD_LABEL[s]}</span>
+                <span>{statusRotulo(s, statuses, STATUS_LEAD_LABEL)}</span>
               </label>
             ))}
           </div>
@@ -241,8 +248,8 @@ function TemplateForm({
               onClick={() => setShowPreview((v) => !v)}
               disabled={pending}
             >
-              <Eye className="size-3.5" />
-              {showPreview ? "Esconder preview" : "Visualizar com lead exemplo"}
+              <Eye className="size-4" />
+              {showPreview ? "Esconder exemplo" : "Ver com um lead de exemplo"}
             </Button>
           </div>
           <Textarea
@@ -254,9 +261,9 @@ function TemplateForm({
             disabled={pending}
           />
           {showPreview && (
-            <div className="rounded-md border bg-card p-3 text-sm">
-              <p className="text-xs uppercase tracking-wider text-muted-foreground mb-1.5">
-                Preview com lead exemplo (Maria Silva, R$ 350k)
+            <div className="rounded-lg border border-line bg-card p-3 text-sm">
+              <p className="mb-1.5 text-2xs font-medium uppercase tracking-wider text-fg-tertiary">
+                Exemplo com um lead fictício
               </p>
               <pre className="whitespace-pre-wrap font-sans">{preview}</pre>
             </div>
@@ -270,7 +277,7 @@ function TemplateForm({
         </Button>
         <Button onClick={onSubmit} disabled={pending}>
           {pending && <Loader2 className="size-4 animate-spin" />}
-          {template ? "Salvar alterações" : "Criar template"}
+          {template ? "Salvar alterações" : "Criar mensagem"}
         </Button>
       </DialogFooter>
     </>

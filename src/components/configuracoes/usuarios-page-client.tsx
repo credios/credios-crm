@@ -6,10 +6,14 @@ import { useState, useTransition } from "react";
 
 import { UserEditDialog, type UserRow } from "./user-edit-dialog";
 import { UserInviteDialog } from "./user-invite-dialog";
+import { EmptyState } from "@/components/shared/empty-state";
+import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { PERFIL_LABEL } from "@/lib/auth/types";
-import { formatDateTimeBr, formatRelative } from "@/lib/formatters/date";
+import { formatDateTimeBr } from "@/lib/formatters/date";
+import { tempoRelativo } from "@/lib/leads/tempo-relativo";
 
 type Props = {
   users: UserRow[];
@@ -25,96 +29,94 @@ export function UsuariosPageClient({ users, currentUserId }: Props) {
   const refresh = () => startTransition(() => router.refresh());
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{users.length} usuários no sistema.</p>
-        <Button onClick={() => setInviteOpen(true)}>
-          <Plus className="size-4" /> Convidar usuário
-        </Button>
-      </div>
+    <>
+      <PageHeader
+        title="Usuários"
+        count={users.length}
+        description="Convide pessoas, mude perfis e desative contas."
+        actions={
+          <Button onClick={() => setInviteOpen(true)}>
+            <Plus className="size-4" /> Convidar usuário
+          </Button>
+        }
+      />
 
-      <div className="rounded-md border overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 border-b">
-              <tr>
-                <Th>Nome</Th>
-                <Th>Email</Th>
-                <Th>Perfil</Th>
-                <Th>Status</Th>
-                <Th>2FA</Th>
-                <Th>Último login</Th>
-                <Th>Criado</Th>
-                <Th>Ações</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-sm text-muted-foreground">
-                    Nenhum usuário encontrado.
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => {
-                  const isSelf = u.id === currentUserId;
-                  return (
-                    <tr key={u.id} className="border-t hover:bg-muted/30">
-                      <td className="px-3 py-2 font-medium">
-                        {u.nome}
-                        {isSelf && (
-                          <span className="ml-2 text-xs text-muted-foreground">(você)</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-xs">{u.email}</td>
-                      <td className="px-3 py-2">
-                        <Badge variant="outline">{PERFIL_LABEL[u.perfil]}</Badge>
-                      </td>
-                      <td className="px-3 py-2">
-                        {u.ativo ? (
-                          <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 bg-emerald-500/10">
-                            ativo
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-muted-foreground">
-                            desativado
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        {u.hasMfa ? (
-                          <ShieldCheck className="size-4 text-emerald-600" aria-label="2FA ativo" />
-                        ) : (
-                          <ShieldOff className="size-4 text-muted-foreground" aria-label="Sem 2FA" />
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-xs">
-                        {u.lastSignInAt ? formatRelative(u.lastSignInAt) : "nunca"}
-                      </td>
-                      <td
-                        className="px-3 py-2 text-xs"
-                        title={u.createdAt ? formatDateTimeBr(u.createdAt) : ""}
-                      >
-                        {u.createdAt ? formatRelative(u.createdAt) : "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => setEditing(u)}
-                          aria-label="Editar"
-                        >
-                          <Pencil className="size-3.5" />
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <Table>
+        <THead>
+          <Tr>
+            <Th>Nome</Th>
+            <Th>E-mail</Th>
+            <Th>Perfil</Th>
+            <Th>Situação</Th>
+            <Th>2FA</Th>
+            <Th>Último acesso</Th>
+            <Th>Criado</Th>
+            <Th className="w-10">
+              <span className="sr-only">Editar</span>
+            </Th>
+          </Tr>
+        </THead>
+        <TBody>
+          {users.length === 0 ? (
+            <tr>
+              <td colSpan={8}>
+                <EmptyState size="inline" title="Nenhum usuário cadastrado." />
+              </td>
+            </tr>
+          ) : (
+            users.map((u) => {
+              const isSelf = u.id === currentUserId;
+              return (
+                <Tr key={u.id}>
+                  <Td className="min-w-40 font-medium text-fg-primary" title={u.nome}>
+                    {u.nome}
+                    {isSelf && <span className="ml-2 text-xs font-normal text-fg-tertiary">(você)</span>}
+                  </Td>
+                  <Td className="min-w-48 text-fg-secondary" title={u.email}>
+                    {u.email}
+                  </Td>
+                  <Td className="min-w-28">
+                    <Badge variant="outline">{PERFIL_LABEL[u.perfil]}</Badge>
+                  </Td>
+                  <Td className="min-w-24">
+                    {u.ativo ? (
+                      <Badge variant="success">Ativo</Badge>
+                    ) : (
+                      <Badge variant="neutral">Desativado</Badge>
+                    )}
+                  </Td>
+                  <Td>
+                    {u.hasMfa ? (
+                      <ShieldCheck className="size-4 text-success-fg" aria-label="Com 2FA" />
+                    ) : (
+                      <ShieldOff className="size-4 text-fg-tertiary" aria-label="Sem 2FA" />
+                    )}
+                  </Td>
+                  <Td className="min-w-36 text-fg-secondary">
+                    {u.lastSignInAt ? tempoRelativo(u.lastSignInAt) : "Nunca entrou"}
+                  </Td>
+                  <Td
+                    className="min-w-32 text-fg-secondary"
+                    title={u.createdAt ? formatDateTimeBr(u.createdAt) : ""}
+                  >
+                    {u.createdAt ? tempoRelativo(u.createdAt) : "—"}
+                  </Td>
+                  <Td className="w-10">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setEditing(u)}
+                      aria-label={`Editar ${u.nome}`}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  </Td>
+                </Tr>
+              );
+            })
+          )}
+        </TBody>
+      </Table>
 
       <UserInviteDialog open={inviteOpen} onOpenChange={setInviteOpen} onInvited={refresh} />
       {editing && (
@@ -129,14 +131,6 @@ export function UsuariosPageClient({ users, currentUserId }: Props) {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-      {children}
-    </th>
+    </>
   );
 }

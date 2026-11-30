@@ -1,101 +1,87 @@
 "use client";
 
-import { Clock, Landmark, MapPin, UserRound } from "lucide-react";
+import { Briefcase } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 
 import { QuickActionsToolbar } from "@/components/minha-mesa/quick-actions-toolbar";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/shared/empty-state";
+import { Money } from "@/components/shared/money";
+import { Stat, StatGroup } from "@/components/shared/stat";
 import { STATUS_PROPOSTA_BANCO_LABEL } from "@/lib/constants";
-import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { formatLong, formatRelative } from "@/lib/formatters/date";
+import { useGravarOrigem } from "@/lib/nav/origem";
 import type { CadenciaNivel, NegociacaoAberta } from "@/lib/negociacoes/queries";
 import { cn } from "@/lib/utils";
 
-const CADENCIA: Record<
-  CadenciaNivel,
-  { label: string; dot: string; text: string; border: string }
-> = {
-  urgente: {
-    label: "Falar hoje",
-    dot: "bg-rose-500",
-    text: "text-rose-700 dark:text-rose-300",
-    border: "border-l-rose-500",
-  },
-  atencao: {
-    label: "Atenção",
-    dot: "bg-amber-500",
-    text: "text-amber-700 dark:text-amber-300",
-    border: "border-l-amber-500",
-  },
-  ok: {
-    label: "Em dia",
-    dot: "bg-emerald-500",
-    text: "text-emerald-700 dark:text-emerald-300",
-    border: "border-l-emerald-500",
-  },
+// Em negociação (plano de design, 3.7 e 6.6): os itens têm o formato da fila da
+// Minha mesa. O semáforo é texto com ponto (vermelho, âmbar ou secundário); os
+// bancos são texto, com ✓ verde só no aprovado e ✕ cinza no recusado — sem selos
+// coloridos e sem barra lateral.
+
+const SEMAFORO: Record<CadenciaNivel, { rotulo: string; ponto: string; texto: string }> = {
+  urgente: { rotulo: "Falar hoje", ponto: "bg-danger", texto: "text-danger-fg" },
+  atencao: { rotulo: "Atenção", ponto: "bg-warning", texto: "text-warning-fg" },
+  ok: { rotulo: "Em dia", ponto: "bg-fg-faint-2", texto: "text-fg-secondary" },
 };
 
-const BANCO_STATUS_CLASS: Record<string, string> = {
-  enviado: "bg-slate-500/12 text-slate-700 border-slate-500/25 dark:text-slate-300",
-  em_analise: "bg-blue-500/12 text-blue-700 border-blue-500/25 dark:text-blue-300",
-  aprovado:
-    "bg-emerald-500/12 text-emerald-700 border-emerald-500/30 dark:text-emerald-300",
-  proposta_emitida:
-    "bg-emerald-500/12 text-emerald-700 border-emerald-500/30 dark:text-emerald-300",
-  pendencia: "bg-amber-500/12 text-amber-800 border-amber-500/35 dark:text-amber-300",
-  recusado: "bg-rose-500/12 text-rose-700 border-rose-500/25 dark:text-rose-300",
+const BANCO_APROVADO = new Set(["aprovado", "proposta_emitida"]);
+
+type Props = {
+  items: NegociacaoAberta[];
+  /** A visão mistura donos: cada item mostra de quem é. */
+  mostrarConsultor?: boolean;
+  /** Só o admin fecha e reabre lead. */
+  podeFechar?: boolean;
 };
 
-type Props = { items: NegociacaoAberta[]; mostrarConsultor?: boolean };
-
-export function NegociacoesBoard({ items, mostrarConsultor = false }: Props) {
+export function NegociacoesBoard({
+  items,
+  mostrarConsultor = false,
+  podeFechar = false,
+}: Props) {
+  useGravarOrigem("Em negociação");
   const router = useRouter();
 
   const resumo = useMemo(() => {
-    const valorTotal = items.reduce(
-      (acc, i) => acc + (i.valorCreditoCentavos ?? 0),
-      0,
-    );
+    const valorTotal = items.reduce((acc, i) => acc + (i.valorCreditoCentavos ?? 0), 0);
     const urgentes = items.filter((i) => i.cadencia === "urgente").length;
     return { total: items.length, valorTotal, urgentes };
   }, [items]);
 
   if (items.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-foreground/15 px-6 py-16 text-center space-y-2">
-        <p className="font-display text-base font-semibold">
-          Nenhuma negociação aberta
-        </p>
-        <p className="font-serif italic text-sm text-muted-foreground max-w-md mx-auto">
-          Quando um lead avançar para <span className="not-italic font-medium">Em
-          negociação</span>, ele aparece aqui — com o semáforo de contato, o
-          status no banco e as ações do dia a dia à mão.
-        </p>
-      </div>
+      <EmptyState
+        icon={<Briefcase />}
+        title="Nenhuma negociação aberta"
+        description="Quando um lead avançar para Em negociação, ele aparece aqui, com o semáforo de contato e o andamento em cada banco."
+      />
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <ResumoChip label="Em negociação" valor={String(resumo.total)} />
-        <ResumoChip label="Em jogo" valor={formatBrlFromCents(resumo.valorTotal)} />
-        <ResumoChip
+    <div className="max-w-[960px] space-y-4">
+      <StatGroup size="sm">
+        <Stat label="Em negociação" value={resumo.total} />
+        <Stat label="Em jogo" value={<Money centavos={resumo.valorTotal} />} />
+        <Stat
           label="Para falar hoje"
-          valor={String(resumo.urgentes)}
-          tone={resumo.urgentes > 0 ? "urgente" : "ok"}
+          value={resumo.urgentes}
+          tone={resumo.urgentes > 0 ? "danger" : undefined}
         />
-      </div>
+      </StatGroup>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div
+        role="list"
+        className="divide-y divide-line-subtle overflow-hidden rounded-xl border border-line bg-card"
+      >
         {items.map((item) => (
-          <NegociacaoCard
+          <NegociacaoItem
             key={item.leadId}
             item={item}
             mostrarConsultor={mostrarConsultor}
+            podeFechar={podeFechar}
             onChanged={() => router.refresh()}
           />
         ))}
@@ -104,150 +90,87 @@ export function NegociacoesBoard({ items, mostrarConsultor = false }: Props) {
   );
 }
 
-function ResumoChip({
-  label,
-  valor,
-  tone,
-}: {
-  label: string;
-  valor: string;
-  tone?: "ok" | "urgente";
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-lg border bg-card px-3 py-2",
-        tone === "urgente" && "border-rose-500/30",
-      )}
-    >
-      <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-        {label}
-      </div>
-      <div
-        className={cn(
-          "font-display text-lg font-semibold tabular-nums leading-tight",
-          tone === "urgente" && "text-rose-600 dark:text-rose-400",
-        )}
-      >
-        {valor}
-      </div>
-    </div>
-  );
-}
-
-function NegociacaoCard({
+function NegociacaoItem({
   item,
   mostrarConsultor,
+  podeFechar,
   onChanged,
 }: {
   item: NegociacaoAberta;
   mostrarConsultor: boolean;
+  podeFechar: boolean;
   onChanged: () => void;
 }) {
-  const cad = CADENCIA[item.cadencia];
+  const sem = SEMAFORO[item.cadencia];
+  const local = [item.cidade, item.estado].filter(Boolean).join(", ");
+  // Crédito de condomínio é do fundo, não passa por banco (decisão 36).
+  const comBancos = item.produto !== "CONDOMINIO";
 
   return (
-    <Card className={cn("border-l-4", cad.border)}>
-      <CardContent className="space-y-3 p-4">
-        {/* Nome + valor */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <Link
-              href={`/leads/${item.leadId}`}
-              prefetch={false}
-              className="font-display text-base font-semibold leading-tight hover:underline break-words"
-            >
-              {item.leadNome}
-            </Link>
-            {mostrarConsultor && (
-              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                <UserRound className="size-3" strokeWidth={1.75} />
-                {item.consultorNome ?? "Pool · sem consultor"}
-              </div>
-            )}
-          </div>
-          <div className="text-right shrink-0">
-            <div className="font-mono text-sm font-semibold tabular-nums">
-              {formatBrlFromCents(item.valorCreditoCentavos)}
-            </div>
-          </div>
-        </div>
-
-        {/* Semáforo de cadência */}
-        <div className="flex items-center gap-2">
-          <span
-            aria-hidden
-            className={cn("size-2 rounded-full shrink-0", cad.dot)}
-          />
-          <span className={cn("text-xs font-semibold", cad.text)}>
-            {cad.label}
-          </span>
-          <span
-            className="text-xs text-muted-foreground"
-            title={item.ultimoContato ? formatLong(item.ultimoContato) : undefined}
-          >
-            ·{" "}
-            {item.ultimoContato
-              ? `falou ${formatRelative(item.ultimoContato)}`
-              : "sem contato registrado"}
-          </span>
-        </div>
-
-        {/* Tempo em negociação + local/origem */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fg-subtle font-mono">
+    <div role="listitem" className="space-y-1.5 px-4 py-3">
+      {/* Linha 1 — identidade */}
+      <div className="flex min-w-0 items-baseline gap-2">
+        <Link
+          href={`/leads/${item.leadId}`}
+          prefetch={false}
+          className="min-w-0 truncate text-sm font-semibold text-fg-primary hover:underline"
+        >
+          {item.leadNome}
+        </Link>
+        <Money
+          centavos={item.valorCreditoCentavos}
+          className="shrink-0 text-sm font-medium text-fg-primary"
+        />
+        <span className="min-w-0 truncate text-xs text-fg-tertiary">
           {item.diasEmNegociacao != null && (
-            <span className="inline-flex items-center gap-1">
-              <Clock className="size-3" strokeWidth={1.75} />
-              em negociação há {item.diasEmNegociacao}d
-            </span>
+            <>· em negociação há {item.diasEmNegociacao === 1 ? "1 dia" : `${item.diasEmNegociacao} dias`}</>
           )}
-          {(item.cidade || item.estado) && (
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="size-3" strokeWidth={1.75} />
-              {item.cidade && item.estado
-                ? `${item.cidade}, ${item.estado}`
-                : (item.cidade ?? item.estado)}
-            </span>
-          )}
-          {item.origem && <span>{item.origem}</span>}
-        </div>
+          {local && <> · {local}</>}
+        </span>
+        {mostrarConsultor && (
+          <span className="ml-auto shrink-0 text-xs text-fg-secondary">
+            {item.consultorNome ?? "Sem dono"}
+          </span>
+        )}
+      </div>
 
-        {/* Bancos / propostas */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-foreground/5 pt-3">
-          <Landmark
-            className="size-3.5 text-muted-foreground shrink-0"
-            strokeWidth={1.75}
-          />
+      {/* Linha 2 — semáforo em texto com ponto */}
+      <div className="flex items-center gap-2 text-xs">
+        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", sem.ponto)} />
+        <span className={cn("font-medium", sem.texto)}>{sem.rotulo}</span>
+        <span
+          className="text-fg-secondary"
+          title={item.ultimoContato ? formatLong(item.ultimoContato) : undefined}
+        >
+          · {item.ultimoContato ? `falou ${formatRelative(item.ultimoContato)}` : "sem contato registrado"}
+        </span>
+      </div>
+
+      {/* Linha 3 — bancos, em texto */}
+      {comBancos && (
+        <p className="text-xs text-fg-secondary">
           {item.bancos.length === 0 ? (
-            <span className="text-[11px] text-fg-subtle italic">
-              Nenhum banco vinculado
-            </span>
+            <span className="text-fg-tertiary">Nenhum banco vinculado</span>
           ) : (
-            item.bancos.map((b) => (
-              <Badge
-                key={`${b.banco}-${b.status}`}
-                variant="outline"
-                className={cn(
-                  "text-[10px] font-medium",
-                  BANCO_STATUS_CLASS[b.status] ??
-                    "bg-muted text-muted-foreground border-border",
-                )}
-              >
-                {b.banco} · {STATUS_PROPOSTA_BANCO_LABEL[b.status] ?? b.status}
-              </Badge>
-            ))
+            item.bancos.map((b, i) => {
+              const nome = STATUS_PROPOSTA_BANCO_LABEL[b.status] ?? b.status;
+              return (
+                <span key={`${b.banco}-${b.status}`}>
+                  {i > 0 && <span className="text-fg-faint-2"> · </span>}
+                  <span className="text-fg-primary">{b.banco}</span> — {nome.toLowerCase()}
+                  {BANCO_APROVADO.has(b.status) && (
+                    <span className="font-medium text-success-fg"> ✓</span>
+                  )}
+                  {b.status === "recusado" && <span className="text-fg-tertiary"> ✕</span>}
+                </span>
+              );
+            })
           )}
-        </div>
+        </p>
+      )}
 
-        {/* Ações rápidas */}
-        <div className="pt-0.5">
-          <QuickActionsToolbar
-            item={item}
-            onResolved={onChanged}
-            allowEncerrar
-          />
-        </div>
-      </CardContent>
-    </Card>
+      {/* Linha 4 — ações */}
+      <QuickActionsToolbar item={item} onResolved={onChanged} podeFechar={podeFechar} />
+    </div>
   );
 }

@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { PERFIL_LABEL, type Perfil } from "@/lib/auth/types";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 
 export type UserRow = {
   id: string;
@@ -88,7 +89,7 @@ function UserEditForm({
   async function onSave() {
     setError(null);
     if (nome.trim().length < 2) {
-      setError("Nome muito curto");
+      setError("Informe o nome (mínimo de 2 letras).");
       return;
     }
     setPending(true);
@@ -100,17 +101,17 @@ function UserEditForm({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      const msg = typeof json.error === "string" ? json.error : `Falha (${res.status})`;
+      const msg = mensagemDeErro(json, "salvar o usuário");
       setError(msg);
-      toast.error("Erro ao salvar", { description: msg });
+      toast.error(msg);
       return;
     }
-    toast.success("Usuário atualizado");
+    toast.success("Usuário atualizado.");
     onSaved();
   }
 
   async function onResetMfa() {
-    if (!confirm(`Remover todos os fatores 2FA de ${user.nome}? No próximo login ele(a) precisará re-enrolar (admin) ou ficará sem 2FA.`)) return;
+    if (!confirm(`Remover o 2FA de ${user.nome}? No próximo acesso, a pessoa precisará configurar de novo (administrador) ou ficará sem 2FA.`)) return;
     setResetting(true);
     const res = await fetch(`/api/configuracoes/usuarios/${user.id}/reset-mfa`, {
       method: "POST",
@@ -118,28 +119,28 @@ function UserEditForm({
     setResetting(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string; removed?: number };
     if (!res.ok) {
-      toast.error("Falha", { description: typeof json.error === "string" ? json.error : undefined });
+      toast.error(mensagemDeErro(json, "redefinir o 2FA"));
       return;
     }
-    toast.success(`${json.removed ?? 0} fatores removidos`);
+    toast.success("2FA redefinido.");
     onSaved();
   }
 
   async function onDelete() {
     const msg = [
-      `Excluir DEFINITIVAMENTE ${user.nome}?`,
+      `Excluir ${user.nome} de vez?`,
       "",
-      "Esta ação não pode ser desfeita. O acesso ao sistema é revogado imediatamente.",
+      "Não dá para desfazer. O acesso ao sistema é revogado na hora.",
       "",
-      "Leads atribuídos a este usuário voltarão automaticamente para sem dono.",
-      "Histórico de interações e auditoria são preservados (com autor em branco).",
+      "Os leads desta pessoa voltam para Sem dono.",
+      "O histórico de interações e a auditoria ficam preservados, sem o nome do autor.",
       "",
-      "Para confirmar, digite EXCLUIR no prompt seguinte.",
+      "Para confirmar, digite EXCLUIR na próxima janela.",
     ].join("\n");
     if (!confirm(msg)) return;
     const txt = window.prompt(`Digite EXCLUIR para excluir ${user.nome}:`);
     if (txt?.trim().toUpperCase() !== "EXCLUIR") {
-      toast.error("Exclusão cancelada — texto não confere.");
+      toast.error("Exclusão cancelada: o texto digitado não confere.");
       return;
     }
     setDeleting(true);
@@ -154,9 +155,9 @@ function UserEditForm({
       leadsAtribuidosAtivos?: number;
     };
     if (!res.ok) {
-      const m = typeof json.error === "string" ? json.error : `Falha (${res.status})`;
+      const m = mensagemDeErro(json, "excluir o usuário");
       setError(m);
-      toast.error("Falha ao excluir", { description: m });
+      toast.error(m);
       return;
     }
     const liberados = json.leadsAtribuidosAtivos ?? 0;
@@ -176,21 +177,21 @@ function UserEditForm({
       <DialogHeader>
         <DialogTitle>Editar usuário</DialogTitle>
         <DialogDescription>
-          {user.email} · criado em {/* será passado em props se quiser; pulamos pra MVP */}
+          {user.email}
         </DialogDescription>
       </DialogHeader>
 
       <div className="space-y-3 py-2">
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="danger">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
         {isSelf && (
-          <Alert>
+          <Alert variant="neutral">
             <AlertDescription>
-              Você está editando o próprio usuário. Não é possível mudar o próprio
-              perfil ou desativar a si mesmo (proteção contra lockout).
+              Este é o seu usuário. Você não pode mudar o próprio perfil nem se
+              desativar, para não perder o acesso.
             </AlertDescription>
           </Alert>
         )}
@@ -240,14 +241,14 @@ function UserEditForm({
           </Label>
         </div>
 
-        <div className="rounded-md border bg-muted/30 p-3 space-y-2">
+        <div className="space-y-2 rounded-lg border border-line-subtle bg-sunken p-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium">Autenticação em duas etapas</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-fg-secondary">
                 {user.hasMfa
-                  ? "Usuário tem 2FA ativo."
-                  : "Usuário não tem 2FA configurado."}
+                  ? "A pessoa tem 2FA ativo."
+                  : "A pessoa ainda não configurou o 2FA."}
               </p>
             </div>
             <Button
@@ -257,7 +258,7 @@ function UserEditForm({
               disabled={resetting || !user.hasMfa}
             >
               {resetting && <Loader2 className="size-4 animate-spin" />}
-              Forçar reset 2FA
+              Redefinir 2FA
             </Button>
           </div>
         </div>

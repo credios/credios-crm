@@ -1,12 +1,10 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import type { MqlSqlOrigemRow, MqlSqlResumo } from "@/lib/reports/queries";
-import { cn } from "@/lib/utils";
+import { variacaoStat } from "@/lib/reports/variacao";
+
+import { BarraPercentual } from "./charts/barra-percentual";
+import { ChartCard, VazioDoBloco } from "./charts/chart-card";
 
 type Props = {
   resumo: MqlSqlResumo;
@@ -15,250 +13,131 @@ type Props = {
 };
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
-const pct1 = (n: number) => `${(n * 100).toFixed(1)}%`;
+const pct1 = (n: number) =>
+  `${(n * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 /**
- * Funil de qualificação MQL → SQL.
+ * Funil de qualificação (MQL → SQL).
  *   MQL = lead atribuído a um consultor (minimamente qualificado no recebimento).
  *   SQL = MQL que o comercial não desqualificou (oportunidade aceita).
- * Separa qualidade do lead (aceite SQL/MQL) da eficiência de vendas (win Fechado/SQL).
+ * Separa a qualidade do lead (aceite) da eficiência de vendas (fechamento).
+ * Duas moldagens lado a lado: o funil com as taxas, e a qualidade por origem.
  */
 export function MqlSqlFunil({ resumo, resumoPrev, porOrigem }: Props) {
   const { leads, mql, sql, desqualificados, fechados } = resumo;
   const mqlRate = leads > 0 ? mql / leads : 0;
   const aceite = mql > 0 ? sql / mql : 0; // qualidade do lead
-  const winRate = sql > 0 ? fechados / sql : 0; // eficiência de vendas
+  const fechamento = sql > 0 ? fechados / sql : 0; // eficiência de vendas
   const desqRate = mql > 0 ? desqualificados / mql : 0;
 
-  const aceitePrev =
-    resumoPrev && resumoPrev.mql > 0 ? resumoPrev.sql / resumoPrev.mql : null;
-  const winPrev =
+  const aceitePrev = resumoPrev && resumoPrev.mql > 0 ? resumoPrev.sql / resumoPrev.mql : null;
+  const fechamentoPrev =
     resumoPrev && resumoPrev.sql > 0 ? resumoPrev.fechados / resumoPrev.sql : null;
   const aceiteDelta = aceitePrev != null ? (aceite - aceitePrev) * 100 : null;
-  const winDelta = winPrev != null ? (winRate - winPrev) * 100 : null;
+  const fechamentoDelta = fechamentoPrev != null ? (fechamento - fechamentoPrev) * 100 : null;
 
   const etapas = [
-    { label: "Recebidos", n: leads, sub: "entradas no período", conv: null as number | null },
-    { label: "MQL", n: mql, sub: "atribuídos a consultor", conv: mqlRate },
-    { label: "SQL", n: sql, sub: "aceitos pelo comercial", conv: aceite },
-    { label: "Fechado", n: fechados, sub: "ganhos", conv: winRate },
+    { nome: "Recebidos", dica: "entradas no período", n: leads, conv: null as number | null, ganho: false },
+    { nome: "MQL", dica: "atribuídos a consultor", n: mql, conv: mqlRate, ganho: false },
+    { nome: "SQL", dica: "aceitos pelo comercial", n: sql, conv: aceite, ganho: false },
+    { nome: "Fechados", dica: "ganhos", n: fechados, conv: fechamento, ganho: true },
   ];
   const maxN = Math.max(leads, 1);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Funil de qualificação · MQL → SQL</CardTitle>
-        <CardDescription>
-          MQL = atribuído a um consultor · SQL = aceito pelo comercial (não
-          desqualificado, podendo estar em andamento, perdido ou fechado). Cohort
-          por data de entrada.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {/* Funil */}
-        <div className="space-y-2">
-          {etapas.map((e, i) => (
-            <div key={e.label} className="flex items-center gap-3">
-              <div className="w-[68px] shrink-0 text-right text-[13px] font-semibold">
-                {e.label}
-              </div>
-              <div className="relative h-9 flex-1 overflow-hidden rounded-lg bg-foreground/5">
-                <div
-                  className={cn(
-                    "h-full rounded-lg transition-[width] duration-base",
-                    i === 3 ? "bg-emerald-500/40" : "bg-credios-blue/40",
-                  )}
-                  style={{ width: `${Math.max((e.n / maxN) * 100, 1.5)}%` }}
-                />
-                <div className="absolute inset-0 flex items-center gap-2 px-3">
-                  <span className="font-mono text-[13px] font-semibold tabular-nums">
-                    {e.n.toLocaleString("pt-BR")}
-                  </span>
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    {e.sub}
-                  </span>
-                </div>
-              </div>
-              <div className="w-12 shrink-0 text-right font-mono text-[12px] tabular-nums text-fg-subtle">
-                {e.conv != null ? pct(e.conv) : "—"}
-              </div>
-            </div>
-          ))}
-          <p className="pl-[80px] text-[11px] text-fg-subtle">
-            % à direita = conversão da etapa anterior.
-          </p>
-        </div>
+    <div className="grid gap-6 lg:grid-cols-2">
+      <ChartCard
+        titulo="Funil de qualificação"
+        descricao="MQL: atribuído a um consultor. SQL: aceito pelo comercial (não desqualificado). A coluna da direita é a parcela da etapa anterior."
+      >
+        <div className="space-y-4">
+          <ul className="space-y-2.5">
+            {etapas.map((e) => (
+              <li
+                key={e.nome}
+                className="grid grid-cols-[4rem_minmax(0,1fr)_2.5rem_2.5rem] sm:grid-cols-[4.5rem_minmax(0,1fr)_2.75rem_2.75rem] items-center gap-3"
+                title={e.dica}
+              >
+                <span className="truncate text-sm text-fg-primary">{e.nome}</span>
+                <span className="h-6 min-w-0">
+                  <span
+                    className="block h-full rounded-r-[3px]"
+                    style={{
+                      width: `${Math.max((e.n / maxN) * 100, e.n > 0 ? 1.5 : 0)}%`,
+                      background: e.ganho ? "var(--success)" : "var(--brand)",
+                    }}
+                  />
+                </span>
+                <span className="text-right text-sm font-medium tabular-nums text-fg-primary">
+                  {e.n.toLocaleString("pt-BR")}
+                </span>
+                <span className="text-right text-xs tabular-nums text-fg-tertiary">
+                  {e.conv != null ? pct(e.conv) : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
 
-        {/* Taxas-chave */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Stat
-            label="Aceite comercial"
-            value={pct1(aceite)}
-            sub="SQL ÷ MQL · qualidade do lead"
-            delta={aceiteDelta}
-            good="up"
-          />
-          <Stat
-            label="Win rate"
-            value={pct1(winRate)}
-            sub="Fechado ÷ SQL · eficiência de vendas"
-            delta={winDelta}
-            good="up"
-          />
-          <Stat
-            label="Desqualificação"
-            value={pct1(desqRate)}
-            sub={`${desqualificados} de ${mql} MQL`}
-            delta={null}
-            good="down"
-          />
+          <StatGroup>
+            <Stat
+              label="Aceite comercial"
+              value={pct1(aceite)}
+              hint="sobre MQL"
+              delta={variacaoStat(aceiteDelta, { sufixo: " pts" })}
+            />
+            <Stat
+              label="Taxa de fechamento"
+              value={pct1(fechamento)}
+              hint="sobre SQL"
+              delta={variacaoStat(fechamentoDelta, { sufixo: " pts" })}
+            />
+            <Stat
+              label="Desqualificação"
+              value={pct1(desqRate)}
+              hint={`${desqualificados} de ${mql} MQL`}
+            />
+          </StatGroup>
         </div>
+      </ChartCard>
 
-        {/* Qualidade por origem */}
-        <div>
-          <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">
-            Qualidade por origem
-          </h3>
-          {porOrigem.length === 0 ? (
-            <p className="py-6 text-center text-sm italic text-muted-foreground">
-              Sem dados no período.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-foreground/8 text-left">
-                    <Th>Origem</Th>
-                    <Th align="right">Leads</Th>
-                    <Th align="right">MQL</Th>
-                    <Th align="right">SQL</Th>
-                    <Th>Aceite</Th>
-                    <Th align="right">Fechados</Th>
-                    <Th align="right">Win</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {porOrigem.map((r) => {
-                    const aceitePct = Math.round(r.taxaAceite * 100);
-                    return (
-                      <tr
-                        key={r.origem}
-                        className="border-b border-foreground/5 transition-colors hover:bg-foreground/3"
-                      >
-                        <td className="px-2 py-2.5 font-medium">{r.origem}</td>
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                          {r.leads}
-                        </td>
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {r.mql}
-                        </td>
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                          {r.sql}
-                        </td>
-                        <td className="px-2 py-2.5">
-                          {r.mql > 0 ? (
-                            <div className="flex items-center gap-2">
-                              <div className="h-1.5 max-w-[72px] flex-1 overflow-hidden rounded-full bg-foreground/8">
-                                <div
-                                  className={cn(
-                                    "h-full rounded-full transition-[width] duration-base",
-                                    aceitePct >= 75
-                                      ? "bg-emerald-500"
-                                      : aceitePct >= 50
-                                        ? "bg-gold-500"
-                                        : "bg-rose-500",
-                                  )}
-                                  style={{ width: `${aceitePct}%` }}
-                                />
-                              </div>
-                              <span className="w-9 text-right font-mono text-[12px] tabular-nums">
-                                {aceitePct}%
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="font-mono text-xs text-muted-foreground">—</span>
-                          )}
-                        </td>
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                          {r.fechados}
-                        </td>
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {r.sql > 0 ? `${Math.round(r.winRate * 100)}%` : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  sub,
-  delta,
-  good,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  delta: number | null;
-  good: "up" | "down";
-}) {
-  const positive = delta != null && delta > 0;
-  const negative = delta != null && delta < 0;
-  const isGood = (good === "up" && positive) || (good === "down" && negative);
-  const isBad = (good === "up" && negative) || (good === "down" && positive);
-  return (
-    <div className="rounded-xl border border-foreground/8 bg-foreground/[0.02] p-3.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] text-muted-foreground">{label}</span>
-        {delta != null && Math.abs(delta) >= 0.1 && (
-          <span
-            className={cn(
-              "font-mono text-[11px] tabular-nums",
-              isGood
-                ? "text-emerald-600"
-                : isBad
-                  ? "text-rose-600"
-                  : "text-fg-subtle",
-            )}
-          >
-            {positive ? "+" : ""}
-            {delta.toFixed(1)} pts
-          </span>
+      <ChartCard titulo="Qualidade por origem" flush={porOrigem.length > 0}>
+        {porOrigem.length === 0 ? (
+          <VazioDoBloco>Nenhum lead neste período.</VazioDoBloco>
+        ) : (
+          <Table containerClassName="rounded-none border-x-0 border-b-0">
+            <THead>
+              <Tr className="hover:bg-transparent">
+                <Th className="w-full">Origem</Th>
+                <Th numeric>Leads</Th>
+                <Th numeric>MQL</Th>
+                <Th numeric>SQL</Th>
+                <Th>Aceite</Th>
+                <Th numeric>Fechados</Th>
+                <Th numeric>Taxa</Th>
+              </Tr>
+            </THead>
+            <TBody>
+              {porOrigem.map((r) => (
+                <Tr key={r.origem}>
+                  <Td className="font-medium text-fg-primary" title={r.origem}>
+                    {r.origem}
+                  </Td>
+                  <Td numeric className="max-w-none">{r.leads}</Td>
+                  <Td numeric className="max-w-none text-fg-secondary">{r.mql}</Td>
+                  <Td numeric className="max-w-none">{r.sql}</Td>
+                  <Td className="max-w-none">
+                    {r.mql > 0 ? <BarraPercentual pct={r.taxaAceite * 100} largura="3.5rem" /> : null}
+                  </Td>
+                  <Td numeric className="max-w-none">{r.fechados}</Td>
+                  <Td numeric className="max-w-none text-fg-secondary">
+                    {r.sql > 0 ? `${Math.round(r.winRate * 100)}%` : null}
+                  </Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
         )}
-      </div>
-      <div className="mt-0.5 font-display text-2xl font-semibold tabular-nums">
-        {value}
-      </div>
-      <div className="mt-0.5 text-[11px] text-fg-subtle">{sub}</div>
+      </ChartCard>
     </div>
-  );
-}
-
-function Th({
-  children,
-  align,
-}: {
-  children: React.ReactNode;
-  align?: "right";
-}) {
-  return (
-    <th
-      className={cn(
-        "px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle",
-        align === "right" && "text-right",
-      )}
-    >
-      {children}
-    </th>
   );
 }

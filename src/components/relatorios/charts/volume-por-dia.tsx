@@ -7,7 +7,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   Tooltip,
   useXAxisScale,
   useYAxisScale,
@@ -15,33 +14,21 @@ import {
   YAxis,
 } from "recharts";
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { VolumePorDiaRow } from "@/lib/reports/queries";
 import { CHANNELS } from "@/lib/tracking/taxonomy";
 
+import { ChartCard, Legenda, VazioDoBloco } from "./chart-card";
 import { ChartFrame } from "./chart-frame";
+import { ChartTooltip } from "./chart-tooltip";
 import {
+  agruparCanais,
   AXIS_TICK,
-  CHANNEL_COLOR,
+  CURSOR_BARRA,
   GRID_STROKE,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
-  TOOLTIP_STYLE,
+  RAIO_BARRA_VERTICAL,
+  type SerieCanal,
 } from "./theme";
 
 type Props = {
@@ -60,42 +47,20 @@ type Props = {
 // Sentinela do dropdown
 const TODOS = "__todos__";
 
-// Ordem fixa pra render do stack — Paid* primeiro (geram revenue) → AI →
-// Organic → Direct/Other. Stack do recharts pega ordem de baixo pra cima.
-const CHANNEL_RENDER_ORDER: string[] = [
-  "Paid Search",
-  "Paid Social",
-  "Paid Video",
-  "Paid Display",
-  "AI Assistant",
-  "Organic Search",
-  "Organic Social",
-  "Referral",
-  "Indicação",
-  "Email",
-  "Direct",
-  "Manual",
-  "Sem canal",
-];
+/** Acima disso o número de cada dia sobre a barra se atropela: só o tooltip. */
+const MAX_DIAS_COM_TOTAL = 31;
 
 // ============================================================================
 // TotalsLayer — desenha o total de cada dia acima da barra empilhada.
 // ============================================================================
 // Vive como filho direto do BarChart pra acessar o contexto via hooks do
-// Recharts 3 (useXAxisScale/useYAxisScale, since 3.8). As escalas são
-// funções d3 que mapeiam valor → pixel. Pra eixo categórico (band scale),
-// passamos `position: "middle"` pra obter o centro da banda direto.
-//
-// Por que não <Customized>?
-//   - Customized está deprecated em Recharts 3.x ("just render directly").
-//     Tentei usar mas o shape antigo (xAxisMap/yAxisMap nos props) não
-//     existe mais — a função recebia props vazios e nada renderizava.
-//   - A API moderna são os hooks, que funcionam como qualquer hook React
-//     dentro de um componente filho do chart.
+// Recharts 3 (useXAxisScale/useYAxisScale). As escalas são funções d3 que
+// mapeiam valor → pixel; no eixo categórico (band scale) `position: "middle"`
+// dá o centro da banda.
 function TotalsLayer({
   data,
 }: {
-  data: Array<Record<string, string | number>>;
+  data: Array<Record<string, string | number | null>>;
 }) {
   const xScale = useXAxisScale();
   const yScale = useYAxisScale();
@@ -117,10 +82,10 @@ function TotalsLayer({
             y={y - 6}
             textAnchor="middle"
             style={{
-              fontSize: 10,
-              fontFamily: "var(--font-mono, monospace)",
-              fontWeight: 600,
-              fill: "var(--foreground)",
+              fontSize: 11,
+              fontWeight: 500,
+              fontVariantNumeric: "tabular-nums",
+              fill: "var(--text-secondary)",
             }}
           >
             {total}
@@ -142,100 +107,65 @@ export function VolumePorDiaChart({
   const [selectedCanal, setSelectedCanal] = useState<string | undefined>(initialCanal);
   const [excluirDesq, setExcluirDesq] = useState(initialExcluirDesq);
 
-  const aggregated = useMemo(
+  const { data, series, totalNoPeriodo } = useMemo(
     () => aggregate(rows, { selectedCanal, excluirDesq }),
     [rows, selectedCanal, excluirDesq],
   );
-  const { channels, totalNoPeriodo } = aggregated;
-
-  // Ordena os canais pra render usando CHANNEL_RENDER_ORDER (fixa).
-  const orderedChannels = useMemo(() => {
-    const set = new Set(channels);
-    const out: string[] = [];
-    for (const c of CHANNEL_RENDER_ORDER) {
-      if (set.has(c)) {
-        out.push(c);
-        set.delete(c);
-      }
-    }
-    return [...out, ...Array.from(set).sort()];
-  }, [channels]);
-
-  const data = aggregated.data;
 
   return (
-    <Card className="lg:col-span-2">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <CardTitle className="text-base">Leads por dia</CardTitle>
-          <CardDescription>
-            {totalNoPeriodo} leads no período · barras empilhadas por canal
-            {excluirDesq && " · sem desqualificados"}
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-            <Switch
-              checked={excluirDesq}
-              onCheckedChange={setExcluirDesq}
-              aria-label="Esconder leads desqualificados"
-            />
-            Esconder desqualificados
-          </label>
-          <div className="flex items-center gap-2">
-            <Label className="text-xs text-muted-foreground">Canal</Label>
-            <Select
-              value={selectedCanal ?? TODOS}
-              onValueChange={(v) =>
-                setSelectedCanal(v && v !== TODOS ? v : undefined)
-              }
-            >
-              <SelectTrigger className="h-8 w-44">
-                {/* children explícito sobrescreve o display do Radix —
-                    garante que mostra "Todos" mesmo se a resolução do
-                    ItemText falhar (timing de portal, hidratação, etc).
-                    Antes: placeholder não disparava porque value=TODOS
-                    é uma string non-empty → Radix tentava resolver o
-                    ItemText e mostrava o valor cru `__todos__`. */}
-                <SelectValue>{selectedCanal ?? "Todos"}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={TODOS}>Todos</SelectItem>
-                {CHANNELS.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {data.length === 0 ? (
-          <p className="text-sm text-muted-foreground italic py-12 text-center">
-            Sem dados no período.
-          </p>
-        ) : (
-          <ChartFrame height={300}>
+    <ChartCard
+      titulo="Leads por dia"
+      descricao={
+        <>
+          {totalNoPeriodo.toLocaleString("pt-BR")} leads no período, por canal
+          {excluirDesq && " · sem desqualificados"}
+        </>
+      }
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-secondary">
+          <Switch
+            checked={excluirDesq}
+            onCheckedChange={setExcluirDesq}
+            aria-label="Esconder leads desqualificados"
+          />
+          Esconder desqualificados
+        </label>
+        <Select
+          value={selectedCanal ?? TODOS}
+          onValueChange={(v) => setSelectedCanal(v && v !== TODOS ? v : undefined)}
+        >
+          <SelectTrigger className="h-7 w-40" aria-label="Canal">
+            <SelectValue>{selectedCanal ?? "Todos os canais"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={TODOS}>Todos os canais</SelectItem>
+            {CHANNELS.map((c) => (
+              <SelectItem key={c} value={c}>
+                {c}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {data.length === 0 ? (
+        <VazioDoBloco>Nenhum lead neste período.</VazioDoBloco>
+      ) : (
+        <>
+          <ChartFrame height={216}>
             {({ width, height }) => (
               <BarChart
                 data={data}
                 barCategoryGap="20%"
                 width={width}
                 height={height}
-                margin={{ top: 24, right: 4, bottom: 4, left: 0 }}
+                margin={{ top: data.length <= MAX_DIAS_COM_TOTAL ? 20 : 8, right: 4, bottom: 0, left: 0 }}
               >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={GRID_STROKE}
-                />
+                <CartesianGrid vertical={false} stroke={GRID_STROKE} />
                 <XAxis
                   dataKey="dia"
-                  tickFormatter={(v: string) =>
-                    format(parseISO(v), "dd/MM", { locale: ptBR })
-                  }
+                  tickFormatter={(v: string) => format(parseISO(v), "dd/MM", { locale: ptBR })}
                   tick={AXIS_TICK}
                   axisLine={false}
                   tickLine={false}
@@ -248,100 +178,96 @@ export function VolumePorDiaChart({
                   axisLine={false}
                   tickLine={false}
                   width={28}
+                  tickCount={4}
                 />
                 <Tooltip
-                  labelFormatter={(v) =>
-                    typeof v === "string"
-                      ? format(parseISO(v), "dd 'de' MMM, yyyy", {
-                          locale: ptBR,
-                        })
-                      : String(v)
+                  cursor={CURSOR_BARRA}
+                  content={
+                    <ChartTooltip
+                      ocultarZeros
+                      mostrarTotal
+                      formatarTitulo={(v) =>
+                        typeof v === "string"
+                          ? format(parseISO(v), "dd 'de' MMM, yyyy", { locale: ptBR })
+                          : String(v)
+                      }
+                    />
                   }
-                  contentStyle={TOOLTIP_STYLE}
-                  labelStyle={TOOLTIP_LABEL_STYLE}
-                  itemStyle={TOOLTIP_ITEM_STYLE}
-                  cursor={{
-                    fill: "color-mix(in oklch, var(--foreground) 5%, transparent)",
-                  }}
-                  filterNull
                 />
-                <Legend
-                  wrapperStyle={{
-                    fontSize: 11,
-                    fontFamily: "var(--font-sans)",
-                    paddingTop: 8,
-                  }}
-                  iconType="circle"
-                  iconSize={8}
-                />
-                {orderedChannels.map((ch, i) => (
+                {series.map((s, i) => (
                   <Bar
-                    key={ch}
-                    dataKey={ch}
-                    name={ch}
+                    key={s.chave}
+                    dataKey={s.chave}
+                    name={s.nome}
                     stackId="vol"
-                    fill={CHANNEL_COLOR[ch] ?? "#94a3b8"}
-                    radius={i === orderedChannels.length - 1 ? [4, 4, 0, 0] : 0}
+                    fill={s.cor}
+                    stroke="var(--card)"
+                    strokeWidth={1}
+                    radius={i === series.length - 1 ? RAIO_BARRA_VERTICAL : 0}
+                    isAnimationActive={false}
                   />
                 ))}
-                {/* Totais por dia, desenhados acima das pilhas. Componente
-                    filho direto do BarChart pra acessar useXAxisScale/
-                    useYAxisScale do Recharts 3. */}
-                <TotalsLayer data={data} />
+                {data.length <= MAX_DIAS_COM_TOTAL && <TotalsLayer data={data} />}
               </BarChart>
             )}
           </ChartFrame>
-        )}
-      </CardContent>
-    </Card>
+          <Legenda
+            itens={series.map((s) => ({ nome: s.nome, cor: s.cor }))}
+            className="mt-3 justify-start"
+          />
+        </>
+      )}
+    </ChartCard>
   );
 }
 
 // ============================================================================
 // Agregação client-side
 // ============================================================================
-// Recebe rows granulares (dia × channel × desqualificado) e produz a
-// estrutura que o BarChart espera (linha por dia, coluna por channel +
-// `__total` pro label). O campo `__topmost` é anotado depois no componente,
-// pq depende da ordem de render dos canais (orderedChannels).
+// Recebe rows granulares (dia × channel × desqualificado) e produz a estrutura
+// que o BarChart espera: uma linha por dia, uma coluna por SÉRIE (os canais de
+// maior volume e "Outros") e `__total` pro número sobre a pilha.
 
 function aggregate(
   rows: VolumePorDiaRow[],
   opts: { selectedCanal?: string; excluirDesq: boolean },
 ): {
-  data: Array<Record<string, string | number>>;
-  channels: string[];
+  data: Array<Record<string, string | number | null>>;
+  series: SerieCanal[];
   totalNoPeriodo: number;
 } {
-  const days = new Map<string, Record<string, number>>();
-  const channels = new Set<string>();
+  const porDiaCanal = new Map<string, Record<string, number>>();
+  const totaisCanal: Record<string, number> = {};
   let totalNoPeriodo = 0;
 
   for (const r of rows) {
     if (opts.excluirDesq && r.desqualificado) continue;
     if (opts.selectedCanal && r.channel !== opts.selectedCanal) continue;
-
-    if (!days.has(r.dia)) days.set(r.dia, {});
-    const dayRow = days.get(r.dia)!;
-    dayRow[r.channel] = (dayRow[r.channel] ?? 0) + r.count;
-    channels.add(r.channel);
+    const dia = porDiaCanal.get(r.dia) ?? {};
+    dia[r.channel] = (dia[r.channel] ?? 0) + r.count;
+    porDiaCanal.set(r.dia, dia);
+    totaisCanal[r.channel] = (totaisCanal[r.channel] ?? 0) + r.count;
     totalNoPeriodo += r.count;
   }
 
-  // Preenche canais ausentes com 0 e adiciona __total agregado por dia.
-  const sorted = Array.from(days.entries())
+  const { series, destino } = agruparCanais(totaisCanal, {
+    selecionado: opts.selectedCanal,
+  });
+
+  const data = Array.from(porDiaCanal.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dia, dayRow]) => {
-      const out: Record<string, string | number> = { dia };
+    .map(([dia, porCanal]) => {
+      const linha: Record<string, string | number | null> = { dia };
       let total = 0;
-      for (const c of channels) {
-        const v = dayRow[c] ?? 0;
-        out[c] = v;
-        total += v;
+      for (const s of series) linha[s.chave] = null;
+      for (const [canal, n] of Object.entries(porCanal)) {
+        const chave = destino[canal]!;
+        linha[chave] = ((linha[chave] as number | null) ?? 0) + n;
+        total += n;
       }
-      out.__total = total;
-      return out;
+      linha.__total = total;
+      return linha;
     });
 
-  return { data: sorted, channels: Array.from(channels), totalNoPeriodo };
+  return { data, series, totalNoPeriodo };
 }

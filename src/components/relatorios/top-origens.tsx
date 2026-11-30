@@ -1,101 +1,58 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { formatBrlShort } from "@/lib/formatters/currency";
+import { Money } from "@/components/shared/money";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import type { TopOrigemRow } from "@/lib/reports/queries";
-import { cn } from "@/lib/utils";
+
+import { ChartCard, VazioDoBloco } from "./charts/chart-card";
 
 type Props = { rows: TopOrigemRow[] };
 
 export function TopOrigens({ rows }: Props) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">
-          Top 10 origens detalhadas
-        </CardTitle>
-        <CardDescription>
-          Granularidade de campanha (origem + UTM) — ordenado por R$ liberado
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 ? (
-          <p className="font-serif italic text-sm text-muted-foreground py-8 text-center">
-            Sem dados no período.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-foreground/8 text-left">
-                  <Th>Origem</Th>
-                  <Th>UTM Source</Th>
-                  <Th>Campanha</Th>
-                  <Th align="right">Leads</Th>
-                  <Th align="right">Fechados</Th>
-                  <Th align="right">R$ liberado</Th>
-                  <Th align="right">Taxa</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr
-                    key={`${r.origem}-${r.utmSource}-${r.utmCampaign}-${i}`}
-                    className="border-b border-foreground/5 transition-colors hover:bg-foreground/3"
-                  >
-                    <td className="px-2 py-2.5 font-medium">{r.origem}</td>
-                    <td className="px-2 py-2.5 font-mono text-xs text-muted-foreground">
-                      {r.utmSource}
-                    </td>
-                    <td className="px-2 py-2.5 font-mono text-xs text-muted-foreground truncate max-w-[180px]">
-                      {r.utmCampaign}
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                      {r.leads}
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                      {r.fechados}
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                      {r.totalLiberadoCentavos > 0
-                        ? formatBrlShort(r.totalLiberadoCentavos)
-                        : "—"}
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                      {r.fechados > 0
-                        ? `${(r.taxa * 100).toFixed(0)}%`
-                        : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Th({
-  children,
-  align,
-}: {
-  children: React.ReactNode;
-  align?: "right";
-}) {
-  return (
-    <th
-      className={cn(
-        "px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle",
-        align === "right" && "text-right",
-      )}
+    <ChartCard
+      titulo="Dez origens com mais resultado"
+      descricao="No nível da campanha (origem e UTM), da que mais liberou para a que menos."
+      flush={rows.length > 0}
     >
-      {children}
-    </th>
+      {rows.length === 0 ? (
+        <VazioDoBloco>Nenhum lead neste período.</VazioDoBloco>
+      ) : (
+        <Table containerClassName="rounded-none border-x-0 border-b-0">
+          <THead>
+            <Tr className="hover:bg-transparent">
+              <Th className="w-[22%]">Origem</Th>
+              <Th className="w-[18%]">UTM source</Th>
+              <Th className="w-full">Campanha</Th>
+              <Th numeric>Leads</Th>
+              <Th numeric>Fechados</Th>
+              <Th numeric>Liberado</Th>
+              <Th numeric>Taxa</Th>
+            </Tr>
+          </THead>
+          <TBody>
+            {rows.map((r, i) => (
+              <Tr key={`${r.origem}-${r.utmSource}-${r.utmCampaign}-${i}`}>
+                <Td className="font-medium text-fg-primary" title={r.origem}>
+                  {r.origem}
+                </Td>
+                <Td className="text-fg-secondary" title={r.utmSource}>
+                  {r.utmSource}
+                </Td>
+                <Td className="text-fg-secondary" title={r.utmCampaign}>
+                  {r.utmCampaign}
+                </Td>
+                <Td numeric className="max-w-none">{r.leads}</Td>
+                <Td numeric className="max-w-none">{r.fechados}</Td>
+                <Td numeric className="max-w-none">
+                  {r.totalLiberadoCentavos > 0 ? <Money centavos={r.totalLiberadoCentavos} /> : null}
+                </Td>
+                <Td numeric className="max-w-none">
+                  {r.fechados > 0 ? `${(r.taxa * 100).toFixed(0)}%` : null}
+                </Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </ChartCard>
   );
 }

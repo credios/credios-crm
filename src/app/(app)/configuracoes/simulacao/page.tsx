@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
 import { SimulacaoConfigEditor } from "./simulacao-editor";
+import { AreaFormulario } from "@/components/configuracoes/configuracoes-nav";
+import { PageHeader } from "@/components/shared/page-header";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
 
@@ -14,17 +16,12 @@ export default async function SimulacaoConfigPage() {
   const config = await getSimulacaoConfig();
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-          Simulação — faixas da proposta
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Faixas de taxa, prazos e parâmetros usados na proposta em PDF gerada com 1
-          clique na página do lead. Mudou aqui, valeu na hora — sem deploy.
-        </p>
-      </div>
+    <AreaFormulario>
+      <PageHeader
+        title="Proposta (CGI)"
+        description="Faixas de taxa, prazos e regras da proposta em PDF gerada na ficha do lead. O que mudar aqui vale na próxima proposta."
+      />
       <SimulacaoConfigEditor initial={config} />
-    </div>
+    </AreaFormulario>
   );
 }

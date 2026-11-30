@@ -5,9 +5,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Confirmar } from "@/components/shared/confirmar";
+import { Section } from "@/components/shared/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 
 // Contratos de parceria do parceiro na ficha do CRM. Admin only: baixa o PDF
 // e contra-assina quando o parceiro já assinou.
@@ -49,7 +50,7 @@ export function ParceiroContratos({
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        toast.error(json.error ?? "Não consegui concluir.");
+        toast.error(mensagemDeErro(json, acao === "cancelar" ? "cancelar o contrato" : "contra-assinar o contrato"));
         throw new Error("falhou");
       }
       toast.success(
@@ -64,28 +65,25 @@ export function ParceiroContratos({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Contrato de parceria</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <Section title="Contrato de parceria">
+      <div>
         {contratos.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-fg-secondary">
             Nenhum contrato ainda. Ele é gerado quando o parceiro entra no portal pela
             primeira vez.
           </p>
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y divide-line-subtle">
             {contratos.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 text-sm">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">
                     Modelo v{c.versaoModelo}{" "}
-                    <Badge variant={c.status === "concluido" ? "default" : "outline"} className="ml-1">
+                    <Badge variant={c.status === "concluido" ? "success" : "outline"} className="ml-1">
                       {STATUS[c.status] ?? c.status}
                     </Badge>
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-fg-secondary">
                     {c.codigoVerificacao}
                     {c.assinadoEm ? ` · parceiro em ${c.assinadoEm}` : ""}
                     {c.crediosAssinadoEm ? ` · Credios em ${c.crediosAssinadoEm}` : ""}
@@ -94,9 +92,9 @@ export function ParceiroContratos({
                 {c.status !== "cancelado" && (
                   <a
                     href={`/api/parceiros/${parceiroId}/contratos/${c.id}/pdf`}
-                    className="text-primary hover:underline"
+                    className="text-text-link hover:underline"
                   >
-                    PDF
+                    Baixar PDF
                   </a>
                 )}
                 {c.status === "assinado_parceiro" && (
@@ -132,7 +130,7 @@ export function ParceiroContratos({
             ))}
           </ul>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

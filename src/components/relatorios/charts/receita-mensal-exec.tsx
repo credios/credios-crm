@@ -2,193 +2,166 @@
 
 import { format, parse } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { formatBrlShort } from "@/lib/formatters/currency";
 import type { ReceitaMensalRow } from "@/lib/reports/queries";
 
+import { ChartCard, VazioDoBloco } from "./chart-card";
 import { ChartFrame } from "./chart-frame";
+import { ChartTooltip } from "./chart-tooltip";
 import {
   AXIS_TICK,
+  CURSOR_BARRA,
   GRID_STROKE,
-  TOOLTIP_ITEM_STYLE,
-  TOOLTIP_LABEL_STYLE,
-  TOOLTIP_STYLE,
+  RAIO_BARRA_VERTICAL,
 } from "./theme";
 
-type Props = { rows: ReceitaMensalRow[] };
+type Props = {
+  rows: ReceitaMensalRow[];
+  /** Comissão é receita confidencial: só o admin vê o segundo gráfico. */
+  mostrarComissao?: boolean;
+};
+
+const MARGEM = { top: 8, right: 4, bottom: 0, left: 0 };
+const LARGURA_EIXO_Y = 56;
+
+type Ponto = { mes: string; valor: number; fechados: number };
+
+/** Valor curto numa linha só: o espaço comum deixaria o Recharts quebrar "R$ 6 mi". */
+const valorNoEixo = (v: number) => formatBrlShort(Math.round(v * 100)).replace(/\s/g, "\u00A0");
+
+/** "jan/26" no primeiro mês e a cada janeiro; nos demais só "fev", "mar"… */
+const rotuloMes = (v: string, i: number) => {
+  const data = parse(v, "yyyy-MM", new Date());
+  return format(data, i === 0 || data.getMonth() === 0 ? "MMM/yy" : "MMM", { locale: ptBR });
+};
 
 /**
- * Versão executiva do gráfico de receita: dual axis pra evitar a comissão
- * (1-2% do valor liberado) ficar achatada na escala. Tooltip rico com
- * número de operações e ticket médio.
+ * Receita realizada nos últimos 12 meses em DOIS gráficos empilhados, com o
+ * mesmo eixo de meses: o valor liberado e a comissão. Um eixo Y por gráfico —
+ * antes a comissão (1% a 2% do liberado) se achatava no eixo do liberado, ou
+ * vivia num segundo eixo à direita.
  */
-export function ReceitaMensalExec({ rows }: Props) {
-  const data = rows.map((r) => ({
+export function ReceitaMensalExec({ rows, mostrarComissao = true }: Props) {
+  const liberado: Ponto[] = rows.map((r) => ({
     mes: r.mes,
-    valorLiberado: r.valorLiberadoCentavos / 100,
-    comissao: r.comissaoCentavos / 100,
+    valor: r.valorLiberadoCentavos / 100,
     fechados: r.fechadosCount,
-    ticketMedio:
-      r.fechadosCount > 0 ? r.valorLiberadoCentavos / 100 / r.fechadosCount : 0,
+  }));
+  const comissao: Ponto[] = rows.map((r) => ({
+    mes: r.mes,
+    valor: r.comissaoCentavos / 100,
+    fechados: r.fechadosCount,
   }));
 
-  const totalLiberado = data.reduce((s, d) => s + d.valorLiberado, 0);
-  const totalComissao = data.reduce((s, d) => s + d.comissao, 0);
-  const totalFechados = data.reduce((s, d) => s + d.fechados, 0);
+  const totalLiberado = liberado.reduce((s, d) => s + d.valor, 0);
+  const totalComissao = comissao.reduce((s, d) => s + d.valor, 0);
+  const totalFechados = rows.reduce((s, r) => s + r.fechadosCount, 0);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">
-          Receita realizada — últimos 12 meses
-        </CardTitle>
-        <CardDescription>
-          Barras = R$ liberado (eixo esq.) · linha = R$ comissão (eixo dir.) ·{" "}
-          {totalFechados} fechamentos · {formatBrlShort(totalLiberado * 100)}{" "}
-          liberado · {formatBrlShort(totalComissao * 100)} comissão
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {data.length === 0 ? (
-          <p className="font-serif italic text-sm text-muted-foreground py-12 text-center">
-            Sem fechamentos nos últimos 12 meses.
-          </p>
-        ) : (
-          <ChartFrame height={340}>
-            {({ width, height }) => (
-              <ComposedChart
-                data={data}
-                margin={{ top: 12, right: 24, bottom: 0, left: 0 }}
-                width={width}
-                height={height}
-              >
-                <defs>
-                  <linearGradient id="rec-bar-exec" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.9} />
-                    <stop offset="100%" stopColor="#10b981" stopOpacity={0.5} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={GRID_STROKE}
-                />
-                <XAxis
-                  dataKey="mes"
-                  tickFormatter={(v: string) =>
-                    format(parse(v, "yyyy-MM", new Date()), "MMM/yy", {
-                      locale: ptBR,
-                    })
-                  }
-                  tick={AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  yAxisId="liberado"
-                  tick={AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                  width={56}
-                  tickFormatter={(v: number) =>
-                    formatBrlShort(Math.round(v * 100))
-                  }
-                />
-                <YAxis
-                  yAxisId="comissao"
-                  orientation="right"
-                  tick={{ ...AXIS_TICK, fill: "#d4a351" }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={56}
-                  tickFormatter={(v: number) =>
-                    formatBrlShort(Math.round(v * 100))
-                  }
-                />
-                <Tooltip
-                  formatter={(value, name) => {
-                    const v = Number(value);
-                    if (name === "fechados") return [`${v} ops`, "Fechamentos"];
-                    if (name === "ticketMedio")
-                      return [
-                        formatBrlShort(Math.round(v * 100)),
-                        "Ticket médio",
-                      ];
-                    return [
-                      formatBrlShort(Math.round(v * 100)),
-                      name === "valorLiberado" ? "Valor liberado" : "Comissão",
-                    ];
+    <ChartCard
+      titulo="Receita realizada, últimos 12 meses"
+      descricao={`${totalFechados.toLocaleString("pt-BR")} ${totalFechados === 1 ? "fechamento" : "fechamentos"} no período`}
+    >
+      {rows.length === 0 ? (
+        <VazioDoBloco>Nenhum fechamento nos últimos 12 meses.</VazioDoBloco>
+      ) : (
+        <div className="space-y-4">
+          <GraficoMensal
+            titulo="Valor liberado"
+            total={totalLiberado}
+            dados={liberado}
+            cor="var(--brand)"
+            nomeSerie="Valor liberado"
+            comEixoX={!mostrarComissao}
+          />
+          {mostrarComissao && (
+            <GraficoMensal
+              titulo="Comissão"
+              total={totalComissao}
+              dados={comissao}
+              cor="var(--success)"
+              nomeSerie="Comissão"
+              comEixoX
+            />
+          )}
+        </div>
+      )}
+    </ChartCard>
+  );
+}
+
+function GraficoMensal({
+  titulo,
+  total,
+  dados,
+  cor,
+  nomeSerie,
+  comEixoX,
+}: {
+  titulo: string;
+  total: number;
+  dados: Ponto[];
+  cor: string;
+  nomeSerie: string;
+  comEixoX: boolean;
+}) {
+  return (
+    <div>
+      <p className="mb-1 flex items-center gap-1.5 text-xs text-fg-secondary">
+        <span aria-hidden className="size-2 rounded-[2px]" style={{ background: cor }} />
+        <span className="font-medium text-fg-primary">{titulo}</span>
+        <span className="tabular-nums">{formatBrlShort(Math.round(total * 100))} no período</span>
+      </p>
+      <ChartFrame height={comEixoX ? 176 : 160}>
+        {({ width, height }) => (
+          <BarChart data={dados} width={width} height={height} margin={MARGEM}>
+            <CartesianGrid vertical={false} stroke={GRID_STROKE} />
+            <XAxis
+              dataKey="mes"
+              hide={!comEixoX}
+              tickFormatter={rotuloMes}
+              interval={0}
+              tick={AXIS_TICK}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              tick={AXIS_TICK}
+              axisLine={false}
+              tickLine={false}
+              width={LARGURA_EIXO_Y}
+              tickCount={4}
+              tickFormatter={valorNoEixo}
+            />
+            <Tooltip
+              cursor={CURSOR_BARRA}
+              content={
+                <ChartTooltip
+                  formatarTitulo={(v, payload) => {
+                    const mes =
+                      typeof v === "string"
+                        ? format(parse(v, "yyyy-MM", new Date()), "MMMM 'de' yyyy", { locale: ptBR })
+                        : String(v);
+                    const n = Number(payload[0]?.payload?.fechados ?? 0);
+                    return `${mes} · ${n} ${n === 1 ? "fechamento" : "fechamentos"}`;
                   }}
-                  labelFormatter={(v) =>
-                    typeof v === "string"
-                      ? format(parse(v, "yyyy-MM", new Date()), "MMMM 'de' yyyy", {
-                          locale: ptBR,
-                        })
-                      : String(v)
-                  }
-                  contentStyle={TOOLTIP_STYLE}
-                  labelStyle={TOOLTIP_LABEL_STYLE}
-                  itemStyle={TOOLTIP_ITEM_STYLE}
-                  cursor={{
-                    fill: "color-mix(in oklch, var(--foreground) 4%, transparent)",
-                  }}
+                  formatarValor={(v) => formatBrlShort(Math.round(v * 100))}
                 />
-                <Legend
-                  wrapperStyle={{
-                    fontSize: 11,
-                    fontFamily: "var(--font-sans)",
-                    paddingTop: 12,
-                  }}
-                  iconType="circle"
-                  iconSize={8}
-                  formatter={(v) =>
-                    v === "valorLiberado"
-                      ? "Valor liberado"
-                      : v === "comissao"
-                        ? "Comissão"
-                        : v
-                  }
-                />
-                <Bar
-                  yAxisId="liberado"
-                  dataKey="valorLiberado"
-                  name="valorLiberado"
-                  fill="url(#rec-bar-exec)"
-                  radius={[6, 6, 0, 0]}
-                  barSize={32}
-                />
-                <Line
-                  yAxisId="comissao"
-                  type="monotone"
-                  dataKey="comissao"
-                  name="comissao"
-                  stroke="#d4a351"
-                  strokeWidth={2.5}
-                  dot={{ r: 3, fill: "#d4a351", strokeWidth: 0 }}
-                  activeDot={{ r: 5, fill: "#d4a351", strokeWidth: 0 }}
-                />
-              </ComposedChart>
-            )}
-          </ChartFrame>
+              }
+            />
+            <Bar
+              dataKey="valor"
+              name={nomeSerie}
+              fill={cor}
+              maxBarSize={28}
+              radius={RAIO_BARRA_VERTICAL}
+              isAnimationActive={false}
+            />
+          </BarChart>
         )}
-      </CardContent>
-    </Card>
+      </ChartFrame>
+    </div>
   );
 }

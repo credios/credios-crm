@@ -9,8 +9,11 @@ import {
   TemplateEditDialog,
   type TemplateRow,
 } from "./template-edit-dialog";
+import { AreaFormulario } from "./configuracoes-nav";
 import { TemplatesList } from "./templates-list";
+import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
+import { naoFoiPossivel } from "@/lib/mensagens-erro";
 
 type Props = {
   initial: TemplateRow[];
@@ -30,7 +33,7 @@ export function TemplatesPageClient({ initial }: Props) {
       body: JSON.stringify({ ids: next.map((t) => t.id) }),
     });
     if (!res.ok) {
-      toast.error("Falha ao reordenar — recarregando");
+      toast.error(naoFoiPossivel("mudar a ordem das mensagens", "A lista foi recarregada."));
     }
     startTransition(() => router.refresh());
   }
@@ -43,10 +46,10 @@ export function TemplatesPageClient({ initial }: Props) {
     });
     if (!res.ok) {
       setTemplates(prev);
-      toast.error("Falha ao excluir");
+      toast.error(naoFoiPossivel("excluir a mensagem"));
       return;
     }
-    toast.success("Template excluído");
+    toast.success("Mensagem excluída.");
     startTransition(() => router.refresh());
   }
 
@@ -66,26 +69,28 @@ export function TemplatesPageClient({ initial }: Props) {
     });
     if (!res.ok) {
       setTemplates(prev);
-      toast.error("Falha ao atualizar");
+      toast.error(naoFoiPossivel("atualizar a mensagem"));
       return;
     }
     startTransition(() => router.refresh());
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-medium">Templates ativos (ordem mostrada no detalhe do lead)</h2>
-          <p className="text-xs text-muted-foreground">
-            Arraste pra reordenar. Templates filtram por status do lead.
-          </p>
-        </div>
-        <Button onClick={() => setEditing("new")}>
-          <Plus className="size-4" />
-          Novo template
-        </Button>
-      </div>
+    <AreaFormulario>
+      <PageHeader
+        title="Mensagens prontas"
+        description="Textos que aparecem na ficha do lead conforme a etapa. As palavras entre chaves duplas são trocadas pelos dados do lead."
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus className="size-4" />
+            Nova mensagem
+          </Button>
+        }
+      />
+
+      <p className="mb-3 text-xs text-fg-secondary">
+        Arraste para mudar a ordem em que aparecem na ficha do lead.
+      </p>
 
       <TemplatesList
         templates={templates}
@@ -101,6 +106,6 @@ export function TemplatesPageClient({ initial }: Props) {
         template={editing === "new" ? null : editing}
         onSaved={() => startTransition(() => router.refresh())}
       />
-    </div>
+    </AreaFormulario>
   );
 }

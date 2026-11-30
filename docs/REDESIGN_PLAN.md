@@ -1,3 +1,5 @@
+> **Substituído em 30/11/2026** por [`DESIGN.md`](DESIGN.md) e [`plano-design-ux-crm.md`](plano-design-ux-crm.md). Mantido como histórico: o diagnóstico de por que este plano não entregou está na seção 1.2 do [anexo 2](plano-design-ux/02-sistema-visual.md).
+
 # Plano de Redesign — CRM Credios
 
 > **Status**: planejamento aprovado. Brand identity travada (Credios oficial). Decisões 1-7 confirmadas pelo owner. Próximo passo: implementação Fase D1.

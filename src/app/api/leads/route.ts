@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { formatProperName } from "@/lib/formatters/proper-name";
 import { condicaoBusca } from "@/lib/leads/busca";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
+import { resumirProblemas } from "@/lib/leads/novo-lead";
 import { contextFromCreateLead } from "@/lib/routing/context";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
 import { aplicarRoteamento } from "@/lib/routing/engine";
@@ -105,15 +106,9 @@ export async function POST(request: NextRequest) {
 
   const parsed = createLeadSchema.safeParse(body);
   if (!parsed.success) {
-    // Mensagem útil pro cliente: "campo X: razão · campo Y: razão"
-    // (vs o "validation failed" genérico anterior).
-    const summary = parsed.error.issues
-      .slice(0, 3)
-      .map((i) => {
-        const path = i.path.join(".") || "(raiz)";
-        return `${path}: ${i.message}`;
-      })
-      .join(" · ");
+    // Mensagem útil pro cliente: "Valor buscado: valor inválido · WhatsApp: …",
+    // com o nome do campo como aparece na tela (não o nome interno).
+    const summary = resumirProblemas(parsed.error.issues as Parameters<typeof resumirProblemas>[0]);
     return NextResponse.json(
       {
         error: summary || "Dados inválidos",

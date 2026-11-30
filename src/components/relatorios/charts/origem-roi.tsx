@@ -1,13 +1,9 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { formatBrlShort } from "@/lib/formatters/currency";
+import { Money } from "@/components/shared/money";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import type { OrigemROIRow } from "@/lib/reports/queries";
-import { cn } from "@/lib/utils";
+
+import { BarraPercentual } from "./barra-percentual";
+import { ChartCard, VazioDoBloco } from "./chart-card";
 
 type Props = {
   rows: OrigemROIRow[];
@@ -15,131 +11,63 @@ type Props = {
 };
 
 /**
- * Tabela ROI por origem — métrica chave de marketing.
- * Para cada origem: leads, win rate (% conversão de resolvidos), valor liberado total,
- * ticket médio buscado.
+ * Desempenho por origem, a leitura de marketing: para cada origem, quantos
+ * leads vieram, quantos já foram resolvidos (fechados ou perdidos), a taxa de
+ * fechamento e, para quem pode ver, o valor liberado e o ticket médio.
  */
 export function OrigemROITable({ rows, hideValor }: Props) {
   return (
-    <Card className="lg:col-span-2">
-      <CardHeader>
-        <CardTitle className="text-base">Origens · performance</CardTitle>
-        <CardDescription>
-          {hideValor
-            ? "Volume e taxa de conversão por canal."
-            : "Volume, win rate e R$ liberado por canal — onde investir."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground italic py-8 text-center">
-            Sem dados no período.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-foreground/8 text-left">
-                  <Th>Origem</Th>
-                  <Th align="right">Leads</Th>
-                  <Th align="right">Resolvidos</Th>
-                  <Th align="right">Fechados</Th>
-                  <Th>Win rate</Th>
-                  {!hideValor && <Th align="right">Liberado</Th>}
-                  {!hideValor && <Th align="right">Ticket médio</Th>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const winPct = Math.round(r.winRate * 100);
-                  return (
-                    <tr
-                      key={r.origem}
-                      className="border-b border-foreground/5 transition-colors hover:bg-foreground/3"
-                    >
-                      <td className="px-2 py-2.5 font-medium">{r.origem}</td>
-                      <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                        {r.leadsCount}
-                      </td>
-                      <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                        {r.resolvidos}
-                      </td>
-                      <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                        {r.fechados}
-                      </td>
-                      <td className="px-2 py-2.5">
-                        {r.resolvidos > 0 ? (
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="h-1.5 flex-1 max-w-[80px] rounded-full bg-foreground/8 overflow-hidden"
-                              role="progressbar"
-                              aria-valuenow={winPct}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                            >
-                              <div
-                                className={cn(
-                                  "h-full rounded-full transition-[width] duration-base",
-                                  winPct >= 50
-                                    ? "bg-emerald-500"
-                                    : winPct >= 25
-                                      ? "bg-gold-500"
-                                      : "bg-rose-500",
-                                )}
-                                style={{ width: `${winPct}%` }}
-                              />
-                            </div>
-                            <span className="font-mono tabular-nums text-[12px] w-9 text-right">
-                              {winPct}%
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground font-mono text-xs">
-                            —
-                          </span>
-                        )}
-                      </td>
-                      {!hideValor && (
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                          {r.totalLiberadoCentavos > 0
-                            ? formatBrlShort(r.totalLiberadoCentavos)
-                            : "—"}
-                        </td>
-                      )}
-                      {!hideValor && (
-                        <td className="px-2 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {r.avgValorBuscadoCentavos > 0
-                            ? formatBrlShort(r.avgValorBuscadoCentavos)
-                            : "—"}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Th({
-  children,
-  align,
-}: {
-  children: React.ReactNode;
-  align?: "right";
-}) {
-  return (
-    <th
-      className={cn(
-        "px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle",
-        align === "right" && "text-right",
-      )}
+    <ChartCard
+      titulo="Desempenho por origem"
+      descricao={
+        hideValor
+          ? "Volume e taxa de fechamento por canal."
+          : "Volume, taxa de fechamento e valor liberado por canal: onde investir."
+      }
+      flush={rows.length > 0}
     >
-      {children}
-    </th>
+      {rows.length === 0 ? (
+        <VazioDoBloco>Nenhum lead neste período.</VazioDoBloco>
+      ) : (
+        <Table containerClassName="rounded-none border-x-0 border-b-0">
+          <THead>
+            <Tr className="hover:bg-transparent">
+              <Th className="w-full">Origem</Th>
+              <Th numeric>Leads</Th>
+              <Th numeric>Resolvidos</Th>
+              <Th numeric>Fechados</Th>
+              <Th>Taxa de fechamento</Th>
+              {!hideValor && <Th numeric>Liberado</Th>}
+              {!hideValor && <Th numeric>Ticket médio</Th>}
+            </Tr>
+          </THead>
+          <TBody>
+            {rows.map((r) => (
+              <Tr key={r.origem}>
+                <Td className="font-medium text-fg-primary" title={r.origem}>
+                  {r.origem}
+                </Td>
+                <Td numeric className="max-w-none">{r.leadsCount}</Td>
+                <Td numeric className="max-w-none text-fg-secondary">{r.resolvidos}</Td>
+                <Td numeric className="max-w-none">{r.fechados}</Td>
+                <Td className="max-w-none">
+                  {r.resolvidos > 0 ? <BarraPercentual pct={r.winRate * 100} /> : null}
+                </Td>
+                {!hideValor && (
+                  <Td numeric className="max-w-none">
+                    {r.totalLiberadoCentavos > 0 ? <Money centavos={r.totalLiberadoCentavos} /> : null}
+                  </Td>
+                )}
+                {!hideValor && (
+                  <Td numeric className="max-w-none text-fg-secondary">
+                    {r.avgValorBuscadoCentavos > 0 ? <Money centavos={r.avgValorBuscadoCentavos} /> : null}
+                  </Td>
+                )}
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </ChartCard>
   );
 }

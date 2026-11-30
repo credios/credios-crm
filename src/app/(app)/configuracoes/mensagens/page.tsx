@@ -19,16 +19,5 @@ export default async function MensagensPage() {
     ativa: r.ativa,
   }));
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Templates de mensagens</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Playbook do lead: aparecem como sugestão no detalhe filtrados por
-          status. Variáveis substituídas no copiar.
-        </p>
-      </div>
-      <TemplatesPageClient initial={initial} />
-    </div>
-  );
+  return <TemplatesPageClient initial={initial} />;
 }

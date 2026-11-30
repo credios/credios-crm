@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 
 // Ações do admin sobre UMA comissão: marcar "a pagar", pagar (data +
 // comprovante opcional) e cancelar. Usado na ficha do parceiro e na página
@@ -54,7 +55,7 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
     });
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(json.error ?? "Não consegui atualizar.");
+      toast.error(mensagemDeErro(json, "atualizar a comissão"));
       throw new Error("falhou");
     }
     toast.success(status === "cancelada" ? "Comissão cancelada." : "Comissão marcada como a pagar.");
@@ -70,14 +71,14 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
       const res = await fetch(`${base}/pagar`, { method: "POST", body: form });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(json.error ?? "Não consegui registrar o pagamento.");
+        toast.error(mensagemDeErro(json, "registrar o pagamento"));
       } else {
         toast.success("Pagamento registrado.");
         setPagar(false);
         router.refresh();
       }
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("registrar o pagamento", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
@@ -85,20 +86,20 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
   const aberta = c.status === "prevista" || c.status === "a_pagar";
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
       {c.temNota && (
-        <a href={`${base}/arquivo?tipo=nota`} className="text-xs text-primary hover:underline">
+        <a href={`${base}/arquivo?tipo=nota`} className="text-xs text-text-link hover:underline">
           Nota fiscal
         </a>
       )}
       {c.temComprovante && (
-        <a href={`${base}/arquivo?tipo=comprovante`} className="text-xs text-primary hover:underline">
+        <a href={`${base}/arquivo?tipo=comprovante`} className="text-xs text-text-link hover:underline">
           Comprovante
         </a>
       )}
       {c.status === "prevista" && (
         <Button variant="outline" size="sm" onClick={() => void mudarStatus("a_pagar").catch(() => {})}>
-          A pagar
+          Marcar a pagar
         </Button>
       )}
       {aberta && (
@@ -108,7 +109,7 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
           </Button>
           <Confirmar
             titulo="Cancelar esta comissão?"
-            descricao={`${c.rotulo} — ${formatBrlFromCents(c.valorCentavos)}. A operação fica liberada para um novo registro.`}
+            descricao={`${c.rotulo}, ${formatBrlFromCents(c.valorCentavos)}. A operação fica liberada para um novo registro.`}
             rotulo="Cancelar comissão"
             destrutivo
             onConfirmar={() => mudarStatus("cancelada")}
@@ -123,11 +124,11 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
       )}
 
       <Dialog open={pagar} onOpenChange={(o) => !busy && setPagar(o)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent size="sm">
           <DialogHeader>
             <DialogTitle>Registrar pagamento</DialogTitle>
             <DialogDescription>
-              {c.rotulo} — {formatBrlFromCents(c.valorCentavos)}
+              {c.rotulo}, {formatBrlFromCents(c.valorCentavos)}
               {c.pixChave ? ` · PIX: ${c.pixChave}` : " · parceiro sem chave PIX cadastrada"}
             </DialogDescription>
           </DialogHeader>
@@ -152,7 +153,7 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
                 onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
                 disabled={busy}
               />
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-fg-tertiary">
                 PDF, PNG ou JPG até 5 MB. O parceiro vê o comprovante no portal.
               </p>
             </div>

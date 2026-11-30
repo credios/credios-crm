@@ -1,19 +1,13 @@
 "use client";
 
-import { Loader2, PlayCircle } from "lucide-react";
+import { Loader2, Play } from "lucide-react";
 import { useState } from "react";
 
+import { descreverRegraAplicada } from "./regras-texto";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import {
   Select,
   SelectContent,
@@ -23,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TIPOS_IMOVEL, UFS } from "@/lib/constants";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 import {
   PRODUTO_LABEL_CURTO,
   PRODUTO_PADRAO,
@@ -40,9 +35,10 @@ type Result = {
   regraId: string | null;
 };
 
+/** Simulador de roteamento: o admin informa um lead fictício e vê quem receberia. */
 export function RuleTester() {
-  const [valorCredito, setValorCredito] = useState("");
-  const [valorImovel, setValorImovel] = useState("");
+  const [valorCredito, setValorCredito] = useState<number | null>(null);
+  const [valorImovel, setValorImovel] = useState<number | null>(null);
   const [estado, setEstado] = useState("");
   const [origem, setOrigem] = useState("");
   const [tipoImovel, setTipoImovel] = useState("");
@@ -59,8 +55,8 @@ export function RuleTester() {
     setResult(null);
     setPending(true);
     const body = {
-      valorCreditoCentavos: valorCredito ? Math.round(Number(valorCredito) * 100) : null,
-      valorImovelCentavos: valorImovel ? Math.round(Number(valorImovel) * 100) : null,
+      valorCreditoCentavos: valorCredito,
+      valorImovelCentavos: valorImovel,
       estado: estado || null,
       origem: origem || null,
       tipoImovel: tipoImovel || null,
@@ -75,152 +71,137 @@ export function RuleTester() {
     setPending(false);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setError(typeof json.error === "string" ? json.error : `Erro ${res.status}`);
+      setError(mensagemDeErro(json, "testar a distribuição"));
       return;
     }
     setResult(json as Result);
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Testar engine</CardTitle>
-        <CardDescription>
-          Simule um lead e veja qual regra dispararia. Round-robin roda em dry-run (não avança o ponteiro).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="t-credito">Valor crédito (R$)</Label>
-            <Input
-              id="t-credito"
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="350000"
-              value={valorCredito}
-              onChange={(e) => setValorCredito(e.currentTarget.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="t-imovel">Valor imóvel (R$)</Label>
-            <Input
-              id="t-imovel"
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="900000"
-              value={valorImovel}
-              onChange={(e) => setValorImovel(e.currentTarget.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>UF</Label>
-            <Select value={estado} onValueChange={(v) => setEstado(v ?? "")}>
-              <SelectTrigger>
-                <SelectValue placeholder="—" />
-              </SelectTrigger>
-              <SelectContent>
-                {UFS.map((u) => (
-                  <SelectItem key={u} value={u}>
-                    {u}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Origem</Label>
-            <Select value={origem} onValueChange={(v) => setOrigem(v ?? "")}>
-              <SelectTrigger>
-                <SelectValue placeholder="—" />
-              </SelectTrigger>
-              <SelectContent>
-                {ORIGENS_AVAILABLE.map((u) => (
-                  <SelectItem key={u} value={u}>
-                    {u}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Produto</Label>
-            <Select value={produto} onValueChange={(v) => setProduto(v ?? PRODUTO_PADRAO)}>
-              <SelectTrigger>
-                <SelectValue>
-                  {(v: unknown) => PRODUTO_LABEL_CURTO[v as Produto] ?? String(v ?? "")}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {PRODUTOS_ATIVOS.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    {PRODUTO_LABEL_CURTO[p]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Tipo de imóvel</Label>
-            <Select value={tipoImovel} onValueChange={(v) => setTipoImovel(v ?? "")}>
-              <SelectTrigger>
-                <SelectValue placeholder="—" />
-              </SelectTrigger>
-              <SelectContent>
-                {TIPOS_IMOVEL.map((u) => (
-                  <SelectItem key={u} value={u}>
-                    {u}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label className="flex items-center gap-2">
-              <Switch checked={forcarHorario} onCheckedChange={setForcarHorario} />
-              Forçar horário comercial
-            </Label>
-            {forcarHorario && (
-              <div className="flex items-center gap-2">
-                <Switch checked={horarioComercial} onCheckedChange={setHorarioComercial} />
-                <span className="text-sm text-muted-foreground">
-                  {horarioComercial ? "Dentro" : "Fora"} do horário
-                </span>
-              </div>
-            )}
-          </div>
+    <div className="space-y-4">
+      <p className="text-sm text-fg-secondary">
+        Simule um lead e veja quem receberia. O revezamento é só simulado e não muda a vez de ninguém.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="t-credito">Valor buscado</Label>
+          <MoneyInput
+            id="t-credito"
+            decimals={0}
+            value={valorCredito}
+            onValueChange={setValorCredito}
+            placeholder="350.000"
+          />
         </div>
-
-        <Button onClick={testar} disabled={pending}>
-          {pending ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <PlayCircle className="size-4" />
+        <div className="space-y-1.5">
+          <Label htmlFor="t-imovel">Valor do imóvel</Label>
+          <MoneyInput
+            id="t-imovel"
+            decimals={0}
+            value={valorImovel}
+            onValueChange={setValorImovel}
+            placeholder="900.000"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label>UF</Label>
+          <Select value={estado} onValueChange={(v) => setEstado(v ?? "")}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Qualquer" />
+            </SelectTrigger>
+            <SelectContent>
+              {UFS.map((u) => (
+                <SelectItem key={u} value={u}>
+                  {u}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Origem</Label>
+          <Select value={origem} onValueChange={(v) => setOrigem(v ?? "")}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Qualquer" />
+            </SelectTrigger>
+            <SelectContent>
+              {ORIGENS_AVAILABLE.map((u) => (
+                <SelectItem key={u} value={u}>
+                  {u}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Produto</Label>
+          <Select value={produto} onValueChange={(v) => setProduto(v ?? PRODUTO_PADRAO)}>
+            <SelectTrigger className="w-full">
+              <SelectValue>
+                {(v: unknown) => PRODUTO_LABEL_CURTO[v as Produto] ?? String(v ?? "")}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {PRODUTOS_ATIVOS.map((p) => (
+                <SelectItem key={p} value={p}>
+                  {PRODUTO_LABEL_CURTO[p]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Tipo de imóvel</Label>
+          <Select value={tipoImovel} onValueChange={(v) => setTipoImovel(v ?? "")}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Qualquer" />
+            </SelectTrigger>
+            <SelectContent>
+              {TIPOS_IMOVEL.map((u) => (
+                <SelectItem key={u} value={u}>
+                  {u}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2 sm:col-span-2">
+          <Label className="flex items-center gap-2">
+            <Switch checked={forcarHorario} onCheckedChange={setForcarHorario} />
+            Simular um horário específico
+          </Label>
+          {forcarHorario && (
+            <div className="flex items-center gap-2">
+              <Switch checked={horarioComercial} onCheckedChange={setHorarioComercial} />
+              <span className="text-sm text-fg-secondary">
+                {horarioComercial ? "Dentro" : "Fora"} do horário comercial
+              </span>
+            </div>
           )}
-          Testar
-        </Button>
+        </div>
+      </div>
 
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
+      <Button variant="outline" onClick={testar} disabled={pending}>
+        {pending ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+        Testar
+      </Button>
 
-        {result && (
-          <Alert>
-            <AlertTitle>
-              Regra aplicada: <code>{result.regraAplicada}</code>
-            </AlertTitle>
-            <AlertDescription>
-              {result.consultorId
-                ? `→ atribuiria a ${result.consultorNome ?? result.consultorId.slice(0, 8)}`
-                : "→ deixaria sem dono"}
-            </AlertDescription>
-          </Alert>
-        )}
-      </CardContent>
-    </Card>
+      {error && (
+        <Alert variant="danger">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {result && (
+        <Alert variant="neutral">
+          <AlertTitle>{descreverRegraAplicada(result.regraAplicada)}</AlertTitle>
+          <AlertDescription>
+            {result.consultorId
+              ? `O lead seria atribuído a ${result.consultorNome ?? "um usuário que não está mais ativo"}.`
+              : "O lead ficaria sem dono."}
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }

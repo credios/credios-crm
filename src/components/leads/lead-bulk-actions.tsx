@@ -9,11 +9,13 @@ import {
   Trash2,
   UserCheck,
   UserX,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { useStatusConfig } from "@/components/shared/status-config-provider";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -39,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import type { Perfil } from "@/lib/auth/types";
 import {
   MOTIVOS_DESQUALIFICACAO,
   MOTIVOS_PERDIDO,
@@ -46,36 +49,33 @@ import {
 } from "@/lib/constants";
 import { openLeadsPrintWindow } from "@/lib/leads/leads-export-pdf";
 import type { LeadRow } from "@/lib/leads/list-leads";
+import { statusRotulo } from "@/lib/status/visual";
 
-const NON_TERMINAL_STATUSES = [
-  "novo",
-  "conversa_inicial",
-  "reuniao_agendada",
-  "aguardando_resposta",
-  "aguardando_documentacao",
-  "documentacao_enviada",
-  "aguardando_cadastro",
-  "em_negociacao",
-];
+/** Sentinela interna de "sem consultor" no seletor do diálogo (a tela chama de "Sem dono"). */
+const SEM_DONO = "__sem_dono__";
 
 type Props = {
   selectedLeads: LeadRow[];
   consultores: { id: string; nome: string }[];
   /**
-   * Admin tem acesso a ações irreversíveis (excluir permanentemente).
-   * Encerrar (perdido/desqualificado) e demais ações ficam disponíveis pra
-   * todos os perfis com acesso à seleção (consultor mexe nos próprios leads
-   * via RLS, admin/gerente em todos).
+   * O que cada perfil pode fazer em lote (igual ao que o servidor aceita):
+   * trocar consultor — admin e gerente; mudar status e encerrar — admin,
+   * gerente e consultor (nos leads dele); excluir — só admin; exportar — todos.
    */
-  isAdmin: boolean;
+  perfil: Perfil;
   onDone: () => void;
   onClear: () => void;
 };
 
+/**
+ * Barra de lote flutuante (plano de design, 5.7): fundo grafite, texto branco,
+ * 44 px, centralizada embaixo da área de conteúdo. A lógica de cada ação é a
+ * de sempre; o servidor recusa, lead por lead, o que o perfil não pode.
+ */
 export function LeadBulkActions({
   selectedLeads,
   consultores,
-  isAdmin,
+  perfil,
   onDone,
   onClear,
 }: Props) {
@@ -84,10 +84,16 @@ export function LeadBulkActions({
   const [openEncerrar, setOpenEncerrar] = useState(false);
   const [openDelete, setOpenDelete] = useState(false);
 
+  const podeTrocarConsultor = perfil === "admin" || perfil === "gerente";
+  const podeMudarStatus = perfil !== "marketing";
+  const podeExcluir = perfil === "admin";
+
   function handleExportCsv() {
     const csv = leadsToCsv(selectedLeads);
     downloadCsv(`leads-${new Date().toISOString().slice(0, 10)}.csv`, csv);
-    toast.success(`${selectedLeads.length} leads exportados`);
+    toast.success(
+      `${selectedLeads.length} ${selectedLeads.length === 1 ? "lead exportado" : "leads exportados"}.`,
+    );
   }
 
   function handleExportPdf() {
@@ -105,81 +111,98 @@ export function LeadBulkActions({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 rounded-md border bg-accent/50 px-3 py-2">
-        <span className="text-sm font-medium">{selectedLeads.length} selecionados</span>
-        <div className="flex-1" />
-        <BulkButton icon={UserCheck} label="Reatribuir" onClick={() => setOpenReassign(true)} />
-        <BulkButton icon={UserCheck} label="Mudar status" onClick={() => setOpenStatus(true)} />
-        {/* Encerrar agora é pra todos (admin + consultor) — consultor só
-            consegue encerrar os leads próprios, mas a UX do bulk é a mesma.
-            O backend rejeita silenciosamente leads que não pertencem ao
-            consultor (contamos sucesso/falha no toast). */}
-        <BulkButton
-          icon={UserX}
-          label="Encerrar"
-          onClick={() => setOpenEncerrar(true)}
-          tone="warning"
-        />
+      <div
+        role="toolbar"
+        aria-label="Ações em lote"
+        className="fixed bottom-6 left-1/2 z-40 flex h-11 max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-lg bg-charcoal-800 px-2 text-sm text-white shadow-elev-lg md:left-[calc(50%+116px)]"
+      >
+        <span className="px-2 font-medium whitespace-nowrap">
+          {selectedLeads.length}{" "}
+          {selectedLeads.length === 1 ? "selecionado" : "selecionados"}
+        </span>
+        <span aria-hidden className="mx-1 h-5 w-px bg-white/20" />
+        {podeTrocarConsultor && (
+          <BulkButton icon={UserCheck} label="Trocar consultor" onClick={() => setOpenReassign(true)} />
+        )}
+        {podeMudarStatus && (
+          <BulkButton icon={UserCheck} label="Mudar status" onClick={() => setOpenStatus(true)} />
+        )}
+        {podeMudarStatus && (
+          <BulkButton icon={UserX} label="Encerrar" onClick={() => setOpenEncerrar(true)} />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button variant="outline" size="sm">
-                <Download className="size-3.5" /> Exportar
-                <ChevronDown className="size-3.5 opacity-60" />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-white hover:bg-white/10 hover:text-white aria-expanded:bg-white/10 aria-expanded:text-white"
+              >
+                <Download className="size-3.5" aria-hidden /> Exportar
+                <ChevronDown className="size-3.5 opacity-60" aria-hidden />
               </Button>
             }
           />
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={handleExportPdf}>
-              <FileText className="size-3.5" /> PDF (tabela)
-            </DropdownMenuItem>
             <DropdownMenuItem onClick={handleExportCsv}>
-              <Download className="size-3.5" /> CSV (planilha)
+              <Download className="size-3.5" /> Planilha (CSV)
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleExportPdf}>
+              <FileText className="size-3.5" /> Tabela em PDF
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {isAdmin && (
-          <BulkButton
-            icon={Trash2}
-            label="Excluir"
-            onClick={() => setOpenDelete(true)}
-            tone="danger"
-          />
+        {podeExcluir && (
+          <BulkButton icon={Trash2} label="Excluir" onClick={() => setOpenDelete(true)} />
         )}
-        <Button variant="ghost" size="sm" onClick={onClear}>
-          Limpar seleção
+        <span aria-hidden className="mx-1 h-5 w-px bg-white/20" />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Limpar seleção"
+          title="Limpar seleção"
+          onClick={onClear}
+          className="text-white hover:bg-white/10 hover:text-white"
+        >
+          <X className="size-4" aria-hidden />
         </Button>
       </div>
 
-      <BulkReassignDialog
-        open={openReassign}
-        onOpenChange={setOpenReassign}
-        leads={selectedLeads}
-        consultores={consultores}
-        onDone={() => {
-          setOpenReassign(false);
-          onDone();
-        }}
-      />
-      <BulkStatusDialog
-        open={openStatus}
-        onOpenChange={setOpenStatus}
-        leads={selectedLeads}
-        onDone={() => {
-          setOpenStatus(false);
-          onDone();
-        }}
-      />
-      <BulkEncerrarDialog
-        open={openEncerrar}
-        onOpenChange={setOpenEncerrar}
-        leads={selectedLeads}
-        onDone={() => {
-          setOpenEncerrar(false);
-          onDone();
-        }}
-      />
-      {isAdmin && (
+      {podeTrocarConsultor && (
+        <BulkReassignDialog
+          open={openReassign}
+          onOpenChange={setOpenReassign}
+          leads={selectedLeads}
+          consultores={consultores}
+          onDone={() => {
+            setOpenReassign(false);
+            onDone();
+          }}
+        />
+      )}
+      {podeMudarStatus && (
+        <BulkStatusDialog
+          open={openStatus}
+          onOpenChange={setOpenStatus}
+          leads={selectedLeads}
+          onDone={() => {
+            setOpenStatus(false);
+            onDone();
+          }}
+        />
+      )}
+      {podeMudarStatus && (
+        <BulkEncerrarDialog
+          open={openEncerrar}
+          onOpenChange={setOpenEncerrar}
+          leads={selectedLeads}
+          onDone={() => {
+            setOpenEncerrar(false);
+            onDone();
+          }}
+        />
+      )}
+      {podeExcluir && (
         <BulkDeleteDialog
           open={openDelete}
           onOpenChange={setOpenDelete}
@@ -198,22 +221,19 @@ function BulkButton({
   icon: Icon,
   label,
   onClick,
-  tone,
 }: {
   icon: LucideIcon;
   label: string;
   onClick: () => void;
-  tone?: "warning" | "danger";
 }) {
-  const toneCls =
-    tone === "danger"
-      ? "border-destructive/30 text-destructive hover:bg-destructive/10"
-      : tone === "warning"
-        ? "border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
-        : "";
   return (
-    <Button variant="outline" size="sm" onClick={onClick} className={toneCls}>
-      <Icon className="size-3.5" /> {label}
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={onClick}
+      className="text-white hover:bg-white/10 hover:text-white"
+    >
+      <Icon className="size-3.5" aria-hidden /> {label}
     </Button>
   );
 }
@@ -231,12 +251,12 @@ function BulkReassignDialog({
   consultores: { id: string; nome: string }[];
   onDone: () => void;
 }) {
-  const [consultorId, setConsultorId] = useState<string>("__pool__");
+  const [consultorId, setConsultorId] = useState<string>(SEM_DONO);
   const [pending, setPending] = useState(false);
 
   async function handleConfirm() {
     setPending(true);
-    const targetId = consultorId === "__pool__" ? null : consultorId;
+    const targetId = consultorId === SEM_DONO ? null : consultorId;
     let success = 0;
     let failed = 0;
     for (const lead of leads) {
@@ -249,8 +269,11 @@ function BulkReassignDialog({
       else failed++;
     }
     setPending(false);
-    if (failed === 0) toast.success(`${success} leads reatribuídos`);
-    else toast.error(`${success} reatribuídos, ${failed} falharam`);
+    if (failed === 0) toast.success(`Consultor trocado em ${success} leads.`);
+    else
+      toast.error(
+        `Consultor trocado em ${success} leads; ${failed} não puderam ser alterados. Tente de novo ou abra a ficha.`,
+      );
     onDone();
   }
 
@@ -258,21 +281,23 @@ function BulkReassignDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Reatribuir {leads.length} leads</DialogTitle>
-          <DialogDescription>Operação aplicada em sequência (1 por 1).</DialogDescription>
+          <DialogTitle>Trocar consultor de {leads.length} leads</DialogTitle>
+          <DialogDescription>
+            Escolha quem passa a atender. A troca é feita um lead por vez.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
-          <Select value={consultorId} onValueChange={(v) => setConsultorId(v ?? "__pool__")} disabled={pending}>
+          <Select value={consultorId} onValueChange={(v) => setConsultorId(v ?? SEM_DONO)} disabled={pending}>
             <SelectTrigger>
               <SelectValue>
                 {(v: unknown) => {
-                  if (v === "__pool__" || !v) return "Sem dono";
+                  if (v === SEM_DONO || !v) return "Sem dono";
                   return consultores.find((c) => c.id === v)?.nome ?? String(v);
                 }}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__pool__">Sem dono</SelectItem>
+              <SelectItem value={SEM_DONO}>Sem dono</SelectItem>
               {consultores.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   {c.nome}
@@ -308,6 +333,16 @@ function BulkStatusDialog({
 }) {
   const [novoStatus, setNovoStatus] = useState<string>("");
   const [pending, setPending] = useState(false);
+  const statuses = useStatusConfig();
+  // Só as etapas em andamento, na ordem e com os nomes da configuração do
+  // admin. Encerrar e fechar pedem dados extras e têm o próprio fluxo.
+  const emAndamento = useMemo(
+    () =>
+      statuses
+        .filter((s) => s.ativo !== false && !s.eTerminal)
+        .sort((a, b) => a.ordem - b.ordem),
+    [statuses],
+  );
 
   async function handleConfirm() {
     if (!novoStatus) return;
@@ -324,8 +359,11 @@ function BulkStatusDialog({
       else failed++;
     }
     setPending(false);
-    if (failed === 0) toast.success(`${success} leads atualizados`);
-    else toast.error(`${success} atualizados, ${failed} falharam`);
+    if (failed === 0) toast.success(`Status atualizado em ${success} leads.`);
+    else
+      toast.error(
+        `Status atualizado em ${success} leads; ${failed} não puderam ser alterados. Tente de novo ou abra a ficha.`,
+      );
     onDone();
   }
 
@@ -335,7 +373,8 @@ function BulkStatusDialog({
         <DialogHeader>
           <DialogTitle>Mudar status de {leads.length} leads</DialogTitle>
           <DialogDescription>
-            Para fechar/desqualificar/perder, faça individualmente — esses status precisam de campos extras (banco, motivo).
+            Para fechar um lead, abra a ficha: o fechamento pede banco, valor e comissão. Para perder ou
+            desqualificar vários de uma vez, use &ldquo;Encerrar&rdquo;.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -343,14 +382,14 @@ function BulkStatusDialog({
             <SelectTrigger>
               <SelectValue placeholder="Escolha o novo status">
                 {(v: unknown) =>
-                  typeof v === "string" && v ? STATUS_LEAD_LABEL[v] ?? v : null
+                  typeof v === "string" && v ? statusRotulo(v, statuses, STATUS_LEAD_LABEL) : null
                 }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {NON_TERMINAL_STATUSES.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {STATUS_LEAD_LABEL[s]}
+              {emAndamento.map((s) => (
+                <SelectItem key={s.key} value={s.key}>
+                  {statusRotulo(s.key, statuses, STATUS_LEAD_LABEL)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -430,7 +469,7 @@ function BulkEncerrarDialog({
   async function handleConfirm() {
     const motivoFinal = isOutro ? outroMotivo.trim() : motivo;
     if (!motivoFinal) {
-      toast.error("Selecione um motivo");
+      toast.error("Escolha um motivo para continuar.");
       return;
     }
     setPending(true);
@@ -453,8 +492,11 @@ function BulkEncerrarDialog({
     }
     setPending(false);
     const labelStatus = statusAlvo === "perdido" ? "perdidos" : "desqualificados";
-    if (failed === 0) toast.success(`${success} leads marcados como ${labelStatus}`);
-    else toast.error(`${success} ${labelStatus}, ${failed} falharam`);
+    if (failed === 0) toast.success(`${success} leads marcados como ${labelStatus}.`);
+    else
+      toast.error(
+        `${success} leads marcados como ${labelStatus}; ${failed} não puderam ser alterados. Tente de novo ou abra a ficha.`,
+      );
     reset();
     onDone();
   }
@@ -504,7 +546,7 @@ function BulkEncerrarDialog({
                 <SelectItem value="perdido">
                   <div className="flex flex-col">
                     <span>Perdido</span>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-2xs text-fg-tertiary">
                       Lead entrou no funil mas não fechou
                     </span>
                   </div>
@@ -512,8 +554,8 @@ function BulkEncerrarDialog({
                 <SelectItem value="desqualificado">
                   <div className="flex flex-col">
                     <span>Desqualificado</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Lead fora da política (renda/imóvel/restrição)
+                    <span className="text-2xs text-fg-tertiary">
+                      Lead fora da política (renda, imóvel ou restrição)
                     </span>
                   </div>
                 </SelectItem>
@@ -612,8 +654,11 @@ function BulkDeleteDialog({
       else failed++;
     }
     setPending(false);
-    if (failed === 0) toast.success(`${success} leads excluídos`);
-    else toast.error(`${success} excluídos, ${failed} falharam`);
+    if (failed === 0) toast.success(`${success} leads excluídos.`);
+    else
+      toast.error(
+        `${success} leads excluídos; ${failed} não puderam ser excluídos. Tente de novo.`,
+      );
     reset();
     onDone();
   }
@@ -632,8 +677,8 @@ function BulkDeleteDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="size-5" />
+          <DialogTitle className="flex items-center gap-2 text-danger-fg">
+            <AlertTriangle className="size-4" aria-hidden />
             Excluir {leads.length} leads permanentemente
           </DialogTitle>
           <DialogDescription>
@@ -643,12 +688,12 @@ function BulkDeleteDialog({
             histórico de quem excluiu.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+        <div className="space-y-3 rounded-md border border-danger-border bg-danger-bg p-3">
           <p className="text-sm">
             <strong>{leads.length}</strong> lead{leads.length === 1 ? "" : "s"} ser
             {leads.length === 1 ? "á" : "ão"} excluído{leads.length === 1 ? "" : "s"}.
           </p>
-          <ul className="max-h-32 overflow-y-auto text-xs text-muted-foreground space-y-0.5">
+          <ul className="max-h-32 space-y-0.5 overflow-y-auto text-xs text-fg-secondary">
             {leads.slice(0, 12).map((l) => (
               <li key={l.id} className="truncate">
                 · {l.nome}
@@ -659,9 +704,7 @@ function BulkDeleteDialog({
           <div className="space-y-1.5 pt-2">
             <Label htmlFor="confirma-excluir" className="text-xs">
               Para confirmar, digite{" "}
-              <code className="rounded bg-foreground/10 px-1.5 py-0.5 font-mono text-[11px]">
-                EXCLUIR
-              </code>
+              <strong className="rounded bg-muted px-1.5 py-0.5 font-semibold">EXCLUIR</strong>
             </Label>
             <Input
               id="confirma-excluir"
@@ -685,12 +728,12 @@ function BulkDeleteDialog({
             Cancelar
           </Button>
           <Button
-            variant="destructive"
+            variant="destructive-solid"
             onClick={handleConfirm}
             disabled={pending || !podeConfirmar}
           >
             {pending && <Loader2 className="size-4 animate-spin" />}
-            <Trash2 className="size-4" />
+            <Trash2 className="size-4" aria-hidden />
             Excluir {leads.length}
           </Button>
         </DialogFooter>

@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { EmptyState } from "@/components/shared/empty-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
@@ -17,30 +16,19 @@ import { getGoogleAdsConversionsOverview } from "@/lib/google-ads/queries";
 export const dynamic = "force-dynamic";
 
 const ACTION_LABEL: Record<string, string> = {
-  qualified: "Lead Qualificado",
-  closed: "Negócio Fechado",
+  qualified: "Lead qualificado",
+  closed: "Negócio fechado",
 };
 
 const STATUS_META: Record<
   string,
-  { label: string; variant: "default" | "secondary" | "destructive" | "soft-gold" | "outline" }
+  { label: string; variant: "success" | "neutral" | "danger" | "warning" | "outline" }
 > = {
-  uploaded: { label: "Enviada", variant: "default" },
-  pending: { label: "Pendente", variant: "secondary" },
-  failed: { label: "Falhou", variant: "destructive" },
-  retract_unsupported: { label: "Desqualif. (s/ retração)", variant: "soft-gold" },
+  uploaded: { label: "Enviada", variant: "success" },
+  pending: { label: "Pendente", variant: "neutral" },
+  failed: { label: "Falhou", variant: "danger" },
+  retract_unsupported: { label: "Desqualificado, sem retratação", variant: "warning" },
 };
-
-function Kpi({ label, value }: { label: string; value: string }) {
-  return (
-    <Card className="h-full">
-      <CardHeader>
-        <CardDescription>{label}</CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
-      </CardHeader>
-    </Card>
-  );
-}
 
 export default async function GoogleAdsConfigPage() {
   const user = await getAppUser();
@@ -51,106 +39,79 @@ export default async function GoogleAdsConfigPage() {
     await getGoogleAdsConversionsOverview();
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-          Conversões Google Ads
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Conversões offline enviadas ao Google Ads (Data Manager API). Fonte de
-          verdade do lado do CRM — o painel do Google reflete em 24-48h.
-        </p>
-      </div>
+    <>
+      <PageHeader
+        title="Google Ads"
+        description="Conversões que o CRM enviou ao Google Ads. O painel do Google leva de 24 a 48 horas para refletir."
+      />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Lead Qualificado enviados" value={String(byAction.qualifiedUploaded)} />
-        <Kpi label="Negócio Fechado enviados" value={String(byAction.closedUploaded)} />
-        <Kpi label="Valor enviado (enviadas)" value={formatBrlFromCents(valueUploadedCents)} />
-        <Kpi
-          label="Pendentes / Falhas"
+      <StatGroup className="mb-4">
+        <Stat label="Qualificados enviados" value={String(byAction.qualifiedUploaded)} />
+        <Stat label="Fechados enviados" value={String(byAction.closedUploaded)} />
+        <Stat label="Valor enviado" value={formatBrlFromCents(valueUploadedCents)} />
+        <Stat
+          label="Pendentes / com falha"
           value={`${totals.pending} / ${totals.failed}`}
+          tone={totals.failed > 0 ? "danger" : undefined}
         />
-      </div>
+      </StatGroup>
 
       {totals.failed > 0 && (
-        <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {totals.failed} conversão(ões) com falha de envio. O cron reprocessa a
-          cada 15 min; veja o motivo na coluna “Erro” abaixo.
-        </p>
+        <Alert variant="danger" className="mb-4">
+          <AlertDescription>
+            {totals.failed} conversão(ões) com falha de envio. O sistema tenta de novo a cada 15
+            minutos; o motivo aparece na coluna Erro.
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
-              <th className="px-3 py-2 font-medium">Data do evento</th>
-              <th className="px-3 py-2 font-medium">Lead</th>
-              <th className="px-3 py-2 font-medium">Sinal</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 text-right font-medium">Valor</th>
-              <th className="px-3 py-2 font-medium">GCLID</th>
-              <th className="px-3 py-2 font-medium">Erro</th>
-            </tr>
-          </thead>
-          <tbody>
-            {recent.length === 0 && (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-3 py-8 text-center text-muted-foreground"
-                >
-                  Nenhuma conversão enviada ainda. Assim que um lead de anúncio
-                  entrar em negociação ou fechar, aparece aqui.
-                </td>
-              </tr>
-            )}
+      {recent.length === 0 ? (
+        <EmptyState
+          title="Nenhuma conversão enviada ainda"
+          description="Quando um lead de anúncio entrar em negociação ou fechar, aparece aqui."
+        />
+      ) : (
+        <Table>
+          <THead>
+            <Tr>
+              <Th>Data</Th>
+              <Th>Lead</Th>
+              <Th>Sinal</Th>
+              <Th>Situação</Th>
+              <Th numeric>Valor</Th>
+              <Th>GCLID</Th>
+              <Th>Erro</Th>
+            </Tr>
+          </THead>
+          <TBody>
             {recent.map((r) => {
-              const sm = STATUS_META[r.status] ?? {
-                label: r.status,
-                variant: "outline" as const,
-              };
+              const sm = STATUS_META[r.status] ?? { label: r.status, variant: "outline" as const };
               return (
-                <tr
-                  key={r.id}
-                  className="border-b border-border/60 last:border-0 hover:bg-muted/30"
-                >
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                    {formatDateTimeBr(r.conversionAt)}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Link
-                      href={`/leads/${r.leadId}`}
-                      className="text-primary hover:underline"
-                    >
-                      {r.leadNome ?? r.leadId.slice(0, 8)}
+                <Tr key={r.id}>
+                  <Td className="text-fg-secondary">{formatDateTimeBr(r.conversionAt)}</Td>
+                  <Td className="min-w-32">
+                    <Link href={`/leads/${r.leadId}`} className="text-text-link hover:underline">
+                      {r.leadNome ?? "Abrir ficha"}
                     </Link>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2">
-                    {ACTION_LABEL[r.conversionAction] ?? r.conversionAction}
-                  </td>
-                  <td className="px-3 py-2">
+                  </Td>
+                  <Td>{ACTION_LABEL[r.conversionAction] ?? r.conversionAction}</Td>
+                  <Td>
                     <Badge variant={sm.variant}>{sm.label}</Badge>
                     {r.attempts > 1 && (
-                      <span className="ml-1.5 text-xs text-muted-foreground">
-                        {r.attempts}x
-                      </span>
+                      <span className="ml-1.5 text-xs text-fg-tertiary">{r.attempts} tentativas</span>
                     )}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                    {r.valueCents != null ? formatBrlFromCents(r.valueCents) : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {r.gclid ? "✓" : "—"}
-                  </td>
-                  <td className="max-w-xs truncate px-3 py-2 text-xs text-muted-foreground" title={r.error ?? undefined}>
+                  </Td>
+                  <Td numeric>{r.valueCents != null ? formatBrlFromCents(r.valueCents) : "—"}</Td>
+                  <Td className="text-fg-secondary">{r.gclid ? "Sim" : "—"}</Td>
+                  <Td className="min-w-40 text-xs text-fg-secondary" title={r.error ?? undefined}>
                     {r.error ?? "—"}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               );
             })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+          </TBody>
+        </Table>
+      )}
+    </>
   );
 }

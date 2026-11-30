@@ -6,6 +6,7 @@ import { getAppUser } from "@/lib/auth/get-app-user";
 import { listLeadsGoogleAds } from "@/lib/leads/list-leads-google-ads";
 import type { LeadRow } from "@/lib/leads/list-leads";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
 import { RelatoriosSections } from "@/components/shared/secoes";
 
 export const dynamic = "force-dynamic";
@@ -21,13 +22,14 @@ export default async function GoogleAdsPage() {
   const rows = await listLeadsGoogleAds(user, { from, to });
 
   return (
-    <div className="space-y-6">
+    <>
+      <PageWidth width="full" />
       <PageHeader
         title="Google Ads"
         description="Leads de origem Google nos últimos 90 dias. Mostra até 500 leads."
         tabs={<RelatoriosSections />}
       />
       <GoogleAdsClient leads={rows as unknown as LeadRow[]} />
-    </div>
+    </>
   );
 }

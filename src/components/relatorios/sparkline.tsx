@@ -4,23 +4,21 @@ type Props = {
   points: Point[];
   width?: number;
   height?: number;
-  /** Cor da linha — default: var(--primary). */
+  /** Cor da linha. Padrão: o azul da marca. */
   color?: string;
-  /** Preenche área abaixo da linha com gradient sutil. */
-  fill?: boolean;
   className?: string;
 };
 
 /**
- * Sparkline minimalista em SVG inline. Sem dependência (Recharts pesa demais
- * pra um chart de 60×24px). Usado nos KPIs do Painel Executivo.
+ * Sparkline em SVG inline: uma linha reta de 1,5 px e o último ponto, sem
+ * degradê nem área (plano de design, 5.20). Sem dependência — Recharts pesa
+ * demais para 60×24 px. Usado nos números do Painel executivo.
  */
 export function Sparkline({
   points,
   width = 80,
   height = 24,
-  color = "currentColor",
-  fill = true,
+  color = "var(--brand)",
   className,
 }: Props) {
   if (points.length < 2) {
@@ -36,19 +34,17 @@ export function Sparkline({
   const min = Math.min(...values, 0);
   const max = Math.max(...values, 1);
   const range = max - min || 1;
-  const stepX = width / (points.length - 1);
+  const stepX = (width - 4) / (points.length - 1);
 
   const coords = values.map((v, i) => {
-    const x = i * stepX;
-    const y = height - ((v - min) / range) * (height - 2) - 1; // -1 padding
+    const x = 2 + i * stepX;
+    const y = height - ((v - min) / range) * (height - 4) - 2;
     return [x, y] as const;
   });
 
   const linePath = coords
     .map(([x, y], i) => (i === 0 ? `M ${x},${y}` : `L ${x},${y}`))
     .join(" ");
-
-  const areaPath = `${linePath} L ${width},${height} L 0,${height} Z`;
 
   return (
     <svg
@@ -59,17 +55,6 @@ export function Sparkline({
       style={{ overflow: "visible" }}
       aria-hidden
     >
-      {fill && (
-        <>
-          <defs>
-            <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.32} />
-              <stop offset="100%" stopColor={color} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <path d={areaPath} fill="url(#spark-fill)" />
-        </>
-      )}
       <path
         d={linePath}
         fill="none"
@@ -78,14 +63,12 @@ export function Sparkline({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {coords.length > 0 && (
-        <circle
-          cx={coords[coords.length - 1]![0]}
-          cy={coords[coords.length - 1]![1]}
-          r={2}
-          fill={color}
-        />
-      )}
+      <circle
+        cx={coords[coords.length - 1]![0]}
+        cy={coords[coords.length - 1]![1]}
+        r={2}
+        fill={color}
+      />
     </svg>
   );
 }

@@ -1,20 +1,16 @@
 "use client";
 
-import { Building2, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { InputReais } from "@/components/portal-parceiro/campos";
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 import { anualiza, buildSimulacaoCondominio } from "@/lib/simulador/condominio";
 import {
   MAX_PRAZOS,
@@ -76,7 +72,7 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
   function aplicarATodos() {
     const t = taxaNum(taxaTodos);
     if (!(t > 0)) {
-      toast.error("Informe uma taxa válida, ex.: 2,5");
+      toast.error("Informe uma taxa válida, por exemplo 2,5.");
       return;
     }
     setLinhas((ls) => ls.map((l) => ({ ...l, taxa: decimal(t) })));
@@ -106,176 +102,165 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
       data?: SimulacaoCondominioConfig;
     };
     if (!res.ok || !json.data) {
-      toast.error("Não deu pra salvar", { description: json.error ?? "Verifique os valores." });
+      toast.error(mensagemDeErro(json, "salvar a simulação", "Confira os valores."));
       return;
     }
     // Reflete a versão saneada (ordenada) do servidor.
     setLinhas(
       json.data.prazos.map((p) => ({ key: seq++, meses: String(p.meses), taxa: decimal(p.taxaAm) })),
     );
-    toast.success("Simulação de condomínio salva — a próxima simulação já usa as taxas novas.");
+    toast.success("Simulação de condomínio salva. A próxima simulação já usa as taxas novas.");
   }
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Building2 className="size-4 text-primary" strokeWidth={1.75} />
-            Taxa por prazo (% ao mês)
-          </CardTitle>
-          <CardDescription>
-            Todos os prazos abaixo saem no PDF, cada um com a sua taxa. Use taxas
-            diferentes por prazo se quiser (ex.: mais alta no curto, mais baixa no longo).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="sc-todos">Mesma taxa para todos</Label>
-              <div className="flex gap-2">
-                <Input
-                  id="sc-todos"
-                  className="w-28"
-                  inputMode="decimal"
-                  placeholder="2,5"
-                  value={taxaTodos}
-                  onChange={(e) => setTaxaTodos(e.currentTarget.value)}
-                />
-                <Button type="button" variant="outline" onClick={aplicarATodos}>
-                  Aplicar
-                </Button>
-              </div>
-            </div>
-            <div className="ml-auto space-y-1.5">
-              <Label htmlFor="sc-exemplo">Prévia com crédito de</Label>
-              <div className="w-44">
-                <InputReais id="sc-exemplo" value={exemplo} onChange={setExemplo} />
-              </div>
+    <div>
+      <Section title="Taxa por prazo (% ao mês)" bare>
+        <p className="mb-3 text-sm text-fg-secondary">
+          Todos os prazos abaixo saem no PDF, cada um com a sua taxa. Pode usar taxas diferentes
+          por prazo, por exemplo mais alta no curto e mais baixa no longo.
+        </p>
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="sc-todos">Mesma taxa para todos</Label>
+            <div className="flex gap-2">
+              <Input
+                id="sc-todos"
+                className="w-28"
+                inputMode="decimal"
+                placeholder="2,5"
+                value={taxaTodos}
+                onChange={(e) => setTaxaTodos(e.currentTarget.value)}
+              />
+              <Button type="button" variant="outline" onClick={aplicarATodos}>
+                Aplicar
+              </Button>
             </div>
           </div>
-
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 text-left font-medium">Prazo (meses)</th>
-                  <th className="px-3 py-2 text-left font-medium">Taxa % a.m.</th>
-                  <th className="px-3 py-2 text-right font-medium">Taxa a.a.</th>
-                  <th className="px-3 py-2 text-right font-medium">Parcela (prévia)</th>
-                  <th className="px-3 py-2 text-right font-medium">CET a.m.</th>
-                  <th className="w-10" />
-                </tr>
-              </thead>
-              <tbody>
-                {linhas.map((l) => {
-                  const p = previa.get(l.key);
-                  const taxa = taxaNum(l.taxa);
-                  return (
-                    <tr key={l.key} className="border-t">
-                      <td className="px-3 py-1.5">
-                        <Input
-                          aria-label="Prazo em meses"
-                          className="h-8 w-24"
-                          inputMode="numeric"
-                          value={l.meses}
-                          onChange={(e) => set(l.key, "meses", e.currentTarget.value.replace(/\D/g, ""))}
-                        />
-                      </td>
-                      <td className="px-3 py-1.5">
-                        <Input
-                          aria-label="Taxa ao mês"
-                          className="h-8 w-24"
-                          inputMode="decimal"
-                          value={l.taxa}
-                          onChange={(e) => set(l.key, "taxa", e.currentTarget.value)}
-                        />
-                      </td>
-                      <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
-                        {taxa > 0 ? fmtPct(anualiza(taxa)) : "—"}
-                      </td>
-                      <td className="px-3 py-1.5 text-right font-medium tabular-nums">
-                        {p ? fmtBrl(p.parcela) : "—"}
-                      </td>
-                      <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
-                        {p ? fmtPct(p.cet) : "—"}
-                      </td>
-                      <td className="px-1 py-1.5 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Remover prazo"
-                          disabled={linhas.length <= 1}
-                          onClick={() => setLinhas((ls) => ls.filter((x) => x.key !== l.key))}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={linhas.length >= MAX_PRAZOS}
-            onClick={() =>
-              setLinhas((ls) => [
-                ...ls,
-                { key: seq++, meses: "", taxa: ls[ls.length - 1]?.taxa ?? "2,5" },
-              ])
-            }
-          >
-            <Plus className="size-4" />
-            Adicionar prazo
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            Até {MAX_PRAZOS} prazos, de 1 a 180 meses. Ao salvar, os prazos são
-            ordenados do menor pro maior.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Parâmetros</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="sc-validade">Validade da simulação (dias)</Label>
-              <Input id="sc-validade" inputMode="numeric" value={validade} onChange={(e) => setValidade(e.currentTarget.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sc-min">Valor mínimo simulável</Label>
-              <InputReais id="sc-min" value={minimo} onChange={setMinimo} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sc-max">Valor máximo simulável</Label>
-              <InputReais id="sc-max" value={maximo} onChange={setMaximo} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sc-iof-ad">IOF adicional (% do crédito)</Label>
-              <Input id="sc-iof-ad" inputMode="decimal" value={iofAd} onChange={(e) => setIofAd(e.currentTarget.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sc-iof-dia">IOF diário (% ao dia)</Label>
-              <Input id="sc-iof-dia" inputMode="decimal" value={iofDia} onChange={(e) => setIofDia(e.currentTarget.value)} />
+          <div className="ml-auto space-y-1.5">
+            <Label htmlFor="sc-exemplo">Prévia com crédito de</Label>
+            <div className="w-44">
+              <InputReais id="sc-exemplo" value={exemplo} onChange={setExemplo} />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            IOF de pessoa jurídica (Decreto 12.499/2025): 0,95% + 0,0082% ao dia sobre cada amortização
-            (teto de 365 dias), financiado junto com o crédito. Zere os dois campos para
-            simular sem IOF — o PDF passa a dizer que as parcelas não incluem IOF.
-          </p>
-        </CardContent>
-      </Card>
+        </div>
 
-      <div className="flex justify-end">
+        <Table>
+          <THead>
+            <Tr>
+              <Th>Prazo (meses)</Th>
+              <Th>Taxa % a.m.</Th>
+              <Th numeric>Taxa a.a.</Th>
+              <Th numeric>Parcela (prévia)</Th>
+              <Th numeric>CET a.m.</Th>
+              <Th className="w-10">
+                <span className="sr-only">Remover</span>
+              </Th>
+            </Tr>
+          </THead>
+          <TBody>
+            {linhas.map((l) => {
+              const p = previa.get(l.key);
+              const taxa = taxaNum(l.taxa);
+              return (
+                <Tr key={l.key}>
+                  <Td className="max-w-none">
+                    <Input
+                      aria-label="Prazo em meses"
+                      className="h-8 w-24"
+                      inputMode="numeric"
+                      value={l.meses}
+                      onChange={(e) => set(l.key, "meses", e.currentTarget.value.replace(/\D/g, ""))}
+                    />
+                  </Td>
+                  <Td className="max-w-none">
+                    <Input
+                      aria-label="Taxa ao mês"
+                      className="h-8 w-24"
+                      inputMode="decimal"
+                      value={l.taxa}
+                      onChange={(e) => set(l.key, "taxa", e.currentTarget.value)}
+                    />
+                  </Td>
+                  <Td numeric className="text-fg-secondary">
+                    {taxa > 0 ? fmtPct(anualiza(taxa)) : "—"}
+                  </Td>
+                  <Td numeric className="font-medium">
+                    {p ? fmtBrl(p.parcela) : "—"}
+                  </Td>
+                  <Td numeric className="text-fg-secondary">
+                    {p ? fmtPct(p.cet) : "—"}
+                  </Td>
+                  <Td className="w-10 px-1 text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remover o prazo de ${l.meses || "novo"} meses`}
+                      disabled={linhas.length <= 1}
+                      onClick={() => setLinhas((ls) => ls.filter((x) => x.key !== l.key))}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </Td>
+                </Tr>
+              );
+            })}
+          </TBody>
+        </Table>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          disabled={linhas.length >= MAX_PRAZOS}
+          onClick={() =>
+            setLinhas((ls) => [
+              ...ls,
+              { key: seq++, meses: "", taxa: ls[ls.length - 1]?.taxa ?? "2,5" },
+            ])
+          }
+        >
+          <Plus className="size-4" />
+          Adicionar prazo
+        </Button>
+        <p className="mt-3 text-xs text-fg-secondary">
+          Até {MAX_PRAZOS} prazos, de 1 a 180 meses. Ao salvar, os prazos ficam em ordem, do menor
+          para o maior.
+        </p>
+      </Section>
+
+      <Section title="Regras da simulação">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="sc-validade">Validade da simulação (dias)</Label>
+            <Input id="sc-validade" inputMode="numeric" value={validade} onChange={(e) => setValidade(e.currentTarget.value)} />
+          </div>
+          <div className="hidden sm:block" />
+          <div className="space-y-1.5">
+            <Label htmlFor="sc-min">Valor mínimo simulável</Label>
+            <InputReais id="sc-min" value={minimo} onChange={setMinimo} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sc-max">Valor máximo simulável</Label>
+            <InputReais id="sc-max" value={maximo} onChange={setMaximo} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sc-iof-ad">IOF adicional (% do crédito)</Label>
+            <Input id="sc-iof-ad" inputMode="decimal" value={iofAd} onChange={(e) => setIofAd(e.currentTarget.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sc-iof-dia">IOF diário (% ao dia)</Label>
+            <Input id="sc-iof-dia" inputMode="decimal" value={iofDia} onChange={(e) => setIofDia(e.currentTarget.value)} />
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-fg-secondary">
+          IOF de pessoa jurídica (Decreto 12.499/2025): 0,95% mais 0,0082% ao dia sobre cada
+          amortização (limite de 365 dias), financiado junto com o crédito. Zere os dois campos
+          para simular sem IOF; o PDF passa a dizer que as parcelas não incluem IOF.
+        </p>
+      </Section>
+
+      <div className="mt-6 flex justify-end border-t border-line-subtle pt-4">
         <Button onClick={() => void salvar()} disabled={saving}>
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           Salvar simulação

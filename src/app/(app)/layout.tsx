@@ -1,6 +1,7 @@
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { redirect } from "next/navigation";
 
+import { AtalhosGlobais } from "@/components/shared/atalhos";
 import { BottomNav } from "@/components/shared/bottom-nav";
 import { CommandPaletteLoader } from "@/components/shared/command-palette-loader";
 import { CrediosLogo } from "@/components/shared/credios-logo";
@@ -95,6 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           marketing e não abria nada. A navegação inferior segue só para quem
           atende leads. */}
       <CommandPaletteLoader perfil={appUser.perfil} />
+      <AtalhosGlobais perfil={appUser.perfil} />
       {appUser.perfil !== "marketing" && <BottomNav />}
       {/* Detecta deploy novo e mostra banner persistente "Recarregar".
           Evita o cenário onde consultor está com aba antiga e código novo

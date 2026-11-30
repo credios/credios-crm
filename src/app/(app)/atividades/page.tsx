@@ -42,7 +42,6 @@ export default async function AtividadesPage({ searchParams }: Props) {
   return (
     <>
       <PageWidth width="full" />
-    <div className="space-y-6">
       <PageHeader title="Atividades" tabs={<RelatoriosSections />} />
 
       <AtividadesPageClient
@@ -51,7 +50,6 @@ export default async function AtividadesPage({ searchParams }: Props) {
         consultores={consultores}
         filters={filters}
       />
-    </div>
     </>
   );
 }

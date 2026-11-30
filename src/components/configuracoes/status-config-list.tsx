@@ -28,7 +28,12 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { AreaFormulario } from "./configuracoes-nav";
+import { chaveDoStatus } from "./status-chave";
+import { PageHeader } from "@/components/shared/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +50,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import type { StatusConfig } from "@/lib/status/queries";
 import { cn } from "@/lib/utils";
 
@@ -87,12 +93,12 @@ export function StatusConfigList({ initial }: Props) {
     })
       .then((res) => {
         if (!res.ok) {
-          toast.error("Falha ao salvar ordem");
+          toast.error(naoFoiPossivel("salvar a nova ordem", "A lista voltou como estava."));
           setItems(initial);
         }
       })
       .catch(() => {
-        toast.error("Erro de rede ao reordenar");
+        toast.error(naoFoiPossivel("salvar a nova ordem", "Verifique a conexão e tente de novo."));
         setItems(initial);
       });
   }
@@ -102,14 +108,18 @@ export function StatusConfigList({ initial }: Props) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button onClick={() => setCreating(true)}>
-          <Plus className="size-4" /> Novo status
-        </Button>
-      </div>
+    <AreaFormulario>
+      <PageHeader
+        title="Status"
+        description="As etapas do funil. Arraste para mudar a ordem; ao desativar uma etapa, os leads dela passam para outra."
+        actions={
+          <Button onClick={() => setCreating(true)}>
+            <Plus className="size-4" /> Novo status
+          </Button>
+        }
+      />
 
-      <div className="surface-solid rounded-xl overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-line bg-card">
         <DndContext
           id={dndId}
           sensors={sensors}
@@ -135,10 +145,10 @@ export function StatusConfigList({ initial }: Props) {
                       body: JSON.stringify({ ativo: true }),
                     }).then((res) => {
                       if (res.ok) {
-                        toast.success(`"${s.label}" reativado`);
+                        toast.success(`"${s.label}" reativado.`);
                         refresh();
                       } else {
-                        toast.error("Falha ao reativar");
+                        toast.error(naoFoiPossivel("reativar a etapa"));
                       }
                     });
                   }
@@ -152,6 +162,7 @@ export function StatusConfigList({ initial }: Props) {
 
       {creating && (
         <CreateDialog
+          existentes={items.map((i) => i.key)}
           onOpenChange={(o) => {
             if (!o) setCreating(false);
           }}
@@ -202,7 +213,7 @@ export function StatusConfigList({ initial }: Props) {
           }}
         />
       )}
-    </div>
+    </AreaFormulario>
   );
 }
 
@@ -230,76 +241,63 @@ function Row({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center gap-2 px-3 py-2.5 border-b border-foreground/5 last:border-b-0 bg-background",
-        isDragging && "shadow-elev-md z-10 relative",
-        !status.ativo && "opacity-50",
+        "relative flex items-center gap-2 border-b border-line-subtle bg-card px-3 py-2.5 last:border-b-0",
+        isDragging && "z-10 shadow-elev-md",
+        !status.ativo && "opacity-60",
       )}
     >
       <button
         type="button"
-        className="cursor-grab touch-none p-1 text-muted-foreground hover:text-foreground"
-        aria-label="Arrastar pra reordenar"
+        className="cursor-grab touch-none p-1 text-fg-tertiary hover:text-fg-primary"
+        aria-label={`Mudar a ordem de ${status.label}`}
         {...attributes}
         {...listeners}
       >
         <GripVertical className="size-4" />
       </button>
 
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="font-medium">{status.label}</span>
-          {status.eSistema && (
-            <span className="font-mono text-[10px] uppercase tracking-wider text-gold-700 dark:text-gold-400">
-              sistema
-            </span>
-          )}
-          {status.eTerminal && (
-            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              terminal
-            </span>
-          )}
-          {!status.ativo && (
-            <span className="font-mono text-[10px] uppercase tracking-wider text-destructive">
-              desativado
-            </span>
-          )}
-        </div>
-        <code className="font-mono text-[11px] text-muted-foreground">
-          {status.key}
-        </code>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium text-fg-primary">{status.label}</span>
+        {status.eSistema && <Badge variant="outline">Do sistema</Badge>}
+        {status.eTerminal && <Badge variant="neutral">Etapa final</Badge>}
+        {!status.ativo && <Badge variant="neutral">Desativada</Badge>}
       </div>
 
-      <Button variant="ghost" size="sm" onClick={onEdit} title="Editar">
-        <Pencil className="size-3.5" />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={onEdit}
+        title="Editar"
+        aria-label={`Editar ${status.label}`}
+      >
+        <Pencil className="size-4" />
       </Button>
 
       <Button
         variant="ghost"
-        size="sm"
+        size="icon-sm"
         onClick={onToggleActive}
         title={status.ativo ? "Desativar" : "Reativar"}
+        aria-label={status.ativo ? `Desativar ${status.label}` : `Reativar ${status.label}`}
       >
-        {status.ativo ? (
-          <EyeOff className="size-3.5" />
-        ) : (
-          <Eye className="size-3.5" />
-        )}
+        {status.ativo ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </Button>
 
-      {/* Status sistema só pode ser desativado (botão olho acima) — o backend
-          rejeita DELETE com 400. Esconder o botão evita o caminho frustrante
-          de "clica excluir → confirma chave → recebe erro". Pra remover do
-          funil, o admin usa Desativar; pra ocultar permanentemente, pode
-          deixar desativado pra sempre. */}
-      {!status.eSistema && (
+      {/* Etapa do sistema só pode ser desativada: o código referencia a chave
+          dela (modais de fechamento, motivo, bancos) e a API recusa o DELETE.
+          Esconder o botão evita o caminho "clica em excluir e recebe erro". */}
+      {status.eSistema ? (
+        <span aria-hidden className="size-7 shrink-0" />
+      ) : (
         <Button
           variant="ghost"
-          size="sm"
+          size="icon-sm"
           onClick={onDelete}
-          className="text-destructive hover:bg-destructive/10"
+          className="text-danger-fg hover:bg-danger-bg hover:text-danger-fg"
           title="Excluir"
+          aria-label={`Excluir ${status.label}`}
         >
-          <Trash2 className="size-3.5" />
+          <Trash2 className="size-4" />
         </Button>
       )}
     </div>
@@ -307,48 +305,41 @@ function Row({
 }
 
 function CreateDialog({
+  existentes,
   onOpenChange,
   onSuccess,
 }: {
+  existentes: string[];
   onOpenChange: (o: boolean) => void;
   onSuccess: () => void;
 }) {
   const [label, setLabel] = useState("");
-  const [key, setKey] = useState("");
   const [eTerminal, setETerminal] = useState(false);
   const [pending, setPending] = useState(false);
-  const [autoKey, setAutoKey] = useState(true);
-
-  function deriveKey(label: string): string {
-    return label
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 50);
-  }
 
   async function handleConfirm() {
-    if (!label.trim() || !key.trim()) {
-      toast.error("Nome e chave são obrigatórios");
+    if (!label.trim()) {
+      toast.error("Informe o nome da etapa.");
       return;
     }
     setPending(true);
+    // A chave interna sai do nome; a pessoa não a vê nem a digita.
     const res = await fetch("/api/configuracoes/status", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ label: label.trim(), key, eTerminal }),
+      body: JSON.stringify({
+        label: label.trim(),
+        key: chaveDoStatus(label, existentes),
+        eTerminal,
+      }),
     });
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      toast.error("Falha ao criar status", {
-        description: typeof json.error === "string" ? json.error : undefined,
-      });
+      toast.error(mensagemDeErro(json, "criar a etapa"));
       return;
     }
-    toast.success(`Status "${label}" criado`);
+    toast.success(`Etapa "${label.trim()}" criada.`);
     onSuccess();
   }
 
@@ -360,44 +351,23 @@ function CreateDialog({
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label htmlFor="status-label">Nome de exibição</Label>
+            <Label htmlFor="status-label">Nome da etapa</Label>
             <Input
               id="status-label"
               value={label}
-              onChange={(e) => {
-                setLabel(e.target.value);
-                if (autoKey) setKey(deriveKey(e.target.value));
-              }}
-              placeholder="Ex: Aguardando avaliação"
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Ex.: Aguardando avaliação"
               autoFocus
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="status-key">Chave (snake_case)</Label>
-            <Input
-              id="status-key"
-              value={key}
-              onChange={(e) => {
-                setKey(e.target.value);
-                setAutoKey(false);
-              }}
-              placeholder="ex: aguardando_avaliacao"
-              className="font-mono text-sm"
-            />
-            <p className="text-xs text-muted-foreground">
-              Identificador estável usado em queries. Não pode ser mudado depois.
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox
               checked={eTerminal}
-              onChange={(e) => setETerminal(e.target.checked)}
-              className="size-4"
+              onCheckedChange={(v) => setETerminal(v === true)}
+              className="mt-0.5"
             />
             <span>
-              Status terminal (lead concluído — não recebe alertas de SLA nem
-              entra em pipeline ativo)
+              Etapa final: o lead sai do funil ativo e não recebe alertas de atraso.
             </span>
           </label>
         </div>
@@ -411,7 +381,7 @@ function CreateDialog({
           </Button>
           <Button onClick={handleConfirm} disabled={pending}>
             {pending && <Loader2 className="size-4 animate-spin" />}
-            Criar
+            Criar etapa
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -442,10 +412,10 @@ function EditDialog({
     });
     setPending(false);
     if (!res.ok) {
-      toast.error("Falha ao salvar");
+      toast.error(naoFoiPossivel("salvar a etapa"));
       return;
     }
-    toast.success("Status atualizado");
+    toast.success("Etapa atualizada.");
     onSuccess();
   }
 
@@ -453,11 +423,11 @@ function EditDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Editar status</DialogTitle>
+          <DialogTitle>Editar etapa</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label htmlFor="status-edit-label">Nome de exibição</Label>
+            <Label htmlFor="status-edit-label">Nome da etapa</Label>
             <Input
               id="status-edit-label"
               value={label}
@@ -465,30 +435,17 @@ function EditDialog({
               autoFocus
             />
           </div>
-          <div className="space-y-1.5">
-            <Label>Chave</Label>
-            <code className="block font-mono text-xs text-muted-foreground bg-muted/40 rounded px-2 py-1.5">
-              {status.key}
-            </code>
-            <p className="text-xs text-muted-foreground">
-              Chave é imutável depois de criada (referenciada em queries e
-              auditoria histórica).
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox
               checked={eTerminal}
-              onChange={(e) => setETerminal(e.target.checked)}
-              className="size-4"
+              onCheckedChange={(v) => setETerminal(v === true)}
               disabled={status.eSistema}
+              className="mt-0.5"
             />
             <span>
-              Status terminal
+              Etapa final
               {status.eSistema && (
-                <span className="text-muted-foreground ml-1">
-                  (status sistema — flag fixa)
-                </span>
+                <span className="ml-1 text-fg-tertiary">(etapa do sistema: não pode mudar)</span>
               )}
             </span>
           </label>
@@ -540,17 +497,15 @@ function DeactivateDialog({
       .json()
       .catch(() => ({}))) as { error?: string; cascade?: { target: string; movedCount: number } };
     if (!res.ok) {
-      toast.error("Falha ao desativar", {
-        description: typeof json.error === "string" ? json.error : undefined,
-      });
+      toast.error(mensagemDeErro(json, "desativar a etapa"));
       return;
     }
     if (json.cascade && json.cascade.movedCount > 0) {
       toast.success(
-        `Desativado. ${json.cascade.movedCount} lead${json.cascade.movedCount === 1 ? "" : "s"} movido${json.cascade.movedCount === 1 ? "" : "s"} para "${json.cascade.target}"`,
+        `Etapa desativada. ${json.cascade.movedCount} lead${json.cascade.movedCount === 1 ? " passou" : "s passaram"} para "${json.cascade.target}".`,
       );
     } else {
-      toast.success("Status desativado");
+      toast.success("Etapa desativada.");
     }
     onSuccess();
   }
@@ -563,23 +518,23 @@ function DeactivateDialog({
         </DialogHeader>
         <div className="space-y-4 py-2 text-sm">
           <p>
-            O status sumirá da UI mas continua existindo no banco — pode ser
-            reativado depois. Leads que estão neste status serão movidos:
+            A etapa some das telas, mas pode ser reativada depois. Os leads que
+            estão nela passam para outra etapa:
           </p>
           <div className="space-y-1.5">
             <Label htmlFor="cascade-to">Mover leads para</Label>
             <Select value={cascadeTo} onValueChange={(v) => setCascadeTo(v ?? "__auto__")} disabled={pending}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue>
                   {(v: unknown) => {
-                    if (v === "__auto__" || !v) return "Automático (status anterior)";
+                    if (v === "__auto__" || !v) return "Automático (etapa anterior)";
                     return others.find((o) => o.key === v)?.label ?? String(v);
                   }}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__auto__">
-                  Automático (status anterior na ordem)
+                  Automático (a etapa anterior na ordem)
                 </SelectItem>
                 {others.map((o) => (
                   <SelectItem key={o.key} value={o.key}>
@@ -599,7 +554,7 @@ function DeactivateDialog({
             Cancelar
           </Button>
           <Button
-            variant="destructive"
+            variant="destructive-solid"
             onClick={handleConfirm}
             disabled={pending}
           >
@@ -625,18 +580,10 @@ function DeleteDialog({
 }) {
   const [cascadeTo, setCascadeTo] = useState<string>("__auto__");
   const [pending, setPending] = useState(false);
-  const [confirmation, setConfirmation] = useState("");
 
-  // Status sistema (`fechado`, `desqualificado`, etc.) tem código que checa
-  // a key direto pra modais especiais. Excluir exige digitar a key exata
-  // pra reduzir chance de acidente.
-  const requiresKeyConfirmation = status.eSistema;
-  const matches = requiresKeyConfirmation
-    ? confirmation.trim() === status.key
-    : true;
-
+  // Só etapas criadas pelo admin chegam aqui: o botão de excluir não aparece
+  // nas do sistema (a API também recusa).
   async function handleConfirm() {
-    if (!matches) return;
     setPending(true);
     const url = new URL(
       `/api/configuracoes/status/${status.id}`,
@@ -649,17 +596,15 @@ function DeleteDialog({
       .json()
       .catch(() => ({}))) as { error?: string; cascade?: { target: string; movedCount: number } };
     if (!res.ok) {
-      toast.error("Falha ao excluir", {
-        description: typeof json.error === "string" ? json.error : undefined,
-      });
+      toast.error(mensagemDeErro(json, "excluir a etapa"));
       return;
     }
     if (json.cascade && json.cascade.movedCount > 0) {
       toast.success(
-        `Excluído. ${json.cascade.movedCount} lead${json.cascade.movedCount === 1 ? "" : "s"} movido${json.cascade.movedCount === 1 ? "" : "s"} para "${json.cascade.target}"`,
+        `Etapa excluída. ${json.cascade.movedCount} lead${json.cascade.movedCount === 1 ? " passou" : "s passaram"} para "${json.cascade.target}".`,
       );
     } else {
-      toast.success("Status excluído");
+      toast.success("Etapa excluída.");
     }
     onSuccess();
   }
@@ -672,23 +617,23 @@ function DeleteDialog({
         </DialogHeader>
         <div className="space-y-4 py-2 text-sm">
           <p>
-            <strong className="text-destructive">Não pode ser desfeito.</strong> Leads
-            atualmente neste status serão movidos:
+            <strong className="text-danger-fg">Não dá para desfazer.</strong> Os leads
+            que estão nesta etapa passam para outra:
           </p>
           <div className="space-y-1.5">
             <Label htmlFor="del-cascade-to">Mover leads para</Label>
             <Select value={cascadeTo} onValueChange={(v) => setCascadeTo(v ?? "__auto__")} disabled={pending}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue>
                   {(v: unknown) => {
-                    if (v === "__auto__" || !v) return "Automático (status anterior)";
+                    if (v === "__auto__" || !v) return "Automático (etapa anterior)";
                     return others.find((o) => o.key === v)?.label ?? String(v);
                   }}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__auto__">
-                  Automático (status anterior na ordem)
+                  Automático (a etapa anterior na ordem)
                 </SelectItem>
                 {others.map((o) => (
                   <SelectItem key={o.key} value={o.key}>
@@ -698,39 +643,6 @@ function DeleteDialog({
               </SelectContent>
             </Select>
           </div>
-          {requiresKeyConfirmation && (
-            <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
-              <p className="text-[13px] font-medium text-destructive">
-                ⚠ Este é um status do sistema
-              </p>
-              <p className="text-[12px] text-muted-foreground leading-relaxed">
-                Existe lógica no app que referencia a chave{" "}
-                <code className="font-mono text-foreground">{status.key}</code>{" "}
-                diretamente (modais especiais de fechamento, motivo, bancos
-                etc.). Excluir <strong>quebra esses fluxos</strong> — você não
-                conseguirá mais mover leads pra esse status nem disparar os
-                modais associados.
-              </p>
-              <div className="space-y-1 pt-1">
-                <Label htmlFor="confirm-key" className="text-[12px]">
-                  Para confirmar, digite{" "}
-                  <code className="font-mono font-semibold text-foreground">
-                    {status.key}
-                  </code>
-                </Label>
-                <input
-                  id="confirm-key"
-                  type="text"
-                  value={confirmation}
-                  onChange={(e) => setConfirmation(e.target.value)}
-                  placeholder={status.key}
-                  disabled={pending}
-                  autoFocus
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-destructive/40"
-                />
-              </div>
-            </div>
-          )}
         </div>
         <DialogFooter>
           <Button
@@ -740,13 +652,9 @@ function DeleteDialog({
           >
             Cancelar
           </Button>
-          <Button
-            variant="destructive"
-            onClick={handleConfirm}
-            disabled={pending || !matches}
-          >
+          <Button variant="destructive-solid" onClick={handleConfirm} disabled={pending}>
             {pending && <Loader2 className="size-4 animate-spin" />}
-            Excluir permanentemente
+            Excluir etapa
           </Button>
         </DialogFooter>
       </DialogContent>

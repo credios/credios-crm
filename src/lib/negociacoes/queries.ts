@@ -31,11 +31,13 @@ export type NegociacaoAberta = {
   leadNome: string;
   whatsapp: string | null;
   status: string;
+  /** Produto do lead: condomínio não tem bancos (decisão 36). */
+  produto: string;
   valorCreditoCentavos: number | null;
   cidade: string | null;
   estado: string | null;
   origem: string | null;
-  /** Consultor dono do lead (null = pool). Usado na visão "todos" do admin. */
+  /** Consultor dono do lead (null = sem dono). Usado na visão "todos". */
   consultorNome: string | null;
   /** ISO; null se nunca houve contato registrado. */
   ultimoContato: string | null;
@@ -69,7 +71,7 @@ const RANK: Record<CadenciaNivel, number> = {
 /**
  * Negociações abertas. `consultorId`:
  *   - string → leads daquele consultor (uso padrão: o próprio usuário);
- *   - null   → TODOS os consultores (só admin, via seletor na página).
+ *   - null   → TODOS os consultores (admin e gerente, via seletor na página).
  */
 export async function getNegociacoesAbertas(
   consultorId: string | null,
@@ -86,6 +88,7 @@ export async function getNegociacoesAbertas(
       leadNome: leadsTable.nome,
       whatsapp: leadsTable.whatsapp,
       status: leadsTable.status,
+      produto: leadsTable.produto,
       valorCreditoCentavos: leadsTable.valorCreditoCentavos,
       cidade: leadsTable.cidade,
       estado: leadsTable.estado,
@@ -157,6 +160,7 @@ export async function getNegociacoesAbertas(
       leadNome: r.leadNome,
       whatsapp: r.whatsapp,
       status: r.status,
+      produto: r.produto,
       valorCreditoCentavos: r.valorCreditoCentavos,
       cidade: r.cidade,
       estado: r.estado,

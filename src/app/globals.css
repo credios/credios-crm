@@ -671,8 +671,9 @@ html.dens-spacious {
   --density-text: 0.9375rem;
 }
 
-/* Aplica densidade às tabelas e linhas do kanban via custom prop. */
-table tbody tr td {
+/* Aplica densidade às tabelas e linhas do kanban via custom prop. Fora a tabela
+   nova do CRM (`Td`, data-slot="table-cell"), que mede a linha por `--row-h`. */
+table tbody tr td:not([data-slot="table-cell"]) {
   padding-top: var(--density-pad-y);
   padding-bottom: var(--density-pad-y);
 }

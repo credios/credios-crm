@@ -1882,7 +1882,7 @@ async function fetchDistribuicoesUncached(
  * Threshold alinhado com o alerta de borda vermelha em listagens (mesma
  * janela de 5 dias = uma única "régua" pra todo o sistema).
  *
- * Usado pelo card "Pipeline esfriando" em /relatorios.
+ * Usado pelo número "Sem contato há 5 dias" em /relatorios.
  */
 export function fetchEsfriandoGlobal(
   produto?: Produto | null,

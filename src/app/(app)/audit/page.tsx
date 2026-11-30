@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { auditLog, users as usersTable } from "../../../../db/schema";
 import { AuditPageClient } from "@/components/audit/audit-page-client";
+import { PageHeader } from "@/components/shared/page-header";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
@@ -83,14 +84,13 @@ export default async function AuditPage({ searchParams }: Props) {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Auditoria</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Trilha de eventos do sistema (LGPD). Restrito a administradores.
-        </p>
-      </div>
+    <>
+      <PageHeader
+        title="Auditoria"
+        count={total}
+        description="Registro de quem fez o quê no CRM e quando. Só administradores veem esta página."
+      />
       <AuditPageClient consultores={consultores} initial={initial} />
-    </div>
+    </>
   );
 }

@@ -1,116 +1,96 @@
-import { TrendingUp } from "lucide-react";
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { formatBrlShort } from "@/lib/formatters/currency";
+import { Money } from "@/components/shared/money";
+import { Dica } from "@/components/ui/tooltip";
 import type { ProjecaoMes } from "@/lib/reports/queries";
+
+import { ChartCard } from "./charts/chart-card";
 
 type Props = { proj: ProjecaoMes };
 
+/**
+ * Projeção do mês: o único número grande do Painel executivo (28 px). Abaixo,
+ * quanto da comissão já está fechada e o que se espera dos leads em negociação.
+ */
 export function ProjecaoMesCard({ proj }: Props) {
-  const adicionalEsperado =
-    proj.projetadoCentavos - proj.comissaoFechadaCentavos;
+  const adicionalEsperado = proj.projetadoCentavos - proj.comissaoFechadaCentavos;
   const fechadoPct =
     proj.projetadoCentavos > 0
       ? (proj.comissaoFechadaCentavos / proj.projetadoCentavos) * 100
       : 0;
 
   return (
-    <Card
-      className="overflow-hidden"
-      style={{
-        backgroundImage:
-          "radial-gradient(140% 140% at 100% 0%, color-mix(in oklch, var(--gold) 22%, transparent) 0%, transparent 60%)",
-      }}
+    <ChartCard
+      titulo="Projeção do mês"
+      descricao="Comissão já fechada mais o esperado dos leads em negociação"
     >
-      <CardHeader>
-        <CardTitle className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-subtle flex items-center gap-2">
-          <TrendingUp
-            className="size-3.5 text-gold-700 dark:text-gold-400"
-            strokeWidth={1.75}
-          />
-          Projeção do mês
-        </CardTitle>
-        <CardDescription>
-          Comissão fechada + esperado em em-negociação
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="font-display tabular-nums text-[44px] font-semibold tracking-[-0.025em] leading-none">
-          {formatBrlShort(proj.projetadoCentavos)}
+      <div className="space-y-4">
+        <p
+          className="font-semibold tracking-tight tabular-nums text-fg-primary"
+          style={{ fontSize: 28, lineHeight: "36px" }}
+        >
+          <Money centavos={proj.projetadoCentavos} />
         </p>
 
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between text-xs">
-            <span className="text-muted-foreground">Já fechado</span>
-            <span className="font-mono tabular-nums">
-              {formatBrlShort(proj.comissaoFechadaCentavos)} ·{" "}
-              {fechadoPct.toFixed(0)}%
+            <span className="text-fg-secondary">Já fechado</span>
+            <span className="tabular-nums text-fg-primary">
+              <Money centavos={proj.comissaoFechadaCentavos} /> · {fechadoPct.toFixed(0)}%
             </span>
           </div>
-          <div className="h-2 rounded-full bg-foreground/8 overflow-hidden">
+          <div className="h-2 overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-[width] duration-slow"
-              style={{ width: `${fechadoPct}%` }}
+              className="h-full rounded-full bg-success"
+              style={{ width: `${Math.min(100, fechadoPct)}%` }}
             />
           </div>
         </div>
 
-        <div className="space-y-1 pt-2 border-t text-xs">
-          <Line
-            label="Em negociação agora"
-            value={`${proj.emNegociacaoCount} leads · ${formatBrlShort(proj.pipelineEmNegociacaoCentavos)}`}
+        <dl className="space-y-1.5 border-t border-line-subtle pt-3 text-xs">
+          <Linha
+            rotulo="Em negociação agora"
+            valor={
+              <>
+                {proj.emNegociacaoCount} leads · <Money centavos={proj.pipelineEmNegociacaoCentavos} />
+              </>
+            }
           />
-          <Line
-            label="Comissão média (90d)"
-            value={formatBrlShort(proj.comissaoMediaCentavos)}
+          <Linha rotulo="Comissão média (90 dias)" valor={<Money centavos={proj.comissaoMediaCentavos} />} />
+          <Linha
+            rotulo="Taxa de fechamento histórica"
+            valor={`${(proj.winRateHistorico * 100).toFixed(0)}%`}
           />
-          <Line
-            label="Win rate histórico"
-            value={`${(proj.winRateHistorico * 100).toFixed(0)}%`}
+          <Linha
+            destaque
+            rotulo={
+              <Dica texto="Leads em negociação, vezes a comissão média, vezes a taxa de fechamento dos últimos 90 dias.">
+                <span className="cursor-help underline decoration-dotted underline-offset-2">
+                  Esperado adicional
+                </span>
+              </Dica>
+            }
+            valor={<Money centavos={adicionalEsperado} />}
           />
-          <Line
-            label="Esperado adicional"
-            value={formatBrlShort(adicionalEsperado)}
-            highlight
-          />
-        </div>
-
-        <p className="font-serif italic text-[11px] text-muted-foreground leading-snug pt-1">
-          Metodologia: leads em &ldquo;em negociação&rdquo; × comissão média ×
-          win rate dos últimos 90d.
-        </p>
-      </CardContent>
-    </Card>
+        </dl>
+      </div>
+    </ChartCard>
   );
 }
 
-function Line({
-  label,
-  value,
-  highlight,
+function Linha({
+  rotulo,
+  valor,
+  destaque,
 }: {
-  label: string;
-  value: string;
-  highlight?: boolean;
+  rotulo: React.ReactNode;
+  valor: React.ReactNode;
+  destaque?: boolean;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span
-        className={
-          highlight
-            ? "font-mono tabular-nums font-semibold text-gold-700 dark:text-gold-400"
-            : "font-mono tabular-nums"
-        }
-      >
-        {value}
-      </span>
+      <dt className="text-fg-secondary">{rotulo}</dt>
+      <dd className={destaque ? "font-semibold tabular-nums text-fg-primary" : "tabular-nums text-fg-primary"}>
+        {valor}
+      </dd>
     </div>
   );
 }

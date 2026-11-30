@@ -5,10 +5,14 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { AreaFormulario } from "./configuracoes-nav";
 import { RuleEditDialog } from "./rule-edit-dialog";
 import { RulesList } from "./rules-list";
 import { RuleTester } from "./rule-tester";
+import { PageHeader } from "@/components/shared/page-header";
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
+import { naoFoiPossivel } from "@/lib/mensagens-erro";
 import type { RoutingRule } from "@/lib/routing/types";
 
 type Props = {
@@ -30,7 +34,7 @@ export function RulesPageClient({ initialRules, usuarios }: Props) {
       body: JSON.stringify({ ids: newOrder.map((r) => r.id) }),
     });
     if (!res.ok) {
-      toast.error("Falha ao reordenar — recarregando");
+      toast.error(naoFoiPossivel("mudar a ordem das regras", "A lista foi recarregada."));
       router.refresh();
       return;
     }
@@ -45,10 +49,10 @@ export function RulesPageClient({ initialRules, usuarios }: Props) {
     });
     if (!res.ok) {
       setRules(prev);
-      toast.error("Falha ao excluir");
+      toast.error(naoFoiPossivel("excluir a regra"));
       return;
     }
-    toast.success("Regra excluída");
+    toast.success("Regra excluída.");
     startTransition(() => router.refresh());
   }
 
@@ -68,28 +72,28 @@ export function RulesPageClient({ initialRules, usuarios }: Props) {
     });
     if (!res.ok) {
       setRules(prev);
-      toast.error("Falha ao atualizar");
+      toast.error(naoFoiPossivel("atualizar a regra"));
       return;
     }
     startTransition(() => router.refresh());
   }
 
   return (
-    <div className="space-y-6">
-      <RuleTester />
+    <AreaFormulario>
+      <PageHeader
+        title="Roteamento"
+        description="Vale a regra de maior prioridade. Se nenhuma se aplicar, o lead fica sem dono."
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus className="size-4" />
+            Nova regra
+          </Button>
+        }
+      />
 
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-medium">Regras ativas (ordem = prioridade)</h2>
-          <p className="text-xs text-muted-foreground">
-            Arraste pra reordenar. Top da lista = avaliada primeiro.
-          </p>
-        </div>
-        <Button onClick={() => setEditing("new")}>
-          <Plus className="size-4" />
-          Nova regra
-        </Button>
-      </div>
+      <p className="mb-3 text-xs text-fg-secondary">
+        Arraste para mudar a ordem: a regra de cima vale primeiro.
+      </p>
 
       <RulesList
         rules={rules}
@@ -100,6 +104,10 @@ export function RulesPageClient({ initialRules, usuarios }: Props) {
         onToggleAtiva={toggleAtiva}
       />
 
+      <Section title="Testar a distribuição">
+        <RuleTester />
+      </Section>
+
       <RuleEditDialog
         open={editing !== null}
         onOpenChange={(o) => !o && setEditing(null)}
@@ -107,6 +115,6 @@ export function RulesPageClient({ initialRules, usuarios }: Props) {
         usuarios={usuarios}
         onSaved={() => startTransition(() => router.refresh())}
       />
-    </div>
+    </AreaFormulario>
   );
 }

@@ -1,19 +1,19 @@
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { LeadList } from "@/components/leads/lead-list";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { LeadsSections } from "@/components/shared/secoes";
+import { Button } from "@/components/ui/button";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { isAdmin } from "@/lib/auth/permissions";
 import {
   listConsultoresAtivos,
   listLeads,
 } from "@/lib/leads/list-leads";
-import { getSavedLeadViews } from "@/lib/leads/saved-views";
 import { listActiveSources } from "@/lib/tracking/resolver";
 import { listLeadsQuerySchema } from "@/lib/validators/lead";
-import { PageHeader } from "@/components/shared/page-header";
-import { PageWidth } from "@/components/shared/page-width";
-import { LeadsSections } from "@/components/shared/secoes";
 
 type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -35,21 +35,32 @@ export default async function LeadsPage({ searchParams }: Props) {
   // listLeads é crítico — sem ele a página não tem o que mostrar.
   // consultores/sources são pra dropdowns de filtro: se falharem, não
   // vale derrubar a página inteira. Isolamos com .catch().
-  const [result, consultores, sources, savedViews] = await Promise.all([
+  const [result, consultores, sources] = await Promise.all([
     listLeads(filters, user),
     listConsultoresAtivos().catch(() => []),
     listActiveSources().catch(() => []),
-    getSavedLeadViews(user.id).catch(() => []),
   ]);
 
   return (
     <>
       <PageWidth width="full" />
-    <div className="space-y-6">
       <PageHeader
         title="Leads"
         count={result.pagination.total}
         tabs={<LeadsSections />}
+        actions={
+          // Marketing não cria lead (§6.3); a rota também recusa.
+          user.perfil !== "marketing" ? (
+            <Button
+              nativeButton={false}
+              render={
+                <Link href="/leads/novo">
+                  <Plus aria-hidden /> Novo lead
+                </Link>
+              }
+            />
+          ) : undefined
+        }
       />
       {(filters.ultimoContato || filters.sla || filters.acao) && (
         <AtalhoSaudeAviso filters={filters} total={result.pagination.total} />
@@ -58,10 +69,9 @@ export default async function LeadsPage({ searchParams }: Props) {
         result={result}
         consultores={consultores}
         sources={sources}
-        isAdmin={isAdmin(user)}
-        savedViews={savedViews}
+        perfil={user.perfil}
+        userId={user.id}
       />
-    </div>
     </>
   );
 }
@@ -89,12 +99,12 @@ function AtalhoSaudeAviso({
     ? `/meu-desempenho?consultor=${encodeURIComponent(filters.consultorId)}`
     : "/meu-desempenho";
   return (
-    <p className="flex flex-wrap items-center gap-x-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-      <span className="font-medium">{rotulos.join(" · ")}</span>
-      <span className="text-muted-foreground">
+    <p className="mb-3 flex flex-wrap items-center gap-x-2 rounded-lg border border-line bg-sunken px-3 py-2 text-sm">
+      <span className="font-medium text-fg-primary">{rotulos.join(" · ")}</span>
+      <span className="text-fg-tertiary">
         {total} {total === 1 ? "lead" : "leads"}
       </span>
-      <Link href={voltar} className="ml-auto text-primary hover:underline">
+      <Link href={voltar} className="ml-auto text-text-link hover:underline">
         Voltar para Meu desempenho
       </Link>
     </p>

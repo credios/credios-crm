@@ -34,6 +34,12 @@ const ITEMS: Item[] = [
 export function BottomNav() {
   const pathname = usePathname();
 
+  // Na ficha do lead a barra de ações (WhatsApp · Ligar · Contato · Status)
+  // ocupa o lugar da navegação: uma barra só (plano de design, 2.4.4).
+  const naFicha =
+    /^\/leads\/[^/]+$/.test(pathname) && pathname !== "/leads/novo" && pathname !== "/leads/kanban";
+  if (naFicha) return null;
+
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-stretch justify-around border-t border-line bg-surface-page pb-[env(safe-area-inset-bottom)] md:hidden"

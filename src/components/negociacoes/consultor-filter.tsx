@@ -1,56 +1,52 @@
 "use client";
 
-import { Users } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FilterChip, OpcoesFiltro } from "@/components/shared/toolbar";
 
 type Props = {
   consultores: { id: string; nome: string }[];
-  /** "meus" | "todos" | <consultorId> */
+  /** "todos" | "meus" | <consultorId> */
   value: string;
 };
 
+/**
+ * Filtro de consultor das negociações (admin e gerente): "Consultor ▾", que vira
+ * "Consultor: Rodrigo" quando há um escolhido. "Todos os consultores" é o padrão
+ * e some da URL.
+ */
 export function ConsultorFilter({ consultores, value }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const [, startTransition] = useTransition();
+  const [aberto, setAberto] = useState(false);
 
-  function setConsultor(v: string) {
+  function escolher(v: string) {
     const next = new URLSearchParams(params.toString());
-    if (!v || v === "meus") next.delete("consultor");
+    if (!v || v === "todos") next.delete("consultor");
     else next.set("consultor", v);
     const qs = next.toString();
+    setAberto(false);
     startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname));
   }
 
+  const opcoes = [
+    { valor: "todos", rotulo: "Todos os consultores" },
+    { valor: "meus", rotulo: "Minhas negociações" },
+    ...consultores.map((c) => ({ valor: c.id, rotulo: c.nome })),
+  ];
+  const resumo =
+    value === "todos" ? null : (opcoes.find((o) => o.valor === value)?.rotulo ?? null);
+
   return (
-    <div className="flex items-center gap-2">
-      <Users className="size-4 text-muted-foreground" strokeWidth={1.75} />
-      <Select value={value} onValueChange={(v) => setConsultor(v ?? "meus")}>
-        <SelectTrigger className="h-9 w-auto min-w-[200px]">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="meus">Minhas negociações</SelectItem>
-          <SelectItem value="todos">Todos os consultores</SelectItem>
-          {consultores.length > 0 && <SelectSeparator />}
-          {consultores.map((c) => (
-            <SelectItem key={c.id} value={c.id}>
-              {c.nome}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+    <FilterChip label="Consultor" resumo={resumo} align="end" open={aberto} onOpenChange={setAberto}>
+      <OpcoesFiltro
+        opcoes={opcoes}
+        valor={[value]}
+        onChange={(v) => escolher(v[0] ?? "todos")}
+      />
+    </FilterChip>
   );
 }

@@ -1,26 +1,24 @@
 /* eslint-disable react-hooks/incompatible-library */
-// `watch()` no JSX dispara re-renders por field — aceitável neste MVP. Refatorar
-// para `useWatch` / `Controller` se a perf do form vier a ser crítica.
+// `watch()` no JSX dispara re-renders por campo: aceitável neste formulário
+// de baixa frequência (1 lead manual em 90 dias). Refatorar para `useWatch`
+// se a performance vier a importar.
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { ChevronRight, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { FormFooter } from "@/components/shared/form-footer";
+import { Section } from "@/components/shared/section";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import {
   Select,
   SelectContent,
@@ -28,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import {
   ESTADOS_CIVIS,
   OBJETIVOS_CREDITO,
@@ -39,31 +38,39 @@ import {
 } from "@/lib/constants";
 import {
   detectKind,
-  digitsOnly,
   isValidCpfOrCnpj,
+  limparDocumento,
   maskCpfCnpj,
 } from "@/lib/formatters/cpf-cnpj";
+import {
+  montarPayloadCgi,
+  opcoesQuemAtende,
+  QUEM_ATENDE_EU,
+  SEM_PARCEIRO,
+  type PerfilCriador,
+} from "@/lib/leads/novo-lead";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
+import { cn } from "@/lib/utils";
 
-// Schema simplificado: todos os campos como string opcional. Coerção numérica
-// e mapeamento snake/camel acontecem no submit.
+// Formulário de lead manual (CGI). Todos os campos são opcionais, menos nome e
+// WhatsApp; o resto fica em "Mais dados". Dinheiro em centavos (MoneyInput).
+const dinheiro = z.number().int().nonnegative().nullable().optional();
+
 const formSchema = z.object({
-  nome: z.string().trim().min(2, "Mínimo 2 caracteres"),
-  // CPF/CNPJ é OPCIONAL. Se preenchido, valida pelo algoritmo da Receita.
+  nome: z.string().trim().min(2, "Informe o nome (mínimo de 2 letras)."),
+  // CPF/CNPJ é opcional. Se preenchido, valida pelo algoritmo da Receita.
   cpf: z
     .string()
     .optional()
-    .refine(
-      (v) => !v || v.trim() === "" || isValidCpfOrCnpj(v),
-      "CPF ou CNPJ inválido",
-    ),
+    .refine((v) => !v || v.trim() === "" || isValidCpfOrCnpj(v), "CPF ou CNPJ inválido."),
   estadoCivil: z.string().optional(),
   ocupacao: z.string().optional(),
-  rendaMensalReais: z.string().optional(),
-  whatsapp: z.string().trim().min(8, "Obrigatório"),
+  rendaMensal: dinheiro,
+  whatsapp: z.string().trim().min(8, "Informe o WhatsApp com DDD."),
   email: z
     .string()
     .trim()
-    .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "Email inválido")
+    .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "E-mail inválido.")
     .optional(),
   cidade: z.string().optional(),
   estado: z.string().optional(),
@@ -72,39 +79,31 @@ const formSchema = z.object({
   tipoImovelDetalhes: z.string().optional(),
   situacaoImovel: z.string().optional(),
   tipoPessoa: z.string().optional(),
-  valorImovelReais: z.string().optional(),
-  saldoDevedorReais: z.string().optional(),
-  valorCreditoReais: z.string().optional(),
-  consultorId: z.string().optional(),
+  valorImovel: dinheiro,
+  saldoDevedor: dinheiro,
+  valorCredito: dinheiro,
+  quemAtende: z.string().optional(),
   parceiroId: z.string().optional(),
   origem: z.string().default("Manual"),
 });
 type FormValues = z.input<typeof formSchema>;
 
-function reaisToCents(value: string | undefined): number | null {
-  if (!value || value.trim() === "") return null;
-  const n = Number(value);
-  if (Number.isNaN(n) || n < 0) return null;
-  return Math.round(n * 100);
-}
-
 type Props = {
-  currentUser: { id: string; perfil: "admin" | "gerente" | "consultor" | "marketing" };
+  currentUser: { id: string; nome: string; perfil: PerfilCriador };
   consultores: { id: string; nome: string }[];
-  /** Sources ativos da tabela tracking_sources (carregado pelo server component pai). */
+  /** Fontes ativas de `tracking_sources` (carregadas pelo servidor). */
   sources: Array<{ source: string; channel: string; displayName: string; ordem: number }>;
-  /** Parceiros habilitados em CGI — pra marcar quem indicou. */
+  /** Parceiros habilitados em CGI, para marcar quem indicou. */
   parceiros?: { id: string; nome: string }[];
 };
-
-const SEM_PARCEIRO = "__none__";
 
 export function LeadCreateForm({ currentUser, consultores, sources, parceiros = [] }: Props) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const isAdminOrGerente =
-    currentUser.perfil === "admin" || currentUser.perfil === "gerente";
+  const [maisAberto, setMaisAberto] = useState(false);
+  const escolheQuemAtende = currentUser.perfil === "admin" || currentUser.perfil === "gerente";
+  const opcoesAtende = opcoesQuemAtende(currentUser.id, currentUser.nome, consultores);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -113,53 +112,47 @@ export function LeadCreateForm({ currentUser, consultores, sources, parceiros = 
       whatsapp: "",
       email: "",
       origem: "Manual",
+      quemAtende: QUEM_ATENDE_EU,
+      rendaMensal: null,
+      valorImovel: null,
+      saldoDevedor: null,
+      valorCredito: null,
     },
   });
-  const { register, handleSubmit, setValue, watch, formState: { errors } } = form;
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    watch,
+    formState: { errors },
+  } = form;
+
+  // Erro dentro de "Mais dados": abre a seção para a pessoa ver onde é.
+  const maisVisivel = maisAberto || Boolean(errors.cpf || errors.email);
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
     setPending(true);
 
-    const payload = {
-      nome: values.nome,
-      // Server espera só dígitos. Form mostra com máscara, salva dígitos puros.
-      cpf: values.cpf?.trim() ? digitsOnly(values.cpf) : null,
-      estadoCivil: values.estadoCivil || null,
-      ocupacao: values.ocupacao || null,
-      rendaMensalCentavos: reaisToCents(values.rendaMensalReais),
-      whatsapp: values.whatsapp.trim(),
-      email: values.email?.trim() || null,
-      cidade: values.cidade?.trim() || null,
-      estado: values.estado || null,
-      objetivoCredito: values.objetivoCredito || null,
-      tipoImovel: values.tipoImovel || null,
-      // Esclarecimento só vai junto se o tipo for Terreno/Outro.
-      tipoImovelDetalhes:
-        values.tipoImovel === "Terreno" || values.tipoImovel === "Outro"
-          ? (values.tipoImovelDetalhes?.trim() || null)
-          : null,
-      situacaoImovel: values.situacaoImovel || null,
-      tipoPessoa: values.tipoPessoa || null,
-      valorImovelCentavos: reaisToCents(values.valorImovelReais),
-      // Saldo devedor só faz sentido quando o imóvel está financiado;
-      // para "Quitado" envia null para evitar dado órfão.
-      saldoDevedorCentavos:
-        values.situacaoImovel === "Financiado"
-          ? reaisToCents(values.saldoDevedorReais)
-          : null,
-      valorCreditoCentavos: reaisToCents(values.valorCreditoReais),
-      consultorId: values.consultorId || null,
-      parceiroId:
-        values.parceiroId && values.parceiroId !== SEM_PARCEIRO ? values.parceiroId : null,
-      origem: values.origem || "Manual",
-    };
-
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
+    const payload = montarPayloadCgi(values, {
+      perfil: currentUser.perfil,
+      userId: currentUser.id,
     });
+
+    let res: Response;
+    try {
+      res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      setPending(false);
+      const msg = naoFoiPossivel("criar o lead", "Verifique a conexão e tente de novo.");
+      setServerError(msg);
+      toast.error(msg);
+      return;
+    }
     const json = (await res.json().catch(() => ({}))) as {
       data?: { id?: string };
       error?: string | unknown;
@@ -167,221 +160,112 @@ export function LeadCreateForm({ currentUser, consultores, sources, parceiros = 
     setPending(false);
 
     if (!res.ok) {
-      const msg =
-        typeof json.error === "string"
-          ? json.error
-          : `Falha ao criar lead (status ${res.status})`;
+      const msg = mensagemDeErro(json, "criar o lead");
       setServerError(msg);
-      toast.error("Erro ao criar lead", { description: msg });
+      toast.error(msg);
       return;
     }
 
-    toast.success("Lead criado");
+    toast.success("Lead criado.");
     const newId = json.data?.id;
     router.push(newId ? `/leads/${newId}` : "/leads");
     router.refresh();
   }
 
+  const origemSelecionada = watch("origem") ?? "Manual";
+
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
       {serverError && (
-        <Alert variant="destructive">
+        <Alert variant="danger" className="mb-4">
           <AlertDescription>{serverError}</AlertDescription>
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Dados pessoais</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="nome">Nome *</Label>
-            <Input id="nome" autoComplete="name" placeholder="Nome completo" disabled={pending} {...register("nome")} />
-            {errors.nome && <p className="text-xs text-destructive">{errors.nome.message}</p>}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cpf">
-              CPF / CNPJ
-              <span className="ml-1 font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                opcional
-              </span>
-            </Label>
+      <Section title="O essencial" bare>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo id="nome" rotulo="Nome" obrigatorio erro={errors.nome?.message}>
             <Input
-              id="cpf"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="000.000.000-00 ou 00.000.000/0000-00"
+              id="nome"
+              className="h-9"
+              autoComplete="name"
+              placeholder="Nome completo"
               disabled={pending}
-              {...register("cpf", {
-                onChange: (e) => {
-                  // Máscara dinâmica: até 11 dígitos formata como CPF, depois CNPJ.
-                  const masked = maskCpfCnpj(e.currentTarget.value);
-                  setValue("cpf", masked, { shouldValidate: true });
-                },
-              })}
+              aria-invalid={Boolean(errors.nome)}
+              {...register("nome")}
             />
-            <CpfCnpjHint value={watch("cpf") ?? ""} error={errors.cpf?.message} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Estado civil</Label>
-            <Select value={watch("estadoCivil") ?? ""} onValueChange={(v) => setValue("estadoCivil", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {ESTADOS_CIVIS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Ocupação</Label>
-            <Select value={watch("ocupacao") ?? ""} onValueChange={(v) => setValue("ocupacao", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {OCUPACOES.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="rendaMensalReais">Renda mensal (R$)</Label>
-            <Input id="rendaMensalReais" type="number" step="0.01" min="0" placeholder="0" disabled={pending} {...register("rendaMensalReais")} />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Contato</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="whatsapp">WhatsApp *</Label>
-            <Input id="whatsapp" type="tel" autoComplete="tel" placeholder="+5547999999999" disabled={pending} {...register("whatsapp")} />
-            {errors.whatsapp && <p className="text-xs text-destructive">{errors.whatsapp.message}</p>}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" placeholder="cliente@email.com" disabled={pending} {...register("email")} />
-            {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cidade">Cidade</Label>
-            <Input id="cidade" disabled={pending} {...register("cidade")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>UF</Label>
-            <Select value={watch("estado") ?? ""} onValueChange={(v) => setValue("estado", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {UFS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Operação (CGI)</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>Objetivo do crédito</Label>
-            <Select value={watch("objetivoCredito") ?? ""} onValueChange={(v) => setValue("objetivoCredito", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {OBJETIVOS_CREDITO.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Tipo de imóvel</Label>
-            <Select value={watch("tipoImovel") ?? ""} onValueChange={(v) => setValue("tipoImovel", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {TIPOS_IMOVEL.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          {/* Esclarecimento condicional — Terreno e Outro exigem mais
-              contexto pois têm aceitação restrita por banco. */}
-          {(watch("tipoImovel") === "Terreno" || watch("tipoImovel") === "Outro") && (
-            <div className="sm:col-span-2 space-y-1.5">
-              <Label htmlFor="tipoImovelDetalhes">
-                Esclarecimento sobre o imóvel
-              </Label>
-              <textarea
-                id="tipoImovelDetalhes"
+          </Campo>
+          <Campo id="whatsapp" rotulo="WhatsApp" obrigatorio erro={errors.whatsapp?.message}>
+            <Input
+              id="whatsapp"
+              className="h-9"
+              type="tel"
+              autoComplete="tel"
+              placeholder="(47) 99999-9999"
+              disabled={pending}
+              aria-invalid={Boolean(errors.whatsapp)}
+              {...register("whatsapp")}
+            />
+          </Campo>
+          <Campo id="valorCredito" rotulo="Valor buscado">
+            <MoneyInput
+              id="valorCredito"
+              className="h-9"
+              decimals={0}
+              placeholder="200.000"
+              value={watch("valorCredito") ?? null}
+              onValueChange={(v) => setValue("valorCredito", v)}
+              disabled={pending}
+            />
+          </Campo>
+          <Campo id="valorImovel" rotulo="Valor do imóvel">
+            <MoneyInput
+              id="valorImovel"
+              className="h-9"
+              decimals={0}
+              placeholder="500.000"
+              value={watch("valorImovel") ?? null}
+              onValueChange={(v) => setValue("valorImovel", v)}
+              disabled={pending}
+            />
+          </Campo>
+          {escolheQuemAtende && (
+            <Campo rotulo="Quem atende">
+              <Select
+                value={watch("quemAtende") ?? QUEM_ATENDE_EU}
+                onValueChange={(v) => setValue("quemAtende", v ?? QUEM_ATENDE_EU)}
                 disabled={pending}
-                rows={3}
-                maxLength={2000}
-                placeholder={watch("tipoImovel") === "Terreno"
-                  ? "Localização, tamanho, se é em condomínio, benfeitorias..."
-                  : "Tipo do imóvel (galpão, fazenda etc.), localização e principais características..."}
-                className="w-full rounded-md border border-border-soft bg-card px-3 py-2 text-sm text-foreground placeholder:text-fg-subtle focus:outline-none focus:ring-2 focus:ring-ring resize-none"
-                {...register("tipoImovelDetalhes")}
-              />
-              <p className="text-[11px] text-fg-subtle leading-relaxed">
-                Detalhe necessário para triagem — Terreno e Outro têm aceitação restrita.
-              </p>
-            </div>
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue>
+                    {(v: unknown) =>
+                      opcoesAtende.find((o) => o.valor === v)?.rotulo ?? `Eu (${currentUser.nome})`
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {opcoesAtende.map((o) => (
+                    <SelectItem key={o.valor} value={o.valor}>
+                      {o.rotulo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Campo>
           )}
-          <div className="space-y-1.5">
-            <Label>Situação do imóvel</Label>
-            <Select value={watch("situacaoImovel") ?? ""} onValueChange={(v) => setValue("situacaoImovel", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {SITUACOES_IMOVEL.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Tipo de pessoa</Label>
-            <Select value={watch("tipoPessoa") ?? ""} onValueChange={(v) => setValue("tipoPessoa", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {TIPOS_PESSOA.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="valorImovelReais">Valor do imóvel (R$)</Label>
-            <Input id="valorImovelReais" type="number" step="0.01" min="0" placeholder="500000" disabled={pending} {...register("valorImovelReais")} />
-          </div>
-          {/* Saldo devedor só aparece se "Financiado" — para imóveis quitados
-              o campo é irrelevante e some pra simplificar o form. */}
-          {watch("situacaoImovel") === "Financiado" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="saldoDevedorReais">Saldo devedor (R$)</Label>
-              <Input
-                id="saldoDevedorReais"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="150000"
-                disabled={pending}
-                {...register("saldoDevedorReais")}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Quanto ainda falta pagar do financiamento atual do imóvel.
-              </p>
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="valorCreditoReais">Valor do crédito buscado (R$)</Label>
-            <Input id="valorCreditoReais" type="number" step="0.01" min="0" placeholder="200000" disabled={pending} {...register("valorCreditoReais")} />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Origem e atribuição</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>Origem</Label>
-            <Select value={watch("origem") ?? "Manual"} onValueChange={(v) => setValue("origem", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Manual" /></SelectTrigger>
+          <Campo rotulo="Origem">
+            <Select
+              value={origemSelecionada}
+              onValueChange={(v) => setValue("origem", v ?? "Manual")}
+              disabled={pending}
+            >
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue placeholder="Manual">
+                  {(v: unknown) =>
+                    sources.find((s) => s.source === v)?.displayName ?? String(v ?? "Manual")
+                  }
+                </SelectValue>
+              </SelectTrigger>
               <SelectContent>
                 {sources.map((s) => (
                   <SelectItem key={s.source} value={s.source}>
@@ -390,103 +274,309 @@ export function LeadCreateForm({ currentUser, consultores, sources, parceiros = 
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </Campo>
           {parceiros.length > 0 && (
-            <div className="space-y-1.5">
-              <Label>Parceiro que indicou</Label>
-              <Select value={watch("parceiroId") ?? ""} onValueChange={(v) => setValue("parceiroId", v ?? "")} disabled={pending}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Nenhum">
+            <Campo rotulo="Parceiro que indicou (opcional)">
+              <Select
+                value={watch("parceiroId") ?? SEM_PARCEIRO}
+                onValueChange={(v) => setValue("parceiroId", v ?? SEM_PARCEIRO)}
+                disabled={pending}
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue>
                     {(v: unknown) =>
                       typeof v === "string" && v && v !== SEM_PARCEIRO
-                        ? (parceiros.find((p) => p.id === v)?.nome ?? v)
-                        : null
+                        ? (parceiros.find((p) => p.id === v)?.nome ?? "Parceiro")
+                        : "Nenhum"
                     }
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={SEM_PARCEIRO}>Nenhum</SelectItem>
-                  {parceiros.map((p) => <SelectItem key={p.id} value={p.id}>{p.nome}</SelectItem>)}
+                  {parceiros.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.nome}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-            </div>
+            </Campo>
           )}
-          {isAdminOrGerente && consultores.length > 0 && (
-            <div className="space-y-1.5">
-              <Label>Quem atende</Label>
-              <Select value={watch("consultorId") ?? ""} onValueChange={(v) => setValue("consultorId", v ?? "")} disabled={pending}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Distribuir pelas regras">
-                    {(v: unknown) =>
-                      typeof v === "string" && v
-                        ? consultores.find((c) => c.id === v)?.nome ?? v
-                        : null
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {consultores.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        </div>
+      </Section>
 
-      <div className="flex items-center justify-end gap-3">
-        <Button type="button" variant="outline" onClick={() => router.back()} disabled={pending}>
+      <div className="mt-6 border-t border-line-subtle pt-4">
+        <button
+          type="button"
+          onClick={() => setMaisAberto((a) => !a)}
+          aria-expanded={maisVisivel}
+          className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-fg-primary"
+        >
+          <ChevronRight
+            aria-hidden
+            className={cn("size-4 text-fg-tertiary transition-transform", maisVisivel && "rotate-90")}
+          />
+          Mais dados (opcional)
+          {!maisVisivel && (
+            <span className="hidden font-normal text-fg-tertiary sm:inline">CPF, renda, e-mail, cidade, imóvel</span>
+          )}
+        </button>
+      </div>
+
+      {/* Fica montado, só escondido, para não perder o que foi digitado. */}
+      <div hidden={!maisVisivel}>
+        <Section title="Pessoa" bare className="mt-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="cpf" rotulo="CPF ou CNPJ" erro={errors.cpf?.message}>
+              <Input
+                id="cpf"
+                className="h-9"
+                inputMode="text"
+                autoComplete="off"
+                placeholder="000.000.000-00"
+                disabled={pending}
+                aria-invalid={Boolean(errors.cpf)}
+                {...register("cpf", {
+                  onChange: (e) => {
+                    // Máscara dinâmica: até 11 dígitos é CPF; depois, CNPJ.
+                    setValue("cpf", maskCpfCnpj(e.currentTarget.value), { shouldValidate: true });
+                  },
+                })}
+              />
+              <DicaDocumento value={watch("cpf") ?? ""} />
+            </Campo>
+            <Campo rotulo="Tipo de pessoa">
+              <SelectSimples
+                valor={watch("tipoPessoa")}
+                opcoes={TIPOS_PESSOA}
+                onChange={(v) => setValue("tipoPessoa", v)}
+                desabilitado={pending}
+              />
+            </Campo>
+            <Campo rotulo="Estado civil">
+              <SelectSimples
+                valor={watch("estadoCivil")}
+                opcoes={ESTADOS_CIVIS}
+                onChange={(v) => setValue("estadoCivil", v)}
+                desabilitado={pending}
+              />
+            </Campo>
+            <Campo rotulo="Ocupação">
+              <SelectSimples
+                valor={watch("ocupacao")}
+                opcoes={OCUPACOES}
+                onChange={(v) => setValue("ocupacao", v)}
+                desabilitado={pending}
+              />
+            </Campo>
+            <Campo id="rendaMensal" rotulo="Renda mensal">
+              <MoneyInput
+                id="rendaMensal"
+                className="h-9"
+                decimals={0}
+                value={watch("rendaMensal") ?? null}
+                onValueChange={(v) => setValue("rendaMensal", v)}
+                disabled={pending}
+              />
+            </Campo>
+          </div>
+        </Section>
+
+        <Section title="Contato">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="email" rotulo="E-mail" erro={errors.email?.message}>
+              <Input
+                id="email"
+                className="h-9"
+                type="email"
+                placeholder="cliente@email.com"
+                disabled={pending}
+                aria-invalid={Boolean(errors.email)}
+                {...register("email")}
+              />
+            </Campo>
+            <div className="grid grid-cols-[1fr_5.5rem] gap-3">
+              <Campo id="cidade" rotulo="Cidade">
+                <Input id="cidade" className="h-9" disabled={pending} {...register("cidade")} />
+              </Campo>
+              <Campo rotulo="UF">
+                <SelectSimples
+                  valor={watch("estado")}
+                  opcoes={UFS}
+                  onChange={(v) => setValue("estado", v)}
+                  desabilitado={pending}
+                  placeholder="UF"
+                />
+              </Campo>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Imóvel e crédito">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo="Objetivo do crédito">
+              <SelectSimples
+                valor={watch("objetivoCredito")}
+                opcoes={OBJETIVOS_CREDITO}
+                onChange={(v) => setValue("objetivoCredito", v)}
+                desabilitado={pending}
+              />
+            </Campo>
+            <Campo rotulo="Tipo de imóvel">
+              <SelectSimples
+                valor={watch("tipoImovel")}
+                opcoes={TIPOS_IMOVEL}
+                onChange={(v) => setValue("tipoImovel", v)}
+                desabilitado={pending}
+              />
+            </Campo>
+            {/* Terreno e Outro têm aceitação restrita por banco: pedem contexto. */}
+            {(watch("tipoImovel") === "Terreno" || watch("tipoImovel") === "Outro") && (
+              <div className="sm:col-span-2">
+                <Campo
+                  id="tipoImovelDetalhes"
+                  rotulo="Esclarecimento sobre o imóvel"
+                  dica="Terreno e Outro têm aceitação restrita: a triagem precisa desse detalhe."
+                >
+                  <Textarea
+                    id="tipoImovelDetalhes"
+                    disabled={pending}
+                    rows={3}
+                    maxLength={2000}
+                    placeholder={
+                      watch("tipoImovel") === "Terreno"
+                        ? "Localização, tamanho, se é em condomínio, benfeitorias"
+                        : "Tipo do imóvel (galpão, fazenda etc.), localização e principais características"
+                    }
+                    {...register("tipoImovelDetalhes")}
+                  />
+                </Campo>
+              </div>
+            )}
+            <Campo rotulo="Situação do imóvel">
+              <SelectSimples
+                valor={watch("situacaoImovel")}
+                opcoes={SITUACOES_IMOVEL}
+                onChange={(v) => setValue("situacaoImovel", v)}
+                desabilitado={pending}
+              />
+            </Campo>
+            {/* Saldo devedor só faz sentido com o imóvel financiado. */}
+            {watch("situacaoImovel") === "Financiado" && (
+              <Campo
+                id="saldoDevedor"
+                rotulo="Saldo devedor"
+                dica="Quanto ainda falta pagar do financiamento atual."
+              >
+                <MoneyInput
+                  id="saldoDevedor"
+                  className="h-9"
+                  decimals={0}
+                  value={watch("saldoDevedor") ?? null}
+                  onValueChange={(v) => setValue("saldoDevedor", v)}
+                  disabled={pending}
+                />
+              </Campo>
+            )}
+          </div>
+        </Section>
+      </div>
+
+      <FormFooter>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9"
+          onClick={() => router.back()}
+          disabled={pending}
+        >
           Cancelar
         </Button>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" className="h-9" disabled={pending}>
           {pending && <Loader2 className="size-4 animate-spin" />}
           Criar lead
         </Button>
-      </div>
+      </FormFooter>
     </form>
   );
 }
 
-/**
- * Hint contextual abaixo do input de CPF/CNPJ:
- *  - Vazio: nenhum aviso
- *  - Dígitos < 11: mostra "11 dígitos pra CPF, 14 pra CNPJ"
- *  - 11 ou 14 dígitos com erro: mensagem de invalidez
- *  - 11 ou 14 dígitos válido: confirma "CPF válido" / "CNPJ válido"
- */
-function CpfCnpjHint({
-  value,
-  error,
+/** Campo de formulário: rótulo em cima, controle, dica ou erro embaixo. */
+function Campo({
+  id,
+  rotulo,
+  obrigatorio,
+  erro,
+  dica,
+  children,
 }: {
-  value: string;
-  error?: string;
+  id?: string;
+  rotulo: string;
+  obrigatorio?: boolean;
+  erro?: string;
+  dica?: string;
+  children: React.ReactNode;
 }) {
-  const d = digitsOnly(value);
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>
+        <span>
+          {rotulo}
+          {obrigatorio && <span className="ml-0.5 text-danger-fg">*</span>}
+        </span>
+      </Label>
+      {children}
+      {erro ? (
+        <p className="text-xs text-danger-fg">{erro}</p>
+      ) : dica ? (
+        <p className="text-xs text-fg-tertiary">{dica}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Select de lista de textos (o valor é o próprio rótulo). */
+function SelectSimples({
+  valor,
+  opcoes,
+  onChange,
+  desabilitado,
+  placeholder = "Escolha",
+}: {
+  valor: string | undefined;
+  opcoes: readonly string[];
+  onChange: (v: string) => void;
+  desabilitado?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <Select value={valor ?? ""} onValueChange={(v) => onChange(v ?? "")} disabled={desabilitado}>
+      <SelectTrigger className="h-9 w-full">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {opcoes.map((o) => (
+          <SelectItem key={o} value={o}>
+            {o}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** Dica embaixo do campo de CPF ou CNPJ: o que falta digitar, ou que está certo. */
+function DicaDocumento({ value }: { value: string }) {
+  const d = limparDocumento(value);
   const kind = detectKind(value);
-
-  if (!d) {
-    return (
-      <p className="text-[11px] text-fg-subtle">
-        Opcional. Aceita CPF (11 dígitos) ou CNPJ (14).
-      </p>
-    );
-  }
-
-  if (error) {
-    return <p className="text-xs text-destructive">{error}</p>;
-  }
-
+  if (!d) return <p className="text-xs text-fg-tertiary">CPF (11 dígitos) ou CNPJ (14).</p>;
   if (kind === "unknown") {
     return (
-      <p className="text-[11px] text-fg-subtle">
-        Continue digitando · {d.length}/{d.length < 11 ? "11 (CPF)" : "14 (CNPJ)"}
+      <p className="text-xs text-fg-tertiary">
+        {d.length} de {d.length < 11 ? "11 (CPF)" : "14 (CNPJ)"} caracteres
       </p>
     );
   }
-
-  // 11 ou 14 dígitos sem erro = válido
-  return (
-    <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
-      ✓ {kind === "cpf" ? "CPF" : "CNPJ"} válido
-    </p>
-  );
+  if (!isValidCpfOrCnpj(value)) return null; // o erro do campo já aparece
+  return <p className="text-xs text-success-fg">{kind === "cpf" ? "CPF válido" : "CNPJ válido"}</p>;
 }

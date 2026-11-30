@@ -33,28 +33,51 @@ function baseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
 }
 
+/** Opções só de leitura (prévia na Minha mesa). */
+export type OpcoesPreparoMensagem = {
+  /**
+   * Prévia: nenhum link de verdade é gerado (o do portal criaria uma linha no
+   * banco a cada vez que a página abre). No lugar entra um aviso curto.
+   */
+  previa?: boolean;
+  /** Conteúdos já carregados (id do template → texto), para não buscar um a um. */
+  conteudos?: Map<string, string>;
+};
+
 export async function prepararMensagemPasso(
   lead: LeadRender,
   passo: PassoCadencia,
   consultorNome: string | null,
+  opcoes?: OpcoesPreparoMensagem,
 ): Promise<string | null> {
   if (passo.tipo !== "mensagem" || !passo.templateId) return null;
-  const [tpl] = await db
-    .select({ conteudo: mensagensTemplate.conteudo })
-    .from(mensagensTemplate)
-    .where(eq(mensagensTemplate.id, passo.templateId))
-    .limit(1);
-  if (!tpl) return null;
+  let conteudo = opcoes?.conteudos?.get(passo.templateId) ?? null;
+  if (conteudo == null) {
+    const [tpl] = await db
+      .select({ conteudo: mensagensTemplate.conteudo })
+      .from(mensagensTemplate)
+      .where(eq(mensagensTemplate.id, passo.templateId))
+      .limit(1);
+    if (!tpl) return null;
+    conteudo = tpl.conteudo;
+  }
+  const tpl = { conteudo };
 
   const cgi = ehCgi(lead);
   const links: { agenda?: string; docs?: string } = {};
   if (cgi && tpl.conteudo.includes("{{link_agenda}}")) {
-    links.agenda = `${baseUrl()}/agendar/${gerarAgendaToken(lead.id)}`;
+    links.agenda = opcoes?.previa
+      ? "[link para o cliente agendar]"
+      : `${baseUrl()}/agendar/${gerarAgendaToken(lead.id)}`;
   }
   if (cgi && tpl.conteudo.includes("{{link_docs}}")) {
-    const { token } = await generatePortalToken(lead.id);
-    const u = portalUrl(token);
-    if (u.startsWith("http")) links.docs = u;
+    if (opcoes?.previa) {
+      links.docs = "[link do portal de documentos]";
+    } else {
+      const { token } = await generatePortalToken(lead.id);
+      const u = portalUrl(token);
+      if (u.startsWith("http")) links.docs = u;
+    }
   }
 
   const sindico =

@@ -230,6 +230,7 @@ export function StatusMenu({
   disabledMotivo,
   variant = "control",
   onDone,
+  dataAtalho,
 }: {
   leadId: string;
   leadNome?: string;
@@ -241,6 +242,8 @@ export function StatusMenu({
   disabledMotivo?: string;
   variant?: "control" | "pill" | "inline";
   onDone?: () => void;
+  /** Gancho para atalhos de teclado globais (`data-atalho` no gatilho). */
+  dataAtalho?: string;
 }) {
   const statuses = useStatusConfig();
   const { mudar, pending, dialogs } = useStatusFlow({ leadId, leadNome, produto, onDone });
@@ -260,6 +263,7 @@ export function StatusMenu({
           disabled={disabled || pending}
           title={disabled ? disabledMotivo : "Mudar status"}
           aria-label="Mudar status"
+          data-atalho={dataAtalho}
           className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {pending ? (

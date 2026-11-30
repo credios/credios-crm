@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 import type { AcaoTipo, RoutingRule, RuleCondicoes } from "@/lib/routing/types";
 
 type Props = {
@@ -32,7 +33,7 @@ type Props = {
 export function RuleEditDialog({ open, onOpenChange, rule, usuarios, onSaved }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
         {/* key força remount quando troca rule (cria→edita ou outra rule) — evita
             setState em useEffect pra sincronizar state inicial com props. */}
         {open && (
@@ -82,20 +83,20 @@ function RuleEditForm({
   async function onSubmit() {
     setError(null);
     if (nome.trim().length < 2) {
-      setError("Nome muito curto");
+      setError("Dê um nome à regra (mínimo de 2 letras).");
       return;
     }
     if (acaoState.acao === "atribuir_usuario") {
       const id = acaoState.parametros.usuario_id as string | undefined;
       if (!id) {
-        setError("Selecione um usuário para atribuir");
+        setError("Escolha quem recebe o lead.");
         return;
       }
     }
     if (acaoState.acao === "round_robin_grupo") {
       const grupo = acaoState.parametros.grupo_usuarios as string[] | undefined;
       if (!grupo || grupo.length === 0) {
-        setError("Selecione pelo menos 1 usuário no grupo");
+        setError("Escolha pelo menos uma pessoa para o revezamento.");
         return;
       }
     }
@@ -122,28 +123,27 @@ function RuleEditForm({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      const msg =
-        typeof json.error === "string" ? json.error : `Falha (status ${res.status})`;
+      const msg = mensagemDeErro(json, "salvar a regra");
       setError(msg);
-      toast.error("Erro ao salvar regra", { description: msg });
+      toast.error(msg);
       return;
     }
-    toast.success(rule ? "Regra atualizada" : "Regra criada");
+    toast.success(rule ? "Regra atualizada." : "Regra criada.");
     onSaved();
   }
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{rule ? "Editar regra" : "Nova regra de roteamento"}</DialogTitle>
+        <DialogTitle>{rule ? "Editar regra" : "Nova regra"}</DialogTitle>
         <DialogDescription>
-          Condições combinam com AND — todas precisam bater. Sem condições = bate sempre.
+          A regra só vale quando o lead atende a todas as condições. Sem condições, vale para qualquer lead.
         </DialogDescription>
       </DialogHeader>
 
       <div className="space-y-6 py-2">
         {error && (
-          <Alert variant="destructive">
+          <Alert variant="danger">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
@@ -155,7 +155,7 @@ function RuleEditForm({
               id="rule-nome"
               value={nome}
               onChange={(e) => setNome(e.currentTarget.value)}
-              placeholder="Ex: Alta renda → Gabriel"
+              placeholder="Ex.: Crédito alto para o Gabriel"
               disabled={pending}
             />
           </div>
@@ -166,7 +166,7 @@ function RuleEditForm({
         </div>
 
         <section className="space-y-2">
-          <h3 className="text-sm font-medium">Condições</h3>
+          <h3 className="text-sm font-semibold text-fg-primary">Condições</h3>
           <ConditionsEditor
             value={condicoes}
             onChange={setCondicoes}
@@ -175,7 +175,7 @@ function RuleEditForm({
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-sm font-medium">Ação quando bater</h3>
+          <h3 className="text-sm font-semibold text-fg-primary">O que fazer com o lead</h3>
           <ActionEditor
             value={acaoState}
             onChange={setAcaoState}

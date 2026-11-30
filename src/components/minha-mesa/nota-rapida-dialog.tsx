@@ -41,7 +41,7 @@ export function NotaRapidaDialog({
   async function handleConfirm() {
     const txt = conteudo.trim();
     if (!txt) {
-      toast.error("Escreva alguma coisa");
+      toast.error("Escreva a anotação antes de salvar.");
       return;
     }
     setPending(true);
@@ -57,13 +57,12 @@ export function NotaRapidaDialog({
     setPending(false);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error("Não consegui salvar", {
-        description:
-          typeof json.error === "string" ? json.error : `Falha ${res.status}`,
+      toast.error("Não foi possível salvar a anotação.", {
+        description: typeof json.error === "string" ? json.error : "Tente de novo.",
       });
       return;
     }
-    toast.success("Anotação salva");
+    toast.success("Anotação salva.");
     reset();
     onSuccess();
   }
@@ -82,10 +81,9 @@ export function NotaRapidaDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Anotação rápida</DialogTitle>
+          <DialogTitle>Anotação</DialogTitle>
           <DialogDescription>
-            Lead: <strong>{leadNome}</strong>. A anotação aparece na aba
-            Anotações do lead.
+            Lead: <strong>{leadNome}</strong>. A anotação aparece na ficha, junto com as outras.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -112,8 +110,8 @@ export function NotaRapidaDialog({
             Cancelar
           </Button>
           <Button onClick={handleConfirm} disabled={pending || !conteudo.trim()}>
-            {pending && <Loader2 className="size-4 animate-spin" />}
-            Salvar
+            {pending && <Loader2 className="animate-spin" />}
+            Salvar anotação
           </Button>
         </DialogFooter>
       </DialogContent>

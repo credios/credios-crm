@@ -81,18 +81,17 @@ export function StaleVersionDetector() {
       className={cn(
         "fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-md",
         "md:bottom-4",
-        "animate-fade-up",
       )}
     >
-      <div className="surface-frosted flex items-center gap-3 rounded-xl px-4 py-3 shadow-elev-md ring-1 ring-foreground/15">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400">
+      <div className="flex items-center gap-3 rounded-xl border border-line bg-popover px-4 py-3 shadow-elev-md">
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-fg-secondary">
           <RefreshCw className="size-4" strokeWidth={1.75} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="font-display text-sm font-semibold">Nova versão disponível</p>
+          <p className="text-sm font-semibold">Nova versão disponível</p>
           <p className="text-xs text-muted-foreground">
-            Recarregue pra atualizar o CRM e evitar inconsistências (ex: mensagens
-            com variáveis não resolvidas).
+            Recarregue a página para atualizar o CRM e evitar inconsistências, como
+            mensagens com variáveis não resolvidas.
           </p>
         </div>
         <Button

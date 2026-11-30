@@ -66,26 +66,14 @@ export default async function TrackingConfigPage() {
     .orderBy(trackingSourceAliases.source, trackingSourceAliases.alias);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
-          Tracking de origem
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Catálogo de fontes (channel × source), aliases de utm_source e revisão
-          de leads com origem não identificada.
-        </p>
-      </div>
-
-      <TrackingPageClient
-        sources={sources}
-        unknowns={unknowns.map((u) => ({
-          ...u,
-          createdAt: u.createdAt.toISOString(),
-          rawClickIds: u.rawClickIds as Record<string, string | null> | null,
-        }))}
-        aliases={aliases}
-      />
-    </div>
+    <TrackingPageClient
+      sources={sources}
+      unknowns={unknowns.map((u) => ({
+        ...u,
+        createdAt: u.createdAt.toISOString(),
+        rawClickIds: u.rawClickIds as Record<string, string | null> | null,
+      }))}
+      aliases={aliases}
+    />
   );
 }

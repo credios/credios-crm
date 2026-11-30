@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import {
   PARCEIRO_INTERACAO_TIPOS,
   PARCEIRO_INTERACAO_LABEL,
@@ -31,12 +32,15 @@ import {
   type ParceiroStatus,
 } from "@/lib/parceiros/constants";
 
-// Ações do detalhe do parceiro: mudar status (modal de motivo quando perdido),
-// atribuir (admin/gerente) e registrar contato. Todas via PATCH/POST + refresh.
+// Ações da ficha do parceiro: mudar status (diálogo de motivo quando perdido),
+// trocar o responsável (admin/gerente) e registrar contato. Todas via
+// PATCH/POST + atualização da página.
 
 type ConsultorOption = { id: string; nome: string };
 
-async function patchParceiro(id: string, body: unknown): Promise<string | null> {
+const SEM_DONO = "__sem_dono__";
+
+async function patchParceiro(id: string, body: unknown, acao: string): Promise<string | null> {
   try {
     const res = await fetch(`/api/parceiros/${id}`, {
       method: "PATCH",
@@ -45,12 +49,13 @@ async function patchParceiro(id: string, body: unknown): Promise<string | null> 
     });
     if (res.ok) return null;
     const json = (await res.json().catch(() => ({}))) as { error?: string };
-    return json.error ?? "Não consegui salvar.";
+    return mensagemDeErro(json, acao);
   } catch {
-    return "Falha de conexão.";
+    return naoFoiPossivel(acao, "Verifique a conexão e tente de novo.");
   }
 }
 
+/** Status do parceiro como controle clicável (com borda), no cabeçalho da ficha. */
 export function ParceiroStatusSelect({
   parceiroId,
   status,
@@ -66,13 +71,13 @@ export function ParceiroStatusSelect({
 
   async function mudar(novo: string, extra?: Record<string, unknown>) {
     setBusy(true);
-    const err = await patchParceiro(parceiroId, { status: novo, ...extra });
+    const err = await patchParceiro(parceiroId, { status: novo, ...extra }, "mudar o status");
     setBusy(false);
     if (err) {
       toast.error(err);
       return;
     }
-    toast.success(`Status: ${PARCEIRO_STATUS_LABEL[novo as ParceiroStatus]}`);
+    toast.success(`Status: ${PARCEIRO_STATUS_LABEL[novo as ParceiroStatus]}.`);
     setPerdidoOpen(false);
     router.refresh();
   }
@@ -91,8 +96,10 @@ export function ParceiroStatusSelect({
           void mudar(v);
         }}
       >
-        <SelectTrigger className="w-[190px]">
-          <SelectValue />
+        <SelectTrigger className="w-44" aria-label="Status do parceiro">
+          <SelectValue>
+            {(v: unknown) => PARCEIRO_STATUS_LABEL[v as ParceiroStatus] ?? String(v ?? "")}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {PARCEIRO_STATUS.map((s) => (
@@ -112,8 +119,16 @@ export function ParceiroStatusSelect({
             <div className="space-y-1.5">
               <Label>Motivo *</Label>
               <Select value={motivo} onValueChange={(v) => setMotivo(v ?? "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Selecione o motivo" />
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Escolha o motivo">
+                    {(v: unknown) =>
+                      typeof v === "string" && v
+                        ? (PARCEIRO_MOTIVO_PERDA_LABEL[
+                            v as keyof typeof PARCEIRO_MOTIVO_PERDA_LABEL
+                          ] ?? v)
+                        : null
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {PARCEIRO_MOTIVOS_PERDA.map((m) => (
@@ -148,6 +163,7 @@ export function ParceiroStatusSelect({
   );
 }
 
+/** Trocar o responsável (admin e gerente). */
 export function ParceiroAtribuir({
   parceiroId,
   consultorId,
@@ -162,25 +178,37 @@ export function ParceiroAtribuir({
 
   async function atribuir(v: string) {
     setBusy(true);
-    const err = await patchParceiro(parceiroId, {
-      consultorId: v === "__pool__" ? null : v,
-    });
+    const err = await patchParceiro(
+      parceiroId,
+      { consultorId: v === SEM_DONO ? null : v },
+      "trocar o responsável",
+    );
     setBusy(false);
     if (err) {
       toast.error(err);
       return;
     }
-    toast.success("Atribuição atualizada.");
+    toast.success("Responsável atualizado.");
     router.refresh();
   }
 
   return (
-    <Select value={consultorId ?? "__pool__"} disabled={busy} onValueChange={(v) => v && void atribuir(v)}>
-      <SelectTrigger className="w-[190px]">
-        <SelectValue />
+    <Select
+      value={consultorId ?? SEM_DONO}
+      disabled={busy}
+      onValueChange={(v) => v && void atribuir(v)}
+    >
+      <SelectTrigger className="w-44" aria-label="Responsável">
+        <SelectValue>
+          {(v: unknown) =>
+            typeof v === "string" && v !== SEM_DONO
+              ? (consultores.find((c) => c.id === v)?.nome ?? "Responsável")
+              : "Sem dono (triagem)"
+          }
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="__pool__">Triagem (sem dono)</SelectItem>
+        <SelectItem value={SEM_DONO}>Sem dono (triagem)</SelectItem>
         {consultores.map((c) => (
           <SelectItem key={c.id} value={c.id}>
             {c.nome}
@@ -191,6 +219,7 @@ export function ParceiroAtribuir({
   );
 }
 
+/** Compositor do histórico: tipo do contato, resumo opcional e "Registrar contato". */
 export function ParceiroRegistrarContato({ parceiroId }: { parceiroId: string }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<string>("whatsapp");
@@ -206,7 +235,8 @@ export function ParceiroRegistrarContato({ parceiroId }: { parceiroId: string })
         body: JSON.stringify({ tipo, conteudo: conteudo || null }),
       });
       if (!res.ok) {
-        toast.error("Não consegui registrar.");
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(mensagemDeErro(json, "registrar o contato"));
         setBusy(false);
         return;
       }
@@ -214,17 +244,26 @@ export function ParceiroRegistrarContato({ parceiroId }: { parceiroId: string })
       toast.success("Contato registrado.");
       router.refresh();
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("registrar o contato", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex gap-2">
+    <div className="space-y-2.5 rounded-xl border border-line bg-card p-3">
+      <Textarea
+        value={conteudo}
+        onChange={(e) => setConteudo(e.target.value)}
+        rows={2}
+        placeholder="Resumo do contato (opcional)"
+        aria-label="Resumo do contato"
+      />
+      <div className="flex items-center gap-2">
         <Select value={tipo} onValueChange={(v) => setTipo(v ?? "whatsapp")}>
-          <SelectTrigger className="w-[150px]">
-            <SelectValue />
+          <SelectTrigger className="w-36" aria-label="Tipo de contato">
+            <SelectValue>
+              {(v: unknown) => PARCEIRO_INTERACAO_LABEL[String(v ?? "")] ?? String(v ?? "")}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {PARCEIRO_INTERACAO_TIPOS.map((t) => (
@@ -234,16 +273,10 @@ export function ParceiroRegistrarContato({ parceiroId }: { parceiroId: string })
             ))}
           </SelectContent>
         </Select>
-        <Button onClick={() => void registrar()} disabled={busy} size="sm" className="ml-auto">
-          Registrar
+        <Button onClick={() => void registrar()} disabled={busy} className="ml-auto">
+          Registrar contato
         </Button>
       </div>
-      <Textarea
-        value={conteudo}
-        onChange={(e) => setConteudo(e.target.value)}
-        rows={2}
-        placeholder="Resumo do contato (opcional)"
-      />
     </div>
   );
 }

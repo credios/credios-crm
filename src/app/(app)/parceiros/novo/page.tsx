@@ -1,8 +1,11 @@
 import { and, eq, inArray } from "drizzle-orm";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { users as usersTable } from "../../../../../db/schema";
 import { ParceiroForm } from "@/components/parceiros/parceiro-form";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
@@ -14,31 +17,33 @@ export default async function NovoParceiroPage() {
   if (!user) redirect("/login");
   if (!isAdmin(user)) redirect("/sem-permissao");
 
-  const admin = true;
-  const consultores = admin
-    ? await db
-        .select({ id: usersTable.id, nome: usersTable.nome })
-        .from(usersTable)
-        .where(
-          and(
-            eq(usersTable.ativo, true),
-            inArray(usersTable.perfil, ["admin", "gerente", "consultor"]),
-          ),
-        )
-        .orderBy(usersTable.nome)
-    : [];
+  const consultores = await db
+    .select({ id: usersTable.id, nome: usersTable.nome })
+    .from(usersTable)
+    .where(
+      and(
+        eq(usersTable.ativo, true),
+        inArray(usersTable.perfil, ["admin", "gerente", "consultor"]),
+      ),
+    )
+    .orderBy(usersTable.nome);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-          Novo parceiro
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Cadastro manual — candidatos do site entram sozinhos na triagem.
-        </p>
-      </div>
-      <ParceiroForm consultores={consultores} isAdmin={admin} />
-    </div>
+    <>
+      <PageWidth width="form" />
+      <PageHeader
+        breadcrumb={
+          <Link
+            href="/parceiros"
+            className="text-sm font-normal text-fg-secondary hover:text-fg-primary"
+          >
+            Parceiros <span className="text-fg-faint-2">/</span>
+          </Link>
+        }
+        title="Novo parceiro"
+        description="Cadastro manual. Os candidatos do site entram sozinhos na triagem."
+      />
+      <ParceiroForm consultores={consultores} isAdmin />
+    </>
   );
 }

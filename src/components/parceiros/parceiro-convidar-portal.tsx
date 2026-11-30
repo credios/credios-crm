@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Section } from "@/components/shared/section";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 
 // Handoff CRM → Portal de Parceiros (admin only). Um clique: cria o Partner
 // no portal (status INVITED), dispara o convite por e-mail e vincula os dois
@@ -50,66 +52,57 @@ export function ParceiroConvidarPortal({ parceiro }: Props) {
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        toast.error(json.error ?? "Não consegui criar o convite no portal.");
+        toast.error(mensagemDeErro(json, "criar o convite no portal"));
         setBusy(false);
         return;
       }
-      toast.success("Convite enviado! O parceiro recebe o e-mail do portal.");
+      toast.success("Convite enviado. O parceiro recebe o e-mail do portal.");
       setOpen(false);
       router.refresh();
     } catch {
-      toast.error("Falha de conexão com o portal.");
+      toast.error(naoFoiPossivel("falar com o portal", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
 
   return (
-    <Card className={jaConvidado ? "border-emerald-500/30" : "border-primary/25"}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Send className="size-4 text-muted-foreground" />
-          Portal de parceiros
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Section title="Portal de parceiros (antigo)">
+      <div className="space-y-3">
         {jaConvidado ? (
           <>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-fg-secondary">
               {parceiro.status === "ativo"
-                ? "Parceria ativa — contrato assinado no portal."
+                ? "Parceria ativa: contrato assinado no portal."
                 : "Convite enviado. Quando o parceiro assinar o contrato, o status vira Ativo automaticamente."}
             </p>
             <a
               href="https://parceiros.credios.com.br/admin/parceiros"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-text-link hover:underline"
             >
-              Abrir no portal <ExternalLink className="size-3.5" />
+              Abrir no portal <ExternalLink className="size-4" />
             </a>
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">
-              Fechou a parceria? Crie o cadastro no portal e dispare o convite com o
-              contrato para assinatura eletrônica — em um clique.
+            <p className="text-sm text-fg-secondary">
+              Fechou a parceria? Crie o cadastro no portal e envie o convite com o contrato para
+              assinatura eletrônica, em um clique.
             </p>
             {faltam.length > 0 && (
-              <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-200">
-                Antes, preencha em &quot;Editar&quot;: {faltam.join(" e ")}.
-              </p>
+              <Alert variant="warning">
+                <AlertDescription>
+                  Antes, preencha em &quot;Editar&quot;: {faltam.join(" e ")}.
+                </AlertDescription>
+              </Alert>
             )}
-            <Button
-              size="sm"
-              disabled={faltam.length > 0}
-              onClick={() => setOpen(true)}
-              className="gap-1.5"
-            >
-              <Send className="size-3.5" /> Criar no portal e convidar
+            <Button size="sm" disabled={faltam.length > 0} onClick={() => setOpen(true)}>
+              <Send className="size-4" /> Criar no portal e convidar
             </Button>
           </>
         )}
-      </CardContent>
+      </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
@@ -130,6 +123,6 @@ export function ParceiroConvidarPortal({ parceiro }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </Section>
   );
 }

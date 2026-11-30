@@ -1,5 +1,6 @@
 "use client";
 
+import { ACAO_ROTULO } from "./regras-texto";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -14,6 +15,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { AcaoTipo } from "@/lib/routing/types";
+
+const PERFIL_ROTULO: Record<string, string> = {
+  admin: "Administrador",
+  gerente: "Gerente",
+  consultor: "Consultor",
+  marketing: "Marketing",
+};
 
 export type AcaoState = {
   acao: AcaoTipo;
@@ -41,16 +49,16 @@ export function ActionEditor({ value, onChange, usuarios, disabled }: Props) {
         value={value.acao}
         onValueChange={(v) => v && setAcao(v as AcaoTipo)}
         disabled={disabled}
-        className="grid gap-2 sm:grid-cols-3"
+        className="grid gap-2"
       >
-        <ActionOption value="atribuir_usuario" label="Atribuir a um usuário" />
-        <ActionOption value="round_robin_grupo" label="Round-robin entre um grupo" />
-        <ActionOption value="pool_nao_atribuido" label="Deixar no pool" />
+        <ActionOption value="atribuir_usuario" label={ACAO_ROTULO.atribuir_usuario} />
+        <ActionOption value="round_robin_grupo" label={ACAO_ROTULO.round_robin_grupo} />
+        <ActionOption value="pool_nao_atribuido" label={ACAO_ROTULO.pool_nao_atribuido} />
       </RadioGroup>
 
       {value.acao === "atribuir_usuario" && (
         <div className="space-y-1.5">
-          <Label>Usuário responsável</Label>
+          <Label>Quem recebe o lead</Label>
           <Select
             value={(value.parametros.usuario_id as string) || ""}
             onValueChange={(v) =>
@@ -58,19 +66,19 @@ export function ActionEditor({ value, onChange, usuarios, disabled }: Props) {
             }
             disabled={disabled}
           >
-            <SelectTrigger>
-              <SelectValue placeholder="Selecione um usuário…">
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Escolha uma pessoa">
                 {(v: unknown) => {
                   if (typeof v !== "string" || !v) return null;
                   const u = usuarios.find((u) => u.id === v);
-                  return u ? `${u.nome} (${u.perfil})` : v;
+                  return u ? `${u.nome} (${PERFIL_ROTULO[u.perfil] ?? u.perfil})` : v;
                 }}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {usuarios.map((u) => (
                 <SelectItem key={u.id} value={u.id}>
-                  {u.nome} <span className="text-muted-foreground text-xs">({u.perfil})</span>
+                  {u.nome} <span className="text-xs text-fg-tertiary">({PERFIL_ROTULO[u.perfil] ?? u.perfil})</span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -80,8 +88,8 @@ export function ActionEditor({ value, onChange, usuarios, disabled }: Props) {
 
       {value.acao === "round_robin_grupo" && (
         <div className="space-y-2">
-          <Label>Grupo (round-robin segue a ordem da lista de usuários ativos)</Label>
-          <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 rounded-md border bg-muted/30 p-3">
+          <Label>Quem entra no revezamento</Label>
+          <div className="grid gap-2 rounded-lg border border-line-subtle bg-sunken p-3 sm:grid-cols-2">
             {usuarios.map((u) => {
               const grupo = (value.parametros.grupo_usuarios as string[]) ?? [];
               const checked = grupo.includes(u.id);
@@ -105,20 +113,20 @@ export function ActionEditor({ value, onChange, usuarios, disabled }: Props) {
                     disabled={disabled}
                   />
                   {u.nome}
-                  <span className="text-xs text-muted-foreground">({u.perfil})</span>
+                  <span className="text-xs text-fg-tertiary">({PERFIL_ROTULO[u.perfil] ?? u.perfil})</span>
                 </label>
               );
             })}
           </div>
           {(value.parametros.grupo_usuarios as string[] | undefined)?.length === 0 && (
-            <p className="text-xs text-destructive">Selecione pelo menos 1 usuário.</p>
+            <p className="text-xs text-danger-fg">Escolha pelo menos uma pessoa.</p>
           )}
         </div>
       )}
 
       {value.acao === "pool_nao_atribuido" && (
-        <p className="text-sm text-muted-foreground">
-          Lead permanecerá sem atribuição. Admin atribui manualmente depois.
+        <p className="text-sm text-fg-secondary">
+          O lead fica sem dono, na triagem. O administrador atribui à mão.
         </p>
       )}
     </div>
@@ -127,7 +135,7 @@ export function ActionEditor({ value, onChange, usuarios, disabled }: Props) {
 
 function ActionOption({ value, label }: { value: AcaoTipo; label: string }) {
   return (
-    <label className="flex items-center gap-2 rounded-md border p-3 cursor-pointer has-[input:checked]:border-foreground has-[input:checked]:bg-accent/50">
+    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-line p-3 has-data-checked:border-primary has-data-checked:bg-selected">
       <RadioGroupItem value={value} />
       <span className="text-sm">{label}</span>
     </label>

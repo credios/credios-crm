@@ -1,118 +1,78 @@
 "use client";
 
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  ATIVIDADE_TIPO_LABEL,
-  type AtividadesKpi,
-  type AtividadeTipo,
-} from "@/lib/atividades/types";
-import { cn } from "@/lib/utils";
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
+import { totaisDaEquipe } from "@/lib/atividades/totais";
+import { type AtividadesKpi, type AtividadeTipo } from "@/lib/atividades/types";
 
 type Props = {
   kpis: AtividadesKpi[];
 };
 
-// Ordem de exibição dos tipos no breakdown (mais comuns primeiro)
-const TIPO_ORDEM: AtividadeTipo[] = [
-  "whatsapp",
-  "ligacao",
-  "email",
-  "anotacao",
-  "simulacao",
-  "contato",
-  "documento_recebido",
-  "reuniao",
+// Ordem de exibição dos tipos (mais comuns primeiro) e nome curto para caber
+// em nove colunas.
+const TIPOS: Array<{ tipo: AtividadeTipo; rotulo: string }> = [
+  { tipo: "whatsapp", rotulo: "WhatsApp" },
+  { tipo: "ligacao", rotulo: "Ligações" },
+  { tipo: "email", rotulo: "E-mails" },
+  { tipo: "reuniao", rotulo: "Reuniões" },
+  { tipo: "contato", rotulo: "Contatos" },
+  { tipo: "anotacao", rotulo: "Anotações" },
+  { tipo: "simulacao", rotulo: "Simulações" },
+  { tipo: "documento_recebido", rotulo: "Documentos" },
 ];
 
+/**
+ * Totais do período por tipo de atividade. Sem atividade, os números mostram
+ * zero (a tela não pede uma segunda mensagem de "nada aqui": a lista abaixo
+ * já diz). Com mais de um consultor, uma tabela abre o total de cada um.
+ */
 export function AtividadesKpiCards({ kpis }: Props) {
-  // Sem atividade, a timeline abaixo já diz isso: uma mensagem só por tela.
-  if (kpis.length === 0) return null;
-
-  // Total geral pra "card resumo" no fim
-  const totalGeral = kpis.reduce((acc, k) => acc + k.total, 0);
-  const porTipoGeral: Partial<Record<AtividadeTipo, number>> = {};
-  for (const k of kpis) {
-    for (const [tipo, count] of Object.entries(k.porTipo)) {
-      porTipoGeral[tipo as AtividadeTipo] =
-        (porTipoGeral[tipo as AtividadeTipo] ?? 0) + (count ?? 0);
-    }
-  }
+  const { total, porTipo } = totaisDaEquipe(kpis);
+  // Na tabela por consultor, só as colunas de tipo que alguém usou.
+  const tiposUsados = TIPOS.filter((t) => (porTipo[t.tipo] ?? 0) > 0);
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-      {kpis.map((k) => (
-        <KpiCard
-          key={k.consultorId}
-          consultor={k.consultorNome}
-          total={k.total}
-          porTipo={k.porTipo}
-        />
-      ))}
+    <div className="space-y-4">
+      <StatGroup size="sm">
+        <Stat label="Total" value={total} />
+        {TIPOS.map((t) => (
+          <Stat key={t.tipo} label={t.rotulo} value={porTipo[t.tipo] ?? 0} />
+        ))}
+      </StatGroup>
+
       {kpis.length > 1 && (
-        <KpiCard
-          consultor="Total da equipe"
-          total={totalGeral}
-          porTipo={porTipoGeral}
-          highlight
-        />
+        <Table>
+          <THead>
+            <Tr className="hover:bg-transparent">
+              <Th className="w-full">Consultor</Th>
+              <Th numeric>Total</Th>
+              {tiposUsados.map((t) => (
+                <Th key={t.tipo} numeric>
+                  {t.rotulo}
+                </Th>
+              ))}
+            </Tr>
+          </THead>
+          <TBody>
+            {kpis.map((k) => (
+              <Tr key={k.consultorId}>
+                <Td className="font-medium text-fg-primary" title={k.consultorNome}>
+                  {k.consultorNome}
+                </Td>
+                <Td numeric className="max-w-none font-medium">
+                  {k.total}
+                </Td>
+                {tiposUsados.map((t) => (
+                  <Td key={t.tipo} numeric className="max-w-none text-fg-secondary">
+                    {k.porTipo[t.tipo] ?? 0}
+                  </Td>
+                ))}
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
       )}
     </div>
-  );
-}
-
-function KpiCard({
-  consultor,
-  total,
-  porTipo,
-  highlight = false,
-}: {
-  consultor: string;
-  total: number;
-  porTipo: Partial<Record<AtividadeTipo, number>>;
-  highlight?: boolean;
-}) {
-  return (
-    <Card
-      className={cn(
-        "transition-shadow",
-        highlight && "ring-1 ring-primary/30 bg-primary/2",
-      )}
-    >
-      <CardContent className="space-y-2 py-4">
-        <div className="space-y-0.5">
-          <p
-            className={cn(
-              "font-mono text-[10px] uppercase tracking-[0.18em] text-fg-subtle",
-              highlight && "text-primary",
-            )}
-          >
-            {consultor}
-          </p>
-          <p className="font-display text-2xl font-semibold tabular-nums">
-            {total}{" "}
-            <span className="text-sm font-normal text-muted-foreground">
-              {total === 1 ? "atividade" : "atividades"}
-            </span>
-          </p>
-        </div>
-        <div className="space-y-0.5 border-t border-foreground/8 pt-2 text-xs">
-          {TIPO_ORDEM.map((tipo) => {
-            const n = porTipo[tipo] ?? 0;
-            if (n === 0) return null;
-            return (
-              <div
-                key={tipo}
-                className="flex items-baseline justify-between gap-2"
-              >
-                <span className="text-muted-foreground">
-                  {ATIVIDADE_TIPO_LABEL[tipo]}
-                </span>
-                <span className="font-mono tabular-nums">{n}</span>
-              </div>
-            );
-          })}
-        </div>
-      </CardContent>
-    </Card>
   );
 }

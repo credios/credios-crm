@@ -1,13 +1,9 @@
 import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/page-header";
+import { Section } from "@/components/shared/section";
+import { Stat, StatGroup } from "@/components/shared/stat";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
@@ -88,137 +84,107 @@ export default async function WhatsappSaudePage() {
     minProativo == null ? "alerta" : minProativo < 360 ? "ok" : minProativo < 720 ? "atencao" : "alerta";
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-[-0.02em]">
-          Saúde do WhatsApp
-        </h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Atendimento automático da Heloísa — envio e entrega em tempo real.
-        </p>
-      </div>
+    <>
+      <PageHeader
+        title="WhatsApp"
+        description="Como está o atendimento automático da Heloísa: envios, entregas e falhas em tempo real."
+      />
 
       {/* Sinal de frescor */}
-      <Card>
-        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 py-4">
-          <div className="flex items-center gap-2">
-            <span
-              className={cn(
-                "inline-block size-2.5 rounded-full",
-                sinal === "ok" && "bg-emerald-500",
-                sinal === "atencao" && "bg-amber-500",
-                sinal === "alerta" && "bg-red-500",
-              )}
-            />
-            <span className="text-sm font-medium">
-              {sinal === "ok"
-                ? "Operando normalmente"
-                : sinal === "atencao"
-                  ? "Sem envios há algumas horas"
-                  : "Sem envios há mais de 12h — verifique"}
-            </span>
-          </div>
-          <Marco label="Último proativo" v={haQuanto(minProativo)} />
-          <Marco label="Último envio" v={haQuanto(m.min_enviado)} />
-          <Marco label="Última resposta de cliente" v={haQuanto(m.min_recebido)} />
-        </CardContent>
-      </Card>
-
-      {/* KPIs 24h */}
-      <div>
-        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Últimas 24 horas</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Kpi titulo="Proativos enviados" valor={a.proativo_24} />
-          <Kpi titulo="Entregues" valor={a.entregue_24} sub={`${a.lido_24} lidos`} tom="ok" />
-          <Kpi titulo="Taxa de entrega" valor={taxa(a.entregue_24, a.falhou_24)} sub="entregue ÷ definitivos" />
-          <Kpi titulo="Falhas de entrega" valor={a.falhou_24} tom={a.falhou_24 > 0 ? "alerta" : undefined} />
-          <Kpi titulo="Respostas de clientes" valor={a.rec_24} />
+      <div className="mb-6 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-xl border border-line bg-card px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className={cn(
+              "inline-block size-2 rounded-full",
+              sinal === "ok" && "bg-success",
+              sinal === "atencao" && "bg-warning",
+              sinal === "alerta" && "bg-danger",
+            )}
+          />
+          <span className="text-sm font-medium text-fg-primary">
+            {sinal === "ok"
+              ? "Funcionando normalmente"
+              : sinal === "atencao"
+                ? "Sem envios há algumas horas"
+                : "Sem envios há mais de 12 horas. Vale conferir."}
+          </span>
         </div>
+        <Marco label="Última mensagem proativa" v={haQuanto(minProativo)} />
+        <Marco label="Último envio" v={haQuanto(m.min_enviado)} />
+        <Marco label="Última resposta de cliente" v={haQuanto(m.min_recebido)} />
+      </div>
+
+      <Section title="Últimas 24 horas" bare>
+        <StatGroup>
+          <Stat label="Proativas enviadas" value={a.proativo_24} />
+          <Stat label="Entregues" value={a.entregue_24} hint={`${a.lido_24} lidas`} />
+          <Stat
+            label="Taxa de entrega"
+            value={taxa(a.entregue_24, a.falhou_24)}
+            hint="entregues entre as definitivas"
+          />
+          <Stat
+            label="Falhas de entrega"
+            value={a.falhou_24}
+            tone={a.falhou_24 > 0 ? "danger" : undefined}
+          />
+          <Stat label="Respostas de clientes" value={a.rec_24} />
+        </StatGroup>
         {a.pend_24 > 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {a.pend_24} mensagem(ns) aguardando confirmação de entrega do Meta (chega em segundos).
+          <p className="mt-2 text-xs text-fg-secondary">
+            {a.pend_24} mensagem(ns) aguardando a confirmação de entrega do Meta, que chega em segundos.
           </p>
         )}
-      </div>
+      </Section>
 
-      {/* KPIs 7 dias */}
-      <div>
-        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Últimos 7 dias</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Kpi titulo="Proativos enviados" valor={a.proativo_7d} />
-          <Kpi titulo="Entregues" valor={a.entregue_7d} tom="ok" />
-          <Kpi titulo="Taxa de entrega" valor={taxa(a.entregue_7d, a.falhou_7d)} />
-          <Kpi titulo="Falhas de entrega" valor={a.falhou_7d} tom={a.falhou_7d > 0 ? "alerta" : undefined} />
-        </div>
-      </div>
+      <Section title="Últimos 7 dias">
+        <StatGroup>
+          <Stat label="Proativas enviadas" value={a.proativo_7d} />
+          <Stat label="Entregues" value={a.entregue_7d} />
+          <Stat label="Taxa de entrega" value={taxa(a.entregue_7d, a.falhou_7d)} />
+          <Stat
+            label="Falhas de entrega"
+            value={a.falhou_7d}
+            tone={a.falhou_7d > 0 ? "danger" : undefined}
+          />
+        </StatGroup>
+      </Section>
 
       {/* Motivos de falha */}
       {motivos.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Motivos de não-entrega (7 dias)</CardTitle>
-            <CardDescription>
-              Reportados pelo Meta. <strong>131026</strong> = número sem WhatsApp (lead deu telefone
-              inválido — vale ligar). Códigos de conta/limite (13104x) indicam problema no Meta.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-1.5">
-              {motivos.map((r, i) => (
-                <li key={i} className="flex items-center justify-between gap-4 text-sm">
-                  <span className="min-w-0 truncate text-muted-foreground">{r.motivo}</span>
-                  <span className="shrink-0 font-mono tabular-nums">{r.n}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
+        <Section title="Por que não entregou (7 dias)">
+          <p className="mb-3 text-sm text-fg-secondary">
+            Motivos informados pelo Meta. O código <strong>131026</strong> quer dizer que o
+            número não tem WhatsApp: o lead informou um telefone inválido e vale ligar. Códigos de
+            conta ou limite (13104x) indicam problema no Meta.
+          </p>
+          <ul className="space-y-1.5">
+            {motivos.map((r, i) => (
+              <li key={i} className="flex items-center justify-between gap-4 text-sm">
+                <span className="min-w-0 truncate text-fg-secondary">{r.motivo}</span>
+                <span className="shrink-0 tabular-nums text-fg-primary">{r.n}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
 
-      <p className="text-xs text-muted-foreground">
-        Rastreamento de entrega ativo desde 28/06/2026 — métricas de entrega só contam mensagens
-        enviadas a partir daí. Envio ≠ entrega: o Meta pode aceitar (enviado) e não entregar
-        (número inválido, opt-out, etc.). Uma queda real de envio também dispara alerta por e-mail.
+      <p className="mt-6 text-xs text-fg-tertiary">
+        O acompanhamento de entrega está ativo desde 28/06/2026: só entram mensagens enviadas a
+        partir daí. Enviar não é entregar: o Meta pode aceitar a mensagem e não entregar (número
+        inválido, cliente que bloqueou). Uma queda real de envios também dispara um alerta por
+        e-mail.
       </p>
-    </div>
+    </>
   );
 }
 
 function Marco({ label, v }: { label: string; v: string }) {
   return (
     <div className="flex flex-col">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-sm font-medium">{v}</span>
+      <span className="text-xs text-fg-secondary">{label}</span>
+      <span className="text-sm font-medium text-fg-primary">{v}</span>
     </div>
-  );
-}
-
-function Kpi({
-  titulo,
-  valor,
-  sub,
-  tom,
-}: {
-  titulo: string;
-  valor: number | string;
-  sub?: string;
-  tom?: "ok" | "alerta";
-}) {
-  return (
-    <Card>
-      <CardContent className="py-4">
-        <p className="text-xs text-muted-foreground">{titulo}</p>
-        <p
-          className={cn(
-            "mt-1 text-2xl font-semibold tabular-nums",
-            tom === "ok" && "text-emerald-600 dark:text-emerald-400",
-            tom === "alerta" && "text-red-600 dark:text-red-400",
-          )}
-        >
-          {valor}
-        </p>
-        {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
-      </CardContent>
-    </Card>
   );
 }

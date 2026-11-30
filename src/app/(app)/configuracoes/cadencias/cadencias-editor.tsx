@@ -4,15 +4,22 @@ import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { useStatusConfig } from "@/components/shared/status-config-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PRODUTO_LABEL, PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
+import { PRODUTO_LABEL, PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
+import { statusRotulo } from "@/lib/status/visual";
 
-// Editor das cadências (Admin). Um card por estágio; linhas de passo editáveis
-// (título, dias após o anterior, tipo, template, energia). Regras duras
-// validadas no server: último passo = decisão; mensagem exige template.
+// Editor das cadências (Admin). Um bloco por etapa; linhas de passo editáveis
+// (título, dias após o anterior, tipo, mensagem pronta, frase de energia).
+// Regras duras validadas no servidor: último passo = decisão; mensagem exige
+// uma mensagem pronta.
 
 type Passo = {
   titulo: string;
@@ -31,11 +38,8 @@ type Cadencia = {
 
 type TemplateOpt = { id: string; nome: string };
 
-const STATUS_LABEL: Record<string, string> = {
-  aguardando_resposta: "Aguardando resposta",
-  conversa_inicial: "Conversa inicial",
-  aguardando_documentacao: "Aguardando documentação",
-};
+const CAMPO_NATIVO =
+  "h-8 rounded-lg border border-line-strong bg-raised px-2 text-sm text-fg-primary outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-40";
 
 export function CadenciasEditor() {
   const [cadencias, setCadencias] = useState<Cadencia[] | null>(null);
@@ -44,6 +48,8 @@ export function CadenciasEditor() {
   const [produto, setProduto] = useState<Produto>("CGI");
   const [recarga, setRecarga] = useState(0);
   const [copiando, setCopiando] = useState(false);
+  const statuses = useStatusConfig();
+  const nomeEtapa = (key: string) => statusRotulo(key, statuses, STATUS_LEAD_LABEL);
 
   useEffect(() => {
     let vivo = true;
@@ -54,43 +60,38 @@ export function CadenciasEditor() {
         setCadencias(json.cadencias ?? []);
         setTemplates(json.templates ?? []);
       })
-      .catch(() => toast.error("Não consegui carregar as cadências"));
+      .catch(() => toast.error(naoFoiPossivel("carregar as cadências", "Atualize a página.")));
     return () => {
       vivo = false;
     };
   }, [produto, recarga]);
 
   const seletor = (
-    <div className="flex w-fit gap-1 rounded-lg border bg-muted/40 p-1" role="tablist" aria-label="Produto">
-      {PRODUTOS_ATIVOS.map((p) => (
-        <button
-          key={p}
-          type="button"
-          role="tab"
-          aria-selected={p === produto}
-          onClick={() => {
-            if (p === produto) return;
-            setCadencias(null);
-            setProduto(p);
-          }}
-          className={
-            p === produto
-              ? "rounded-md bg-background px-3 py-1.5 text-sm font-medium shadow-sm"
-              : "rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-          }
-        >
-          {PRODUTO_LABEL[p]}
-        </button>
-      ))}
-    </div>
+    <Tabs
+      value={produto}
+      onValueChange={(v) => {
+        const novo = v as Produto;
+        if (novo === produto) return;
+        setCadencias(null);
+        setProduto(novo);
+      }}
+    >
+      <TabsList aria-label="Produto">
+        {PRODUTOS_ATIVOS.map((p) => (
+          <TabsTrigger key={p} value={p}>
+            {PRODUTO_LABEL[p]}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 
   if (!cadencias) {
     return (
       <div className="space-y-4">
         {seletor}
-        <div className="surface-solid rounded-xl p-8 text-center">
-          <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />
+        <div className="rounded-xl border border-line bg-card p-8 text-center">
+          <Loader2 className="mx-auto size-5 animate-spin text-fg-tertiary" />
         </div>
       </div>
     );
@@ -104,8 +105,8 @@ export function CadenciasEditor() {
       body: JSON.stringify({ produto }),
     });
     setCopiando(false);
-    if (!res.ok) return void toast.error("Não consegui copiar as etapas.");
-    toast.success("Etapas copiadas. Escolha os templates e ligue cada cadência.");
+    if (!res.ok) return void toast.error(naoFoiPossivel("copiar as etapas"));
+    toast.success("Etapas copiadas. Escolha as mensagens prontas e ligue cada cadência.");
     setCadencias(null);
     setRecarga((n) => n + 1);
   }
@@ -124,22 +125,22 @@ export function CadenciasEditor() {
     setSalvando(null);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error("Não salvou", { description: json.error ?? `Falha ${res.status}` });
+      toast.error(mensagemDeErro(json, "salvar a cadência"));
       return;
     }
-    toast.success(`Cadência de "${STATUS_LABEL[c.statusKey] ?? c.statusKey}" salva — já valendo.`);
+    toast.success(`Cadência de "${nomeEtapa(c.statusKey)}" salva. Já está valendo.`);
   }
 
   return (
     <div className="space-y-4">
       {seletor}
       {cadencias.length === 0 && (
-        <div className="surface-solid space-y-3 rounded-xl p-6">
-          <p className="text-sm text-muted-foreground">
+        <div className="space-y-3 rounded-xl border border-line bg-card p-6">
+          <p className="text-sm text-fg-secondary">
             {PRODUTO_LABEL[produto]} ainda não tem cadências. Enquanto não tiver, os leads
-            desse produto não entram na fila de follow-up automático. Você pode começar
-            copiando as etapas do CGI (dias e tipos de passo); os templates de mensagem
-            ficam em branco para você escolher os do produto.
+            desse produto não entram na fila de acompanhamento da Minha mesa. Você pode começar
+            copiando as etapas do CGI (dias e tipos de passo); as mensagens prontas
+            ficam em branco para você escolher as do produto.
           </p>
           <Button size="sm" onClick={() => void copiarDoCgi()} disabled={copiando}>
             {copiando && <Loader2 className="size-4 animate-spin" />}
@@ -154,27 +155,24 @@ export function CadenciasEditor() {
           <Card key={c.statusKey}>
             <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
               <div className="flex items-center gap-2">
-                <CardTitle className="text-base">
-                  {STATUS_LABEL[c.statusKey] ?? c.statusKey}
-                </CardTitle>
-                <Badge variant={c.ativa ? "soft" : "outline"}>
-                  {c.ativa ? "ativa" : "desligada"}
+                <CardTitle className="text-base">{nomeEtapa(c.statusKey)}</CardTitle>
+                <Badge variant={c.ativa ? "success" : "neutral"}>
+                  {c.ativa ? "Ativa" : "Desligada"}
                 </Badge>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5 text-xs text-fg-secondary">
+                  <Switch
                     checked={c.ativa}
-                    onChange={(e) => mudar(c.statusKey, (x) => ({ ...x, ativa: e.target.checked }))}
+                    onCheckedChange={(v) => mudar(c.statusKey, (x) => ({ ...x, ativa: v === true }))}
                   />
                   Ativa
                 </label>
-                <Button size="sm" onClick={() => void salvar(c)} disabled={salvando === c.statusKey}>
+                <Button size="sm" variant="outline" onClick={() => void salvar(c)} disabled={salvando === c.statusKey}>
                   {salvando === c.statusKey ? (
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                   ) : (
-                    <Save className="size-3.5" />
+                    <Save className="size-4" />
                   )}
                   Salvar
                 </Button>
@@ -187,11 +185,11 @@ export function CadenciasEditor() {
                 return (
                   <div
                     key={i}
-                    className="grid grid-cols-2 items-center gap-2 rounded-lg border p-2 md:grid-cols-[2rem_1fr_6.5rem_7.5rem_1fr_1fr_2rem]"
+                    className="grid grid-cols-2 items-center gap-2 rounded-lg border border-line-subtle p-2 md:grid-cols-[3.5rem_1fr_6.5rem_7.5rem_1fr_1fr_2rem]"
                   >
-                    <span className="font-mono text-xs text-muted-foreground">
+                    <span className="text-xs tabular-nums text-fg-secondary">
                       {i + 1}
-                      <span className="ml-1 text-[10px]">(D+{dia})</span>
+                      <span className="ml-1 text-2xs text-fg-tertiary">(dia {dia})</span>
                     </span>
                     <Input
                       value={p.titulo}
@@ -201,7 +199,7 @@ export function CadenciasEditor() {
                       className="h-8 text-sm"
                       placeholder="Título do passo"
                     />
-                    <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <label className="flex items-center gap-1 text-xs text-fg-secondary">
                       +
                       <Input
                         type="number"
@@ -224,11 +222,12 @@ export function CadenciasEditor() {
                           atualizaPasso(x, i, { tipo: e.target.value as Passo["tipo"] }),
                         )
                       }
-                      className="h-8 rounded-md border bg-background px-2 text-sm"
+                      aria-label="Tipo do passo"
+                      className={CAMPO_NATIVO}
                     >
-                      <option value="mensagem">💬 Mensagem</option>
-                      <option value="ligacao">📞 Ligação</option>
-                      <option value="decisao">⚖️ Decisão</option>
+                      <option value="mensagem">Mensagem</option>
+                      <option value="ligacao">Ligação</option>
+                      <option value="decisao">Decisão</option>
                     </select>
                     <select
                       value={p.templateId ?? ""}
@@ -238,9 +237,10 @@ export function CadenciasEditor() {
                           atualizaPasso(x, i, { templateId: e.target.value || null }),
                         )
                       }
-                      className="h-8 rounded-md border bg-background px-2 text-sm disabled:opacity-40"
+                      aria-label="Mensagem pronta do passo"
+                      className={CAMPO_NATIVO}
                     >
-                      <option value="">— template —</option>
+                      <option value="">Mensagem pronta…</option>
                       {templates.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.nome}
@@ -269,8 +269,9 @@ export function CadenciasEditor() {
                       }
                       disabled={c.passos.length <= 1}
                       title="Remover passo"
+                      aria-label={`Remover o passo ${i + 1}`}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 className="size-4" />
                     </Button>
                   </div>
                 );
@@ -295,8 +296,8 @@ export function CadenciasEditor() {
                   }))
                 }
               >
-                <Plus className="size-3.5" />
-                Adicionar passo (antes da decisão)
+                <Plus className="size-4" />
+                Adicionar passo antes da decisão
               </Button>
             </CardContent>
           </Card>

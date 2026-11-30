@@ -1,252 +1,215 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
-import { Handshake, Plus } from "lucide-react";
+import { and, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { parceiros, users as usersTable } from "../../../../db/schema";
-import { BlocoParceiros } from "@/components/parceiros/bloco-parceiros";
 import { ConvidarEmLote } from "@/components/parceiros/convidar-em-lote";
-import { ParceiroStatusBadge } from "@/components/parceiros/parceiro-status-badge";
-import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { ParceirosBarra } from "@/components/parceiros/parceiros-barra";
+import { ParceirosTabela, type ParceiroLinha } from "@/components/parceiros/parceiros-tabela";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
+import { Button } from "@/components/ui/button";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin, isAdminOrGerente } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
-import { parceirosParaConvidar } from "@/lib/portal-parceiro/lote";
+import { PARCEIRO_STATUS } from "@/lib/parceiros/constants";
 import {
-  PARCEIRO_SEGMENTO_LABEL,
-  PARCEIRO_STATUS,
-  PARCEIRO_STATUS_LABEL,
-  type ParceiroSegmento,
-  type ParceiroStatus,
-} from "@/lib/parceiros/constants";
-import { getParceirosAtencao, getParceirosTriagem } from "@/lib/parceiros/mesa";
+  lerFiltroParceiros,
+  lerSegmentoParceiro,
+  padraoDeBusca,
+  RESPONSAVEL_SEM_DONO,
+  STATUS_EM_ANDAMENTO,
+  termoDeBuscaParceiro,
+} from "@/lib/parceiros/filtros";
+import { getParceirosAtencao } from "@/lib/parceiros/mesa";
+import { parceirosParaConvidar } from "@/lib/portal-parceiro/lote";
 
 export const dynamic = "force-dynamic";
 
-// Módulo de Parceiros — LISTA simples, sem kanban (decisão do owner:
-// pipeline B2B enxuto não justifica a complexidade). KPIs no topo +
-// filtro por status via query param. Consultor vê só os seus.
+// Lista de parceiros: UMA tabela, sem kanban. A triagem é o filtro "Triagem"
+// (com "Chamar" e "Fazer triagem" na linha). Consultor vê só os seus.
 
-type Props = { searchParams: Promise<{ status?: string }> };
-
-function fmtData(d: Date | null): string {
-  if (!d) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "America/Sao_Paulo",
-  }).format(d);
-}
+type Props = {
+  searchParams: Promise<{
+    filtro?: string;
+    status?: string;
+    q?: string;
+    segmento?: string;
+    responsavel?: string;
+  }>;
+};
 
 export default async function ParceirosPage({ searchParams }: Props) {
   const user = await getAppUser();
   if (!user) redirect("/login");
   if (user.perfil === "marketing") redirect("/sem-permissao");
 
-  const { status: statusFiltro } = await searchParams;
+  const sp = await searchParams;
   const admin = isAdminOrGerente(user);
+  // A triagem é do admin e do gerente; para o consultor o link cai em "todos".
+  const filtroLido = lerFiltroParceiros(sp.filtro);
+  const filtro = !admin && filtroLido === "triagem" ? "todos" : filtroLido;
+  const termo = termoDeBuscaParceiro(sp.q);
+  const segmento = lerSegmentoParceiro(sp.segmento);
+  const responsavel = admin && sp.responsavel ? sp.responsavel : null;
 
   const escopo = admin ? undefined : eq(parceiros.consultorId, user.id);
 
-  // KPIs (no escopo do usuário)
-  const [kpis] = await db
+  // Recorte comum aos contadores e à lista: escopo, busca, segmento e
+  // responsável. Os contadores do alternador mostram quanto cada filtro
+  // devolveria dentro deste recorte.
+  const recorte: (SQL | undefined)[] = [escopo];
+  if (termo) {
+    const padrao = padraoDeBusca(termo);
+    recorte.push(or(ilike(parceiros.nome, padrao), ilike(parceiros.empresa, padrao)));
+  }
+  if (segmento) recorte.push(eq(parceiros.segmento, segmento));
+  if (responsavel === RESPONSAVEL_SEM_DONO) recorte.push(isNull(parceiros.consultorId));
+  else if (responsavel) recorte.push(eq(parceiros.consultorId, responsavel));
+  const base = and(...recorte);
+
+  const emAndamento = STATUS_EM_ANDAMENTO.map((s) => `'${s}'`).join(",");
+  const [contagem] = await db
     .select({
-      triagem: count(sql`CASE WHEN ${parceiros.status} = 'novo' AND ${parceiros.consultorId} IS NULL THEN 1 END`),
-      andamento: count(
-        sql`CASE WHEN ${parceiros.status} IN ('novo','em_contato','reuniao','proposta_enviada','convidado_portal') THEN 1 END`,
+      todos: count(),
+      triagem: count(
+        sql`CASE WHEN ${parceiros.status} = 'novo' AND ${parceiros.consultorId} IS NULL THEN 1 END`,
       ),
+      andamento: count(sql`CASE WHEN ${parceiros.status} IN (${sql.raw(emAndamento)}) THEN 1 END`),
       ativos: count(sql`CASE WHEN ${parceiros.status} = 'ativo' THEN 1 END`),
-      perdidos90: count(
-        sql`CASE WHEN ${parceiros.status} = 'perdido' AND ${parceiros.updatedAt} > now() - interval '90 days' THEN 1 END`,
-      ),
+      perdidos: count(sql`CASE WHEN ${parceiros.status} = 'perdido' THEN 1 END`),
     })
     .from(parceiros)
-    .where(escopo);
+    .where(base);
 
-  const filtroStatus =
-    statusFiltro && (PARCEIRO_STATUS as readonly string[]).includes(statusFiltro)
-      ? eq(parceiros.status, statusFiltro)
-      : undefined;
+  // Link antigo (?status=novo) continua valendo quando não há filtro novo.
+  const statusLegado =
+    sp.status && (PARCEIRO_STATUS as readonly string[]).includes(sp.status) ? sp.status : null;
+  const porFiltro: SQL | undefined =
+    filtro === "triagem"
+      ? and(eq(parceiros.status, "novo"), isNull(parceiros.consultorId))
+      : filtro === "andamento"
+        ? inArray(parceiros.status, [...STATUS_EM_ANDAMENTO])
+        : filtro === "ativos"
+          ? eq(parceiros.status, "ativo")
+          : filtro === "perdidos"
+            ? eq(parceiros.status, "perdido")
+            : statusLegado
+              ? eq(parceiros.status, statusLegado)
+              : undefined;
 
-  const lista = await db
-    .select({
-      id: parceiros.id,
-      nome: parceiros.nome,
-      empresa: parceiros.empresa,
-      segmento: parceiros.segmento,
-      cidade: parceiros.cidade,
-      estado: parceiros.estado,
-      status: parceiros.status,
-      origem: parceiros.origem,
-      ultimoContato: parceiros.ultimoContato,
-      createdAt: parceiros.createdAt,
-      consultorNome: usersTable.nome,
-      semDono: isNull(parceiros.consultorId),
-    })
-    .from(parceiros)
-    .leftJoin(usersTable, eq(usersTable.id, parceiros.consultorId))
-    .where(and(escopo, filtroStatus))
-    .orderBy(desc(parceiros.createdAt))
-    .limit(200);
-
-  // Oportunidades de canal (antes viviam na Minha Mesa): candidatos sem dono
-  // aguardando triagem e parceiros esfriando/sem indicar.
-  const [parceirosTriagem, parceirosAtencao] = await Promise.all([
-    admin ? getParceirosTriagem() : Promise.resolve([]),
+  const [lista, atencao, consultores] = await Promise.all([
+    db
+      .select({
+        id: parceiros.id,
+        nome: parceiros.nome,
+        empresa: parceiros.empresa,
+        segmento: parceiros.segmento,
+        cidade: parceiros.cidade,
+        estado: parceiros.estado,
+        status: parceiros.status,
+        whatsapp: parceiros.whatsapp,
+        ultimoContato: parceiros.ultimoContato,
+        createdAt: parceiros.createdAt,
+        consultorNome: usersTable.nome,
+        semDono: isNull(parceiros.consultorId),
+      })
+      .from(parceiros)
+      .leftJoin(usersTable, eq(usersTable.id, parceiros.consultorId))
+      .where(and(base, porFiltro))
+      .orderBy(desc(parceiros.createdAt))
+      .limit(300),
+    // Parceiros do consultor que precisam de atenção (sem contato, esfriando):
+    // viram um aviso na coluna "Últ. contato" em vez de um bloco à parte.
     getParceirosAtencao(user.id),
+    admin
+      ? db
+          .select({ id: usersTable.id, nome: usersTable.nome })
+          .from(usersTable)
+          .where(
+            and(
+              eq(usersTable.ativo, true),
+              inArray(usersTable.perfil, ["admin", "gerente", "consultor"]),
+            ),
+          )
+          .orderBy(usersTable.nome)
+      : Promise.resolve([]),
   ]);
 
-  const kpiCards = [
-    { label: "Aguardando triagem", valor: kpis?.triagem ?? 0, href: "/parceiros?status=novo" },
-    { label: "Em andamento", valor: kpis?.andamento ?? 0, href: "/parceiros" },
-    { label: "Parceiros ativos", valor: kpis?.ativos ?? 0, href: "/parceiros?status=ativo" },
-    { label: "Perdidos (90d)", valor: kpis?.perdidos90 ?? 0, href: "/parceiros?status=perdido" },
-  ];
+  const motivoAtencao = new Map(atencao.map((a) => [a.id, a.motivo]));
+  const linhas: ParceiroLinha[] = lista.map((p) => ({
+    id: p.id,
+    nome: p.nome,
+    empresa: p.empresa,
+    segmento: p.segmento,
+    cidade: p.cidade,
+    estado: p.estado,
+    status: p.status,
+    whatsapp: p.whatsapp,
+    semDono: Boolean(p.semDono),
+    consultorNome: p.consultorNome,
+    ultimoContato: p.ultimoContato ? p.ultimoContato.toISOString() : null,
+    createdAt: p.createdAt.toISOString(),
+    atencao: motivoAtencao.get(p.id) ?? null,
+  }));
 
   const paraConvidar = isAdmin(user) ? (await parceirosParaConvidar()).length : 0;
+  const filtrando = Boolean(termo || segmento || responsavel);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <Handshake className="size-6 text-primary" strokeWidth={1.75} />
-            Parceiros
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Do candidato à parceria ativa — produtos habilitados, indicações e comissões.
-          </p>
-        </div>
-        {isAdmin(user) && (
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/parceiros/comissoes"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              Comissões
-            </Link>
-            <Link
-              href="/parceiros/novo"
-              className={buttonVariants({ size: "sm", className: "gap-1.5" })}
-            >
-              <Plus className="size-4" /> Novo parceiro
-            </Link>
-          </div>
-        )}
-      </div>
+    <>
+      <PageWidth width="full" />
+      <PageHeader
+        title="Parceiros"
+        count={contagem?.todos ?? 0}
+        actions={
+          isAdmin(user) ? (
+            <>
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link href="/parceiros/comissoes">Comissões</Link>}
+              />
+              <Button
+                nativeButton={false}
+                render={
+                  <Link href="/parceiros/novo">
+                    <Plus className="size-4" /> Novo parceiro
+                  </Link>
+                }
+              />
+            </>
+          ) : undefined
+        }
+      />
 
       {paraConvidar > 0 && <ConvidarEmLote quantidade={paraConvidar} />}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {kpiCards.map((k) => (
-          <Link key={k.label} href={k.href}>
-            <Card className="transition-colors hover:border-primary/40">
-              <CardContent className="p-4">
-                <p className="text-2xl font-semibold tabular-nums">{k.valor}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{k.label}</p>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
-      </div>
+      <ParceirosBarra
+        filtro={filtro}
+        contagem={{
+          todos: contagem?.todos ?? 0,
+          triagem: contagem?.triagem ?? 0,
+          andamento: contagem?.andamento ?? 0,
+          ativos: contagem?.ativos ?? 0,
+          perdidos: contagem?.perdidos ?? 0,
+        }}
+        q={termo ?? ""}
+        segmento={segmento}
+        responsavel={responsavel}
+        responsaveis={consultores}
+      />
 
-      {/* Oportunidades de canal — vieram da Minha Mesa, que agora é só cliente.
-          Somem sozinhos quando não há nada a fazer. */}
-      {admin && <BlocoParceiros items={parceirosTriagem} variant="triagem" />}
-      <BlocoParceiros items={parceirosAtencao} variant="atencao" />
-
-      {/* Filtro por status */}
-      <div className="flex flex-wrap gap-1.5">
-        <Link
-          href="/parceiros"
-          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-            !statusFiltro
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border text-muted-foreground hover:border-primary/40"
-          }`}
-        >
-          Todos
-        </Link>
-        {PARCEIRO_STATUS.map((s) => (
-          <Link
-            key={s}
-            href={`/parceiros?status=${s}`}
-            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-              statusFiltro === s
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-border text-muted-foreground hover:border-primary/40"
-            }`}
-          >
-            {PARCEIRO_STATUS_LABEL[s]}
-          </Link>
-        ))}
-      </div>
-
-      <Card>
-        <CardContent className="p-0">
-          {lista.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              Nenhum parceiro {statusFiltro ? "neste status" : "ainda"}. Candidatos do
-              site aparecem aqui automaticamente.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-xs text-muted-foreground">
-                    <th className="px-4 py-2.5 font-medium">Nome</th>
-                    <th className="px-4 py-2.5 font-medium">Segmento</th>
-                    <th className="hidden px-4 py-2.5 font-medium md:table-cell">Cidade/UF</th>
-                    <th className="px-4 py-2.5 font-medium">Status</th>
-                    <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Responsável</th>
-                    <th className="hidden px-4 py-2.5 font-medium md:table-cell">Últ. contato</th>
-                    <th className="px-4 py-2.5 font-medium">Criado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lista.map((p) => (
-                    <tr key={p.id} className="border-b last:border-0 hover:bg-muted/40">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/parceiros/${p.id}`} className="font-medium hover:underline">
-                          {p.nome}
-                        </Link>
-                        {p.empresa && (
-                          <span className="block text-xs text-muted-foreground">{p.empresa}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-muted-foreground">
-                        {p.segmento
-                          ? (PARCEIRO_SEGMENTO_LABEL[p.segmento as ParceiroSegmento] ?? p.segmento)
-                          : "—"}
-                      </td>
-                      <td className="hidden px-4 py-2.5 text-muted-foreground md:table-cell">
-                        {[p.cidade, p.estado].filter(Boolean).join("/") || "—"}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <ParceiroStatusBadge status={p.status as ParceiroStatus} />
-                      </td>
-                      <td className="hidden px-4 py-2.5 lg:table-cell">
-                        {p.semDono ? (
-                          <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-                            Triagem
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">{p.consultorNome}</span>
-                        )}
-                      </td>
-                      <td className="hidden px-4 py-2.5 text-muted-foreground md:table-cell">
-                        {fmtData(p.ultimoContato)}
-                      </td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{fmtData(p.createdAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+      <ParceirosTabela
+        parceiros={linhas}
+        admin={admin}
+        mensagemVazia={
+          filtrando || filtro !== "todos"
+            ? "Nenhum parceiro com estes filtros. Mude a busca ou o filtro."
+            : "Candidatos do site aparecem aqui automaticamente."
+        }
+      />
+    </>
   );
 }

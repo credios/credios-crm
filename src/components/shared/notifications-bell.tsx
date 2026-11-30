@@ -3,7 +3,7 @@
 // assíncrono — padrão "subscribe to external system", lint não distingue.
 "use client";
 
-import { Bell, BellRing, Check, Inbox } from "lucide-react";
+import { Bell, Check } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatBrlShort } from "@/lib/formatters/currency";
-import { formatRelative } from "@/lib/formatters/date";
+import { tempoRelativo } from "@/lib/leads/tempo-relativo";
 import { assinarCanalCrm } from "@/lib/realtime/canal-crm";
 import { cn } from "@/lib/utils";
 
@@ -104,21 +104,20 @@ export function NotificationsBell() {
   }, [open, unreadCount, markAsRead]);
 
   const total = leads.length;
-  const Icon = unreadCount > 0 ? BellRing : Bell;
 
-  // Texto contextual no header do dropdown
+  // Texto contextual no cabeçalho da lista
   const headerText =
     perfil === "consultor"
       ? unreadCount === 0
         ? total === 0
-          ? "Nenhum lead novo atribuído"
-          : `${total} lead${total === 1 ? "" : "s"} no histórico (24h)`
-        : `${unreadCount} novo${unreadCount === 1 ? "" : "s"} pra você`
+          ? "Nenhum lead novo para você"
+          : `${total} lead${total === 1 ? "" : "s"} nas últimas 24 h`
+        : `${unreadCount} novo${unreadCount === 1 ? "" : "s"} para você`
       : unreadCount === 0
         ? total === 0
-          ? "Nenhum lead novo nas últimas 24h"
-          : `${total} lead${total === 1 ? "" : "s"} no histórico (24h)`
-        : `${unreadCount} novo${unreadCount === 1 ? "" : "s"} nas últimas 24h`;
+          ? "Nenhum lead novo nas últimas 24 h"
+          : `${total} lead${total === 1 ? "" : "s"} nas últimas 24 h`
+        : `${unreadCount} novo${unreadCount === 1 ? "" : "s"} nas últimas 24 h`;
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -134,50 +133,35 @@ export function NotificationsBell() {
             }
             className="relative"
           >
-            <Icon
-              className={
-                unreadCount > 0
-                  ? "size-5 text-gold-700 dark:text-gold-400 animate-bell-bounce"
-                  : "size-5"
-              }
-              strokeWidth={1.75}
-            />
+            <Bell className="size-4" />
+            {/* Ponto vermelho de 8 px, sem animação e sem número. */}
             {unreadCount > 0 && (
-              <span className="absolute top-0.5 right-0.5 inline-flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-mono font-medium tabular-nums text-destructive-foreground animate-scale-in">
-                {unreadCount > 9 ? "9+" : unreadCount}
-              </span>
+              <span
+                aria-hidden
+                className="absolute top-1.5 right-1.5 size-2 rounded-full bg-danger"
+              />
             )}
           </Button>
         }
       />
       <DropdownMenuContent align="end" className="w-80">
         <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-          <DropdownMenuLabel className="px-0 py-0">
-            {headerText}
-          </DropdownMenuLabel>
+          <DropdownMenuLabel className="px-0 py-0">{headerText}</DropdownMenuLabel>
           {unreadCount > 0 && (
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 text-xs"
               onClick={() => void markAsRead()}
               title="Marcar como lido"
             >
-              <Check className="size-3.5" />
-              Marcar lido
+              <Check className="size-4" />
+              Marcar como lido
             </Button>
           )}
         </div>
         <DropdownMenuSeparator />
         {total === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-6 text-sm">
-            <div className="flex size-9 items-center justify-center rounded-full bg-emerald-500/15">
-              <Inbox className="size-4 text-emerald-700 dark:text-emerald-300" />
-            </div>
-            <p className="font-serif italic text-muted-foreground">
-              Tudo em dia ✓
-            </p>
-          </div>
+          <p className="py-6 text-center text-sm text-fg-secondary">Tudo em dia.</p>
         ) : (
           <ul className="max-h-80 overflow-y-auto py-1">
             {leads.map((l) => (
@@ -185,44 +169,29 @@ export function NotificationsBell() {
                 <Link
                   href={`/leads/${l.id}`}
                   className={cn(
-                    "block px-2 py-2 hover:bg-accent/50 rounded-md transition-colors",
-                    // Ponto dourado discreto à esquerda quando não-lido
-                    l.unread && "relative bg-gold-500/5",
+                    "relative block rounded-md px-2 py-2 transition-colors hover:bg-hover",
+                    l.unread && "bg-selected",
                   )}
                   onClick={() => setOpen(false)}
                 >
-                  {l.unread && (
-                    <span
-                      className="absolute left-0 top-1/2 -translate-y-1/2 size-1.5 rounded-full bg-gold-600 dark:bg-gold-400"
-                      aria-hidden
-                    />
-                  )}
                   <div className="flex items-baseline justify-between gap-2">
                     <p
                       className={cn(
-                        "text-sm truncate",
-                        l.unread ? "font-semibold" : "font-medium text-muted-foreground",
+                        "truncate text-sm",
+                        l.unread ? "font-semibold text-fg-primary" : "font-medium text-fg-secondary",
                       )}
                     >
                       {l.nome}
                     </p>
-                    <span className="text-xs text-muted-foreground shrink-0">
-                      {formatRelative(l.createdAt)}
+                    <span className="shrink-0 text-xs text-fg-tertiary">
+                      {tempoRelativo(l.createdAt)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                    {l.origem && (
-                      <Badge variant="soft" className="text-[10px]">
-                        {l.origem}
-                      </Badge>
-                    )}
-                    {l.assignedToMe && (
-                      <Badge variant="soft-gold" className="text-[10px] uppercase">
-                        atribuído a você
-                      </Badge>
-                    )}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                    {l.origem && <Badge variant="outline">{l.origem}</Badge>}
+                    {l.assignedToMe && <Badge variant="info">Atribuído a você</Badge>}
                     {l.valorCreditoCentavos != null && (
-                      <span className="text-xs text-muted-foreground font-mono">
+                      <span className="text-xs tabular-nums text-fg-secondary">
                         {formatBrlShort(l.valorCreditoCentavos)}
                       </span>
                     )}

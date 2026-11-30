@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -30,17 +31,17 @@ import type { RuleCondicoes } from "@/lib/routing/types";
 import { cn } from "@/lib/utils";
 
 const TIPOS_CONDICAO = [
-  { key: "produto_in", label: "Produto (lista permitida)", kind: "produto_multi" },
+  { key: "produto_in", label: "Produto", kind: "produto_multi" },
   { key: "perfil_in", label: "Perfil do lead (CGI)", kind: "perfil_multi" },
-  { key: "valor_credito_min", label: "Valor crédito mínimo (R$)", kind: "money" },
-  { key: "valor_credito_max", label: "Valor crédito máximo (R$)", kind: "money" },
-  { key: "valor_imovel_min", label: "Valor imóvel mínimo (R$)", kind: "money" },
-  { key: "valor_imovel_max", label: "Valor imóvel máximo (R$)", kind: "money" },
-  { key: "estado_in", label: "Estado (UFs permitidas)", kind: "uf_multi" },
-  { key: "origem_in", label: "Origem (lista permitida)", kind: "origem_multi" },
-  { key: "tipo_imovel_in", label: "Tipo de imóvel (lista permitida)", kind: "tipo_multi" },
-  { key: "horario_comercial", label: "Apenas em horário comercial", kind: "bool" },
-  { key: "valida_ate", label: "Válida até (regra temporária)", kind: "date" },
+  { key: "valor_credito_min", label: "Valor buscado, a partir de", kind: "money" },
+  { key: "valor_credito_max", label: "Valor buscado, até", kind: "money" },
+  { key: "valor_imovel_min", label: "Valor do imóvel, a partir de", kind: "money" },
+  { key: "valor_imovel_max", label: "Valor do imóvel, até", kind: "money" },
+  { key: "estado_in", label: "Estado (UF)", kind: "uf_multi" },
+  { key: "origem_in", label: "Origem", kind: "origem_multi" },
+  { key: "tipo_imovel_in", label: "Tipo de imóvel", kind: "tipo_multi" },
+  { key: "horario_comercial", label: "Horário comercial", kind: "bool" },
+  { key: "valida_ate", label: "Regra temporária: vale até", kind: "date" },
 ] as const;
 
 type CondKey = (typeof TIPOS_CONDICAO)[number]["key"];
@@ -77,8 +78,8 @@ export function ConditionsEditor({ value, onChange, disabled }: Props) {
   return (
     <div className="space-y-3">
       {activeKeys.length === 0 && (
-        <p className="text-sm text-muted-foreground italic">
-          Nenhuma condição — esta regra bate com qualquer lead (use só como fallback no fundo da pilha).
+        <p className="text-sm text-fg-secondary">
+          Nenhuma condição: a regra vale para qualquer lead. Use só como último recurso, no fim da lista.
         </p>
       )}
 
@@ -87,7 +88,7 @@ export function ConditionsEditor({ value, onChange, disabled }: Props) {
         return (
           <div
             key={key}
-            className="rounded-md border bg-muted/30 p-3 space-y-2 relative"
+            className="relative space-y-2 rounded-lg border border-line-subtle bg-sunken p-3"
           >
             <div className="flex items-center justify-between gap-2">
               <Label className="text-sm font-medium">{meta.label}</Label>
@@ -97,9 +98,9 @@ export function ConditionsEditor({ value, onChange, disabled }: Props) {
                 size="icon-sm"
                 onClick={() => removeCondition(key)}
                 disabled={disabled}
-                aria-label="Remover condição"
+                aria-label={`Remover a condição: ${meta.label}`}
               >
-                <Trash2 className="size-3.5" />
+                <Trash2 className="size-4" />
               </Button>
             </div>
             {renderEditor(key, value[key], (v) => setCondition(key, v), disabled)}
@@ -115,7 +116,7 @@ export function ConditionsEditor({ value, onChange, disabled }: Props) {
             disabled={disabled}
           >
             <SelectTrigger className="w-full sm:w-80">
-              <SelectValue placeholder="+ Adicionar condição" />
+              <SelectValue placeholder="Adicionar condição" />
             </SelectTrigger>
             <SelectContent>
               {availableKeys.map((t) => (
@@ -163,18 +164,12 @@ function renderEditor(
     case "valor_imovel_min":
     case "valor_imovel_max": {
       const cents = typeof value === "number" ? value : 0;
-      const reais = cents / 100;
       return (
-        <Input
-          type="number"
-          step="0.01"
-          min="0"
-          value={reais}
+        <MoneyInput
+          decimals={0}
+          value={cents}
           disabled={disabled}
-          onChange={(e) => {
-            const r = Number(e.currentTarget.value);
-            onChange(Math.round((Number.isFinite(r) ? r : 0) * 100));
-          }}
+          onValueChange={(v) => onChange(v ?? 0)}
         />
       );
     }
@@ -247,8 +242,8 @@ function renderEditor(
             onCheckedChange={(checked) => onChange(checked === true)}
             disabled={disabled}
           />
-          <span className="text-sm text-muted-foreground">
-            {value === true ? "Apenas dentro" : "Apenas fora"} de 08-18 BRT seg-sex
+          <span className="text-sm text-fg-secondary">
+            {value === true ? "Só dentro" : "Só fora"} do horário comercial (8h às 18h, de segunda a sexta)
           </span>
         </div>
       );

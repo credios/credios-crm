@@ -18,14 +18,14 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
+import { resumirAcao, resumirCondicoes } from "./regras-texto";
 import { EmptyState } from "@/components/shared/empty-state";
-import { EmptyRules } from "@/components/shared/illustrations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import type { AcaoTipo, RoutingRule, RuleCondicoes } from "@/lib/routing/types";
+import type { AcaoTipo, RoutingRule } from "@/lib/routing/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -45,6 +45,9 @@ export function RulesList({
   onDelete,
   onToggleAtiva,
 }: Props) {
+  // ID estável: sem ele o `aria-describedby` do dnd-kit difere entre o servidor
+  // e o cliente (erro de hidratação).
+  const dndId = useId();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -61,18 +64,15 @@ export function RulesList({
 
   if (rules.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed">
-        <EmptyState
-          illustration={<EmptyRules />}
-          title="Nenhuma regra configurada"
-          description="Sem regras, todo lead novo fica sem dono. Crie uma regra pra distribuir automaticamente."
-        />
-      </div>
+      <EmptyState
+        title="Nenhuma regra criada"
+        description="Sem regras, todo lead novo fica sem dono. Crie uma regra para distribuir automaticamente."
+      />
     );
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+    <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <SortableContext items={rules.map((r) => r.id)} strategy={verticalListSortingStrategy}>
         <ul className="space-y-2">
           {rules.map((r) => (
@@ -119,73 +119,68 @@ function RuleRow({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "rounded-md border bg-card p-3 flex items-start gap-3",
+        "flex items-start gap-3 rounded-lg border border-line bg-card p-3",
         !rule.ativa && "opacity-60",
       )}
     >
       <button
         type="button"
-        className="cursor-grab text-muted-foreground hover:text-foreground self-stretch flex items-center"
-        aria-label="Reordenar"
+        className="flex cursor-grab items-center self-stretch text-fg-tertiary hover:text-fg-primary"
+        aria-label={`Mudar a ordem de ${rule.nome}`}
         {...attributes}
         {...listeners}
       >
         <GripVertical className="size-4" />
       </button>
 
-      <div className="flex-1 min-w-0 space-y-1">
-        <div className="flex items-center gap-2">
-          <h3 className="font-medium">{rule.nome}</h3>
-          {!rule.ativa && (
-            <Badge variant="outline" className="text-xs">
-              desativada
-            </Badge>
-          )}
-          <Badge variant="secondary" className="text-xs">
-            prio {rule.prioridade}
-          </Badge>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-medium text-fg-primary">{rule.nome}</h3>
+          {!rule.ativa && <Badge variant="neutral">Desativada</Badge>}
+          <Badge variant="outline">Prioridade {rule.prioridade}</Badge>
         </div>
-        <p className="text-xs text-muted-foreground">
-          <span className="font-medium">Quando:</span> {summarizeConditions(rule.condicoes)}
+        <p className="text-xs text-fg-secondary">
+          <span className="font-medium text-fg-primary">Quando:</span>{" "}
+          {resumirCondicoes(rule.condicoes)}
         </p>
-        <p className="text-xs text-muted-foreground">
-          <span className="font-medium">Faz:</span>{" "}
-          {summarizeAction(rule.acao as AcaoTipo, rule.parametros, usuarios)}
+        <p className="text-xs text-fg-secondary">
+          <span className="font-medium text-fg-primary">Faz:</span>{" "}
+          {resumirAcao(rule.acao as AcaoTipo, rule.parametros, usuarios)}
         </p>
       </div>
 
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex shrink-0 items-center gap-1">
         <Switch
           checked={rule.ativa}
           onCheckedChange={(v) => onToggleAtiva(v === true)}
-          aria-label="Ativar/desativar"
+          aria-label={rule.ativa ? "Desativar regra" : "Ativar regra"}
         />
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
           onClick={onEdit}
-          aria-label="Editar"
+          aria-label={`Editar ${rule.nome}`}
         >
-          <Pencil className="size-3.5" />
+          <Pencil className="size-4" />
         </Button>
         {confirmingDelete ? (
           <>
             <Button
               type="button"
-              variant="destructive"
-              size="xs"
+              variant="destructive-solid"
+              size="sm"
               onClick={() => {
                 setConfirmingDelete(false);
                 onDelete();
               }}
             >
-              Confirmar
+              Excluir
             </Button>
             <Button
               type="button"
               variant="ghost"
-              size="xs"
+              size="sm"
               onClick={() => setConfirmingDelete(false)}
             >
               Cancelar
@@ -197,50 +192,12 @@ function RuleRow({
             variant="ghost"
             size="icon-sm"
             onClick={() => setConfirmingDelete(true)}
-            aria-label="Excluir"
+            aria-label={`Excluir ${rule.nome}`}
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 className="size-4" />
           </Button>
         )}
       </div>
     </li>
   );
-}
-
-function summarizeConditions(c: RuleCondicoes): string {
-  const bits: string[] = [];
-  if (c.valor_credito_min != null) bits.push(`crédito ≥ R$ ${(c.valor_credito_min / 100).toLocaleString("pt-BR")}`);
-  if (c.valor_credito_max != null) bits.push(`crédito ≤ R$ ${(c.valor_credito_max / 100).toLocaleString("pt-BR")}`);
-  if (c.valor_imovel_min != null) bits.push(`imóvel ≥ R$ ${(c.valor_imovel_min / 100).toLocaleString("pt-BR")}`);
-  if (c.valor_imovel_max != null) bits.push(`imóvel ≤ R$ ${(c.valor_imovel_max / 100).toLocaleString("pt-BR")}`);
-  if (c.estado_in?.length) bits.push(`UF ∈ {${c.estado_in.join(",")}}`);
-  if (c.origem_in?.length) bits.push(`origem ∈ {${c.origem_in.join(",")}}`);
-  if (c.tipo_imovel_in?.length) bits.push(`imóvel ∈ {${c.tipo_imovel_in.join(",")}}`);
-  if (c.perfil_in?.length) bits.push(`perfil ∈ {${c.perfil_in.join(",")}}`);
-  if (c.horario_comercial != null)
-    bits.push(c.horario_comercial ? "horário comercial" : "fora do horário");
-  if (c.valida_ate) bits.push(`válida até ${c.valida_ate.split("-").reverse().join("/")}`);
-  return bits.length === 0 ? "qualquer lead (sem condições)" : bits.join(" + ");
-}
-
-function summarizeAction(
-  acao: AcaoTipo,
-  parametros: Record<string, unknown> | null,
-  usuarios: { id: string; nome: string }[],
-): string {
-  const userMap = new Map(usuarios.map((u) => [u.id, u.nome]));
-  switch (acao) {
-    case "atribuir_usuario": {
-      const uid = (parametros?.usuario_id as string) || null;
-      return uid ? `→ atribui a ${userMap.get(uid) ?? uid.slice(0, 8)}` : "→ atribuir (sem usuário)";
-    }
-    case "round_robin_grupo": {
-      const grupo = (parametros?.grupo_usuarios as string[] | undefined) ?? [];
-      if (grupo.length === 0) return "→ round-robin (grupo vazio)";
-      const nomes = grupo.map((id) => userMap.get(id) ?? id.slice(0, 8));
-      return `→ round-robin entre ${nomes.join(", ")}`;
-    }
-    case "pool_nao_atribuido":
-      return "→ deixar no pool";
-  }
 }

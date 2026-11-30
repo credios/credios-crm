@@ -170,7 +170,7 @@ export function FechamentoDialog({
               disabled={pending}
             />
             {cond && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-fg-secondary">
                 Total do contrato, mesmo com liberação em parcelas. É a base dos 3% do
                 parceiro, a pagar em até 10 dias corridos desta data.
               </p>

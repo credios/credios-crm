@@ -1,54 +1,42 @@
-import { ListChecks } from "lucide-react";
-
+import { Stat, StatGroup } from "@/components/shared/stat";
+import { Dica } from "@/components/ui/tooltip";
 import type { DisciplinaFollowup } from "@/lib/cadencia/metricas";
 
-// Bloco "Disciplina de follow-up" (30 dias) — o placar do playbook executável.
-// Server component simples: tiles de contagem, sem interação.
-
+/**
+ * Disciplina de follow-up (últimos 30 dias): o placar do roteiro de
+ * atendimento, em sete números. A explicação de "Encerrados sozinhos" mora numa
+ * dica no próprio rótulo.
+ */
 export function DisciplinaFollowupCard({ data }: { data: DisciplinaFollowup }) {
-  const tiles: Array<{ label: string; value: number; tone?: "good" | "bad" }> = [
-    { label: "Reuniões marcadas", value: data.reunioesMarcadas },
-    { label: "Realizadas", value: data.reunioesRealizadas, tone: "good" },
-    { label: "No-show", value: data.reunioesNoShow, tone: data.reunioesNoShow > 0 ? "bad" : undefined },
-    { label: "Mensagens de cadência", value: data.mensagensCadencia },
-    { label: "Ligações de cadência", value: data.ligacoesCadencia },
-    { label: "Decisões tomadas", value: data.decisoesTomadas, tone: "good" },
-    { label: "Auto-perdidos", value: data.autoPerdidos, tone: data.autoPerdidos > 0 ? "bad" : undefined },
-  ];
-
   return (
-    <section className="surface-solid rounded-xl p-4">
-      <header className="mb-3 flex items-center gap-2">
-        <ListChecks className="size-4.5 text-primary" strokeWidth={1.75} aria-hidden />
-        <h2 className="font-display text-base font-semibold">Disciplina de follow-up</h2>
-        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-fg-subtle">
-          últimos 30 dias
-        </span>
-      </header>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-        {tiles.map((t) => (
-          <div key={t.label} className="rounded-lg border p-2.5 text-center">
-            <div
-              className={`font-mono text-xl font-semibold tabular-nums ${
-                t.tone === "good" && t.value > 0
-                  ? "text-emerald-600"
-                  : t.tone === "bad"
-                    ? "text-destructive"
-                    : "text-foreground"
-              }`}
-            >
-              {t.value}
-            </div>
-            <div className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
-              {t.label}
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="mt-2.5 font-serif italic text-xs text-muted-foreground">
-        Auto-perdido = a decisão de fim de cadência ficou 7 dias sem resposta e o sistema
-        encerrou sozinho. O objetivo é ZERO — decida você antes.
-      </p>
+    <section>
+      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold tracking-tight text-fg-primary">
+        Disciplina de follow-up
+        <span className="text-xs font-normal text-fg-tertiary">últimos 30 dias</span>
+      </h2>
+      <StatGroup size="sm">
+        <Stat label="Reuniões marcadas" value={data.reunioesMarcadas} />
+        <Stat label="Realizadas" value={data.reunioesRealizadas} />
+        <Stat
+          label="Não compareceu"
+          value={data.reunioesNoShow}
+          tone={data.reunioesNoShow > 0 ? "warning" : undefined}
+        />
+        <Stat label="Mensagens" value={data.mensagensCadencia} />
+        <Stat label="Ligações" value={data.ligacoesCadencia} />
+        <Stat label="Decisões" value={data.decisoesTomadas} />
+        <Stat
+          label={
+            <Dica texto="Lead que ficou 7 dias sem a sua decisão no fim da cadência e foi encerrado pelo sistema. O ideal é zero: decida antes.">
+              <span className="cursor-help whitespace-nowrap underline decoration-dotted underline-offset-2">
+                Encerrados sozinhos
+              </span>
+            </Dica>
+          }
+          value={data.autoPerdidos}
+          tone={data.autoPerdidos > 0 ? "danger" : undefined}
+        />
+      </StatGroup>
     </section>
   );
 }

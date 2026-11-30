@@ -39,16 +39,5 @@ export default async function RoteamentoPage() {
     parametros: (r.parametros ?? null) as RoutingRule["parametros"],
   }));
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Regras de roteamento</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Define quem recebe leads conforme condições. Avaliadas em ordem de
-          prioridade (top primeiro). Sem regra que bate, lead vai pro pool.
-        </p>
-      </div>
-      <RulesPageClient initialRules={initialRules} usuarios={usuarios} />
-    </div>
-  );
+  return <RulesPageClient initialRules={initialRules} usuarios={usuarios} />;
 }

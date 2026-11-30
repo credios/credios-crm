@@ -1,19 +1,14 @@
 "use client";
 
-import { Loader2, Percent, Save } from "lucide-react";
+import { Loader2, Save } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Section } from "@/components/shared/section";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { mensagemDeErro } from "@/lib/mensagens-erro";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 
 // Editor das faixas da proposta (admin). Campos numéricos simples + prazos
@@ -58,80 +53,66 @@ export function SimulacaoConfigEditor({ initial }: Props) {
     setSaving(false);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error("Não deu pra salvar", {
-        description: json.error ?? "Verifique os valores.",
-      });
+      toast.error(mensagemDeErro(json, "salvar as faixas", "Confira os valores."));
       return;
     }
-    toast.success("Faixas salvas — próxima proposta já usa os valores novos.");
+    toast.success("Faixas salvas. A próxima proposta já usa os valores novos.");
   }
 
   return (
-    <div className="space-y-4 max-w-2xl">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Percent className="size-4 text-primary" strokeWidth={1.75} />
-            Faixas de taxa (% ao mês)
-          </CardTitle>
-          <CardDescription>
-            A proposta mostra parcelas na faixa taxa mínima → máxima. Pós-fixada soma
-            IPCA por fora.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>Pós-fixada (IPCA +) — mínima</Label>
-              <Input value={posMin} onChange={(e) => setPosMin(e.currentTarget.value)} inputMode="decimal" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Pós-fixada (IPCA +) — máxima</Label>
-              <Input value={posMax} onChange={(e) => setPosMax(e.currentTarget.value)} inputMode="decimal" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Pré-fixada — mínima</Label>
-              <Input value={preMin} onChange={(e) => setPreMin(e.currentTarget.value)} inputMode="decimal" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Pré-fixada — máxima</Label>
-              <Input value={preMax} onChange={(e) => setPreMax(e.currentTarget.value)} inputMode="decimal" />
-            </div>
+    <div>
+      <Section title="Faixas de taxa (% ao mês)" bare>
+        <p className="mb-3 text-sm text-fg-secondary">
+          A proposta mostra as parcelas entre a taxa mínima e a máxima. Na pós-fixada, o IPCA
+          é somado por fora.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="pos-min">Pós-fixada (IPCA +), mínima</Label>
+            <Input id="pos-min" value={posMin} onChange={(e) => setPosMin(e.currentTarget.value)} inputMode="decimal" />
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Prazos e parâmetros</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>Prazos exibidos (meses, separados por vírgula)</Label>
-              <Input value={prazos} onChange={(e) => setPrazos(e.currentTarget.value)} placeholder="60, 120, 180, 240" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Prazo destaque (cenário sugerido)</Label>
-              <Input value={prazoDestaque} onChange={(e) => setPrazoDestaque(e.currentTarget.value)} inputMode="numeric" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Comprometimento de renda (%)</Label>
-              <Input value={comprometimento} onChange={(e) => setComprometimento(e.currentTarget.value)} inputMode="numeric" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Validade da proposta (dias)</Label>
-              <Input value={validade} onChange={(e) => setValidade(e.currentTarget.value)} inputMode="numeric" />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pos-max">Pós-fixada (IPCA +), máxima</Label>
+            <Input id="pos-max" value={posMax} onChange={(e) => setPosMax(e.currentTarget.value)} inputMode="decimal" />
           </div>
-          <p className="text-xs text-muted-foreground">
-            A renda mínima sugerida do PDF = menor parcela do prazo destaque ÷
-            comprometimento. IOF fixo no teto anual do Decreto 12.499/2025: 3,38% para pessoa física e 3,95% para pessoa jurídica.
-          </p>
-        </CardContent>
-      </Card>
+          <div className="space-y-1.5">
+            <Label htmlFor="pre-min">Pré-fixada, mínima</Label>
+            <Input id="pre-min" value={preMin} onChange={(e) => setPreMin(e.currentTarget.value)} inputMode="decimal" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pre-max">Pré-fixada, máxima</Label>
+            <Input id="pre-max" value={preMax} onChange={(e) => setPreMax(e.currentTarget.value)} inputMode="decimal" />
+          </div>
+        </div>
+      </Section>
 
-      <div className="flex justify-end">
+      <Section title="Prazos e parâmetros">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="prazos">Prazos exibidos (meses, separados por vírgula)</Label>
+            <Input id="prazos" value={prazos} onChange={(e) => setPrazos(e.currentTarget.value)} placeholder="60, 120, 180, 240" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="prazo-destaque">Prazo em destaque (cenário sugerido)</Label>
+            <Input id="prazo-destaque" value={prazoDestaque} onChange={(e) => setPrazoDestaque(e.currentTarget.value)} inputMode="numeric" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="comprometimento">Comprometimento de renda (%)</Label>
+            <Input id="comprometimento" value={comprometimento} onChange={(e) => setComprometimento(e.currentTarget.value)} inputMode="numeric" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="validade">Validade da proposta (dias)</Label>
+            <Input id="validade" value={validade} onChange={(e) => setValidade(e.currentTarget.value)} inputMode="numeric" />
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-fg-secondary">
+          A renda mínima sugerida no PDF é a menor parcela do prazo em destaque dividida pelo
+          comprometimento. O IOF segue o teto anual do Decreto 12.499/2025: 3,38% para pessoa
+          física e 3,95% para pessoa jurídica.
+        </p>
+      </Section>
+
+      <div className="mt-6 flex justify-end border-t border-line-subtle pt-4">
         <Button onClick={() => void salvar()} disabled={saving}>
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           Salvar faixas

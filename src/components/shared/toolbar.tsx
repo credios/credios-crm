@@ -39,6 +39,8 @@ export function FilterChip({
   children,
   align = "start",
   className,
+  open,
+  onOpenChange,
 }: {
   label: string;
   /** Texto do valor escolhido; ausente = filtro sem valor. */
@@ -46,10 +48,13 @@ export function FilterChip({
   children: ReactNode;
   align?: "start" | "center" | "end";
   className?: string;
+  /** Controle opcional do menu (para fechar ao escolher numa lista de opção única). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const ativo = !!resumo;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className={cn(
           "inline-flex h-(--control-h) items-center gap-1 rounded-lg border px-2.5 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",

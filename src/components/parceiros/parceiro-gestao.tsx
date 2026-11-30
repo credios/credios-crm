@@ -7,9 +7,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { ComissaoAcoes } from "@/components/parceiros/comissao-acoes";
+import { DefinitionList } from "@/components/shared/definition-list";
+import { EmptyState } from "@/components/shared/empty-state";
+import { Section } from "@/components/shared/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -21,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import {
   Select,
   SelectContent,
@@ -28,8 +31,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import {
   COMISSAO_STATUS_LABEL,
   type ComissaoStatus,
@@ -54,12 +59,6 @@ function bpsDePct(s: string): number | null {
   if (!s.trim()) return null;
   const n = Number(s.replace(",", "."));
   return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) : null;
-}
-
-function centavosDeReais(s: string): number | null {
-  if (!s.trim()) return null;
-  const n = Number(s.replace(",", "."));
-  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
 }
 
 // ============================================================================
@@ -100,7 +99,7 @@ export function ParceiroGestaoComercial({
       return;
     }
     if (comissao.trim() && bpsDePct(comissao) == null) {
-      toast.error("Comissão padrão deve ficar entre 0 e 100%.");
+      toast.error("A comissão padrão deve ficar entre 0 e 100%.");
       return;
     }
     setBusy(true);
@@ -116,7 +115,7 @@ export function ParceiroGestaoComercial({
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(json.error ?? "Não consegui salvar.");
+        toast.error(mensagemDeErro(json, "salvar a gestão comercial"));
         setBusy(false);
         return;
       }
@@ -124,54 +123,55 @@ export function ParceiroGestaoComercial({
       setOpen(false);
       router.refresh();
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("salvar a gestão comercial", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">Gestão comercial</CardTitle>
-        {canEdit && (
-          <Button variant="ghost" size="sm" className="gap-1.5" onClick={abrir}>
-            <Pencil className="size-3.5" /> Editar
+    <Section
+      title="Gestão comercial"
+      action={
+        canEdit ? (
+          <Button variant="ghost" size="sm" onClick={abrir}>
+            <Pencil className="size-4" /> Editar
           </Button>
-        )}
-      </CardHeader>
-      <CardContent>
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <dt className="text-xs text-muted-foreground">Produtos habilitados</dt>
-            <dd className="mt-1 flex flex-wrap gap-1.5">
-              {parceiro.produtosHabilitados.map((p) => (
-                <Badge key={p} variant="soft">
-                  {PRODUTO_LABEL[p as Produto] ?? p}
-                </Badge>
-              ))}
-            </dd>
-          </div>
-          {canEdit && (
-            <>
-              <div>
-                <dt className="text-xs text-muted-foreground">Chave PIX</dt>
-                <dd className="font-medium">{parceiro.pixChave ?? "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">Comissão padrão</dt>
-                <dd className="font-medium">
-                  {parceiro.comissaoPadraoBps != null
-                    ? `${pctDeBps(parceiro.comissaoPadraoBps)}%`
-                    : "Caso a caso"}
-                </dd>
-              </div>
-            </>
-          )}
-        </dl>
-      </CardContent>
+        ) : undefined
+      }
+    >
+      <DefinitionList
+        mostrarVazios
+        campos={[
+          {
+            label: "Produtos",
+            valor: (
+              <span className="flex flex-wrap gap-1">
+                {parceiro.produtosHabilitados.map((p) => (
+                  <Badge key={p} variant="outline">
+                    {PRODUTO_LABEL[p as Produto] ?? p}
+                  </Badge>
+                ))}
+              </span>
+            ),
+          },
+          // Chave PIX e comissão padrão: só o admin (a página já manda nulo para os demais).
+          ...(canEdit
+            ? [
+                { label: "Chave PIX", valor: parceiro.pixChave, copiar: parceiro.pixChave ?? undefined },
+                {
+                  label: "Comissão padrão",
+                  valor:
+                    parceiro.comissaoPadraoBps != null
+                      ? `${pctDeBps(parceiro.comissaoPadraoBps)}%`
+                      : "Caso a caso",
+                },
+              ]
+            : []),
+        ]}
+      />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Gestão comercial</DialogTitle>
             <DialogDescription>
@@ -182,7 +182,7 @@ export function ParceiroGestaoComercial({
             <div className="space-y-2">
               <Label>Produtos habilitados</Label>
               {PRODUTOS_ATIVOS.map((p) => (
-                <label key={p} className="flex items-center gap-2 text-sm cursor-pointer">
+                <label key={p} className="flex cursor-pointer items-center gap-2 text-sm">
                   <Checkbox
                     checked={produtos.includes(p)}
                     onCheckedChange={(v) =>
@@ -212,9 +212,9 @@ export function ParceiroGestaoComercial({
                 onChange={(e) => setComissao(e.target.value)}
                 disabled={busy}
               />
-              <p className="text-[11px] text-muted-foreground">
-                Só pré-preenche o registro de comissão; o valor de cada operação é
-                definido na hora.
+              <p className="text-xs text-fg-tertiary">
+                Só preenche o percentual ao registrar uma comissão; o valor de cada operação
+                é definido na hora.
               </p>
             </div>
           </div>
@@ -228,7 +228,7 @@ export function ParceiroGestaoComercial({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </Section>
   );
 }
 
@@ -284,9 +284,10 @@ export function ParceiroComissoes({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leadId, setLeadId] = useState("");
-  const [base, setBase] = useState("");
+  // Valores em centavos (MoneyInput); o percentual segue como texto.
+  const [base, setBase] = useState<number | null>(null);
   const [pct, setPct] = useState("");
-  const [valor, setValor] = useState("");
+  const [valor, setValor] = useState<number | null>(null);
   const [obs, setObs] = useState("");
 
   // Operações que ainda não têm comissão ativa.
@@ -295,9 +296,9 @@ export function ParceiroComissoes({
 
   function abrir() {
     setLeadId("");
-    setBase("");
+    setBase(null);
     setPct(pctDeBps(comissaoPadraoBps));
-    setValor("");
+    setValor(null);
     setObs("");
     setOpen(true);
   }
@@ -305,23 +306,20 @@ export function ParceiroComissoes({
   function escolherLead(id: string) {
     setLeadId(id);
     const ind = indicacoes.find((i) => i.leadId === id);
-    const b = ind?.valorLiberadoCentavos ?? ind?.valorCreditoCentavos ?? null;
-    setBase(b != null ? String(b / 100) : "");
-    setValor("");
+    setBase(ind?.valorLiberadoCentavos ?? ind?.valorCreditoCentavos ?? null);
+    setValor(null);
   }
 
-  const baseC = centavosDeReais(base);
   const pctBps = bpsDePct(pct);
   const calculado =
-    baseC != null && pctBps != null ? Math.round((baseC * pctBps) / 10_000) : null;
+    base != null && pctBps != null ? Math.round((base * pctBps) / 10_000) : null;
 
   async function registrar() {
-    const valorC = centavosDeReais(valor);
     if (!leadId) {
       toast.error("Escolha a operação.");
       return;
     }
-    if (valorC == null && calculado == null) {
+    if (valor == null && calculado == null) {
       toast.error("Informe o valor, ou a base e o percentual.");
       return;
     }
@@ -334,15 +332,15 @@ export function ParceiroComissoes({
           leadId,
           // Valor digitado manda: base/percentual só vão junto quando o valor
           // é o calculado (senão a API recusa por não conferirem).
-          ...(valorC != null
-            ? { valorCentavos: valorC }
-            : { baseCentavos: baseC, percentualBps: pctBps }),
+          ...(valor != null
+            ? { valorCentavos: valor }
+            : { baseCentavos: base, percentualBps: pctBps }),
           observacao: obs.trim() || null,
         }),
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(json.error ?? "Não consegui registrar.");
+        toast.error(mensagemDeErro(json, "registrar a comissão"));
         setBusy(false);
         return;
       }
@@ -350,7 +348,7 @@ export function ParceiroComissoes({
       setOpen(false);
       router.refresh();
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("registrar a comissão", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
@@ -363,35 +361,45 @@ export function ParceiroComissoes({
     .reduce((s, c) => s + c.valorCentavos, 0);
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">Comissões</CardTitle>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="gap-1.5"
-          onClick={abrir}
-          disabled={disponiveis.length === 0}
-        >
-          <Plus className="size-3.5" /> Registrar
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Em aberto: <span className="font-medium text-foreground">{formatBrlFromCents(aPagar)}</span>
-          {" · "}Pago: <span className="font-medium text-foreground">{formatBrlFromCents(pago)}</span>
+    <section>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-fg-secondary">
+          Em aberto:{" "}
+          <span className="font-medium tabular-nums text-fg-primary">{formatBrlFromCents(aPagar)}</span>
+          {" · "}Pago:{" "}
+          <span className="font-medium tabular-nums text-fg-primary">{formatBrlFromCents(pago)}</span>
         </p>
-        {comissoes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nenhuma comissão registrada.
-            {disponiveis.length === 0 && " Não há indicações sem comissão."}
-          </p>
-        ) : (
-          <ul className="divide-y">
+        <Button variant="outline" size="sm" onClick={abrir} disabled={disponiveis.length === 0}>
+          <Plus className="size-4" /> Registrar comissão
+        </Button>
+      </div>
+
+      {comissoes.length === 0 ? (
+        <EmptyState
+          title="Nenhuma comissão registrada"
+          description={
+            disponiveis.length === 0
+              ? "Este parceiro ainda não tem indicações sem comissão."
+              : "Registre a comissão de uma indicação."
+          }
+        />
+      ) : (
+        <Table>
+          <THead>
+            <Tr>
+              <Th>Operação</Th>
+              <Th numeric>Valor</Th>
+              <Th>Situação</Th>
+              <Th className="w-px">
+                <span className="sr-only">Ações</span>
+              </Th>
+            </Tr>
+          </THead>
+          <TBody>
             {comissoes.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">
+              <Tr key={c.id}>
+                <Td className="min-w-48 py-2 whitespace-normal">
+                  <p className="font-medium text-fg-primary">
                     {c.leadId ? (
                       <Link href={`/leads/${c.leadId}`} className="hover:underline">
                         {c.leadNome ?? "Operação"}
@@ -400,7 +408,7 @@ export function ParceiroComissoes({
                       (c.descricao ?? "Comissão avulsa")
                     )}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-fg-secondary">
                     {c.baseCentavos != null && c.percentualBps != null
                       ? `${pctDeBps(c.percentualBps)}% sobre ${formatBrlFromCents(c.baseCentavos)}`
                       : "Valor definido caso a caso"}
@@ -408,33 +416,37 @@ export function ParceiroComissoes({
                     {!c.pagoEm && c.vencimento ? ` · vence em ${dataBr(c.vencimento)}` : ""}
                     {c.observacao ? ` · ${c.observacao}` : ""}
                   </p>
-                </div>
-                <span className="font-semibold tabular-nums">
+                </Td>
+                <Td numeric className="min-w-28 font-medium">
                   {formatBrlFromCents(c.valorCentavos)}
-                </span>
-                <Badge variant={c.status === "paga" ? "default" : "outline"}>
-                  {COMISSAO_STATUS_LABEL[c.status as ComissaoStatus] ?? c.status}
-                </Badge>
-                <ComissaoAcoes
-                  c={{
-                    id: c.id,
-                    parceiroId,
-                    status: c.status,
-                    valorCentavos: c.valorCentavos,
-                    rotulo: c.leadNome ?? c.descricao ?? "Comissão",
-                    pixChave,
-                    temComprovante: c.temComprovante,
-                    temNota: c.temNota,
-                  }}
-                />
-              </li>
+                </Td>
+                <Td className="min-w-24">
+                  <Badge variant={c.status === "paga" ? "success" : "outline"}>
+                    {COMISSAO_STATUS_LABEL[c.status as ComissaoStatus] ?? c.status}
+                  </Badge>
+                </Td>
+                <Td className="w-px min-w-72 max-w-none py-2 whitespace-normal">
+                  <ComissaoAcoes
+                    c={{
+                      id: c.id,
+                      parceiroId,
+                      status: c.status,
+                      valorCentavos: c.valorCentavos,
+                      rotulo: c.leadNome ?? c.descricao ?? "Comissão",
+                      pixChave,
+                      temComprovante: c.temComprovante,
+                      temNota: c.temNota,
+                    }}
+                  />
+                </Td>
+              </Tr>
             ))}
-          </ul>
-        )}
-      </CardContent>
+          </TBody>
+        </Table>
+      )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Registrar comissão</DialogTitle>
             <DialogDescription>
@@ -445,8 +457,8 @@ export function ParceiroComissoes({
             <div className="space-y-1.5 sm:col-span-2">
               <Label>Operação</Label>
               <Select value={leadId} onValueChange={(v) => escolherLead(v ?? "")} disabled={busy}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Selecione a indicação">
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Escolha a indicação">
                     {(v: unknown) =>
                       typeof v === "string" && v
                         ? (indicacoes.find((i) => i.leadId === v)?.nome ?? v)
@@ -464,29 +476,24 @@ export function ParceiroComissoes({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="cm-base">Base (R$)</Label>
-              <Input id="cm-base" inputMode="decimal" value={base} onChange={(e) => setBase(e.target.value)} disabled={busy} />
+              <Label htmlFor="cm-base">Base</Label>
+              <MoneyInput id="cm-base" value={base} onValueChange={setBase} disabled={busy} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="cm-pct">Percentual (%)</Label>
               <Input id="cm-pct" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} disabled={busy} />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="cm-valor">Valor da comissão (R$)</Label>
-              <Input
+              <Label htmlFor="cm-valor">Valor da comissão</Label>
+              <MoneyInput
                 id="cm-valor"
-                inputMode="decimal"
-                placeholder={
-                  calculado != null
-                    ? `Calculado: ${formatBrlFromCents(calculado)}`
-                    : "Informe o valor"
-                }
                 value={valor}
-                onChange={(e) => setValor(e.target.value)}
+                onValueChange={setValor}
+                placeholder={calculado != null ? `Calculado: ${formatBrlFromCents(calculado)}` : "Informe o valor"}
                 disabled={busy}
               />
-              <p className="text-[11px] text-muted-foreground">
-                Em branco usa o valor calculado. Se preencher, vale o digitado.
+              <p className="text-xs text-fg-tertiary">
+                Em branco, vale o valor calculado. Se preencher, vale o digitado.
               </p>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
@@ -504,6 +511,6 @@ export function ParceiroComissoes({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </section>
   );
 }

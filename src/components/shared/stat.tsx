@@ -36,7 +36,8 @@ export function StatGroup({
 }
 
 type StatProps = {
-  label: string;
+  /** Texto, ou um elemento quando o rótulo leva uma dica (`<Dica>`). */
+  label: ReactNode;
   value: ReactNode;
   /** Linha de apoio: "entradas no período", "R$ 0 liberado". */
   hint?: ReactNode;
@@ -86,7 +87,7 @@ export function Stat({ label, value, hint, delta, tone, href, className }: StatP
           {delta && (
             <span
               className={cn(
-                "font-medium tabular-nums",
+                "shrink-0 font-medium whitespace-nowrap tabular-nums",
                 delta.tone === "success" && "text-success-fg",
                 delta.tone === "danger" && "text-danger-fg"
               )}

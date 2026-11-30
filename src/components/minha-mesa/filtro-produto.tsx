@@ -15,7 +15,11 @@ type Props = {
   base?: string;
 };
 
-/** Abas de produto (Mesa, Negociações). Links simples: a página é server-rendered. */
+/**
+ * Alternador de produto [Todos | CGI | Condomínio] (Mesa, Em negociação). É o
+ * segmentado do sistema (mesmo desenho das abas), feito de links: a página é
+ * renderizada no servidor e o produto vai na URL.
+ */
 export function FiltroProdutoMesa({ atual, consultorParam, base = "/minha-mesa" }: Props) {
   const opcoes: { valor: Produto | null; label: string }[] = [
     { valor: null, label: "Todos" },
@@ -24,7 +28,7 @@ export function FiltroProdutoMesa({ atual, consultorParam, base = "/minha-mesa" 
   return (
     <nav
       aria-label="Filtrar por produto"
-      className="inline-flex rounded-lg border border-border bg-background p-0.5 text-sm shadow-elev-sm"
+      className="inline-flex h-8 items-center rounded-lg bg-muted p-0.5"
     >
       {opcoes.map((o) => {
         const q = new URLSearchParams();
@@ -38,10 +42,10 @@ export function FiltroProdutoMesa({ atual, consultorParam, base = "/minha-mesa" 
             prefetch={false}
             aria-current={ativo ? "page" : undefined}
             className={cn(
-              "rounded-md px-3 py-1 transition-colors",
+              "inline-flex h-7 items-center rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               ativo
-                ? "bg-foreground text-background font-medium"
-                : "text-muted-foreground hover:text-foreground",
+                ? "bg-raised text-fg-primary shadow-elev-sm"
+                : "text-fg-secondary hover:text-fg-primary",
             )}
           >
             {o.label}

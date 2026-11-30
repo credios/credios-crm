@@ -19,6 +19,7 @@ import {
   duplicidadesPendentes,
   interacoes,
   leads as leadsTable,
+  mensagensTemplate,
   reunioes,
   scoreSolicitacoes,
   slaAlertas,
@@ -27,9 +28,33 @@ import {
 import { db } from "@/lib/db";
 import { endOfDayBrt, startOfDayBrt, todayYmdBrt } from "@/lib/datetime/brt";
 import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
+import { prepararMensagemPasso } from "@/lib/cadencia/render";
 import type { CadenciaStatus } from "@/lib/cadencia/tipos";
+import { condicoesAtalhoSaude } from "@/lib/leads/busca";
 import { NAO_CONTATO_TIPOS } from "@/lib/leads/interacao-tipos";
+import {
+  ALTO_VALOR_CENTAVOS,
+  DIAS_SEM_CONTATO,
+  classificar,
+  diasCorridos,
+  montarGrupos,
+  quandoReuniao,
+  textoUltimoRegistro,
+  type Fato,
+  type FilaAcao,
+  type FilaItem,
+  type GrupoFila,
+  type GrupoMesa,
+} from "@/lib/minha-mesa/grupos";
 import type { Produto } from "@/lib/produtos";
+
+export type {
+  FilaAcao,
+  FilaItem,
+  FilaItemTipo,
+  GrupoFila,
+  GrupoMesa,
+} from "@/lib/minha-mesa/grupos";
 
 // Filtro de produto da Mesa (?produto=). Ausente = todos os produtos.
 function doProduto(produto?: Produto | null) {
@@ -54,75 +79,16 @@ function leadTemCadencia(pares: ParCadencia[]) {
   )})`;
 }
 
-// ============================================================================
-// Tipos compartilhados
-// ============================================================================
+/** `interval '5 days'` — constante inteira do código, nunca dado de usuário. */
+const SEM_CONTATO = sql.raw(`interval '${DIAS_SEM_CONTATO} days'`);
 
-export type FilaItemTipo =
-  | "reuniao_sem_desfecho"
-  | "sla_estourado"
-  | "docs_novos"
-  | "cadencia"
-  | "novo_hoje"
-  | "negociacao_parada"
-  | "alto_valor_parado";
-
-/** Ação executável do card (cadência / desfecho de reunião). */
-export type FilaAcao =
-  | {
-      tipo: "mensagem" | "ligacao" | "decisao";
-      passoIdx: number;
-      totalPassos: number;
-      passoTitulo: string;
-      energia: string | null;
-      atrasoDias: number;
-      /** Ligação com template anexo: "não atendeu" já dispara a mensagem. */
-      temMensagem?: boolean;
-    }
-  | { tipo: "desfecho_reuniao"; reuniaoId: string; quando: string }
-  | { tipo: "revisar_docs"; quantidade: number }
-  | {
-      /** Contato de 1 toque fora da cadência: todo card da fila tem uma ação
-       *  concreta — nunca só um aviso. */
-      tipo: "contato_direto";
-      canal: "whatsapp" | "ligacao";
-      instrucao: string;
-      /** Mensagem pré-pronta pro wa.me (só chars BMP — emoji "novo" quebra
-       *  no WhatsApp Desktop/Windows). */
-      mensagem: string | null;
-    };
-
-export type FilaItem = {
-  leadId: string;
-  leadNome: string;
-  whatsapp: string | null;
-  status: string;
-  origem: string | null;
-  cidade: string | null;
-  estado: string | null;
-  valorCreditoCentavos: number | null;
-  motivo: string;
-  motivoTipo: FilaItemTipo;
-  /** 0..100 — maior é mais urgente. */
-  score: number;
-  /** Presente quando o card tem ação de 1 toque (cadência / reunião). */
-  acao?: FilaAcao;
-  /** 'A1' | 'A2' para o selo no card. */
-  perfil?: string | null;
-};
-
-const SCORE: Record<FilaItemTipo, number> = {
-  reuniao_sem_desfecho: 100,
-  sla_estourado: 98,
-  docs_novos: 95, // cliente enviou docs e ninguém olhou — ponto de inflexão nº 2
-  cadencia: 90, // +5 se atrasado (calculado no bucket)
-  novo_hoje: 85,
-  negociacao_parada: 75,
-  alto_valor_parado: 60,
-};
-
-const ALTO_VALOR_CENTAVOS = 30_000_000; // R$ 300.000
 const STATUS_TERMINAIS = ["fechado", "perdido", "desqualificado"];
+
+// Teto de segurança de cada consulta (a contagem real vem das linhas devolvidas;
+// ninguém tem tantos itens na mesa).
+const TETO = 500;
+
+const MS_DIA = 24 * 60 * 60 * 1000;
 
 function primeiroNome(nome: string): string {
   return nome.trim().split(/\s+/)[0] ?? nome;
@@ -137,7 +103,7 @@ function brl(centavos: number | null): string | null {
   });
 }
 
-// Mensagens default dos cards fora da cadência (1º contato / reativação /
+// Mensagens default das linhas fora da cadência (1º contato / reativação /
 // update). Sem emoji fora do BMP — pré-preenchidas via wa.me.
 function msgPrimeiroContato(
   nome: string,
@@ -163,87 +129,175 @@ function msgReativacao(nome: string, valorCentavos: number | null): string {
 }
 
 // ============================================================================
-// FILA "FAZER AGORA" — leads priorizados por urgência
+// FILA DA MESA — grupos Agora · Hoje · Decidir
 // ============================================================================
 
-export async function getFilaFazerAgora(
-  consultorId: string,
-  produto?: Produto | null,
-): Promise<FilaItem[]> {
-  // Buckets em paralelo. Mesclamos no JS escolhendo o motivo de maior
-  // prioridade por lead — evita o mesmo lead aparecer duas vezes.
-  // docs_paradas e esfriando foram substituídos pela CADÊNCIA (playbook
-  // executável): cada card já é uma ação pronta com data pra acontecer.
-  const comCadencia = paresComCadencia(await listCadencias());
-  const [reunioesSemDesfecho, sla, docsNovos, cadencia, novosHoje, negociacaoParada, altoValorParado] =
-    await Promise.all([
-      qReuniaoSemDesfecho(consultorId, produto),
-      qSlaEstourado(consultorId, produto),
-      qDocsNovos(consultorId, produto),
-      qCadenciaDue(consultorId, produto),
-      qNovosHoje(consultorId, produto),
-      qNegociacaoParada(consultorId, produto),
-      qAltoValorParado(consultorId, comCadencia, produto),
-    ]);
+/** Colunas do lead que toda consulta da fila devolve. */
+const colunasLead = {
+  leadId: leadsTable.id,
+  leadNome: leadsTable.nome,
+  whatsapp: leadsTable.whatsapp,
+  status: leadsTable.status,
+  produto: leadsTable.produto,
+  origem: leadsTable.origem,
+  cidade: leadsTable.cidade,
+  estado: leadsTable.estado,
+  valorCreditoCentavos: leadsTable.valorCreditoCentavos,
+};
 
-  const todos: FilaItem[] = [
+type LeadBase = {
+  leadId: string;
+  leadNome: string;
+  whatsapp: string | null;
+  status: string;
+  produto: string;
+  origem: string | null;
+  cidade: string | null;
+  estado: string | null;
+  valorCreditoCentavos: number | null;
+};
+
+function novoItem(
+  base: LeadBase,
+  fato: Fato,
+  agora: Date,
+  acao: FilaAcao,
+  previa: string | null = null,
+): FilaItem {
+  return {
+    leadId: base.leadId,
+    leadNome: base.leadNome,
+    whatsapp: base.whatsapp,
+    status: base.status,
+    produto: base.produto,
+    origem: base.origem,
+    cidade: base.cidade,
+    estado: base.estado,
+    valorCreditoCentavos: base.valorCreditoCentavos,
+    perfil: null,
+    ...classificar(fato, agora),
+    acao,
+    previa,
+    ultimoRegistro: null,
+  };
+}
+
+export type FilaMesa = {
+  grupos: Record<GrupoMesa, GrupoFila>;
+  /** A faxina é dosada (20 por dia): o que entrou hoje e o que ainda espera. */
+  faxina: { hoje: number; aguardando: number };
+};
+
+export async function getFilaMesa(
+  consultorId: string,
+  produto: Produto | null,
+  /** Nome de quem é dono da mesa — assina a prévia das mensagens. */
+  consultorNome: string | null,
+): Promise<FilaMesa> {
+  const agora = new Date();
+  // docs_paradas e esfriando foram substituídos pela CADÊNCIA (playbook
+  // executável): cada linha já é uma ação pronta com data pra acontecer.
+  const cadencias = await listCadencias();
+  const comCadencia = paresComCadencia(cadencias);
+
+  const [
+    reunioesSemDesfecho,
+    primeiroContato,
+    docsNovos,
+    cadencia,
+    negociacaoParada,
+    altoValorParado,
+    faxina,
+  ] = await Promise.all([
+    qReuniaoSemDesfecho(consultorId, produto, agora),
+    qPrimeiroContato(consultorId, produto, agora),
+    qDocsNovos(consultorId, produto, agora),
+    qCadenciaDue(consultorId, produto, agora, cadencias, consultorNome),
+    qNegociacaoParada(consultorId, produto, agora),
+    qAltoValorParado(consultorId, comCadencia, produto, agora),
+    qFaxina(consultorId, produto, agora, cadencias),
+  ]);
+
+  const candidatos: FilaItem[] = [
     ...reunioesSemDesfecho,
-    ...sla,
+    ...primeiroContato,
     ...docsNovos,
     ...cadencia,
-    ...novosHoje,
     ...negociacaoParada,
     ...altoValorParado,
+    ...faxina.itens,
   ];
 
-  const byLead = new Map<string, FilaItem>();
-  for (const item of todos) {
-    const ex = byLead.get(item.leadId);
-    if (!ex || item.score > ex.score) byLead.set(item.leadId, item);
-  }
+  await anexarPerfil(candidatos);
+  const grupos = montarGrupos(candidatos);
 
-  // Selo do Perfil A + prioridade: lead novo de Perfil A vai pro topo.
-  const ids = Array.from(byLead.keys());
-  const perfis = ids.length
-    ? await db
-        .select({ id: leadsTable.id, perfil: leadsTable.perfilLead })
-        .from(leadsTable)
-        .where(and(inArray(leadsTable.id, ids), inArray(leadsTable.perfilLead, ["A1", "A2"])))
-    : [];
-  for (const p of perfis) {
-    const item = byLead.get(p.id);
-    if (item) item.perfil = p.perfil;
-  }
-  const urgente = (i: FilaItem) => (i.perfil && i.status === "novo" ? 1 : 0);
+  // Só as linhas que vão ao navegador ganham o último registro.
+  const enviados = [...grupos.agora.itens, ...grupos.hoje.itens, ...grupos.decidir.itens];
+  await anexarUltimoRegistro(enviados);
 
-  return Array.from(byLead.values())
-    .sort(
-      (a, b) =>
-        urgente(b) - urgente(a) ||
-        b.score - a.score ||
-        (b.valorCreditoCentavos ?? 0) - (a.valorCreditoCentavos ?? 0),
+  const faxinaHoje = grupos.decidir.itens.filter((i) => i.motivoTipo === "faxina").length;
+  return {
+    grupos,
+    faxina: {
+      hoje: faxinaHoje,
+      aguardando: Math.max(0, faxina.restantes - faxina.itens.length),
+    },
+  };
+}
+
+/** Selo A1/A2 (e a prioridade do Perfil A no "Agora"). */
+async function anexarPerfil(itens: FilaItem[]): Promise<void> {
+  const ids = Array.from(new Set(itens.map((i) => i.leadId)));
+  if (ids.length === 0) return;
+  const perfis = await db
+    .select({ id: leadsTable.id, perfil: leadsTable.perfilLead })
+    .from(leadsTable)
+    .where(and(inArray(leadsTable.id, ids), inArray(leadsTable.perfilLead, ["A1", "A2"])));
+  const porId = new Map(perfis.map((p) => [p.id, p.perfil]));
+  for (const item of itens) item.perfil = porId.get(item.leadId) ?? null;
+}
+
+/** Última interação de contato de cada lead (uma linha de contexto na linha aberta). */
+async function anexarUltimoRegistro(itens: FilaItem[]): Promise<void> {
+  const ids = Array.from(new Set(itens.map((i) => i.leadId)));
+  if (ids.length === 0) return;
+  const rows = await db
+    .selectDistinctOn([interacoes.leadId], {
+      leadId: interacoes.leadId,
+      tipo: interacoes.tipo,
+      conteudo: interacoes.conteudo,
+      criadoEm: interacoes.criadoEm,
+    })
+    .from(interacoes)
+    .where(
+      and(
+        inArray(interacoes.leadId, ids),
+        notInArray(interacoes.tipo, ["mudanca_status", "mudanca_atribuicao", "evento_sistema"]),
+      ),
     )
-    .slice(0, 30);
+    .orderBy(interacoes.leadId, desc(interacoes.criadoEm));
+  const porLead = new Map(rows.map((r) => [r.leadId, r]));
+  for (const item of itens) {
+    const r = porLead.get(item.leadId);
+    item.ultimoRegistro = r
+      ? { texto: textoUltimoRegistro(r.tipo, r.conteudo), quando: r.criadoEm.toISOString() }
+      : null;
+  }
 }
 
 async function qReuniaoSemDesfecho(
   consultorId: string,
-  produto?: Produto | null,
+  produto: Produto | null,
+  agora: Date,
 ): Promise<FilaItem[]> {
   // Reunião que já passou (30min de folga) e ninguém registrou o desfecho —
-  // o loop do ponto de inflexão nº 1 precisa fechar SEMPRE.
+  // o loop do ponto de inflexão nº 1 precisa fechar SEMPRE. Passou de 7 dias, a
+  // linha vira decisão (grupo Decidir), não urgência.
   const rows = await db
     .select({
       reuniaoId: reunioes.id,
       inicio: reunioes.inicio,
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
+      ...colunasLead,
     })
     .from(reunioes)
     .innerJoin(leadsTable, eq(leadsTable.id, reunioes.leadId))
@@ -267,51 +321,94 @@ async function qReuniaoSemDesfecho(
         )`,
       ),
     )
-    .limit(10);
-  const fmt = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return rows.map((r) => ({
-    leadId: r.leadId,
-    leadNome: r.leadNome,
-    whatsapp: r.whatsapp,
-    status: r.status,
-    origem: r.origem,
-    cidade: r.cidade,
-    estado: r.estado,
-    valorCreditoCentavos: r.valorCreditoCentavos,
-    motivo: `Reunião de ${fmt.format(r.inicio)} sem desfecho — aconteceu?`,
-    motivoTipo: "reuniao_sem_desfecho" as const,
-    score: SCORE.reuniao_sem_desfecho,
-    acao: {
-      tipo: "desfecho_reuniao" as const,
+    .limit(TETO);
+  return rows.map((r) =>
+    novoItem(r, { tipo: "reuniao_sem_desfecho", inicio: r.inicio }, agora, {
+      tipo: "desfecho_reuniao",
       reuniaoId: r.reuniaoId,
-      quando: fmt.format(r.inicio),
-    },
-  }));
+      quando: quandoReuniao(r.inicio, agora),
+    }),
+  );
+}
+
+async function qPrimeiroContato(
+  consultorId: string,
+  produto: Produto | null,
+  agora: Date,
+): Promise<FilaItem[]> {
+  // Lead 'novo' sem primeiro contato: (a) os que têm alerta de atraso em aberto,
+  // de qualquer idade; (b) os atribuídos nos últimos 3 dias, ainda dentro do
+  // prazo (ou prestes a estourar). A idade decide o grupo (`classificar`).
+  const [comAlerta, recentes] = await Promise.all([
+    db
+      .select({ ...colunasLead, atribuidoEm: leadsTable.atribuidoEm, perfilLead: leadsTable.perfilLead })
+      .from(slaAlertas)
+      .innerJoin(leadsTable, eq(leadsTable.id, slaAlertas.leadId))
+      .where(
+        and(
+          eq(leadsTable.consultorId, consultorId),
+          doProduto(produto),
+          eq(slaAlertas.tipo, "primeiro_contato_atrasado"),
+          isNull(slaAlertas.resolvidoEm),
+          // SLA de 1º contato só faz sentido em 'novo' — lead encerrado (ou que
+          // já avançou de estágio) não pode cobrar 1º contato na Mesa.
+          eq(leadsTable.status, "novo"),
+        ),
+      )
+      .limit(TETO),
+    db
+      .select({ ...colunasLead, atribuidoEm: leadsTable.atribuidoEm, perfilLead: leadsTable.perfilLead })
+      .from(leadsTable)
+      .where(
+        and(
+          eq(leadsTable.consultorId, consultorId),
+          doProduto(produto),
+          eq(leadsTable.status, "novo"),
+          gte(leadsTable.atribuidoEm, new Date(agora.getTime() - 3 * MS_DIA)),
+          // Sem primeiro contato: nenhum contato depois que o lead foi atribuído.
+          or(
+            isNull(leadsTable.ultimoContato),
+            lt(leadsTable.ultimoContato, leadsTable.atribuidoEm),
+          ),
+        ),
+      )
+      .limit(TETO),
+  ]);
+
+  const mapa = new Map<
+    string,
+    { base: LeadBase; atribuidoEm: Date | null; perfil: string | null; alerta: boolean }
+  >();
+  for (const r of recentes) {
+    mapa.set(r.leadId, { base: r, atribuidoEm: r.atribuidoEm, perfil: r.perfilLead, alerta: false });
+  }
+  for (const r of comAlerta) {
+    mapa.set(r.leadId, { base: r, atribuidoEm: r.atribuidoEm, perfil: r.perfilLead, alerta: true });
+  }
+
+  return Array.from(mapa.values()).map(({ base, atribuidoEm, perfil, alerta }) => {
+    const mensagem = msgPrimeiroContato(base.leadNome, base.valorCreditoCentavos, base.produto);
+    return novoItem(
+      base,
+      { tipo: "primeiro_contato", atribuidoEm, perfil, alertaAberto: alerta },
+      agora,
+      { tipo: "contato_direto", canal: "whatsapp", mensagem },
+      mensagem,
+    );
+  });
 }
 
 async function qDocsNovos(
   consultorId: string,
-  produto?: Produto | null,
+  produto: Produto | null,
+  agora: Date,
 ): Promise<FilaItem[]> {
   // Cliente anexou documento(s) pelo portal e o consultor ainda não fez NADA
-  // depois disso (nenhuma interação manual) → card cobrando revisão. Some
+  // depois disso (nenhuma interação manual) → linha cobrando revisão. Some
   // assim que o consultor age no lead (registrar contato, "Revisei", status…).
   const rows = await db
     .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
+      ...colunasLead,
       docsNovos: sql<number>`(
         select count(*)::int from ${interacoes} d
         where d.lead_id = ${leadsTable.id}
@@ -337,46 +434,36 @@ async function qDocsNovos(
         )`,
       ),
     )
-    .limit(50);
+    .limit(TETO);
   return rows
     .filter((r) => r.docsNovos > 0)
-    .slice(0, 15)
-    .map((r) => ({
-      leadId: r.leadId,
-      leadNome: r.leadNome,
-      whatsapp: r.whatsapp,
-      status: r.status,
-      origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-      valorCreditoCentavos: r.valorCreditoCentavos,
-      motivo: `${r.docsNovos} documento${r.docsNovos > 1 ? "s" : ""} novo${r.docsNovos > 1 ? "s" : ""} no portal — revise e dê retorno`,
-      motivoTipo: "docs_novos" as const,
-      score: SCORE.docs_novos,
-      acao: { tipo: "revisar_docs" as const, quantidade: r.docsNovos },
-    }));
+    .map((r) =>
+      novoItem(r, { tipo: "docs_novos", quantidade: r.docsNovos }, agora, {
+        tipo: "revisar_docs",
+        quantidade: r.docsNovos,
+      }),
+    );
 }
 
 async function qCadenciaDue(
   consultorId: string,
-  produto?: Produto | null,
+  produto: Produto | null,
+  agora: Date,
+  cadencias: CadenciaStatus[],
+  consultorNome: string | null,
 ): Promise<FilaItem[]> {
   // Passos da cadência vencendo HOJE (ou atrasados) — o coração da Mesa:
-  // cada item já diz o que fazer, com que mensagem, e tem botão de 1 toque.
-  const fimHoje = endOfDayBrt(todayYmdBrt());
+  // cada linha já diz o que fazer, com que mensagem, e tem botão de 1 toque.
+  // Passo de decisão (fim da cadência) cai em "Decidir"; os outros em "Hoje".
+  const fimHoje = endOfDayBrt(todayYmdBrt(agora));
   const rows = await db
     .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
+      ...colunasLead,
+      valorImovelCentavos: leadsTable.valorImovelCentavos,
       cadenciaPasso: leadsTable.cadenciaPasso,
       cadenciaProximaEm: leadsTable.cadenciaProximaEm,
-      produto: leadsTable.produto,
+      ultimoContato: leadsTable.ultimoContato,
+      atribuidoEm: leadsTable.atribuidoEm,
     })
     .from(leadsTable)
     .where(
@@ -388,223 +475,122 @@ async function qCadenciaDue(
         lt(leadsTable.cadenciaProximaEm, fimHoje),
       ),
     )
-    .limit(40);
+    .limit(TETO);
   if (rows.length === 0) return [];
-  const cadencias = await listCadencias();
+
+  // Os textos dos modelos, de uma vez só (a prévia não busca um a um).
+  const idsModelo = Array.from(
+    new Set(
+      cadencias.flatMap((c) =>
+        c.passos.map((p) => p.templateId).filter((t): t is string => !!t),
+      ),
+    ),
+  );
+  const conteudos = new Map<string, string>();
+  if (idsModelo.length > 0) {
+    const modelos = await db
+      .select({ id: mensagensTemplate.id, conteudo: mensagensTemplate.conteudo })
+      .from(mensagensTemplate)
+      .where(inArray(mensagensTemplate.id, idsModelo));
+    for (const m of modelos) conteudos.set(m.id, m.conteudo);
+  }
+
   const out: FilaItem[] = [];
   for (const r of rows) {
     const cad = cadenciaDoLead(cadencias, r);
     const passo = cad?.passos[r.cadenciaPasso ?? -1];
     if (!cad || !passo) continue; // config mudou — some da fila, hook realinha
     const atrasoDias = r.cadenciaProximaEm
-      ? Math.max(0, Math.floor((Date.now() - r.cadenciaProximaEm.getTime()) / 86_400_000))
+      ? Math.max(0, Math.floor((agora.getTime() - r.cadenciaProximaEm.getTime()) / MS_DIA))
       : 0;
-    out.push({
-      leadId: r.leadId,
-      leadNome: r.leadNome,
-      whatsapp: r.whatsapp,
-      status: r.status,
-      origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-      valorCreditoCentavos: r.valorCreditoCentavos,
-      motivo: `Passo ${(r.cadenciaPasso ?? 0) + 1}/${cad.passos.length} — ${passo.titulo}${atrasoDias > 0 ? ` · ${atrasoDias}d atrasado` : ""}`,
-      motivoTipo: "cadencia" as const,
-      score: SCORE.cadencia + (atrasoDias > 0 ? 5 : 0),
-      acao: {
-        tipo: passo.tipo,
-        temMensagem: passo.tipo === "ligacao" && !!passo.templateId,
-        passoIdx: r.cadenciaPasso ?? 0,
-        totalPassos: cad.passos.length,
-        passoTitulo: passo.titulo,
-        energia: passo.energia,
-        atrasoDias,
-      },
-    });
+    const referencia = r.ultimoContato ?? r.atribuidoEm;
+
+    // Prévia: a mensagem do passo (ou a de apoio da ligação), sem criar link nenhum.
+    const previa = passo.templateId
+      ? await prepararMensagemPasso(
+          {
+            id: r.leadId,
+            nome: r.leadNome,
+            cidade: r.cidade,
+            estado: r.estado,
+            valorCreditoCentavos: r.valorCreditoCentavos,
+            valorImovelCentavos: r.valorImovelCentavos,
+            produto: r.produto,
+          },
+          { ...passo, tipo: "mensagem" },
+          consultorNome,
+          { previa: true, conteudos },
+        ).catch(() => null)
+      : null;
+
+    out.push(
+      novoItem(
+        r,
+        {
+          tipo: "cadencia",
+          passoTipo: passo.tipo,
+          passoIdx: r.cadenciaPasso ?? 0,
+          totalPassos: cad.passos.length,
+          titulo: passo.titulo,
+          energia: passo.energia,
+          atrasoDias,
+          diasSemContato: referencia ? diasCorridos(referencia, agora) : null,
+        },
+        agora,
+        {
+          tipo: passo.tipo,
+          temMensagem: passo.tipo === "ligacao" && !!passo.templateId,
+          passoIdx: r.cadenciaPasso ?? 0,
+          totalPassos: cad.passos.length,
+          passoTitulo: passo.titulo,
+          energia: passo.energia,
+          atrasoDias,
+        },
+        previa,
+      ),
+    );
   }
   return out;
 }
 
-async function qSlaEstourado(
-  consultorId: string,
-  produto?: Produto | null,
-): Promise<FilaItem[]> {
-  const rows = await db
-    .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
-      atribuidoEm: leadsTable.atribuidoEm,
-      produto: leadsTable.produto,
-    })
-    .from(slaAlertas)
-    .innerJoin(leadsTable, eq(leadsTable.id, slaAlertas.leadId))
-    .where(
-      and(
-        eq(leadsTable.consultorId, consultorId),
-        doProduto(produto),
-        eq(slaAlertas.tipo, "primeiro_contato_atrasado"),
-        isNull(slaAlertas.resolvidoEm),
-        // SLA de 1º contato só faz sentido em 'novo' — lead encerrado (ou que
-        // já avançou de estágio) não pode cobrar 1º contato na Mesa.
-        eq(leadsTable.status, "novo"),
-      ),
-    )
-    .limit(20);
-  return rows.map((r) => {
-    const min = r.atribuidoEm
-      ? Math.round((Date.now() - r.atribuidoEm.getTime()) / 60_000)
-      : null;
-    return {
-      leadId: r.leadId,
-      leadNome: r.leadNome,
-      whatsapp: r.whatsapp,
-      status: r.status,
-      origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-      valorCreditoCentavos: r.valorCreditoCentavos,
-      motivo:
-        min != null
-          ? `SLA estourado · sem 1º contato há ${formatTempoDecorrido(min)}`
-          : "SLA estourado · sem 1º contato",
-      motivoTipo: "sla_estourado",
-      score: SCORE.sla_estourado,
-      acao: {
-        tipo: "contato_direto" as const,
-        canal: "whatsapp" as const,
-        instrucao: "Faça o 1º contato AGORA — apresente-se como o consultor do caso.",
-        mensagem: msgPrimeiroContato(r.leadNome, r.valorCreditoCentavos, r.produto),
-      },
-    };
-  });
-}
-
-async function qNovosHoje(
-  consultorId: string,
-  produto?: Produto | null,
-): Promise<FilaItem[]> {
-  const inicioDia = startOfDayBrt(todayYmdBrt());
-  const rows = await db
-    .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
-      atribuidoEm: leadsTable.atribuidoEm,
-      produto: leadsTable.produto,
-    })
-    .from(leadsTable)
-    .where(
-      and(
-        eq(leadsTable.consultorId, consultorId),
-        doProduto(produto),
-        eq(leadsTable.status, "novo"),
-        gte(leadsTable.atribuidoEm, inicioDia),
-      ),
-    )
-    .orderBy(desc(leadsTable.atribuidoEm))
-    .limit(30);
-  return rows.map((r) => ({
-    leadId: r.leadId,
-    leadNome: r.leadNome,
-    whatsapp: r.whatsapp,
-    status: r.status,
-    origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-    valorCreditoCentavos: r.valorCreditoCentavos,
-    motivo: r.atribuidoEm
-      ? `Novo · atribuído ${formatTempoDecorrido(Math.round((Date.now() - r.atribuidoEm.getTime()) / 60_000))} atrás`
-      : "Novo · recebido hoje",
-    motivoTipo: "novo_hoje",
-    score: SCORE.novo_hoje,
-    acao: {
-      tipo: "contato_direto" as const,
-      canal: "whatsapp" as const,
-      instrucao: "Primeiro contato — quanto antes, maior a conversão.",
-      mensagem: msgPrimeiroContato(r.leadNome, r.valorCreditoCentavos, r.produto),
-    },
-  }));
-}
-
 async function qNegociacaoParada(
   consultorId: string,
-  produto?: Produto | null,
+  produto: Produto | null,
+  agora: Date,
 ): Promise<FilaItem[]> {
   const rows = await db
-    .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
-      ultimoContato: leadsTable.ultimoContato,
-      updatedAt: leadsTable.updatedAt,
-    })
+    .select({ ...colunasLead, updatedAt: leadsTable.updatedAt })
     .from(leadsTable)
     .where(
       and(
         eq(leadsTable.consultorId, consultorId),
         doProduto(produto),
         eq(leadsTable.status, "em_negociacao"),
-        lt(leadsTable.updatedAt, sql`now() - interval '5 days'`),
+        lt(leadsTable.updatedAt, sql`now() - ${SEM_CONTATO}`),
       ),
     )
-    .limit(20);
+    .limit(TETO);
   return rows.map((r) => {
-    const dias = Math.round(
-      (Date.now() - r.updatedAt.getTime()) / (24 * 60 * 60 * 1000),
+    const mensagem = msgUpdateNegociacao(r.leadNome);
+    return novoItem(
+      r,
+      { tipo: "negociacao_parada", diasParado: diasCorridos(r.updatedAt, agora) },
+      agora,
+      { tipo: "contato_direto", canal: "ligacao", mensagem },
+      mensagem,
     );
-    return {
-      leadId: r.leadId,
-      leadNome: r.leadNome,
-      whatsapp: r.whatsapp,
-      status: r.status,
-      origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-      valorCreditoCentavos: r.valorCreditoCentavos,
-      motivo: `Em negociação parada há ${dias}d`,
-      motivoTipo: "negociacao_parada",
-      score: SCORE.negociacao_parada,
-      acao: {
-        tipo: "contato_direto" as const,
-        canal: "ligacao" as const,
-        instrucao: `Ligue com um update da negociação — cliente sem notícias há ${dias}d.`,
-        mensagem: msgUpdateNegociacao(r.leadNome),
-      },
-    };
   });
 }
 
 async function qAltoValorParado(
   consultorId: string,
   comCadencia: ParCadencia[],
-  produto?: Produto | null,
+  produto: Produto | null,
+  agora: Date,
 ): Promise<FilaItem[]> {
   const rows = await db
     .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
+      ...colunasLead,
       ultimoContato: leadsTable.ultimoContato,
       atribuidoEm: leadsTable.atribuidoEm,
     })
@@ -615,310 +601,56 @@ async function qAltoValorParado(
         doProduto(produto),
         gte(leadsTable.valorCreditoCentavos, ALTO_VALOR_CENTAVOS),
         // Estágios com cadência ficam de fora: quem tem cadência ativa aparece
-        // no card de cadência; quem não tem, na FAXINA. Duplicar aqui só
-        // afogava a fila com cards antigos sem ação pronta.
+        // na linha de cadência; quem não tem, na FAXINA. Duplicar aqui só
+        // afogava a fila com linhas antigas sem ação pronta.
         notInArray(leadsTable.status, STATUS_TERMINAIS),
         ...(comCadencia.length > 0 ? [not(leadTemCadencia(comCadencia))] : []),
         or(
           and(
             isNull(leadsTable.ultimoContato),
-            lt(leadsTable.atribuidoEm, sql`now() - interval '3 days'`),
+            lt(leadsTable.atribuidoEm, sql`now() - ${SEM_CONTATO}`),
           ),
-          lt(leadsTable.ultimoContato, sql`now() - interval '3 days'`),
+          lt(leadsTable.ultimoContato, sql`now() - ${SEM_CONTATO}`),
         ),
       ),
     )
-    .limit(20);
+    .limit(TETO);
   return rows.map((r) => {
-    const valorMi = r.valorCreditoCentavos
-      ? (r.valorCreditoCentavos / 100_000_000).toFixed(1)
-      : "?";
-    return {
-      leadId: r.leadId,
-      leadNome: r.leadNome,
-      whatsapp: r.whatsapp,
-      status: r.status,
-      origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-      valorCreditoCentavos: r.valorCreditoCentavos,
-      motivo: `Alto valor parado (R$ ${valorMi} mi)`,
-      motivoTipo: "alto_valor_parado",
-      score: SCORE.alto_valor_parado,
-      acao: {
-        tipo: "contato_direto" as const,
-        canal: "whatsapp" as const,
-        instrucao: "Reative agora — operação de alto valor sem próximo passo marcado.",
-        mensagem: msgReativacao(r.leadNome, r.valorCreditoCentavos),
+    const referencia = r.ultimoContato ?? r.atribuidoEm;
+    const mensagem = msgReativacao(r.leadNome, r.valorCreditoCentavos);
+    return novoItem(
+      r,
+      {
+        tipo: "alto_valor_parado",
+        diasSemContato: referencia ? diasCorridos(referencia, agora) : DIAS_SEM_CONTATO,
       },
-    };
+      agora,
+      { tipo: "contato_direto", canal: "whatsapp", mensagem },
+      mensagem,
+    );
   });
 }
 
 // ============================================================================
-// NOVOS PARA MIM — leads atribuídos nas últimas 24h
+// FAXINA — leads antigos sem cadência: vira parte do grupo Decidir
 // ============================================================================
-
-export type NovoParaMim = {
-  leadId: string;
-  leadNome: string;
-  valorCreditoCentavos: number | null;
-  whatsapp: string | null;
-  origem: string | null;
-  cidade: string | null;
-  estado: string | null;
-  atribuidoEm: Date;
-  /** Minutos desde a atribuição. */
-  minutosDesdeAtribuicao: number;
-  /** 0..100 — quanto do SLA de 30min já passou. >100 = estourado. */
-  slaPercentDecorrido: number;
-};
-
-export async function getNovosParaMim(
-  consultorId: string,
-  produto?: Produto | null,
-): Promise<NovoParaMim[]> {
-  const desde24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const rows = await db
-    .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
-      whatsapp: leadsTable.whatsapp,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      atribuidoEm: leadsTable.atribuidoEm,
-    })
-    .from(leadsTable)
-    .where(
-      and(
-        eq(leadsTable.consultorId, consultorId),
-        doProduto(produto),
-        eq(leadsTable.status, "novo"),
-        gte(leadsTable.atribuidoEm, desde24h),
-      ),
-    )
-    .orderBy(desc(leadsTable.atribuidoEm))
-    .limit(20);
-
-  return rows
-    .filter((r): r is typeof r & { atribuidoEm: Date } => r.atribuidoEm != null)
-    .map((r) => {
-      const min = Math.round((Date.now() - r.atribuidoEm.getTime()) / 60_000);
-      return {
-        leadId: r.leadId,
-        leadNome: r.leadNome,
-        valorCreditoCentavos: r.valorCreditoCentavos,
-        whatsapp: r.whatsapp,
-        origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-        atribuidoEm: r.atribuidoEm,
-        minutosDesdeAtribuicao: min,
-        slaPercentDecorrido: Math.min(200, Math.round((min / 30) * 100)),
-      };
-    });
-}
-
-// ============================================================================
-// CARTEIRA EM RISCO — leads com chance alta de esfriar
-// ============================================================================
-
-export type CarteiraEmRisco = {
-  leadId: string;
-  leadNome: string;
-  valorCreditoCentavos: number | null;
-  status: string;
-  origem: string | null;
-  cidade: string | null;
-  estado: string | null;
-  ultimoContato: Date | null;
-  diasSemContato: number;
-  motivo: string;
-};
-
-export async function getCarteiraEmRisco(
-  consultorId: string,
-  produto?: Produto | null,
-): Promise<CarteiraEmRisco[]> {
-  // Status ativos sem contato há 7+ dias. Limita 30.
-  const rows = await db
-    .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
-      status: leadsTable.status,
-      origem: leadsTable.origem,
-      cidade: leadsTable.cidade,
-      estado: leadsTable.estado,
-      ultimoContato: leadsTable.ultimoContato,
-      atribuidoEm: leadsTable.atribuidoEm,
-    })
-    .from(leadsTable)
-    .where(
-      and(
-        eq(leadsTable.consultorId, consultorId),
-        doProduto(produto),
-        notInArray(leadsTable.status, STATUS_TERMINAIS),
-        or(
-          isNull(leadsTable.ultimoContato),
-          lt(leadsTable.ultimoContato, sql`now() - interval '7 days'`),
-        ),
-        // Não mostrar leads novos sem contato — eles vão pra "novos pra mim"
-        sql`${leadsTable.status} != 'novo'`,
-      ),
-    )
-    .orderBy(desc(leadsTable.valorCreditoCentavos))
-    .limit(30);
-
-  return rows.map((r) => {
-    const ref = r.ultimoContato ?? r.atribuidoEm;
-    const dias = ref
-      ? Math.round((Date.now() - ref.getTime()) / (24 * 60 * 60 * 1000))
-      : 999;
-    let motivo: string;
-    if (r.status === "aguardando_documentacao")
-      motivo = `Aguardando docs · ${dias}d sem contato`;
-    else if (r.status === "em_negociacao")
-      motivo = `Negociação parada · ${dias}d`;
-    else motivo = `${dias}d sem contato`;
-    return {
-      leadId: r.leadId,
-      leadNome: r.leadNome,
-      valorCreditoCentavos: r.valorCreditoCentavos,
-      status: r.status,
-      origem: r.origem,
-      cidade: r.cidade,
-      estado: r.estado,
-      ultimoContato: r.ultimoContato,
-      diasSemContato: dias,
-      motivo,
-    };
-  });
-}
-
-// ============================================================================
-// MINI PLACAR DO DIA
-// ============================================================================
-
-export type MiniPlacar = {
-  leadsNovosRecebidos24h: number;
-  leadsContatadosHoje: number;
-  slaPendente: number;
-  pipelineAtivoCentavos: number;
-};
-
-export async function getMiniPlacar(
-  consultorId: string,
-  produto?: Produto | null,
-): Promise<MiniPlacar> {
-  const inicioDia = startOfDayBrt(todayYmdBrt());
-  const desde24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-  const [[novos24hRow], [contatadosHojeRow], [slaRow], [pipelineRow]] =
-    await Promise.all([
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(leadsTable)
-        .where(
-          and(
-            eq(leadsTable.consultorId, consultorId),
-            doProduto(produto),
-            gte(leadsTable.atribuidoEm, desde24h),
-          ),
-        ),
-      db
-        .select({
-          count: sql<number>`count(distinct ${interacoes.leadId})::int`,
-        })
-        .from(interacoes)
-        .where(
-          and(
-            eq(interacoes.autorId, consultorId),
-            gte(interacoes.criadoEm, inicioDia),
-            produto
-              ? sql`exists (select 1 from ${leadsTable} l where l.id = ${interacoes.leadId} and l.produto = ${produto})`
-              : undefined,
-            // Exclui eventos de sistema E acontecimentos da operação — só
-            // contatos reais com o cliente contam como "contatado hoje".
-            notInArray(interacoes.tipo, [...NAO_CONTATO_TIPOS]),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(slaAlertas)
-        .innerJoin(leadsTable, eq(leadsTable.id, slaAlertas.leadId))
-        .where(
-          and(
-            eq(leadsTable.consultorId, consultorId),
-            doProduto(produto),
-            eq(slaAlertas.tipo, "primeiro_contato_atrasado"),
-            isNull(slaAlertas.resolvidoEm),
-            eq(leadsTable.status, "novo"),
-          ),
-        ),
-      db
-        .select({
-          valor: sql<string>`coalesce(sum(${leadsTable.valorCreditoCentavos}), 0)::text`,
-        })
-        .from(leadsTable)
-        .where(
-          and(
-            eq(leadsTable.consultorId, consultorId),
-            doProduto(produto),
-            notInArray(leadsTable.status, STATUS_TERMINAIS),
-          ),
-        ),
-    ]);
-
-  return {
-    leadsNovosRecebidos24h: novos24hRow.count,
-    leadsContatadosHoje: contatadosHojeRow.count,
-    slaPendente: slaRow.count,
-    pipelineAtivoCentavos: Number(pipelineRow.valor ?? 0),
-  };
-}
-
-
-// ============================================================================
-// FAXINA DO PIPELINE — leads antigos sem cadência: decidir em 1 toque
-// ============================================================================
-
-export type FaxinaItem = {
-  leadId: string;
-  leadNome: string;
-  whatsapp: string | null;
-  status: string;
-  valorCreditoCentavos: number | null;
-  diasParado: number;
-  ultimaInteracao: string | null;
-};
-
-export type Faxina = {
-  feitasHoje: number;
-  quota: number;
-  restantes: number;
-  itens: FaxinaItem[];
-};
 
 const FAXINA_QUOTA_DIA = 20;
 
 /**
  * Leads em status com cadência mas SEM cadência ativa (antigos, de antes do
- * playbook executável) e parados há 3+ dias. O consultor decide em 1 toque:
- * retomar cadência ou encerrar. Dosado em 20/dia pra não afogar a Mesa.
+ * playbook executável) e sem contato há 5+ dias. O consultor decide em 1 toque:
+ * retomar a cadência ou encerrar. Dosado em 20/dia pra não afogar a Mesa.
  */
-export async function getFaxina(
+async function qFaxina(
   consultorId: string,
-  produto?: Produto | null,
-): Promise<Faxina> {
-  const cadencias = await listCadencias();
+  produto: Produto | null,
+  agora: Date,
+  cadencias: CadenciaStatus[],
+): Promise<{ itens: FilaItem[]; restantes: number }> {
   const comCadencia = paresComCadencia(cadencias);
-  if (comCadencia.length === 0) {
-    return { feitasHoje: 0, quota: FAXINA_QUOTA_DIA, restantes: 0, itens: [] };
-  }
-  const inicioDia = startOfDayBrt(todayYmdBrt());
+  if (comCadencia.length === 0) return { itens: [], restantes: 0 };
+  const inicioDia = startOfDayBrt(todayYmdBrt(agora));
 
   const [feitasRow] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -930,8 +662,7 @@ export async function getFaxina(
         sql`(${interacoes.metadata} ->> 'faxina') = 'true'`,
       ),
     );
-  const feitasHoje = feitasRow?.count ?? 0;
-  const quotaRestante = Math.max(0, FAXINA_QUOTA_DIA - feitasHoje);
+  const quotaRestante = Math.max(0, FAXINA_QUOTA_DIA - (feitasRow?.count ?? 0));
 
   const base = and(
     eq(leadsTable.consultorId, consultorId),
@@ -939,7 +670,7 @@ export async function getFaxina(
     notInArray(leadsTable.status, STATUS_TERMINAIS),
     leadTemCadencia(comCadencia),
     sql`${leadsTable.cadenciaPasso} is null`,
-    sql`coalesce(${leadsTable.ultimoContato}, ${leadsTable.atribuidoEm}, ${leadsTable.createdAt}) < now() - interval '3 days'`,
+    sql`coalesce(${leadsTable.ultimoContato}, ${leadsTable.atribuidoEm}, ${leadsTable.createdAt}) < now() - ${SEM_CONTATO}`,
   );
 
   const [totalRow] = await db
@@ -947,18 +678,11 @@ export async function getFaxina(
     .from(leadsTable)
     .where(base);
   const restantes = totalRow?.count ?? 0;
-
-  if (quotaRestante === 0 || restantes === 0) {
-    return { feitasHoje, quota: FAXINA_QUOTA_DIA, restantes, itens: [] };
-  }
+  if (quotaRestante === 0 || restantes === 0) return { itens: [], restantes };
 
   const rows = await db
     .select({
-      leadId: leadsTable.id,
-      leadNome: leadsTable.nome,
-      whatsapp: leadsTable.whatsapp,
-      status: leadsTable.status,
-      valorCreditoCentavos: leadsTable.valorCreditoCentavos,
+      ...colunasLead,
       ultimoContato: leadsTable.ultimoContato,
       atribuidoEm: leadsTable.atribuidoEm,
       createdAt: leadsTable.createdAt,
@@ -968,63 +692,64 @@ export async function getFaxina(
     .orderBy(desc(leadsTable.valorCreditoCentavos))
     .limit(quotaRestante);
 
-  const leadIds = rows.map((r) => r.leadId);
-  // Última interação com conteúdo (1 linha de contexto pro card).
-  const ultimas =
-    leadIds.length > 0
-      ? await db
-          .select({
-            leadId: interacoes.leadId,
-            conteudo: interacoes.conteudo,
-            criadoEm: interacoes.criadoEm,
-          })
-          .from(interacoes)
-          .where(
-            and(
-              inArray(interacoes.leadId, leadIds),
-              sql`${interacoes.conteudo} is not null`,
-            ),
-          )
-          .orderBy(desc(interacoes.criadoEm))
-          .limit(200)
-      : [];
-  const ultimaPorLead = new Map<string, string>();
-  for (const u of ultimas) {
-    if (!ultimaPorLead.has(u.leadId) && u.conteudo) {
-      ultimaPorLead.set(u.leadId, u.conteudo.slice(0, 90));
-    }
-  }
-
   return {
-    feitasHoje,
-    quota: FAXINA_QUOTA_DIA,
     restantes,
     itens: rows.map((r) => {
-      const ref = r.ultimoContato ?? r.atribuidoEm ?? r.createdAt;
-      return {
-        leadId: r.leadId,
-        leadNome: r.leadNome,
-        whatsapp: r.whatsapp,
-        status: r.status,
-        valorCreditoCentavos: r.valorCreditoCentavos,
-        diasParado: Math.round((Date.now() - ref.getTime()) / 86_400_000),
-        ultimaInteracao: ultimaPorLead.get(r.leadId) ?? null,
-      };
+      const referencia = r.ultimoContato ?? r.atribuidoEm ?? r.createdAt;
+      const diasParado = diasCorridos(referencia, agora);
+      return novoItem(r, { tipo: "faxina", diasParado }, agora, { tipo: "faxina", diasParado });
     }),
   };
 }
 
 // ============================================================================
-// helpers
+// NÚMEROS DA FAIXA E DO TRILHO
 // ============================================================================
 
-function formatTempoDecorrido(min: number): string {
-  if (min < 60) return `${min}min`;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h < 24) return m > 0 ? `${h}h${m}min` : `${h}h`;
-  const d = Math.floor(h / 24);
-  return `${d}d`;
+/** Quantos leads o consultor contatou hoje (contato real, não bastidor). */
+export async function getContatosHoje(
+  consultorId: string,
+  produto: Produto | null,
+): Promise<number> {
+  const inicioDia = startOfDayBrt(todayYmdBrt());
+  const [row] = await db
+    .select({ count: sql<number>`count(distinct ${interacoes.leadId})::int` })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.autorId, consultorId),
+        gte(interacoes.criadoEm, inicioDia),
+        produto
+          ? sql`exists (select 1 from ${leadsTable} l where l.id = ${interacoes.leadId} and l.produto = ${produto})`
+          : undefined,
+        // Exclui eventos de sistema E acontecimentos da operação — só
+        // contatos reais com o cliente contam como "contatado hoje".
+        notInArray(interacoes.tipo, [...NAO_CONTATO_TIPOS]),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/**
+ * Leads ativos sem contato há mais de 5 dias — o número do link "ver na lista".
+ * Usa as mesmas condições do filtro `?ultimoContato=esfriando` da lista, para o
+ * número e o total da lista aberta pelo link serem o mesmo.
+ */
+export async function getSemContato(
+  consultorId: string,
+  produto: Produto | null,
+): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(leadsTable)
+    .where(
+      and(
+        eq(leadsTable.consultorId, consultorId),
+        doProduto(produto),
+        ...condicoesAtalhoSaude({ ultimoContato: "esfriando" }),
+      ),
+    );
+  return row?.count ?? 0;
 }
 
 // ─── Próximas reuniões ──────────────────────────────────────────────────────
@@ -1042,7 +767,7 @@ export type ProximaReuniao = {
 
 /** TODAS as reuniões agendadas ainda por acontecer do consultor, na ordem em
  *  que vão acontecer — a agenda de compromissos da Mesa. (As que já passaram
- *  sem desfecho viram card de cobrança na fila, não entram aqui.) */
+ *  sem desfecho viram linha de cobrança na fila, não entram aqui.) */
 export async function getProximasReunioes(
   consultorId: string,
   produto?: Produto | null,
@@ -1080,7 +805,7 @@ export async function getProximasReunioes(
   return rows.map((r) => ({ ...r, hoje: ymdBrt.format(r.inicio) === hojeYmd }));
 }
 
-// ─── Solicitações de score pendentes (fila de aprovação do ADMIN) ───────────
+// ─── Pendências do admin ────────────────────────────────────────────────────
 
 export type SolicitacaoScorePendente = {
   id: string;
@@ -1091,6 +816,7 @@ export type SolicitacaoScorePendente = {
   valorCreditoCentavos: number | null;
 };
 
+/** Fila de aprovação do ADMIN: consultas de score pedidas pelos consultores. */
 export async function getSolicitacoesScorePendentes(): Promise<
   SolicitacaoScorePendente[]
 > {
@@ -1111,11 +837,36 @@ export async function getSolicitacoesScorePendentes(): Promise<
     .limit(20);
 }
 
-/** Contagem de duplicidades de CPF pendentes (aviso na Mesa do admin). */
+/** Contagem de duplicidades de CPF pendentes (pendência do admin na Mesa). */
 export async function getDuplicidadesPendentesCount(): Promise<number> {
   const [r] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(duplicidadesPendentes)
     .where(isNull(duplicidadesPendentes.resolvidoEm));
   return Number(r?.n ?? 0);
+}
+
+export type ValoresARevisar = {
+  total: number;
+  /** Os primeiros, para a linha do trilho abrir a ficha de cada um. */
+  leads: { leadId: string; nome: string }[];
+};
+
+/** Leads ativos cujos valores o detector do formulário marcou e ninguém revisou. */
+export async function getValoresARevisar(): Promise<ValoresARevisar> {
+  const where = and(
+    sql`${leadsTable.valoresSuspeitos} IS NOT NULL`,
+    isNull(leadsTable.valoresRevisadoEm),
+    notInArray(leadsTable.status, STATUS_TERMINAIS),
+  );
+  const [totalRow, leads] = await Promise.all([
+    db.select({ n: sql<number>`count(*)::int` }).from(leadsTable).where(where),
+    db
+      .select({ leadId: leadsTable.id, nome: leadsTable.nome })
+      .from(leadsTable)
+      .where(where)
+      .orderBy(desc(leadsTable.createdAt))
+      .limit(5),
+  ]);
+  return { total: Number(totalRow[0]?.n ?? 0), leads };
 }

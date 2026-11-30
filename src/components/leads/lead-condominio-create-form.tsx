@@ -1,20 +1,22 @@
 /* eslint-disable react-hooks/incompatible-library */
-// `watch()` no JSX — mesmo trade-off do lead-create-form.tsx.
+// `watch()` no JSX: mesmo trade-off do lead-create-form.tsx.
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { ChevronRight, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { FormFooter } from "@/components/shared/form-footer";
+import { Section } from "@/components/shared/section";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import {
   Select,
   SelectContent,
@@ -22,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import {
   ASSEMBLEIA_STATUS,
   ASSEMBLEIA_STATUS_LABEL,
@@ -30,15 +33,24 @@ import {
 } from "@/lib/condominio/constants";
 import { UFS } from "@/lib/constants";
 import { isValidCnpj, maskCnpj } from "@/lib/formatters/cpf-cnpj";
+import {
+  montarPayloadCondominio,
+  opcoesQuemAtende,
+  QUEM_ATENDE_EU,
+  SEM_PARCEIRO,
+  type PerfilCriador,
+} from "@/lib/leads/novo-lead";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
+import { cn } from "@/lib/utils";
 
-const SEM_PARCEIRO = "__none__";
+const dinheiro = z.number().int().nonnegative().nullable().optional();
 
 const formSchema = z.object({
-  nome: z.string().trim().min(2, "Mínimo 2 caracteres"),
+  nome: z.string().trim().min(2, "Informe o nome do condomínio (mínimo de 2 letras)."),
   cnpj: z
     .string()
     .optional()
-    .refine((v) => !v || v.trim() === "" || isValidCnpj(v), "CNPJ inválido"),
+    .refine((v) => !v || v.trim() === "" || isValidCnpj(v), "CNPJ inválido."),
   administradora: z.string().optional(),
   numUnidades: z.string().optional(),
   cep: z.string().optional(),
@@ -50,119 +62,90 @@ const formSchema = z.object({
   estado: z.string().optional(),
 
   sindicoNome: z.string().optional(),
-  whatsapp: z.string().trim().min(8, "Obrigatório"),
+  whatsapp: z.string().trim().min(8, "Informe o WhatsApp do síndico com DDD."),
   email: z
     .string()
     .trim()
-    .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "Email inválido")
+    .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "E-mail inválido.")
     .optional(),
   sindicoProfissional: z.string().optional(),
 
-  valorCreditoReais: z.string().optional(),
+  valorCredito: dinheiro,
   finalidade: z.string().optional(),
   finalidadeDetalhes: z.string().optional(),
   prazoDesejadoMeses: z.string().optional(),
 
-  arrecadacaoMensalReais: z.string().optional(),
+  arrecadacaoMensal: dinheiro,
   inadimplenciaPct: z.string().optional(),
   assembleiaStatus: z.string().optional(),
 
   origem: z.string().default("Manual"),
   parceiroId: z.string().optional(),
-  consultorId: z.string().optional(),
+  quemAtende: z.string().optional(),
 });
 type FormValues = z.input<typeof formSchema>;
 
-function reaisToCents(value: string | undefined): number | null {
-  if (!value || value.trim() === "") return null;
-  const n = Number(value);
-  if (Number.isNaN(n) || n < 0) return null;
-  return Math.round(n * 100);
-}
-
-function toInt(value: string | undefined): number | null {
-  if (!value || value.trim() === "") return null;
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 0 ? n : null;
-}
-
 type Props = {
-  currentUser: { id: string; perfil: "admin" | "gerente" | "consultor" | "marketing" };
+  currentUser: { id: string; nome: string; perfil: PerfilCriador };
   consultores: { id: string; nome: string }[];
   sources: Array<{ source: string; channel: string; displayName: string; ordem: number }>;
   parceiros: { id: string; nome: string }[];
 };
 
-export function LeadCondominioCreateForm({
-  currentUser,
-  consultores,
-  sources,
-  parceiros,
-}: Props) {
+export function LeadCondominioCreateForm({ currentUser, consultores, sources, parceiros }: Props) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const isAdminOrGerente =
-    currentUser.perfil === "admin" || currentUser.perfil === "gerente";
+  const [maisAberto, setMaisAberto] = useState(false);
+  const escolheQuemAtende = currentUser.perfil === "admin" || currentUser.perfil === "gerente";
+  const opcoesAtende = opcoesQuemAtende(currentUser.id, currentUser.nome, consultores);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { nome: "", whatsapp: "", email: "", origem: "Manual" },
+    defaultValues: {
+      nome: "",
+      whatsapp: "",
+      email: "",
+      origem: "Manual",
+      quemAtende: QUEM_ATENDE_EU,
+      valorCredito: null,
+      arrecadacaoMensal: null,
+    },
   });
-  const { register, handleSubmit, setValue, watch, formState: { errors } } = form;
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    watch,
+    formState: { errors },
+  } = form;
+
+  // Erro dentro de "Mais dados": abre a seção para a pessoa ver onde é.
+  const maisVisivel = maisAberto || Boolean(errors.cnpj || errors.email);
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
     setPending(true);
 
-    const inad = values.inadimplenciaPct?.trim()
-      ? Number(values.inadimplenciaPct.replace(",", "."))
-      : null;
-
-    const payload = {
-      produto: "CONDOMINIO",
-      nome: values.nome,
-      whatsapp: values.whatsapp.trim(),
-      email: values.email?.trim() || null,
-      cidade: values.cidade?.trim() || null,
-      estado: values.estado || null,
-      tipoPessoa: "Pessoa Jurídica",
-      valorCreditoCentavos: reaisToCents(values.valorCreditoReais),
-      objetivoCredito: values.finalidade || null,
-      consultorId: values.consultorId || null,
-      parceiroId:
-        values.parceiroId && values.parceiroId !== SEM_PARCEIRO ? values.parceiroId : null,
-      origem: values.origem || "Manual",
-      condominio: {
-        cnpj: values.cnpj?.trim() || null,
-        cep: values.cep?.trim() || null,
-        logradouro: values.logradouro?.trim() || null,
-        numero: values.numero?.trim() || null,
-        complemento: values.complemento?.trim() || null,
-        bairro: values.bairro?.trim() || null,
-        administradora: values.administradora?.trim() || null,
-        numUnidades: toInt(values.numUnidades),
-        sindicoNome: values.sindicoNome?.trim() || null,
-        sindicoProfissional:
-          values.sindicoProfissional === "true"
-            ? true
-            : values.sindicoProfissional === "false"
-              ? false
-              : null,
-        finalidadeDetalhes: values.finalidadeDetalhes?.trim() || null,
-        prazoDesejadoMeses: toInt(values.prazoDesejadoMeses) || null,
-        arrecadacaoMensalCentavos: reaisToCents(values.arrecadacaoMensalReais),
-        inadimplenciaBps:
-          inad != null && Number.isFinite(inad) ? Math.round(inad * 100) : null,
-        assembleiaStatus: values.assembleiaStatus || null,
-      },
-    };
-
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
+    const payload = montarPayloadCondominio(values, {
+      perfil: currentUser.perfil,
+      userId: currentUser.id,
     });
+
+    let res: Response;
+    try {
+      res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      setPending(false);
+      const msg = naoFoiPossivel("cadastrar o condomínio", "Verifique a conexão e tente de novo.");
+      setServerError(msg);
+      toast.error(msg);
+      return;
+    }
     const json = (await res.json().catch(() => ({}))) as {
       data?: { id?: string };
       error?: string | unknown;
@@ -170,276 +153,458 @@ export function LeadCondominioCreateForm({
     setPending(false);
 
     if (!res.ok) {
-      const msg =
-        typeof json.error === "string"
-          ? json.error
-          : `Falha ao criar lead (status ${res.status})`;
+      const msg = mensagemDeErro(json, "cadastrar o condomínio");
       setServerError(msg);
-      toast.error("Erro ao criar lead", { description: msg });
+      toast.error(msg);
       return;
     }
 
-    toast.success("Condomínio cadastrado");
+    toast.success("Condomínio cadastrado.");
     const newId = json.data?.id;
     router.push(newId ? `/leads/${newId}` : "/leads");
     router.refresh();
   }
 
+  const origemSelecionada = watch("origem") ?? "Manual";
+
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
       {serverError && (
-        <Alert variant="destructive">
+        <Alert variant="danger" className="mb-4">
           <AlertDescription>{serverError}</AlertDescription>
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Condomínio</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="nome">Nome do condomínio *</Label>
-            <Input id="nome" placeholder="Condomínio Edifício…" disabled={pending} {...register("nome")} />
-            {errors.nome && <p className="text-xs text-destructive">{errors.nome.message}</p>}
+      <Section title="O essencial" bare>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Campo id="nome" rotulo="Nome do condomínio" obrigatorio erro={errors.nome?.message}>
+              <Input
+                id="nome"
+                className="h-9"
+                placeholder="Condomínio Edifício…"
+                disabled={pending}
+                aria-invalid={Boolean(errors.nome)}
+                {...register("nome")}
+              />
+            </Campo>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cnpj">CNPJ</Label>
+          <Campo
+            id="whatsapp"
+            rotulo="WhatsApp do síndico"
+            obrigatorio
+            erro={errors.whatsapp?.message}
+          >
             <Input
-              id="cnpj"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="00.000.000/0000-00"
+              id="whatsapp"
+              className="h-9"
+              type="tel"
+              placeholder="(47) 99999-9999"
               disabled={pending}
-              {...register("cnpj", {
-                onChange: (e) =>
-                  setValue("cnpj", maskCnpj(e.currentTarget.value), { shouldValidate: true }),
-              })}
+              aria-invalid={Boolean(errors.whatsapp)}
+              {...register("whatsapp")}
             />
-            {errors.cnpj && <p className="text-xs text-destructive">{errors.cnpj.message}</p>}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="numUnidades">Número de unidades</Label>
-            <Input id="numUnidades" type="number" min="0" step="1" disabled={pending} {...register("numUnidades")} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="administradora">Administradora</Label>
-            <Input id="administradora" disabled={pending} {...register("administradora")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cep">CEP</Label>
-            <Input id="cep" inputMode="numeric" placeholder="00000-000" disabled={pending} {...register("cep")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="bairro">Bairro</Label>
-            <Input id="bairro" disabled={pending} {...register("bairro")} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="logradouro">Logradouro</Label>
-            <Input id="logradouro" disabled={pending} {...register("logradouro")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="numero">Número</Label>
-            <Input id="numero" disabled={pending} {...register("numero")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="complemento">Complemento</Label>
-            <Input id="complemento" disabled={pending} {...register("complemento")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cidade">Cidade</Label>
-            <Input id="cidade" disabled={pending} {...register("cidade")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>UF</Label>
-            <Select value={watch("estado") ?? ""} onValueChange={(v) => setValue("estado", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {UFS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Síndico</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="sindicoNome">Nome do síndico</Label>
-            <Input id="sindicoNome" autoComplete="off" disabled={pending} {...register("sindicoNome")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Síndico profissional</Label>
-            <Select value={watch("sindicoProfissional") ?? ""} onValueChange={(v) => setValue("sindicoProfissional", v ?? "")} disabled={pending}>
-              <SelectTrigger>
-                <SelectValue placeholder="Selecione…">
-                  {(v: unknown) => (v === "true" ? "Sim" : v === "false" ? "Não" : null)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="true">Sim</SelectItem>
-                <SelectItem value="false">Não</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="whatsapp">WhatsApp de contato *</Label>
-            <Input id="whatsapp" type="tel" placeholder="+5547999999999" disabled={pending} {...register("whatsapp")} />
-            {errors.whatsapp && <p className="text-xs text-destructive">{errors.whatsapp.message}</p>}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" disabled={pending} {...register("email")} />
-            {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Operação</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="valorCreditoReais">Valor do crédito buscado (R$)</Label>
-            <Input id="valorCreditoReais" type="number" step="0.01" min="0" placeholder="300000" disabled={pending} {...register("valorCreditoReais")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="prazoDesejadoMeses">Prazo desejado (meses)</Label>
-            <Input id="prazoDesejadoMeses" type="number" step="1" min="1" disabled={pending} {...register("prazoDesejadoMeses")} />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>Finalidade do crédito</Label>
-            <Select value={watch("finalidade") ?? ""} onValueChange={(v) => setValue("finalidade", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
-              <SelectContent>
-                {FINALIDADES_CONDOMINIO.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="finalidadeDetalhes">Detalhes da finalidade</Label>
-            <textarea
-              id="finalidadeDetalhes"
-              rows={3}
-              maxLength={2000}
+          </Campo>
+          <Campo id="valorCredito" rotulo="Valor buscado">
+            <MoneyInput
+              id="valorCredito"
+              className="h-9"
+              decimals={0}
+              placeholder="300.000"
+              value={watch("valorCredito") ?? null}
+              onValueChange={(v) => setValue("valorCredito", v)}
               disabled={pending}
-              placeholder="O que será feito, se já há orçamento, urgência…"
-              className="w-full rounded-md border border-border-soft bg-card px-3 py-2 text-sm text-foreground placeholder:text-fg-subtle focus:outline-none focus:ring-2 focus:ring-ring resize-none"
-              {...register("finalidadeDetalhes")}
             />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Saúde financeira e assembleia</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="arrecadacaoMensalReais">Arrecadação mensal (R$)</Label>
-            <Input id="arrecadacaoMensalReais" type="number" step="0.01" min="0" disabled={pending} {...register("arrecadacaoMensalReais")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="inadimplenciaPct">Inadimplência (%)</Label>
-            <Input id="inadimplenciaPct" type="number" step="0.01" min="0" max="100" disabled={pending} {...register("inadimplenciaPct")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Assembleia</Label>
-            <Select value={watch("assembleiaStatus") ?? ""} onValueChange={(v) => setValue("assembleiaStatus", v ?? "")} disabled={pending}>
-              <SelectTrigger>
-                <SelectValue placeholder="Selecione…">
+          </Campo>
+          <Campo rotulo="Finalidade do crédito">
+            <SelectSimples
+              valor={watch("finalidade")}
+              opcoes={FINALIDADES_CONDOMINIO}
+              onChange={(v) => setValue("finalidade", v)}
+              desabilitado={pending}
+            />
+          </Campo>
+          {escolheQuemAtende && (
+            <Campo rotulo="Quem atende">
+              <Select
+                value={watch("quemAtende") ?? QUEM_ATENDE_EU}
+                onValueChange={(v) => setValue("quemAtende", v ?? QUEM_ATENDE_EU)}
+                disabled={pending}
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue>
+                    {(v: unknown) =>
+                      opcoesAtende.find((o) => o.valor === v)?.rotulo ?? `Eu (${currentUser.nome})`
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {opcoesAtende.map((o) => (
+                    <SelectItem key={o.valor} value={o.valor}>
+                      {o.rotulo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Campo>
+          )}
+          <Campo rotulo="Origem">
+            <Select
+              value={origemSelecionada}
+              onValueChange={(v) => setValue("origem", v ?? "Manual")}
+              disabled={pending}
+            >
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue placeholder="Manual">
                   {(v: unknown) =>
-                    typeof v === "string" && v
-                      ? (ASSEMBLEIA_STATUS_LABEL[v as AssembleiaStatus] ?? v)
-                      : null
+                    sources.find((s) => s.source === v)?.displayName ?? String(v ?? "Manual")
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {ASSEMBLEIA_STATUS.map((s) => (
-                  <SelectItem key={s} value={s}>{ASSEMBLEIA_STATUS_LABEL[s]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Canal e atribuição</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>Canal de entrada</Label>
-            <Select value={watch("origem") ?? "Manual"} onValueChange={(v) => setValue("origem", v ?? "")} disabled={pending}>
-              <SelectTrigger><SelectValue placeholder="Manual" /></SelectTrigger>
-              <SelectContent>
                 {sources.map((s) => (
-                  <SelectItem key={s.source} value={s.source}>{s.displayName}</SelectItem>
+                  <SelectItem key={s.source} value={s.source}>
+                    {s.displayName}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Parceiro que indicou</Label>
-            <Select value={watch("parceiroId") ?? ""} onValueChange={(v) => setValue("parceiroId", v ?? "")} disabled={pending}>
-              <SelectTrigger>
-                <SelectValue placeholder="Nenhum">
+          </Campo>
+          <Campo
+            rotulo="Parceiro que indicou (opcional)"
+            dica={
+              parceiros.length === 0
+                ? "Nenhum parceiro habilitado para condomínio ainda."
+                : undefined
+            }
+          >
+            <Select
+              value={watch("parceiroId") ?? SEM_PARCEIRO}
+              onValueChange={(v) => setValue("parceiroId", v ?? SEM_PARCEIRO)}
+              disabled={pending}
+            >
+              <SelectTrigger className="h-9 w-full">
+                <SelectValue>
                   {(v: unknown) =>
                     typeof v === "string" && v && v !== SEM_PARCEIRO
-                      ? (parceiros.find((p) => p.id === v)?.nome ?? v)
-                      : null
+                      ? (parceiros.find((p) => p.id === v)?.nome ?? "Parceiro")
+                      : "Nenhum"
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={SEM_PARCEIRO}>Nenhum</SelectItem>
-                {parceiros.map((p) => <SelectItem key={p.id} value={p.id}>{p.nome}</SelectItem>)}
+                {parceiros.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.nome}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
-            {parceiros.length === 0 && (
-              <p className="text-[11px] text-fg-subtle">
-                Nenhum parceiro habilitado para condomínio ainda.
-              </p>
-            )}
+          </Campo>
+        </div>
+      </Section>
+
+      <div className="mt-6 border-t border-line-subtle pt-4">
+        <button
+          type="button"
+          onClick={() => setMaisAberto((a) => !a)}
+          aria-expanded={maisVisivel}
+          className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-fg-primary"
+        >
+          <ChevronRight
+            aria-hidden
+            className={cn("size-4 text-fg-tertiary transition-transform", maisVisivel && "rotate-90")}
+          />
+          Mais dados (opcional)
+          {!maisVisivel && (
+            <span className="hidden font-normal text-fg-tertiary sm:inline">CNPJ, endereço, síndico, assembleia</span>
+          )}
+        </button>
+      </div>
+
+      {/* Fica montado, só escondido, para não perder o que foi digitado. */}
+      <div hidden={!maisVisivel}>
+        <Section title="Condomínio" bare className="mt-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="cnpj" rotulo="CNPJ" erro={errors.cnpj?.message}>
+              <Input
+                id="cnpj"
+                className="h-9"
+                autoComplete="off"
+                placeholder="00.000.000/0000-00"
+                disabled={pending}
+                aria-invalid={Boolean(errors.cnpj)}
+                {...register("cnpj", {
+                  onChange: (e) =>
+                    setValue("cnpj", maskCnpj(e.currentTarget.value), { shouldValidate: true }),
+                })}
+              />
+            </Campo>
+            <Campo id="numUnidades" rotulo="Número de unidades">
+              <Input
+                id="numUnidades"
+                className="h-9"
+                inputMode="numeric"
+                disabled={pending}
+                {...register("numUnidades")}
+              />
+            </Campo>
+            <div className="sm:col-span-2">
+              <Campo id="administradora" rotulo="Administradora">
+                <Input
+                  id="administradora"
+                  className="h-9"
+                  disabled={pending}
+                  {...register("administradora")}
+                />
+              </Campo>
+            </div>
+            <Campo id="cep" rotulo="CEP">
+              <Input
+                id="cep"
+                className="h-9"
+                inputMode="numeric"
+                placeholder="00000-000"
+                disabled={pending}
+                {...register("cep")}
+              />
+            </Campo>
+            <Campo id="bairro" rotulo="Bairro">
+              <Input id="bairro" className="h-9" disabled={pending} {...register("bairro")} />
+            </Campo>
+            <div className="sm:col-span-2">
+              <Campo id="logradouro" rotulo="Logradouro">
+                <Input
+                  id="logradouro"
+                  className="h-9"
+                  disabled={pending}
+                  {...register("logradouro")}
+                />
+              </Campo>
+            </div>
+            <Campo id="numero" rotulo="Número">
+              <Input id="numero" className="h-9" disabled={pending} {...register("numero")} />
+            </Campo>
+            <Campo id="complemento" rotulo="Complemento">
+              <Input
+                id="complemento"
+                className="h-9"
+                disabled={pending}
+                {...register("complemento")}
+              />
+            </Campo>
+            <Campo id="cidade" rotulo="Cidade">
+              <Input id="cidade" className="h-9" disabled={pending} {...register("cidade")} />
+            </Campo>
+            <Campo rotulo="UF">
+              <SelectSimples
+                valor={watch("estado")}
+                opcoes={UFS}
+                onChange={(v) => setValue("estado", v)}
+                desabilitado={pending}
+                placeholder="UF"
+              />
+            </Campo>
           </div>
-          {isAdminOrGerente && consultores.length > 0 && (
-            <div className="space-y-1.5">
-              <Label>Quem atende</Label>
-              <Select value={watch("consultorId") ?? ""} onValueChange={(v) => setValue("consultorId", v ?? "")} disabled={pending}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Distribuir pelas regras">
+        </Section>
+
+        <Section title="Síndico">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="sindicoNome" rotulo="Nome do síndico">
+              <Input
+                id="sindicoNome"
+                className="h-9"
+                autoComplete="off"
+                disabled={pending}
+                {...register("sindicoNome")}
+              />
+            </Campo>
+            <Campo rotulo="Síndico profissional">
+              <Select
+                value={watch("sindicoProfissional") ?? ""}
+                onValueChange={(v) => setValue("sindicoProfissional", v ?? "")}
+                disabled={pending}
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue placeholder="Escolha">
+                    {(v: unknown) => (v === "true" ? "Sim" : v === "false" ? "Não" : null)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="true">Sim</SelectItem>
+                  <SelectItem value="false">Não</SelectItem>
+                </SelectContent>
+              </Select>
+            </Campo>
+            <Campo id="email" rotulo="E-mail do síndico" erro={errors.email?.message}>
+              <Input
+                id="email"
+                className="h-9"
+                type="email"
+                disabled={pending}
+                aria-invalid={Boolean(errors.email)}
+                {...register("email")}
+              />
+            </Campo>
+          </div>
+        </Section>
+
+        <Section title="Crédito">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="prazoDesejadoMeses" rotulo="Prazo desejado (meses)">
+              <Input
+                id="prazoDesejadoMeses"
+                className="h-9"
+                inputMode="numeric"
+                disabled={pending}
+                {...register("prazoDesejadoMeses")}
+              />
+            </Campo>
+            <div className="sm:col-span-2">
+              <Campo id="finalidadeDetalhes" rotulo="Detalhes da finalidade">
+                <Textarea
+                  id="finalidadeDetalhes"
+                  rows={3}
+                  maxLength={2000}
+                  disabled={pending}
+                  placeholder="O que será feito, se já há orçamento, urgência"
+                  {...register("finalidadeDetalhes")}
+                />
+              </Campo>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Saúde financeira e assembleia">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo id="arrecadacaoMensal" rotulo="Arrecadação mensal">
+              <MoneyInput
+                id="arrecadacaoMensal"
+                className="h-9"
+                decimals={0}
+                value={watch("arrecadacaoMensal") ?? null}
+                onValueChange={(v) => setValue("arrecadacaoMensal", v)}
+                disabled={pending}
+              />
+            </Campo>
+            <Campo id="inadimplenciaPct" rotulo="Inadimplência (%)">
+              <Input
+                id="inadimplenciaPct"
+                className="h-9"
+                inputMode="decimal"
+                placeholder="0,0"
+                disabled={pending}
+                {...register("inadimplenciaPct")}
+              />
+            </Campo>
+            <Campo rotulo="Assembleia">
+              <Select
+                value={watch("assembleiaStatus") ?? ""}
+                onValueChange={(v) => setValue("assembleiaStatus", v ?? "")}
+                disabled={pending}
+              >
+                <SelectTrigger className="h-9 w-full">
+                  <SelectValue placeholder="Escolha">
                     {(v: unknown) =>
                       typeof v === "string" && v
-                        ? (consultores.find((c) => c.id === v)?.nome ?? v)
+                        ? (ASSEMBLEIA_STATUS_LABEL[v as AssembleiaStatus] ?? v)
                         : null
                     }
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {consultores.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}
+                  {ASSEMBLEIA_STATUS.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {ASSEMBLEIA_STATUS_LABEL[s]}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </Campo>
+          </div>
+        </Section>
+      </div>
 
-      <div className="flex items-center justify-end gap-3">
-        <Button type="button" variant="outline" onClick={() => router.back()} disabled={pending}>
+      <FormFooter>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9"
+          onClick={() => router.back()}
+          disabled={pending}
+        >
           Cancelar
         </Button>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" className="h-9" disabled={pending}>
           {pending && <Loader2 className="size-4 animate-spin" />}
           Cadastrar condomínio
         </Button>
-      </div>
+      </FormFooter>
     </form>
+  );
+}
+
+/** Campo de formulário: rótulo em cima, controle, dica ou erro embaixo. */
+function Campo({
+  id,
+  rotulo,
+  obrigatorio,
+  erro,
+  dica,
+  children,
+}: {
+  id?: string;
+  rotulo: string;
+  obrigatorio?: boolean;
+  erro?: string;
+  dica?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>
+        <span>
+          {rotulo}
+          {obrigatorio && <span className="ml-0.5 text-danger-fg">*</span>}
+        </span>
+      </Label>
+      {children}
+      {erro ? (
+        <p className="text-xs text-danger-fg">{erro}</p>
+      ) : dica ? (
+        <p className="text-xs text-fg-tertiary">{dica}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Select de lista de textos (o valor é o próprio rótulo). */
+function SelectSimples({
+  valor,
+  opcoes,
+  onChange,
+  desabilitado,
+  placeholder = "Escolha",
+}: {
+  valor: string | undefined;
+  opcoes: readonly string[];
+  onChange: (v: string) => void;
+  desabilitado?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <Select value={valor ?? ""} onValueChange={(v) => onChange(v ?? "")} disabled={desabilitado}>
+      <SelectTrigger className="h-9 w-full">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {opcoes.map((o) => (
+          <SelectItem key={o} value={o}>
+            {o}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

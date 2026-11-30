@@ -5,12 +5,14 @@ import { redirect } from "next/navigation";
 import { parceiros as parceirosTable, users as usersTable } from "../../../../../db/schema";
 import { LeadCondominioCreateForm } from "@/components/leads/lead-condominio-create-form";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
+import { NovoLeadProduto } from "@/components/leads/novo-lead-produto";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageWidth } from "@/components/shared/page-width";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
-import { PRODUTO_LABEL, PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
+import type { Produto } from "@/lib/produtos";
 import { listActiveSources } from "@/lib/tracking/resolver";
-import { cn } from "@/lib/utils";
 
 type Props = { searchParams: Promise<{ produto?: string }> };
 
@@ -62,46 +64,38 @@ export default async function NovoLeadPage({ searchParams }: Props) {
           nome: p.empresa ? `${p.nome} (${p.empresa})` : p.nome,
         }));
 
+  const usuario = { id: user.id, nome: user.nome, perfil: user.perfil };
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Novo lead</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Cadastre aqui um lead que chegou por fora do site.
-        </p>
-      </div>
-      <nav className="flex gap-1 rounded-lg border bg-muted/40 p-1 w-fit" aria-label="Produto">
-        {PRODUTOS_ATIVOS.map((p) => (
+    <>
+      <PageWidth width="form" />
+      <PageHeader
+        breadcrumb={
           <Link
-            key={p}
-            href={p === "CGI" ? "/leads/novo" : `/leads/novo?produto=${p}`}
-            aria-current={p === produto ? "page" : undefined}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-sm transition-colors",
-              p === produto
-                ? "bg-background font-medium shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
+            href="/leads"
+            className="text-sm font-normal text-fg-secondary hover:text-fg-primary"
           >
-            {PRODUTO_LABEL[p]}
+            Leads <span className="text-fg-faint-2">/</span>
           </Link>
-        ))}
-      </nav>
+        }
+        title="Novo lead"
+      />
+      <NovoLeadProduto produto={produto} />
       {produto === "CONDOMINIO" ? (
         <LeadCondominioCreateForm
-          currentUser={user}
+          currentUser={usuario}
           consultores={consultores}
           sources={sources}
           parceiros={parceiros}
         />
       ) : (
         <LeadCreateForm
-          currentUser={user}
+          currentUser={usuario}
           consultores={consultores}
           sources={sources}
           parceiros={parceiros}
         />
       )}
-    </div>
+    </>
   );
 }

@@ -5,9 +5,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Confirmar } from "@/components/shared/confirmar";
+import { Section } from "@/components/shared/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 
 // Acesso do parceiro ao portal dentro do CRM (login próprio). Admin only.
 
@@ -44,7 +45,7 @@ export function ParceiroAcessoPortal({
         body: JSON.stringify({ acao }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) toast.error(json.error ?? "Não consegui concluir.");
+      if (!res.ok) toast.error(mensagemDeErro(json, "concluir a ação"));
       else {
         toast.success(
           acao === "convidar"
@@ -56,23 +57,23 @@ export function ParceiroAcessoPortal({
         router.refresh();
       }
     } catch {
-      toast.error("Falha de conexão.");
+      toast.error(naoFoiPossivel("concluir a ação", "Verifique a conexão e tente de novo."));
     }
     setBusy(false);
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">
-          {legadoAtivo ? "Acesso ao portal (novo)" : "Acesso ao portal"}
-        </CardTitle>
-        <Badge variant={acesso === "ativo" ? "default" : "outline"}>
+    <Section
+      title={legadoAtivo ? "Acesso ao portal (novo)" : "Acesso ao portal"}
+      bare
+      action={
+        <Badge variant={acesso === "ativo" ? "success" : "outline"}>
           {LABEL[acesso] ?? acesso}
         </Badge>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-fg-secondary">
           {acesso === "sem_acesso" &&
             "O parceiro ainda não tem login. O convite manda um link para ele criar a senha."}
           {acesso === "convidado" && "Aguardando o parceiro criar a senha (link válido por 7 dias)."}
@@ -117,9 +118,9 @@ export function ParceiroAcessoPortal({
           )}
         </div>
         {!temEmail && (
-          <p className="text-xs text-destructive">Cadastre o e-mail do parceiro para convidar.</p>
+          <p className="text-xs text-danger-fg">Cadastre o e-mail do parceiro para convidar.</p>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

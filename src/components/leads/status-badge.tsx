@@ -133,7 +133,3 @@ export function StatusBadge({ status, variant = "inline", className }: Props) {
   );
 }
 
-/** @deprecated o status não tem mais cor própria; devolve a classe neutra. Sai com o kanban novo. */
-export function statusBadgeColor(_status?: string): string {
-  return "bg-muted text-fg-secondary border-line";
-}
