@@ -74,8 +74,11 @@ type Props = {
  *
  * Status tem 216 px (o plano dizia 200): o nome mais longo ("Aguardando
  * documentação") mede 171 px em Inter 13 px, mais o ícone e o respiro. Valor
- * (88), Último contato (116) e Origem (98) cederam o espaço; Perfil e Valor
- * usam respiro de 8 px.
+ * tem 104 px e WhatsApp 144: com 88 e 132 o "R$ 880 mil" e o telefone saíam
+ * cortados com reticências (visto em produção, com dados reais). O espaço veio
+ * da coluna Consultor (120) e do nome, que fica com 184 px a 1440 px de janela;
+ * os pontos em que as colunas somem seguem os mesmos, porque a soma das colunas
+ * mais o nome continua 1.158 px.
  */
 type MetaColuna = {
   /** Largura do <col>: a coluna do nome não tem, ela absorve o que sobra. */
@@ -246,7 +249,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       {
         id: "valor",
         header: "Valor",
-        meta: meta({ col: "w-22", celula: "px-2", ordem: "valor_credito", numerico: true }),
+        meta: meta({ col: "w-[104px]", celula: "px-2", ordem: "valor_credito", numerico: true }),
         cell: ({ row }) => (
           <Money centavos={row.original.valorCreditoCentavos} className="font-medium" />
         ),
@@ -255,7 +258,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
         id: "whatsapp",
         // O número cai para um ícone quando a tabela estreita (978 px).
         header: () => <span className="@max-[977px]:sr-only">WhatsApp</span>,
-        meta: meta({ col: "w-11 @min-[978px]:w-[132px]" }),
+        meta: meta({ col: "w-11 @min-[978px]:w-[144px]" }),
         cell: ({ row }) => {
           const url = whatsappUrl(row.original.whatsapp);
           if (!url) return null;
@@ -281,7 +284,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       cols.push({
         id: "consultor",
         header: "Consultor",
-        meta: meta({ col: "w-[132px]" }),
+        meta: meta({ col: "w-[120px]" }),
         cell: ({ row }) =>
           row.original.consultorNome ? (
             <span className="flex min-w-0 items-center gap-1.5">
