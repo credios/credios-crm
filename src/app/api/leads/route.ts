@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { interacoes, leads as leadsTable } from "../../../../db/schema";
@@ -14,6 +14,7 @@ import {
 import { aoCriarLeadCadencia } from "@/lib/cadencia/engine";
 import { db } from "@/lib/db";
 import { formatProperName } from "@/lib/formatters/proper-name";
+import { condicaoBusca } from "@/lib/leads/busca";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { contextFromCreateLead } from "@/lib/routing/context";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
@@ -55,17 +56,8 @@ export async function GET(request: NextRequest) {
   if (q.dataAte) {
     conds.push(lte(leadsTable.createdAt, new Date(`${q.dataAte}T23:59:59Z`)));
   }
-  if (q.q) {
-    const like = `%${q.q}%`;
-    conds.push(
-      or(
-        ilike(leadsTable.nome, like),
-        ilike(leadsTable.email, like),
-        ilike(leadsTable.cpf, like),
-        ilike(leadsTable.whatsapp, like),
-      ),
-    );
-  }
+  const busca = condicaoBusca(q.q ?? "", user.perfil);
+  if (busca) conds.push(busca);
   const where = conds.length > 0 ? and(...conds) : undefined;
   const offset = (q.page - 1) * q.pageSize;
 

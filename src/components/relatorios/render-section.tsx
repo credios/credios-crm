@@ -1,7 +1,8 @@
 import "server-only";
 
-import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
+
+import { SectionError } from "./section-error";
 
 // Seções de /relatorios e /admin/painel-executivo: cada uma busca os próprios
 // dados dentro de um Suspense. Este helper dá às duas páginas:
@@ -50,25 +51,4 @@ export async function renderSection(
       }),
     );
   }
-}
-
-function SectionError({ title }: { title: string }) {
-  return (
-    <div className="surface-solid rounded-xl border-destructive/25 p-4">
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 rounded-full bg-destructive/10 p-2">
-          <AlertTriangle className="size-4 text-destructive" />
-        </div>
-        <div className="space-y-1">
-          <h2 className="font-display text-sm font-semibold">
-            {title} indisponível
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Esta seção falhou ao carregar, mas o restante da página continua
-            disponível. Recarregue a página para tentar novamente.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
 }

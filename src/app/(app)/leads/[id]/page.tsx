@@ -1,4 +1,4 @@
-import { aliasedTable, and, desc, eq, inArray, sql } from "drizzle-orm";
+import { aliasedTable, and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -69,7 +69,7 @@ import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import type { CadastroPf } from "@/lib/score/cadastro-pf";
 import { ultimaConsultaScore } from "@/lib/score/directd";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
-import { listActiveStatuses } from "@/lib/status/queries";
+import { listActiveStatuses, listAllStatuses } from "@/lib/status/queries";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -575,6 +575,10 @@ async function HeaderBlock(props: {
 
 async function WhatsappConversaBlock({ leadId }: { leadId: string }) {
   // Ambas as pontas da conversa (recebido + enviado), em ordem cronológica.
+  // Só mensagens do canal (Heloísa e cliente: sem autor). Registro manual do
+  // consultor ("Mensagem pré-pronta enviada pelo WhatsApp (Mesa).", resposta
+  // que ele anotou) tem autor e fica na timeline — antes aparecia aqui como
+  // fala da Heloísa ou do cliente.
   const rows = await db
     .select({
       id: interacoes.id,
@@ -588,6 +592,7 @@ async function WhatsappConversaBlock({ leadId }: { leadId: string }) {
       and(
         eq(interacoes.leadId, leadId),
         inArray(interacoes.tipo, ["whatsapp_recebido", "whatsapp_enviado"]),
+        isNull(interacoes.autorId),
       ),
     )
     .orderBy(interacoes.criadoEm)
@@ -798,7 +803,7 @@ async function TimelineBlock({
   // Anotações não paginam (típico ter dezenas, não milhares; cap em 200 row
   // de defesa). Joins com users pra trazer nome do autor em ambas.
   const usersTableAlias = aliasedTable(usersTable, "u_anot");
-  const [interacoesRows, anotacoesRows] = await Promise.all([
+  const [interacoesRows, anotacoesRows, statusRows, usuariosRows] = await Promise.all([
     db
       .select({
         id: interacoes.id,
@@ -833,7 +838,19 @@ async function TimelineBlock({
       .orderBy(desc(leadAnotacoes.createdAt))
       .limit(200)
       .catch(() => null),
+    // Nomes para o texto dos eventos de sistema (status e usuários).
+    listAllStatuses().catch(() => []),
+    db
+      .select({ id: usersTable.id, nome: usersTable.nome })
+      .from(usersTable)
+      .catch(() => []),
   ]);
+  const rotulos = {
+    status: Object.fromEntries(statusRows.map((s) => [s.key, s.label])),
+    usuarios: Object.fromEntries(
+      usuariosRows.filter((u) => u.nome).map((u) => [u.id, u.nome as string]),
+    ),
+  };
 
   if (interacoesRows === null) {
     return (
@@ -872,6 +889,7 @@ async function TimelineBlock({
       initialInteracoes={initialInteracoes}
       canCreateInteracao={canCreate}
       mayHaveMoreInteracoes={mayHaveMoreInteracoes}
+      rotulos={rotulos}
       initialAnotacoes={initialAnotacoes}
       canEditAnotacao={canEditAnotacao}
       canDeleteAnotacao={canDeleteAnotacao}

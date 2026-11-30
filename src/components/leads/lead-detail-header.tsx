@@ -5,7 +5,7 @@ import {
   FileDown,
   Loader2,
   MessageCircle,
-  MoreVertical,
+  Check,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -216,9 +216,9 @@ export function LeadDetailHeader({
                 {pendingMark ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
-                  <MoreVertical className="size-4" />
+                  <Check className="size-4" />
                 )}
-                Último contato
+                Registrar contato
               </Button>
             )}
             {simulacaoFundo && (
@@ -228,7 +228,7 @@ export function LeadDetailHeader({
             )}
             {canAssign && (
               <Button variant="outline" onClick={() => setOpenReassign(true)}>
-                <UserPlus className="size-4" /> Reatribuir
+                <UserPlus className="size-4" /> Trocar consultor
               </Button>
             )}
             {canEdit && (
@@ -254,7 +254,7 @@ export function LeadDetailHeader({
                       }
                     />
                     <DropdownMenuContent align="end">
-                      <DropdownMenuLabel>Não-terminais</DropdownMenuLabel>
+                      <DropdownMenuLabel>Em andamento</DropdownMenuLabel>
                       {nonTerminals.map((s) => (
                         <DropdownMenuItem
                           key={s.key}
@@ -264,7 +264,7 @@ export function LeadDetailHeader({
                         </DropdownMenuItem>
                       ))}
                       <DropdownMenuSeparator />
-                      <DropdownMenuLabel>Terminais</DropdownMenuLabel>
+                      <DropdownMenuLabel>Encerrar</DropdownMenuLabel>
                       {terminals.map((s) => {
                         // 'fechado' é admin-only.
                         if (s.key === "fechado" && !isAdmin) return null;
@@ -548,7 +548,8 @@ function ReassignDialog({
   consultores: { id: string; nome: string }[];
   onSuccess: () => void;
 }) {
-  const [consultorId, setConsultorId] = useState<string>("__pool__");
+  // Sem valor inicial: confirmar sem escolher devolvia o lead para "sem dono".
+  const [consultorId, setConsultorId] = useState<string>("");
   const [pending, setPending] = useState(false);
 
   async function handleConfirm() {
@@ -561,10 +562,10 @@ function ReassignDialog({
     });
     setPending(false);
     if (!res.ok) {
-      toast.error("Falha ao reatribuir");
+      toast.error("Não foi possível trocar o consultor. Tente de novo.");
       return;
     }
-    toast.success(`Lead "${leadNome}" reatribuído`);
+    toast.success(`Consultor de "${leadNome}" atualizado.`);
     onSuccess();
   }
 
@@ -572,20 +573,21 @@ function ReassignDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Reatribuir lead</DialogTitle>
+          <DialogTitle>Trocar consultor</DialogTitle>
         </DialogHeader>
         <div className="py-2">
-          <Select value={consultorId} onValueChange={(v) => setConsultorId(v ?? "__pool__")} disabled={pending}>
+          <Select value={consultorId} onValueChange={(v) => setConsultorId(v ?? "")} disabled={pending}>
             <SelectTrigger>
               <SelectValue>
                 {(v: unknown) => {
-                  if (v === "__pool__" || !v) return "Pool não-atribuído";
+                  if (!v) return "Escolha quem atende";
+                  if (v === "__pool__") return "Sem dono";
                   return consultores.find((c) => c.id === v)?.nome ?? String(v);
                 }}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__pool__">Pool não-atribuído</SelectItem>
+              <SelectItem value="__pool__">Sem dono</SelectItem>
               {consultores.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   {c.nome}
@@ -598,7 +600,7 @@ function ReassignDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancelar
           </Button>
-          <Button onClick={handleConfirm} disabled={pending}>
+          <Button onClick={handleConfirm} disabled={pending || !consultorId}>
             {pending && <Loader2 className="size-4 animate-spin" />}
             Confirmar
           </Button>

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { LeadAnotacoes, type Anotacao } from "./lead-anotacoes";
 import { LeadTimeline, type Interacao } from "./lead-timeline";
+import type { RotulosTimeline } from "@/lib/leads/timeline-texto";
 import { cn } from "@/lib/utils";
 
 // ============================================================================
@@ -22,6 +23,8 @@ type Props = {
   initialInteracoes: Interacao[];
   canCreateInteracao: boolean;
   mayHaveMoreInteracoes: boolean;
+  /** Nomes de status e de usuários, para o texto dos eventos de sistema. */
+  rotulos: RotulosTimeline;
   // Anotações
   initialAnotacoes: Anotacao[];
   canEditAnotacao: boolean;
@@ -33,6 +36,7 @@ export function LeadTimelineTabs({
   initialInteracoes,
   canCreateInteracao,
   mayHaveMoreInteracoes,
+  rotulos,
   initialAnotacoes,
   canEditAnotacao,
   canDeleteAnotacao,
@@ -66,6 +70,7 @@ export function LeadTimelineTabs({
           initial={initialInteracoes}
           canCreate={canCreateInteracao}
           mayHaveMore={mayHaveMoreInteracoes}
+          rotulos={rotulos}
         />
       ) : (
         <LeadAnotacoes

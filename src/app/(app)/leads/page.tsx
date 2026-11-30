@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { LeadList } from "@/components/leads/lead-list";
@@ -48,6 +49,9 @@ export default async function LeadsPage({ searchParams }: Props) {
             : "Acesso completo aos leads."}
         </p>
       </div>
+      {(filters.ultimoContato || filters.sla || filters.acao) && (
+        <AtalhoSaudeAviso filters={filters} total={result.pagination.total} />
+      )}
       <LeadList
         result={result}
         consultores={consultores}
@@ -56,5 +60,40 @@ export default async function LeadsPage({ searchParams }: Props) {
         savedViews={savedViews}
       />
     </div>
+  );
+}
+
+const ROTULO_ATALHO = {
+  ultimoContato: "Sem contato há 5 dias ou mais",
+  sla: "Primeiro contato atrasado (mais de 30 minutos)",
+  acao: "Aguardando minha ação",
+} as const;
+
+/** Mostra de onde veio a lista aberta por "Ver lista" em Meu desempenho. */
+function AtalhoSaudeAviso({
+  filters,
+  total,
+}: {
+  filters: ReturnType<typeof listLeadsQuerySchema.parse>;
+  total: number;
+}) {
+  const rotulos = [
+    filters.ultimoContato && ROTULO_ATALHO.ultimoContato,
+    filters.sla && ROTULO_ATALHO.sla,
+    filters.acao && ROTULO_ATALHO.acao,
+  ].filter(Boolean);
+  const voltar = filters.consultorId
+    ? `/meu-desempenho?consultor=${encodeURIComponent(filters.consultorId)}`
+    : "/meu-desempenho";
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+      <span className="font-medium">{rotulos.join(" · ")}</span>
+      <span className="text-muted-foreground">
+        {total} {total === 1 ? "lead" : "leads"}
+      </span>
+      <Link href={voltar} className="ml-auto text-primary hover:underline">
+        Voltar para Meu desempenho
+      </Link>
+    </p>
   );
 }

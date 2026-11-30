@@ -18,7 +18,8 @@ const PERIODO_VALUES = [
 const TIPO_FILTER_VALUES = [...ATIVIDADE_TIPOS, "__all__"] as const;
 
 export const atividadesFiltersSchema = z.object({
-  periodo: z.enum(PERIODO_VALUES).default("hoje"),
+  // Abre em 7 dias: "hoje" deixava a tela quase sempre vazia.
+  periodo: z.enum(PERIODO_VALUES).default("semana"),
   dataDe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   dataAte: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** UUID ou "__all__" (default). */

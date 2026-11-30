@@ -266,13 +266,13 @@ function BulkReassignDialog({
             <SelectTrigger>
               <SelectValue>
                 {(v: unknown) => {
-                  if (v === "__pool__" || !v) return "Pool não-atribuído";
+                  if (v === "__pool__" || !v) return "Sem dono";
                   return consultores.find((c) => c.id === v)?.nome ?? String(v);
                 }}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__pool__">Pool não-atribuído</SelectItem>
+              <SelectItem value="__pool__">Sem dono</SelectItem>
               {consultores.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   {c.nome}

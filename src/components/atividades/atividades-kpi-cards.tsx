@@ -25,15 +25,8 @@ const TIPO_ORDEM: AtividadeTipo[] = [
 ];
 
 export function AtividadesKpiCards({ kpis }: Props) {
-  if (kpis.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-6 text-center text-sm text-muted-foreground italic font-serif">
-          Nenhuma atividade registrada no período selecionado.
-        </CardContent>
-      </Card>
-    );
-  }
+  // Sem atividade, a timeline abaixo já diz isso: uma mensagem só por tela.
+  if (kpis.length === 0) return null;
 
   // Total geral pra "card resumo" no fim
   const totalGeral = kpis.reduce((acc, k) => acc + k.total, 0);

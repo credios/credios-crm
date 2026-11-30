@@ -63,9 +63,9 @@ describe("checkPermission — admin.view_activities", () => {
 // ============================================================================
 
 describe("atividadesFiltersSchema", () => {
-  it("default periodo = hoje", () => {
+  it("default periodo = últimos 7 dias", () => {
     const r = atividadesFiltersSchema.parse({});
-    expect(r.periodo).toBe("hoje");
+    expect(r.periodo).toBe("semana");
   });
 
   it("aceita periodo válido", () => {

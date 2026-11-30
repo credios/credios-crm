@@ -80,7 +80,7 @@ export function AtividadesFilters({ consultores, filters }: Props) {
   }
 
   const hasFilters =
-    filters.periodo !== "hoje" ||
+    filters.periodo !== "semana" ||
     !!filters.consultorId ||
     (!!filters.tipo && filters.tipo !== "__all__");
 
@@ -100,7 +100,7 @@ export function AtividadesFilters({ consultores, filters }: Props) {
                 setParam("periodo", "personalizado");
               } else {
                 setMultiParams({
-                  periodo: v ?? "hoje",
+                  periodo: v ?? "semana",
                   dataDe: null,
                   dataAte: null,
                 });

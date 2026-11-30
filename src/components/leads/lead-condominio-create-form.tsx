@@ -411,10 +411,10 @@ export function LeadCondominioCreateForm({
           </div>
           {isAdminOrGerente && consultores.length > 0 && (
             <div className="space-y-1.5">
-              <Label>Atribuir ao consultor</Label>
+              <Label>Quem atende</Label>
               <Select value={watch("consultorId") ?? ""} onValueChange={(v) => setValue("consultorId", v ?? "")} disabled={pending}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Pool não-atribuído">
+                  <SelectValue placeholder="Distribuir pelas regras">
                     {(v: unknown) =>
                       typeof v === "string" && v
                         ? (consultores.find((c) => c.id === v)?.nome ?? v)

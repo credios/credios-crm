@@ -67,11 +67,7 @@ export default async function NovoLeadPage({ searchParams }: Props) {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Novo lead</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Cadastro manual de lead. Para ingestão automática, use o webhook em{" "}
-          <code className="rounded bg-muted px-1 py-0.5 text-xs">
-            POST /api/webhooks/lead
-          </code>
-          .
+          Cadastre aqui um lead que chegou por fora do site.
         </p>
       </div>
       <nav className="flex gap-1 rounded-lg border bg-muted/40 p-1 w-fit" aria-label="Produto">

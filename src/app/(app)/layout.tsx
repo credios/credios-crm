@@ -44,7 +44,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
+    // data-app="crm": escopo dos tokens do CRM interno (plano de design, E2).
+    // Os portais e o login não têm esse atributo e ficam como estão.
+    <div data-app="crm" className="flex min-h-screen bg-background">
       <aside className="surface-frosted hidden md:flex w-60 shrink-0 flex-col rounded-none border-y-0 border-l-0 border-r">
         <div className="flex h-16 flex-col justify-center gap-1 px-5">
           <CrediosLogo size="md" />
@@ -71,12 +73,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="mx-auto w-full max-w-7xl">{children}</div>
         </main>
       </div>
-      {appUser.perfil !== "marketing" && (
-        <>
-          <CommandPaletteLoader />
-          <BottomNav />
-        </>
-      )}
+      {/* A busca rápida vale para todos os perfis (marketing busca só por nome,
+          regra em lib/leads/busca.ts). Antes o botão aparecia no cabeçalho do
+          marketing e não abria nada. A navegação inferior segue só para quem
+          atende leads. */}
+      <CommandPaletteLoader />
+      {appUser.perfil !== "marketing" && <BottomNav />}
       {/* Detecta deploy novo e mostra banner persistente "Recarregar".
           Evita o cenário onde consultor está com aba antiga e código novo
           já foi feito deploy (gerou bug das mensagens com {{saudacao}}

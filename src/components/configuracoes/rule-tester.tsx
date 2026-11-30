@@ -216,7 +216,7 @@ export function RuleTester() {
             <AlertDescription>
               {result.consultorId
                 ? `→ atribuiria a ${result.consultorNome ?? result.consultorId.slice(0, 8)}`
-                : "→ deixaria no pool não-atribuído"}
+                : "→ deixaria sem dono"}
             </AlertDescription>
           </Alert>
         )}

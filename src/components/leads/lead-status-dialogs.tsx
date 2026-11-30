@@ -132,7 +132,7 @@ export function FechamentoDialog({
               id="fech-banco"
               value={banco}
               onChange={(e) => setBanco(e.currentTarget.value)}
-              placeholder="Ex: Itaú, Santander…"
+              placeholder={cond ? "Quem concedeu o crédito" : "Ex.: Itaú, Santander"}
               disabled={pending}
             />
           </div>

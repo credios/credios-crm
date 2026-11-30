@@ -162,7 +162,7 @@ export function LeadFilters({ consultores, sources = [] }: Props) {
           // Sentinela "__none__" pra filtrar leads sem consultor (pool não-
           // atribuído). Tratado em list-leads.ts → isNull(consultorId).
           options={[
-            { value: "__none__", label: "Sem consultor (pool)" },
+            { value: "__none__", label: "Sem dono" },
             ...consultores.map((c) => ({ value: c.id, label: c.nome })),
           ]}
         />

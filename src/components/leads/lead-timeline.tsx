@@ -36,6 +36,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { formatLong, formatRelative } from "@/lib/formatters/date";
+import { textoDaInteracao, type RotulosTimeline } from "@/lib/leads/timeline-texto";
 import { useInteracoesRealtime } from "@/lib/realtime/use-interacoes-realtime";
 import { cn } from "@/lib/utils";
 
@@ -158,6 +159,8 @@ const GRUPOS_MANUAIS: { label: string; tipos: string[] }[] = [
   },
 ];
 
+const ROTULOS_VAZIOS: RotulosTimeline = { status: {}, usuarios: {} };
+
 function initials(nome: string | null): string {
   if (!nome) return "S";
   const parts = nome.trim().split(/\s+/);
@@ -172,6 +175,8 @@ type Props = {
   /** Quando true, renderiza botão "Carregar mais" (initial.length === pageSize). */
   mayHaveMore?: boolean;
   pageSize?: number;
+  /** Nomes de status e de usuários, para o texto dos eventos de sistema. */
+  rotulos?: RotulosTimeline;
 };
 
 export function LeadTimeline({
@@ -180,6 +185,7 @@ export function LeadTimeline({
   canCreate,
   mayHaveMore = false,
   pageSize = 30,
+  rotulos = ROTULOS_VAZIOS,
 }: Props) {
   // `extras` acumula interações chegadas via realtime (não-server-fetched).
   // `older` acumula páginas mais antigas carregadas via "Carregar mais".
@@ -394,6 +400,7 @@ export function LeadTimeline({
                   key={i.id}
                   interacao={i}
                   flash={flashIds.has(i.id)}
+                  rotulos={rotulos}
                 />
               ))}
             </ul>
@@ -420,14 +427,21 @@ export function LeadTimeline({
 function TimelineItem({
   interacao,
   flash,
+  rotulos,
 }: {
   interacao: Interacao;
   flash?: boolean;
+  rotulos: RotulosTimeline;
 }) {
   const Icon = TIPO_ICON[interacao.tipo] ?? Phone;
   const label = TIPO_LABEL[interacao.tipo] ?? interacao.tipo;
   const sistema = SISTEMA_TIPOS.has(interacao.tipo);
   const acontecimento = ACONTECIMENTO_VISUAL_TIPOS.has(interacao.tipo);
+  const texto = textoDaInteracao(interacao, rotulos);
+  // Realtime não traz o JOIN com users: completa o nome pelo mapa.
+  const autorNome =
+    interacao.autorNome ??
+    (interacao.autorId ? (rotulos.usuarios[interacao.autorId] ?? null) : null);
   return (
     <li
       className={cn(
@@ -466,25 +480,25 @@ function TimelineItem({
           >
             {formatRelative(interacao.criadoEm)}
           </span>
-          {interacao.autorNome && (
+          {autorNome && (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               <Avatar className="size-4 ring-1 ring-foreground/10">
                 <AvatarFallback className="text-[9px] font-medium">
-                  {initials(interacao.autorNome)}
+                  {initials(autorNome)}
                 </AvatarFallback>
               </Avatar>
-              {interacao.autorNome}
+              {autorNome}
             </span>
           )}
         </div>
-        {interacao.conteudo && (
+        {texto && (
           <p
             className={cn(
               "text-sm whitespace-pre-wrap leading-relaxed",
               sistema && "text-muted-foreground",
             )}
           >
-            {interacao.conteudo}
+            {texto}
           </p>
         )}
       </div>

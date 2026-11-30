@@ -211,6 +211,11 @@ export const listLeadsQuerySchema = z.object({
   dispositivo: z.string().optional(),
   produto: z.enum(PRODUTOS).optional(),
   q: z.string().optional(),
+  // Atalhos dos cartões de saúde em /meu-desempenho ("Ver lista"). Valor
+  // desconhecido vira "sem filtro" em vez de derrubar a página.
+  ultimoContato: z.enum(["esfriando"]).optional().catch(undefined),
+  sla: z.enum(["atrasado"]).optional().catch(undefined),
+  acao: z.enum(["pendente"]).optional().catch(undefined),
   valorMin: z.coerce.number().int().nonnegative().optional(),
   valorMax: z.coerce.number().int().nonnegative().optional(),
   dataDe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

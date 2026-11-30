@@ -131,7 +131,7 @@ function UserEditForm({
       "",
       "Esta ação não pode ser desfeita. O acesso ao sistema é revogado imediatamente.",
       "",
-      "Leads atribuídos a este usuário voltarão automaticamente ao pool não-atribuído.",
+      "Leads atribuídos a este usuário voltarão automaticamente para sem dono.",
       "Histórico de interações e auditoria são preservados (com autor em branco).",
       "",
       "Para confirmar, digite EXCLUIR no prompt seguinte.",
@@ -165,7 +165,7 @@ function UserEditForm({
         liberados > 0
           ? `${liberados} lead${liberados === 1 ? "" : "s"} ${
               liberados === 1 ? "voltou" : "voltaram"
-            } pro pool não-atribuído.`
+            } para sem dono.`
           : undefined,
     });
     onSaved();

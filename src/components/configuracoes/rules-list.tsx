@@ -65,7 +65,7 @@ export function RulesList({
         <EmptyState
           illustration={<EmptyRules />}
           title="Nenhuma regra configurada"
-          description="Sem regras, todo lead novo cai no pool não-atribuído. Crie uma regra pra distribuir automaticamente."
+          description="Sem regras, todo lead novo fica sem dono. Crie uma regra pra distribuir automaticamente."
         />
       </div>
     );

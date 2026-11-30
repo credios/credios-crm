@@ -24,7 +24,6 @@ import { PipelineEmReais } from "@/components/relatorios/pipeline-em-reais";
 import { ProjecaoMesCard } from "@/components/relatorios/projecao-mes";
 import { TopOrigens } from "@/components/relatorios/top-origens";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
@@ -124,9 +123,6 @@ export default async function PainelExecutivoPage({ searchParams }: Props) {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="soft-gold">Admin</Badge>
-          <Button variant="outline" size="sm" disabled title="Em breve">
-            Exportar PDF
-          </Button>
         </div>
       </div>
 

@@ -6,12 +6,10 @@ import {
   desc,
   eq,
   gte,
-  ilike,
   inArray,
   isNull,
   lte,
   not,
-  or,
   sql,
 } from "drizzle-orm";
 
@@ -24,6 +22,7 @@ import { type AppUser } from "@/lib/auth/get-app-user";
 import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
 import { endOfDayBrt, startOfDayBrt } from "@/lib/datetime/brt";
 import { db } from "@/lib/db";
+import { condicaoBusca, condicoesAtalhoSaude } from "@/lib/leads/busca";
 import type { ListLeadsQuery, StatusLead } from "@/lib/validators/lead";
 
 export type LeadRow = Awaited<ReturnType<typeof rawQuery>>[number] & {
@@ -115,73 +114,7 @@ async function rawQuery(
   user: AppUser,
   options: { unbounded?: boolean } = {},
 ) {
-  const conds = [];
-
-  if (user.perfil === "consultor") {
-    conds.push(eq(leadsTable.consultorId, user.id));
-  }
-  if (filters.status.length > 0) {
-    conds.push(inArray(leadsTable.status, filters.status as StatusLead[]));
-  } else {
-    // Esconde por default status terminais que poluem a lista. Cada categoria
-    // tem seu próprio toggle nos filtros — replica comportamento do Notion.
-    const escondidos: StatusLead[] = [];
-    if (!filters.incluirEncerrados) {
-      escondidos.push("perdido" as StatusLead);
-      escondidos.push("desqualificado" as StatusLead);
-    }
-    if (!filters.incluirFechados) {
-      escondidos.push("fechado" as StatusLead);
-    }
-    if (escondidos.length > 0) {
-      conds.push(not(inArray(leadsTable.status, escondidos)));
-    }
-  }
-  // "__none__" é sentinela do filtro pra leads sem consultor (pool não-
-  // atribuído). Qualquer outro valor é tratado como UUID de consultor real.
-  if (filters.consultorId === "__none__") {
-    conds.push(isNull(leadsTable.consultorId));
-  } else if (filters.consultorId) {
-    conds.push(eq(leadsTable.consultorId, filters.consultorId));
-  }
-  // origem (legado) e source (canônico) são mirror — qualquer um filtra
-  // a mesma coluna. UI atual envia ambos sincronizados pra retrocompat.
-  if (filters.source) conds.push(eq(leadsTable.source, filters.source));
-  else if (filters.origem) conds.push(eq(leadsTable.origem, filters.origem));
-  // Channel é filtro independente: ou usado sozinho (todos sources daquele
-  // canal) ou combinado com source pra restringir mais.
-  if (filters.channel) conds.push(eq(leadsTable.channel, filters.channel));
-  if (filters.estado) conds.push(eq(leadsTable.estado, filters.estado));
-  if (filters.dispositivo) conds.push(eq(leadsTable.dispositivo, filters.dispositivo));
-  if (filters.produto) conds.push(eq(leadsTable.produto, filters.produto));
-  if (filters.valorMin != null)
-    conds.push(gte(leadsTable.valorCreditoCentavos, filters.valorMin));
-  if (filters.valorMax != null)
-    conds.push(lte(leadsTable.valorCreditoCentavos, filters.valorMax));
-  if (filters.dataDe)
-    conds.push(gte(leadsTable.createdAt, startOfDayBrt(filters.dataDe)));
-  if (filters.dataAte)
-    conds.push(lte(leadsTable.createdAt, endOfDayBrt(filters.dataAte)));
-  if (filters.q) {
-    const like = `%${filters.q}%`;
-    // Marketing pode ENXERGAR PII mascarada, mas NÃO pode usar a busca pra
-    // confirmar se um CPF/email/whatsapp existe (oracle de PII). Pra esse
-    // perfil, busca casa apenas em `nome`.
-    if (user.perfil === "marketing") {
-      conds.push(ilike(leadsTable.nome, like));
-    } else {
-      conds.push(
-        or(
-          ilike(leadsTable.nome, like),
-          ilike(leadsTable.email, like),
-          ilike(leadsTable.cpf, like),
-          ilike(leadsTable.whatsapp, like),
-        ),
-      );
-    }
-  }
-
-  const where = conds.length > 0 ? and(...conds) : undefined;
+  const where = buildWhere(filters, user);
 
   const baseQuery = db
     .select({
@@ -241,7 +174,7 @@ export async function listLeads(
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(leadsTable)
-      .where(buildCountWhere(filters, user)),
+      .where(buildWhere(filters, user)),
   ]);
   const total = totals[0]?.total ?? 0;
   const slaSet = await activeSlaLeadIds(rows.map((r) => r.id));
@@ -273,16 +206,19 @@ export async function listLeadsForKanban(
   })) as LeadRow[];
 }
 
-function buildCountWhere(filters: ListLeadsQuery, user: AppUser) {
+/** Condição única da lista: o mesmo WHERE serve a página, o total e o kanban. */
+function buildWhere(filters: ListLeadsQuery, user: AppUser) {
   const conds = [];
   if (user.perfil === "consultor") {
     conds.push(eq(leadsTable.consultorId, user.id));
   }
   if (filters.status.length > 0) {
     conds.push(inArray(leadsTable.status, filters.status as StatusLead[]));
-  } else {
+  } else if (!filters.q?.trim()) {
     // Esconde por default status terminais que poluem a lista. Cada categoria
     // tem seu próprio toggle nos filtros — replica comportamento do Notion.
+    // Quando há texto de busca, procura em TODOS os status: quem digita o nome
+    // de um lead quer achá-lo, esteja ele perdido, desqualificado ou fechado.
     const escondidos: StatusLead[] = [];
     if (!filters.incluirEncerrados) {
       escondidos.push("perdido" as StatusLead);
@@ -320,24 +256,9 @@ function buildCountWhere(filters: ListLeadsQuery, user: AppUser) {
     conds.push(gte(leadsTable.createdAt, startOfDayBrt(filters.dataDe)));
   if (filters.dataAte)
     conds.push(lte(leadsTable.createdAt, endOfDayBrt(filters.dataAte)));
-  if (filters.q) {
-    const like = `%${filters.q}%`;
-    // Marketing pode ENXERGAR PII mascarada, mas NÃO pode usar a busca pra
-    // confirmar se um CPF/email/whatsapp existe (oracle de PII). Pra esse
-    // perfil, busca casa apenas em `nome`.
-    if (user.perfil === "marketing") {
-      conds.push(ilike(leadsTable.nome, like));
-    } else {
-      conds.push(
-        or(
-          ilike(leadsTable.nome, like),
-          ilike(leadsTable.email, like),
-          ilike(leadsTable.cpf, like),
-          ilike(leadsTable.whatsapp, like),
-        ),
-      );
-    }
-  }
+  const busca = condicaoBusca(filters.q ?? "", user.perfil);
+  if (busca) conds.push(busca);
+  conds.push(...condicoesAtalhoSaude(filters));
   return conds.length > 0 ? and(...conds) : undefined;
 }
 
