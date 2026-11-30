@@ -74,9 +74,10 @@ type Props = {
  *
  * Status tem 216 px (o plano dizia 200): o nome mais longo ("Aguardando
  * documentação") mede 171 px em Inter 13 px, mais o ícone e o respiro. Valor
- * tem 104 px e WhatsApp 144: com 88 e 132 o "R$ 880 mil" e o telefone saíam
- * cortados com reticências (visto em produção, com dados reais). O espaço veio
- * da coluna Consultor (120) e do nome, que fica com 184 px a 1440 px de janela;
+ * tem 96 px, WhatsApp 144 e Últ. contato 132: com 88, 132 e 116 o "R$ 880 mil",
+ * o telefone e o "● sem contato" vermelho saíam cortados com reticências (visto
+ * em produção, com dados reais). O espaço veio da coluna Consultor (120) e do
+ * nome, que fica com 176 px a 1440 px de janela (o nome completo está na dica);
  * os pontos em que as colunas somem seguem os mesmos, porque a soma das colunas
  * mais o nome continua 1.158 px.
  */
@@ -249,7 +250,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       {
         id: "valor",
         header: "Valor",
-        meta: meta({ col: "w-[104px]", celula: "px-2", ordem: "valor_credito", numerico: true }),
+        meta: meta({ col: "w-[96px]", celula: "px-2", ordem: "valor_credito", numerico: true }),
         cell: ({ row }) => (
           <Money centavos={row.original.valorCreditoCentavos} className="font-medium" />
         ),
@@ -317,7 +318,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       {
         id: "ultimoContato",
         header: "Últ. contato",
-        meta: meta({ col: "w-[116px]", ordem: "ultimo_contato" }),
+        meta: meta({ col: "w-[132px]", ordem: "ultimo_contato" }),
         cell: ({ row }) => {
           const lead = row.original;
           const encerrado = statuses.find((s) => s.key === lead.status)?.eTerminal ?? false;
