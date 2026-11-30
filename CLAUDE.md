@@ -22,7 +22,7 @@ Hoje, o CRM da empresa vive em uma database do Notion ("CRM de Leads"). Essa sol
 
 ## 2. Princípios de design e não-negociáveis
 
-1. **Lean e funcional antes de bonito.** Visual segue padrão shadcn/ui sem customização excessiva. Performance e correção sobre estética.
+1. **Lean, funcional e calmo.** A direção visual é "extrato, não vitrine" (§18 e `docs/DESIGN.md`): uma fonte, página branca, cor só onde informa, componentes de página compartilhados. Performance e correção sobre estética.
 2. **Mobile-friendly mas não mobile-first.** Os usuários trabalham primariamente em desktop. Mobile precisa funcionar bem para consultas e atualizações rápidas, mas o fluxo principal é desktop.
 3. **Português brasileiro em toda a UI.** Sem strings em inglês visíveis ao usuário, exceto nomes técnicos consagrados (ex.: "WhatsApp", "GCLID").
 4. **LGPD desde o início.** Dados sensíveis (CPF, renda) acessíveis apenas a usuários autorizados. Logs de auditoria de quem viu o quê.
@@ -433,14 +433,14 @@ Se nenhuma regra ativa bater, lead vai para pool não-atribuído.
 
 #### 6.5.1 Visualização Kanban
 
-- 10 colunas (uma por status), com contador de leads e somatório de valor buscado em cada coluna.
-- Cards mostram: nome, valor buscado formatado, origem (badge colorida), data do último contato, foto/avatar do consultor atribuído, badge "esfriando" se aplicável.
+- Uma coluna por etapa **em andamento**, com contador de leads e somatório de valor buscado. Fechado, Perdido e Desqualificado aparecem como alvos de soltar enquanto se arrasta (se o filtro Status inclui um encerrado, ele vira coluna normal). Coluna sem lead encolhe.
+- Cards mostram: nome, valor buscado formatado, UF e origem, data do último contato, avatar do consultor atribuído, etiqueta de Perfil A e **um só** sinal de atraso.
 - Drag-and-drop entre colunas dispara transição de status (com modal quando aplicável).
 - Filtros aplicáveis: consultor, origem, faixa de valor, data de criação, dispositivo, estado (UF).
 
 #### 6.5.2 Visualização Lista (tabela)
 
-- Tabela TanStack com colunas configuráveis pelo usuário.
+- Tabela com o primitivo `Table` (linha de 36 px, uma linha por célula, linha inteira clicável). Colunas configuráveis pelo usuário **não existem** (decisão de 30/11/2026: com 3 a 10 usuários não pagam o custo).
 - Colunas default: nome, status, valor buscado, telefone (link WhatsApp), origem, consultor, último contato, criado em.
 - Ordenação por qualquer coluna.
 - Busca textual (nome, email, CPF, telefone).
@@ -881,3 +881,16 @@ Plano: documento "Plano Meta Ads — CGI Renda AAA". Regras que o código passou
 - **Antecedência mínima de reunião:** 2 horas **úteis** (seg–sex, 8h–18h, fora feriados) para o cliente marcar ou remarcar, na Heloísa e na agenda do site — `primeiroInicioComAntecedencia` em `src/lib/horario-comercial.ts`. Caminho novo de agendamento usa a mesma função.
 - **Aviso de reunião ao consultor:** toda reunião marcada ou remarcada pelo cliente vira WhatsApp pro consultor dela (modelo `aviso_reuniao_consultor`, `src/lib/notifications/aviso-reuniao-consultor.ts`), com horário, telefone, crédito, imóvel e link. Sai na hora; o cron de SLA reenvia o que falhou.
 
+---
+
+## 18. Design do CRM — redesign de 30/11/2026
+
+Plano, referências e especificação tela a tela: `docs/plano-design-ux-crm.md` e `docs/plano-design-ux/`. Guia para quem escreve tela nova: `docs/DESIGN.md`. Substitui o `docs/REDESIGN_PLAN.md` (maio/2026), que foi implementado em tokens e não entregou composição de tela.
+
+- **Escopo:** os tokens novos valem só dentro de `<div data-app="crm">` (layout de `src/app/(app)`), por `:root:has([data-app="crm"])` em `globals.css`. Portais, agenda pública e login não mudam até terem fase própria.
+- **Regras:** Inter como única família no CRM; texto base de 13 px (14 no celular e na densidade "Espaçosa"); página branca, marfim só na moldura; sem vidro, sem gradiente, sem serifa; **status do funil sem cor própria** (ícone de progresso + nome, derivado de `ordem` e `e_terminal`; nome sempre pela configuração do admin, nunca por `STATUS_LEAD_LABEL` em tela nova); dourado só para Perfil A, "operação concluída" e a etiqueta "CRM"; um botão azul cheio por tela. `npm run lint` roda `scripts/check-design.mjs --strict` (conta cor fora dos tokens, `text-[Npx]`, `font-serif|display|mono`, `italic`, `backdrop-blur`, gradiente etc.): tela nova entra com zero ocorrências.
+- **Menu:** 6 itens para o admin, 5 gerente, 4 consultor, 2 marketing (`src/components/shared/nav-config.ts`, fonte única, com as abas de seção e os destinos da busca rápida). Kanban, Sem dono (antes "Leads novos"), Em negociação e Duplicidades são seções de **Leads**; Executivo, Atividades e Google Ads são abas de **Relatórios**; Auditoria fica em **Configurações** (sem página-índice; navegação interna). **Nenhum endereço mudou.** `/admin/consultores` redireciona para `/meu-desempenho` (que ganhou "Pipeline ativo por etapa").
+- **Ficha do lead:** cabeçalho fixo + bloco "Próximo passo" + painel de dados à esquerda (campos vazios recolhidos pelo nome) + abas Atividade · Conversa · Crédito · Documentos. Mensagem pronta abre o WhatsApp **e registra o contato** (como a Minha mesa; contato registrado tira a Heloísa, §16). "Assumi o atendimento" vale para todo lead CGI em que a Heloísa conduz.
+- **Minha mesa:** fila em grupos Agora · Hoje · Decidir com contagem real; primeiro contato atrasado há mais de 2 dias úteis e reunião sem desfecho há mais de 7 dias vão para Decidir. **"Esfriando"/"sem contato" = 5 dias** em todo texto e consulta de tela (a coluna gerada `leads.esfriando` no banco ainda usa 3 dias). "Encerrar" de um toque tem "Desfazer" por 5 s.
+- **Regras de negócio que o redesign tocou:** (1) **condomínio não exige banco** ao entrar em documentação enviada ou em negociação e não mostra "Bancos e propostas" (é crédito próprio, §14); (2) **Novo lead: "Quem atende" abre em "Eu"** (§6.3); "Distribuir pelas regras" envia vazio e aciona o roteamento; (3) **tipos de contato** no compositor da ficha: WhatsApp · Ligação · Reunião · Outro (os tipos antigos continuam no histórico); (4) **visões salvas** saíram da barra da lista (tabela `saved_lead_views` e rotas ficam por 30 dias antes de qualquer migration); (5) a busca da lista procura em **todos** os status quando há texto, e compara telefone e CPF sem pontuação; (6) marketing busca só por nome (não vira oráculo de CPF/e-mail).
+- **Atalhos:** `?` lista, `/` busca da tela, `n` novo lead; na ficha `c` registrar contato, `s` status, `w` WhatsApp, `1`–`5` abas (`src/lib/atalhos.ts`).

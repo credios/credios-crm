@@ -1,6 +1,6 @@
 # Plano de design e experiência do CRM
 
-> **Situação:** proposta de 30/11/2026, aguardando decisão do owner. Nada foi implementado e nenhum arquivo de código foi alterado.
+> **Situação (30/11/2026):** **implementado na branch `redesign/crm-visual`** (todas as fases E0–E11; as recomendações de todas as decisões foram aplicadas). Falta mergear, conferir com sessão real nos três perfis e olhar os portais. Notas de merge, o que foi verificado e o que não foi: [`plano-design-ux/NOTAS-DE-MERGE.md`](plano-design-ux/NOTAS-DE-MERGE.md). O texto abaixo é o plano original.
 > **Como ler:** este documento traz o diagnóstico, as decisões que dependem de você e a ordem de implementação. O detalhe para quem for implementar (tokens, componentes, desenho de cada tela, lista de arquivos) está nos anexos em [`docs/plano-design-ux/`](plano-design-ux/). Se houver divergência, vale nesta ordem: este documento → [anexo 1](plano-design-ux/01-especificacao-final.md) → anexos [2](plano-design-ux/02-sistema-visual.md) e [3](plano-design-ux/03-auditoria-ux.md).
 > **Quando aprovado, substitui** o `docs/REDESIGN_PLAN.md` de maio/2026.
 
