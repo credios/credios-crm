@@ -60,7 +60,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   }
   const data = parsed.data;
 
-  if (isLeadBankStage(data.status)) {
+  // Condomínio é crédito próprio da Credios (§14): não há banco a informar.
+  if (isLeadBankStage(data.status) && existing.produto !== "CONDOMINIO") {
     const bancos = "bancos" in data ? data.bancos ?? [] : [];
     const alreadyHasBanks = await hasLeadBanks(id);
     if (!alreadyHasBanks && bancos.length === 0) {

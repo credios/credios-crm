@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -51,16 +52,17 @@ export function FechamentoDialog({
   // prazo conta da assinatura do contrato de crédito (contrato de parceria v4).
   const cond = produto === "CONDOMINIO";
   const [banco, setBanco] = useState("");
-  const [valorLiberado, setValorLiberado] = useState("");
-  const [comissao, setComissao] = useState("");
+  // Valores em centavos, com campo de dinheiro (antes: número cru, sem separador).
+  const [valorLiberado, setValorLiberado] = useState<number | null>(null);
+  const [comissao, setComissao] = useState<number | null>(null);
   const [data, setData] = useState(() => new Date().toISOString().slice(0, 10));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function reset() {
     setBanco("");
-    setValorLiberado("");
-    setComissao("");
+    setValorLiberado(null);
+    setComissao(null);
     setData(new Date().toISOString().slice(0, 10));
     setError(null);
   }
@@ -71,14 +73,12 @@ export function FechamentoDialog({
       setError("Informe o banco aprovador");
       return;
     }
-    const vl = Number(valorLiberado);
-    const cm = Number(comissao);
-    if (!Number.isFinite(vl) || vl < 0) {
-      setError("Valor liberado inválido");
+    if (valorLiberado == null) {
+      setError(cond ? "Informe o valor líquido contratado" : "Informe o valor liberado");
       return;
     }
-    if (!Number.isFinite(cm) || cm < 0) {
-      setError("Comissão inválida");
+    if (comissao == null) {
+      setError("Informe a comissão");
       return;
     }
     setPending(true);
@@ -88,18 +88,18 @@ export function FechamentoDialog({
       body: JSON.stringify({
         status: "fechado",
         bancoAprovador: banco.trim(),
-        valorLiberadoCentavos: Math.round(vl * 100),
-        comissaoCentavos: Math.round(cm * 100),
+        valorLiberadoCentavos: valorLiberado,
+        comissaoCentavos: comissao,
         dataFechamento: data,
       }),
     });
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      setError(typeof json.error === "string" ? json.error : `Falha (${res.status})`);
+      setError(typeof json.error === "string" ? json.error : "Não foi possível salvar. Tente de novo.");
       return;
     }
-    toast.success(leadNome ? `Lead "${leadNome}" fechado` : "Lead fechado");
+    toast.success(leadNome ? `${leadNome}: lead fechado.` : "Lead fechado.");
     reset();
     onSuccess();
   }
@@ -139,27 +139,21 @@ export function FechamentoDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="fech-vl">
-                {cond ? "Valor líquido contratado (R$)" : "Valor liberado (R$)"}
+                {cond ? "Valor líquido contratado" : "Valor liberado"}
               </Label>
-              <Input
+              <MoneyInput
                 id="fech-vl"
-                type="number"
-                step="0.01"
-                min="0"
                 value={valorLiberado}
-                onChange={(e) => setValorLiberado(e.currentTarget.value)}
+                onValueChange={setValorLiberado}
                 disabled={pending}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="fech-cm">Comissão (R$)</Label>
-              <Input
+              <Label htmlFor="fech-cm">Comissão</Label>
+              <MoneyInput
                 id="fech-cm"
-                type="number"
-                step="0.01"
-                min="0"
                 value={comissao}
-                onChange={(e) => setComissao(e.currentTarget.value)}
+                onValueChange={setComissao}
                 disabled={pending}
               />
             </div>
@@ -254,10 +248,10 @@ export function DesqualificacaoDialog({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      setError(typeof json.error === "string" ? json.error : `Falha (${res.status})`);
+      setError(typeof json.error === "string" ? json.error : "Não foi possível salvar. Tente de novo.");
       return;
     }
-    toast.success(`Lead marcado como ${status}`);
+    toast.success(status === "perdido" ? "Lead marcado como perdido." : "Lead desqualificado.");
     reset();
     onSuccess();
   }
