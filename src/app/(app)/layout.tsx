@@ -7,9 +7,11 @@ import { CrediosLogo } from "@/components/shared/credios-logo";
 import { Header } from "@/components/shared/header";
 import { Sidebar } from "@/components/shared/sidebar";
 import { StaleVersionDetector } from "@/components/shared/stale-version-detector";
+import { StatusConfigProvider } from "@/components/shared/status-config-provider";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { shouldEnforceMfa } from "@/lib/auth/permissions";
 import { getContadoresNav } from "@/lib/nav/contadores";
+import { listAllStatuses } from "@/lib/status/queries";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -44,11 +46,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }
   }
 
-  const contadores = await getContadoresNav(appUser.perfil, appUser.id);
+  const [contadores, statuses] = await Promise.all([
+    getContadoresNav(appUser.perfil, appUser.id),
+    // Cache de 5 min (lib/status/queries). Se falhar, o provedor usa a configuração padrão.
+    listAllStatuses().catch(() => []),
+  ]);
 
   return (
     // data-app="crm": escopo dos tokens do CRM interno (plano de design, E2).
     // Os portais e o login não têm esse atributo e ficam como estão.
+    <StatusConfigProvider
+      statuses={statuses.map((s) => ({
+        key: s.key,
+        label: s.label,
+        ordem: s.ordem,
+        ativo: s.ativo,
+        eTerminal: s.eTerminal,
+      }))}
+    >
     <div data-app="crm" className="flex min-h-dvh bg-background">
       {/* Sidebar fixa: acompanha a tela e rola por dentro, em vez de sumir
           quando a página rola. Opaca, em marfim (moldura). */}
@@ -90,5 +105,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           páginas públicas com token na URL ficam de fora. */}
       <SpeedInsights />
     </div>
+    </StatusConfigProvider>
   );
 }

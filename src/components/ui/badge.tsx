@@ -5,36 +5,45 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3!",
+  "group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm border border-transparent px-1.5 text-2xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 aria-invalid:border-destructive [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground [a]:hover:bg-blue-600",
-        accent:
-          "bg-gold text-gold-foreground [a]:hover:bg-gold-600 dark:[a]:hover:bg-gold-300",
-        soft: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-200",
-        "soft-gold":
-          "bg-gold-50 text-gold-700 dark:bg-gold-950/60 dark:text-gold-200",
-        secondary:
-          "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
-        destructive:
-          "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
-        outline:
-          "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
-        ghost:
-          "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
-        link: "text-primary underline-offset-4 hover:underline",
+        // Rótulo genérico ("admin", "sistema", fonte da consulta).
+        neutral: "bg-muted text-fg-secondary",
+        // Produto ("Condomínio"), tipo.
+        outline: "border-line text-fg-secondary [a]:hover:bg-hover",
+        // Informativo, "novo".
+        info: "bg-primary-soft text-primary-soft-fg",
+        success: "bg-success-bg text-success-fg",
+        warning: "bg-warning-bg text-warning-fg",
+        danger: "bg-danger-bg text-danger-fg",
+        // Perfil A2, "operação concluída".
+        gold: "bg-gold-soft text-gold-soft-fg",
+        // Perfil A1.
+        "gold-solid": "bg-gold text-gold-foreground",
+        // Contador: pílula.
+        count: "h-[18px] rounded-full bg-muted px-1.5 tabular-nums text-fg-secondary",
+        link: "text-text-link underline-offset-4 hover:underline",
+        // Apelidos das variantes antigas (saem na fase de limpeza, E11).
+        default: "bg-primary-soft text-primary-soft-fg",
+        soft: "bg-primary-soft text-primary-soft-fg",
+        "soft-gold": "bg-gold-soft text-gold-soft-fg",
+        accent: "bg-gold text-gold-foreground",
+        secondary: "bg-muted text-fg-secondary",
+        destructive: "bg-danger-bg text-danger-fg",
+        ghost: "text-fg-secondary hover:bg-hover",
       },
     },
     defaultVariants: {
-      variant: "default",
+      variant: "neutral",
     },
   }
 )
 
 function Badge({
   className,
-  variant = "default",
+  variant = "neutral",
   render,
   ...props
 }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {

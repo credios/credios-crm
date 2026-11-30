@@ -30,8 +30,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       style={
         {
-          "--normal-bg":
-            "color-mix(in oklch, var(--popover) 78%, transparent)",
+          "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius-xl)",
@@ -40,12 +39,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast:
-            "cn-toast backdrop-blur-md backdrop-saturate-150 shadow-elev-popover border-l-[3px]!",
-          success: "border-l-emerald-500!",
-          error: "border-l-rose-500!",
-          warning: "border-l-gold-500!",
-          info: "border-l-blue-500!",
+          // Opaco, sem barra colorida: o ícone carrega a cor (plano de design, 5.18).
+          toast: "cn-toast shadow-elev-popover",
+          success: "[&_[data-icon]]:text-success",
+          error: "[&_[data-icon]]:text-danger",
+          warning: "[&_[data-icon]]:text-warning",
+          info: "[&_[data-icon]]:text-brand",
         },
       }}
       {...props}
