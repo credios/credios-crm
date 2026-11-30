@@ -290,7 +290,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
             <span className="flex min-w-0 items-center gap-1.5">
               <ConsultorAvatar nome={row.original.consultorNome} className="size-5" dica={false} />
               <span className="truncate" title={row.original.consultorNome}>
-                {nomeCurto(row.original.consultorNome)}
+                {nomeCurto(row.original.consultorNome, 10)}
               </span>
             </span>
           ) : (
