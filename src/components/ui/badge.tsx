@@ -25,14 +25,6 @@ const badgeVariants = cva(
         // Contador: pílula.
         count: "h-[18px] rounded-full bg-muted px-1.5 tabular-nums text-fg-secondary",
         link: "text-text-link underline-offset-4 hover:underline",
-        // Apelidos das variantes antigas (saem na fase de limpeza, E11).
-        default: "bg-primary-soft text-primary-soft-fg",
-        soft: "bg-primary-soft text-primary-soft-fg",
-        "soft-gold": "bg-gold-soft text-gold-soft-fg",
-        accent: "bg-gold text-gold-foreground",
-        secondary: "bg-muted text-fg-secondary",
-        destructive: "bg-danger-bg text-danger-fg",
-        ghost: "text-fg-secondary hover:bg-hover",
       },
     },
     defaultVariants: {

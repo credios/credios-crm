@@ -35,7 +35,7 @@ async function postar(
 function Erro({ mensagem }: { mensagem: string | null }) {
   if (!mensagem) return null;
   return (
-    <Alert variant="destructive">
+    <Alert variant="danger">
       <AlertDescription>{mensagem}</AlertDescription>
     </Alert>
   );

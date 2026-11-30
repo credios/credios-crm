@@ -189,7 +189,7 @@ export function IndicacaoForm({
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
       {erro && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>
             {erro}{" "}
             {duplicada && (

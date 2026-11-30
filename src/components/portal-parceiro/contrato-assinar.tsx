@@ -108,7 +108,7 @@ export function ContratoAssinar({
     >
       <Passos atual={etapa} />
       {erro && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>{erro}</AlertDescription>
         </Alert>
       )}
@@ -230,7 +230,7 @@ export function RepresentanteForm({ nomeSugerido }: { nomeSugerido: string }) {
   return (
     <form onSubmit={submit} className="max-w-md space-y-4 rounded-xl border bg-card p-5" noValidate>
       {erro && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>{erro}</AlertDescription>
         </Alert>
       )}

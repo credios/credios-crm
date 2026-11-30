@@ -59,43 +59,19 @@
   --color-ivory-muted: #f0ede5;
   --color-ivory-subtle: #e8e4d9;
 
-  /* === Status colors ===
-   * Progressão visual do funil: frio → quente → verde (won) ou vermelho (lost).
-   *   novo (blue) → conversa_inicial (sky) → aguardando_resposta (yellow)
-   *   → aguardando_documentacao (orange) → documentacao_enviada (indigo)
-   *   → em_negociacao (violet) → fechado (emerald)
-   * Fora do fluxo ativo: perdido (rose), desqualificado (red).
-   */
-  --color-status-novo: #4b7be5;            /* blue-500   — entrada, frio */
-  --color-status-conversa: #38bdf8;        /* sky-400    — esquentando */
-  --color-status-aguardando-resp: #eab308; /* yellow-500 — atenção */
-  --color-status-aguardando-doc: #f97316;  /* orange-500 — urgente */
-  --color-status-doc-enviada: #6366f1;     /* indigo-500 — andamento */
-  --color-status-em-negociacao: #8b5cf6;   /* violet-500 — fechando */
-  --color-status-fechado: #10b981;         /* emerald-500 — sucesso */
-  --color-status-perdido: #f43f5e;         /* rose-500   — perda ativa */
-  --color-status-desqualificado: #dc2626;  /* red-600    — bloqueado */
-
   /* === Fonts (5 fontes Credios via next/font) === */
-  --font-sans: var(--font-plus-jakarta-sans), "Outfit", system-ui, sans-serif;
+  --font-sans: var(--font-plus-jakarta-sans), system-ui, sans-serif;
   --font-display: var(--font-space-grotesk), var(--font-plus-jakarta-sans),
     system-ui, sans-serif;
-  --font-serif: var(--font-fraunces), Georgia, serif;
   --font-mono: var(--font-inter), "SF Mono", ui-monospace, monospace;
-  --font-outfit: var(--font-outfit), var(--font-plus-jakarta-sans), system-ui,
-    sans-serif;
   --font-heading: var(--font-plus-jakarta-sans), system-ui, sans-serif;
 
   /* === Motion === */
   --duration-instant: 80ms;
   --duration-fast: 160ms;
   --duration-base: 240ms;
-  --duration-slow: 400ms;
-  --duration-deliberate: 600ms;
 
   --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-out-snappy: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-spring: cubic-bezier(0.5, 1.6, 0.4, 1);
   --ease-in-out-soft: cubic-bezier(0.83, 0, 0.17, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
@@ -475,54 +451,9 @@
 }
 
 /* =========================================================================
-   Materiais — 4 níveis (solid, frosted, vibrant, ethereal)
+   Sombras (as classes shadow-elev-* seguem em uso; no CRM mapeiam para --elevation-*)
    ========================================================================= */
 @layer components {
-  .surface-solid {
-    background: var(--bg-elevated);
-    border: 1px solid color-mix(in oklch, var(--fg-base) 8%, transparent);
-    box-shadow: 0 1px 0 0 color-mix(in oklch, var(--fg-base) 4%, transparent);
-  }
-
-  .surface-frosted {
-    background: color-mix(in oklch, var(--bg-elevated) 72%, transparent);
-    backdrop-filter: blur(12px) saturate(1.4);
-    -webkit-backdrop-filter: blur(12px) saturate(1.4);
-    border: 1px solid color-mix(in oklch, var(--fg-base) 8%, transparent);
-    box-shadow:
-      0 1px 2px -1px color-mix(in oklch, var(--fg-base) 10%, transparent),
-      0 1px 0 0 color-mix(in oklch, var(--fg-base) 3%, transparent);
-  }
-
-  .surface-vibrant {
-    background: color-mix(in oklch, var(--bg-elevated) 55%, transparent);
-    backdrop-filter: blur(24px) saturate(1.8);
-    -webkit-backdrop-filter: blur(24px) saturate(1.8);
-    border: 1px solid color-mix(in oklch, var(--fg-base) 12%, transparent);
-    box-shadow:
-      0 16px 40px -8px color-mix(in oklch, var(--fg-base) 24%, transparent),
-      0 8px 16px -6px color-mix(in oklch, var(--fg-base) 16%, transparent);
-  }
-
-  .surface-ethereal {
-    background: color-mix(in oklch, var(--bg-elevated) 32%, transparent);
-    backdrop-filter: blur(40px) saturate(1.6);
-    -webkit-backdrop-filter: blur(40px) saturate(1.6);
-    border: 1px solid color-mix(in oklch, var(--fg-base) 8%, transparent);
-    box-shadow: 0 10px 24px -6px
-      color-mix(in oklch, var(--fg-base) 18%, transparent);
-  }
-
-  @supports not (backdrop-filter: blur(1px)) {
-    .surface-frosted,
-    .surface-vibrant,
-    .surface-ethereal {
-      background: var(--bg-elevated);
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-    }
-  }
-
   /* Sombras discretas com tinge charcoal */
   .shadow-elev-sm {
     box-shadow:
@@ -544,63 +475,12 @@
       0 16px 40px -8px color-mix(in oklch, var(--fg-base) 24%, transparent),
       0 8px 16px -6px color-mix(in oklch, var(--fg-base) 16%, transparent);
   }
-  .shadow-gold-glow {
-    box-shadow:
-      0 4px 12px -4px color-mix(in oklch, #d4a351 40%, transparent),
-      0 2px 6px -2px color-mix(in oklch, #d4a351 24%, transparent);
-  }
 }
 
 /* =========================================================================
-   Motion utilities — keyframes pra stagger e entrance animations
+   Motion — só o destaque de item novo na timeline (resposta a ação, não decoração)
    ========================================================================= */
 @layer utilities {
-  @keyframes credios-fade-up {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes credios-fade-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes credios-scale-in {
-    from {
-      opacity: 0;
-      transform: scale(0.96);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1);
-    }
-  }
-
-  @keyframes credios-bell-bounce {
-    0%, 100% {
-      transform: scale(1);
-    }
-    20% {
-      transform: scale(1.18) rotate(-8deg);
-    }
-    40% {
-      transform: scale(1.06) rotate(6deg);
-    }
-    60% {
-      transform: scale(1.1) rotate(-3deg);
-    }
-  }
-
   /* Highlight discreto em itens de timeline recém-criados (via realtime).
      Fade dourado suave pra não atrapalhar leitura — ~1.4s total. */
   @keyframes credios-timeline-flash {
@@ -612,35 +492,10 @@
     }
   }
 
-  .animate-fade-up {
-    animation: credios-fade-up var(--duration-base) var(--ease-out-soft) both;
-  }
-
-  .animate-fade-in {
-    animation: credios-fade-in var(--duration-base) var(--ease-out-soft) both;
-  }
-
-  .animate-scale-in {
-    animation: credios-scale-in var(--duration-base) var(--ease-out-snappy) both;
-  }
-
-  .animate-bell-bounce {
-    animation: credios-bell-bounce 600ms var(--ease-out-snappy);
-  }
-
   .animate-timeline-flash {
     animation: credios-timeline-flash 1400ms var(--ease-out-soft) both;
   }
 
-  /* Stagger delays — usa em listas curtas (até 8 items). */
-  .stagger > *:nth-child(1) { animation-delay: 0ms; }
-  .stagger > *:nth-child(2) { animation-delay: 40ms; }
-  .stagger > *:nth-child(3) { animation-delay: 80ms; }
-  .stagger > *:nth-child(4) { animation-delay: 120ms; }
-  .stagger > *:nth-child(5) { animation-delay: 160ms; }
-  .stagger > *:nth-child(6) { animation-delay: 200ms; }
-  .stagger > *:nth-child(7) { animation-delay: 240ms; }
-  .stagger > *:nth-child(8) { animation-delay: 280ms; }
 }
 
 /* =========================================================================
@@ -745,9 +600,7 @@ html.reduce-motion *::after {
   /* Uma família no CRM: Inter */
   --font-sans: var(--font-inter), system-ui, sans-serif;
   --font-display: var(--font-sans);
-  --font-serif: var(--font-sans);
   --font-mono: var(--font-sans);
-  --font-outfit: var(--font-sans);
   --font-heading: var(--font-sans);
 
   /* Texto base de 13 px; 11 px para selo e contador */
@@ -830,19 +683,6 @@ html.reduce-motion *::after {
   font-variant-numeric: tabular-nums;
 }
 
-/* Sem vidro: superfícies opacas */
-:root:has([data-app="crm"]) :is(.surface-frosted, .surface-vibrant, .surface-ethereal) {
-  background: var(--surface-raised);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-  border-color: var(--border-default);
-}
-:root:has([data-app="crm"]) [class*="backdrop-blur"] {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 /* Sombras: três níveis e mais nada */
 :root:has([data-app="crm"]) .shadow-elev-sm {
   box-shadow: var(--elevation-xs);
@@ -852,15 +692,6 @@ html.reduce-motion *::after {
 :root:has([data-app="crm"]) .shadow-elev-popover {
   box-shadow: var(--elevation-md);
 }
-:root:has([data-app="crm"]) .shadow-gold-glow {
-  box-shadow: none;
-}
-
-/* Sem itálico decorativo (a serifa já virou Inter) */
-:root:has([data-app="crm"]) .font-serif {
-  font-style: normal;
-}
-
 /* Ícones: traço de 1,5 */
 :root:has([data-app="crm"]) .lucide {
   stroke-width: 1.5;

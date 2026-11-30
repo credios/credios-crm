@@ -58,7 +58,7 @@ export function LoginForm({ error: initialError, redirectTo }: Props) {
   return (
     <div className="space-y-4">
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}

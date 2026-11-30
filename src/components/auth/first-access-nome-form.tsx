@@ -52,7 +52,7 @@ export function FirstAccessNomeForm({ defaultNome, action }: Props) {
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}

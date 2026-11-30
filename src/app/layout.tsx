@@ -36,23 +36,6 @@ const inter = localFont({
   preload: true,
 });
 
-const outfit = localFont({
-  src: "./fonts/Outfit-latin.woff2",
-  weight: "400 600",
-  variable: "--font-outfit",
-  display: "swap",
-});
-
-const fraunces = localFont({
-  src: [
-    { path: "./fonts/Fraunces-latin.woff2", weight: "400 500", style: "normal" },
-    { path: "./fonts/Fraunces-Italic-latin.woff2", weight: "400 500", style: "italic" },
-  ],
-  variable: "--font-fraunces",
-  display: "swap",
-  adjustFontFallback: "Times New Roman",
-});
-
 export const metadata: Metadata = {
   title: "CRM Credios",
   description: "Sistema de gestão de leads da Credios — CGI",
@@ -66,7 +49,7 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${jakarta.variable} ${grotesk.variable} ${inter.variable} ${outfit.variable} ${fraunces.variable} h-full antialiased`}
+      className={`${jakarta.variable} ${grotesk.variable} ${inter.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full bg-background text-foreground">

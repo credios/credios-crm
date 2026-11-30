@@ -86,7 +86,7 @@ export function MfaChallengeForm({ redirectTo = "/leads" }: Props) {
 
   if (loadError) {
     return (
-      <Alert variant="destructive">
+      <Alert variant="danger">
         <AlertDescription>{loadError}</AlertDescription>
       </Alert>
     );
@@ -95,7 +95,7 @@ export function MfaChallengeForm({ redirectTo = "/leads" }: Props) {
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
       {verifyError && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>{verifyError}</AlertDescription>
         </Alert>
       )}

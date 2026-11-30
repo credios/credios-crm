@@ -15,10 +15,6 @@ const alertVariants = cva(
           "border-warning-border bg-warning-bg text-fg-primary *:[svg]:text-warning-fg",
         danger:
           "border-danger-border bg-danger-bg text-fg-primary *:[svg]:text-danger-fg",
-        // Apelidos das variantes antigas (saem na fase de limpeza, E11).
-        default: "border-line-subtle bg-sunken text-fg-primary",
-        destructive:
-          "border-danger-border bg-danger-bg text-fg-primary *:[svg]:text-danger-fg",
       },
     },
     defaultVariants: {

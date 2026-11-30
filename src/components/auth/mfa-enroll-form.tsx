@@ -108,7 +108,7 @@ export function MfaEnrollForm({ redirectTo = "/leads" }: Props) {
 
   if (enrollError) {
     return (
-      <Alert variant="destructive">
+      <Alert variant="danger">
         <AlertDescription>{enrollError}</AlertDescription>
       </Alert>
     );
@@ -158,7 +158,7 @@ export function MfaEnrollForm({ redirectTo = "/leads" }: Props) {
       </details>
 
       {verifyError && (
-        <Alert variant="destructive">
+        <Alert variant="danger">
           <AlertDescription>{verifyError}</AlertDescription>
         </Alert>
       )}

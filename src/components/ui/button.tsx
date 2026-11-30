@@ -26,12 +26,6 @@ const buttonVariants = cva(
         "destructive-solid":
           "bg-danger-solid text-white hover:bg-danger-solid/90 focus-visible:ring-destructive/40",
         link: "text-text-link underline-offset-4 hover:underline",
-        // Apelidos das variantes antigas (saem na fase de limpeza, E11):
-        // o dourado deixou de ser cor de botão (D4); secundário vira contornado.
-        accent:
-          "bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-active",
-        secondary:
-          "border-line-strong bg-raised text-fg-primary shadow-elev-sm hover:bg-hover aria-expanded:bg-hover",
       },
       size: {
         default:
@@ -41,9 +35,6 @@ const buttonVariants = cva(
         icon: "size-(--control-h)",
         "icon-sm": "size-7 [&_svg:not([class*='size-'])]:size-3.5",
         "icon-lg": "size-9",
-        // Apelidos: "xs" saiu do plano (4 usos viram "sm").
-        xs: "h-7 gap-1 px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-xs": "size-7 [&_svg:not([class*='size-'])]:size-3.5",
       },
     },
     defaultVariants: {

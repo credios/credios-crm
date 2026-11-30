@@ -135,7 +135,7 @@ export function SimulacaoForm({ valorMinimo, valorMaximo }: { valorMinimo: numbe
           </CardHeader>
           <CardContent className="space-y-4">
             {erro && (
-              <Alert variant="destructive">
+              <Alert variant="danger">
                 <AlertDescription>{erro}</AlertDescription>
               </Alert>
             )}
