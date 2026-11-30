@@ -72,8 +72,10 @@ type Props = {
  * As quedas seguem a largura da tabela (container query), não a da janela:
  * a soma das colunas é que decide se cabe.
  *
- * Status tem 216 px (o plano dizia 200): o nome mais longo ("Aguardando
- * documentação") mede 171 px em Inter 13 px, mais o ícone e o respiro. Valor
+ * Status tem 216 px (o plano dizia 200) e 240 px quando a tabela passa de
+ * 1.180 px: o nome mais longo ("Aguardando documentação") pede 240 px de célula
+ * com a fonte real (ícone, texto e respiro); abaixo de 1.180 px ele ainda sai
+ * com reticências, para o nome do lead não encolher demais. Valor
  * tem 96 px, WhatsApp 144 e Últ. contato 132: com 88, 132 e 116 o "R$ 880 mil",
  * o telefone e o "● sem contato" vermelho saíam cortados com reticências (visto
  * em produção, com dados reais). O espaço veio da coluna Consultor (120) e do
@@ -244,7 +246,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       {
         id: "status",
         header: "Status",
-        meta: meta({ col: "w-[216px]", ordem: "status" }),
+        meta: meta({ col: "w-[216px] @min-[1180px]:w-[240px]", ordem: "status" }),
         cell: ({ row }) => <StatusBadge status={row.original.status} variant="inline" />,
       },
       {
