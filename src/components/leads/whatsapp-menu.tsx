@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Copy, ExternalLink, Loader2, MessageCircle } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Loader2, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -16,7 +16,12 @@ import {
 } from "@/components/ui/sheet";
 import { whatsappUrl } from "@/lib/formatters/phone";
 import { abrirWhatsAposAcao, urlWhatsapp } from "@/lib/leads/abrir-whatsapp";
-import { motivoMensagemIndisponivel, variaveisSemValor } from "@/lib/leads/mensagem-pronta";
+import {
+  dadosQueFaltam,
+  listarDados,
+  motivoMensagemBloqueada,
+  variaveisSemValor,
+} from "@/lib/leads/mensagem-pronta";
 import { renderTemplate, type TemplateLeadVars } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
@@ -39,10 +44,13 @@ type Props = {
   isAdmin: boolean;
 };
 
+const nomeLimpo = (t: TemplateMenu) => t.nome.replace(/^\d+\.\s*/, "");
+
 /**
  * Conteúdo do menu do WhatsApp (plano de design, 2.4.5): "Abrir conversa" (não
- * registra nada) e as mensagens prontas do status. Escolher uma abre o texto
- * inteiro com "Abrir no WhatsApp e registrar contato" e "Só copiar".
+ * registra nada) e as mensagens prontas do status. Cada linha tem o ícone de
+ * copiar (um clique, sem abrir a mensagem); abrir a linha mostra o texto inteiro
+ * com "Abrir no WhatsApp e registrar contato".
  */
 function ConteudoWhatsapp({
   leadId,
@@ -58,6 +66,7 @@ function ConteudoWhatsapp({
   const base = whatsappUrl(whatsapp);
   const [aberto, setAberto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [copiado, setCopiado] = useState<string | null>(null);
 
   const ordenados = [...templates].sort((a, b) => a.ordem - b.ordem);
 
@@ -99,7 +108,7 @@ function ConteudoWhatsapp({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           tipo: "whatsapp_enviado",
-          conteudo: `Mensagem pronta enviada pelo WhatsApp — "${t.nome.replace(/^\d+\.\s*/, "")}".`,
+          conteudo: `Mensagem pronta enviada pelo WhatsApp — "${nomeLimpo(t)}".`,
           metadata: { ficha: true, mensagem: texto },
         }),
       });
@@ -117,6 +126,10 @@ function ConteudoWhatsapp({
     }
   }
 
+  /**
+   * Copia a mensagem com um clique. Com dado em branco ainda copia (o consultor
+   * às vezes completa à mão), mas avisa o que falta: sai um "—" no texto.
+   */
   async function copiar(t: TemplateMenu) {
     setOcupado(`copiar-${t.id}`);
     const texto = await montarTexto(t);
@@ -124,9 +137,20 @@ function ConteudoWhatsapp({
     if (!texto) return;
     try {
       await navigator.clipboard.writeText(texto);
-      toast.success("Mensagem copiada.");
     } catch {
-      toast.error("Não foi possível copiar. Selecione o texto e copie à mão.");
+      toast.error("Não foi possível copiar. Abra a mensagem, selecione o texto e copie à mão.");
+      return;
+    }
+    setCopiado(t.id);
+    setTimeout(() => setCopiado((atual) => (atual === t.id ? null : atual)), 2000);
+    const faltam = dadosQueFaltam(t.conteudo, lead);
+    if (faltam.length > 0) {
+      toast.warning(`Mensagem copiada, mas falta ${listarDados(faltam)}.`, {
+        description: "No texto aparece “—” no lugar. Complete antes de enviar.",
+        duration: 8000,
+      });
+    } else {
+      toast.success(`“${nomeLimpo(t)}” copiada.`);
     }
   }
 
@@ -160,61 +184,83 @@ function ConteudoWhatsapp({
         ) : (
           <ul className="px-1 pb-1">
             {ordenados.map((t) => {
-              const motivo = motivoMensagemIndisponivel(t.conteudo, lead, {
-                podeGerarLinkDocs: podeRegistrar,
-              });
+              const bloqueio = motivoMensagemBloqueada(t.conteudo, { podeGerarLinkDocs: podeRegistrar });
+              const faltam = dadosQueFaltam(t.conteudo, lead);
               const texto = renderTemplate(t.conteudo, lead);
-              const expandido = aberto === t.id && !motivo;
+              const expandido = aberto === t.id && !bloqueio;
+              const copiando = ocupado === `copiar-${t.id}`;
+              const jaCopiado = copiado === t.id;
               return (
                 <li key={t.id}>
-                  <button
-                    type="button"
-                    disabled={!!motivo}
-                    aria-expanded={expandido}
-                    onClick={() => setAberto(expandido ? null : t.id)}
-                    className={cn(
-                      "flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-hover disabled:cursor-not-allowed disabled:hover:bg-transparent",
-                      expandido && "bg-hover",
+                  <div className="flex items-start gap-0.5">
+                    <button
+                      type="button"
+                      disabled={!!bloqueio}
+                      aria-expanded={expandido}
+                      onClick={() => setAberto(expandido ? null : t.id)}
+                      className={cn(
+                        "flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-hover disabled:cursor-not-allowed disabled:hover:bg-transparent",
+                        expandido && "bg-hover",
+                      )}
+                    >
+                      <span className={cn("text-sm font-medium", bloqueio ? "text-fg-tertiary" : "text-fg-primary")}>
+                        {nomeLimpo(t)}
+                      </span>
+                      {bloqueio ? (
+                        <span className="text-xs text-fg-tertiary">Indisponível: {bloqueio}.</span>
+                      ) : (
+                        <>
+                          {!expandido && (
+                            <span className="line-clamp-2 text-xs text-fg-secondary">{texto}</span>
+                          )}
+                          {faltam.length > 0 && (
+                            <span className="text-xs text-fg-tertiary">Falta {listarDados(faltam)}.</span>
+                          )}
+                        </>
+                      )}
+                    </button>
+                    {!bloqueio && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="mt-1 size-11 md:size-7"
+                        aria-label={`Copiar “${nomeLimpo(t)}”`}
+                        title="Copiar mensagem"
+                        disabled={ocupado !== null}
+                        onClick={() => void copiar(t)}
+                      >
+                        {copiando ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : jaCopiado ? (
+                          <Check className="size-4 text-success-fg" />
+                        ) : (
+                          <Copy className="size-4" />
+                        )}
+                      </Button>
                     )}
-                  >
-                    <span className={cn("text-sm font-medium", motivo ? "text-fg-tertiary" : "text-fg-primary")}>
-                      {t.nome.replace(/^\d+\.\s*/, "")}
-                    </span>
-                    {motivo ? (
-                      <span className="text-xs text-fg-tertiary">Indisponível: {motivo}.</span>
-                    ) : (
-                      !expandido && (
-                        <span className="line-clamp-2 text-xs text-fg-secondary">{texto}</span>
-                      )
-                    )}
-                  </button>
+                  </div>
                   {expandido && (
                     <div className="space-y-2 px-2 pb-2">
                       <p className="whitespace-pre-wrap rounded-md bg-sunken p-2.5 text-sm leading-5 text-fg-primary">
                         {texto}
                       </p>
-                      <div className="flex flex-wrap gap-2">
-                        {podeRegistrar && base && (
-                          <Button
-                            size="sm"
-                            variant="tonal"
-                            disabled={ocupado !== null}
-                            onClick={() => void abrirERegistrar(t)}
-                          >
-                            {ocupado === t.id ? <Loader2 className="animate-spin" /> : <MessageCircle />}
-                            Abrir no WhatsApp e registrar contato
-                          </Button>
-                        )}
+                      {podeRegistrar && base && faltam.length === 0 && (
                         <Button
                           size="sm"
-                          variant="ghost"
+                          variant="tonal"
                           disabled={ocupado !== null}
-                          onClick={() => void copiar(t)}
+                          onClick={() => void abrirERegistrar(t)}
                         >
-                          {ocupado === `copiar-${t.id}` ? <Loader2 className="animate-spin" /> : <Copy />}
-                          Só copiar
+                          {ocupado === t.id ? <Loader2 className="animate-spin" /> : <MessageCircle />}
+                          Abrir no WhatsApp e registrar contato
                         </Button>
-                      </div>
+                      )}
+                      {faltam.length > 0 && (
+                        <p className="text-xs text-fg-secondary">
+                          Complete {listarDados(faltam)} no cadastro para abrir direto no WhatsApp. Copiar
+                          funciona, mas o texto sai com “—”.
+                        </p>
+                      )}
                     </div>
                   )}
                 </li>
