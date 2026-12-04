@@ -12,7 +12,7 @@ import {
   users as usersTable,
 } from "../../../../db/schema";
 import { db } from "@/lib/db";
-import { formatCpfOrCnpj, isValidCpf } from "@/lib/formatters/cpf-cnpj";
+import { formatCpfOrCnpj, isValidCpf, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 
 import {
   portalParceiroUrl,
@@ -21,7 +21,13 @@ import {
   sendOtpContratoEmail,
   sendPedidoContraAssinaturaEmail,
 } from "../email";
-import { gerarCodigoVerificacao, gerarOtp, hashIgual, hashToken } from "../tokens";
+import {
+  gerarCodigoVerificacao,
+  gerarOtp,
+  hashIgual,
+  hashToken,
+  normalizarCodigoVerificacao,
+} from "../tokens";
 import { mesclarContrato, nomeContratual, type DadosParceiroContrato } from "./mescla";
 import {
   CONTRATO_MODELO_VIGENTE,
@@ -747,9 +753,17 @@ export async function contratosDoParceiro(parceiroId: string) {
  * Conferência pública por código. Só devolve o que prova autenticidade —
  * documento mascarado, nada de e-mail, telefone ou texto do contrato.
  */
+function mascararDocumento(doc: string): string {
+  return doc.length === 11
+    ? `***.${doc.slice(3, 6)}.${doc.slice(6, 9)}-**`
+    : doc.length === 14
+      ? `**.${doc.slice(2, 5)}.${doc.slice(5, 8)}/****-**`
+      : "—";
+}
+
 export async function verificarPorCodigo(codigoRaw: string) {
-  const codigo = codigoRaw.trim().toUpperCase();
-  if (!/^CRD-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(codigo)) return null;
+  const codigo = normalizarCodigoVerificacao(codigoRaw);
+  if (!codigo) return null;
   const [c] = await db
     .select({
       status: parceiroContratos.status,
@@ -758,6 +772,7 @@ export async function verificarPorCodigo(codigoRaw: string) {
       crediosAssinadoEm: parceiroContratos.crediosAssinadoEm,
       crediosAssinanteNome: parceiroContratos.crediosAssinanteNome,
       hashDocumento: parceiroContratos.hashDocumento,
+      signatario: parceiroContratos.signatario,
       nome: parceiros.nome,
       empresa: parceiros.empresa,
       cpfCnpj: parceiros.cpfCnpj,
@@ -767,18 +782,18 @@ export async function verificarPorCodigo(codigoRaw: string) {
     .where(eq(parceiroContratos.codigoVerificacao, codigo))
     .limit(1);
   if (!c || !ASSINADOS.includes(c.status)) return null;
-  const doc = (c.cpfCnpj ?? "").replace(/\D/g, "");
+  // Quem ASSINOU vale mais que o cadastro de hoje: se o admin mudar o cadastro
+  // depois (PF → PJ, novo nome), a verificação pública não pode afirmar que
+  // outra pessoa assinou. Contratos migrados do portal antigo não têm o
+  // retrato do signatário — pra eles, o cadastro.
+  const sig = c.signatario as Signatario | null;
+  const doc = limparDocumento(sig?.documento || c.cpfCnpj); // mantém letras do CNPJ alfanumérico
   return {
     codigo,
     concluido: c.status === "concluido",
     versaoModelo: c.versaoModelo,
-    parceiro: nomeContratual({ nome: c.nome, empresa: c.empresa, cpfCnpj: doc }),
-    documentoMascarado:
-      doc.length === 11
-        ? `***.${doc.slice(3, 6)}.${doc.slice(6, 9)}-**`
-        : doc.length === 14
-          ? `**.${doc.slice(2, 5)}.${doc.slice(5, 8)}/****-**`
-          : "—",
+    parceiro: sig?.nome || nomeContratual({ nome: c.nome, empresa: c.empresa, cpfCnpj: doc }),
+    documentoMascarado: mascararDocumento(doc),
     assinadoEm: c.assinadoEm,
     crediosAssinadoEm: c.crediosAssinadoEm,
     crediosAssinanteNome: c.crediosAssinanteNome,

@@ -10,11 +10,20 @@ import {
 } from "@/lib/portal-parceiro/contrato/mescla";
 import {
   CONTRATO_MODELO_V3,
+  CONTRATO_MODELO_V4,
+  CONTRATO_MODELO_V5,
   CONTRATO_MODELO_VIGENTE,
   VERSAO_MODELO,
 } from "@/lib/portal-parceiro/contrato/modelo";
 import { buildSignedPdf, renderContractPdf } from "@/lib/portal-parceiro/contrato/pdf";
-import { gerarCodigoVerificacao, gerarOtp, hashIgual, hashToken, sha256Hex } from "@/lib/portal-parceiro/tokens";
+import {
+  gerarCodigoVerificacao,
+  gerarOtp,
+  hashIgual,
+  hashToken,
+  normalizarCodigoVerificacao,
+  sha256Hex,
+} from "@/lib/portal-parceiro/tokens";
 
 const PF = {
   nome: "Maria da Silva",
@@ -34,23 +43,36 @@ describe("mescla do contrato vigente", () => {
 
   it("cobre os dois produtos com as comissões combinadas", () => {
     expect(html).toContain("crédito com garantia de imóvel");
-    expect(html).toContain("crédito para condomínios");
-    // CGI: padrão 3,00% em até 10 dias úteis da liberação
-    expect(html).toContain("3,00% (três vírgula zero zero por cento)</strong> sobre o valor líquido da operação");
-    expect(html).toContain("em até 10 dias úteis contados da liberação");
-    // Condomínio: 3% fixo, 10 dias corridos da assinatura do contrato de crédito
-    expect(html).toContain("comissão fixa de <strong>3,00%");
-    expect(html).toContain("em até 10 dias corridos contados da assinatura do contrato de crédito");
-    // v4: de uma vez, sobre o total contratado, mesmo com liberação em parcelas
-    expect(html).toContain("paga de uma única vez");
-    expect(html).toContain("sobre o valor líquido total do crédito contratado pelo condomínio");
-    expect(html).toContain("ainda que a liberação do crédito ao condomínio ocorra em parcelas");
+    expect(html).toContain("crédito para condomínio");
+    // CGI: padrão 3,00% sobre o líquido liberado, em até 10 dias úteis da liberação
+    expect(html).toContain("3,00% (três vírgula zero zero por cento) sobre o valor líquido liberado ao cliente");
+    expect(html).toContain("pago em até 10 dias úteis após a liberação");
+    // Condomínio: 3% fixo, de uma vez, sobre o total contratado, 10 dias corridos
+    // da assinatura do contrato de crédito, mesmo com liberação em parcelas
+    expect(html).toContain("3,00% (três vírgula zero zero por cento) sobre o valor líquido total contratado");
+    expect(html).toContain("pago de uma só vez em até 10 dias corridos após a assinatura do contrato de crédito");
+    expect(html).toContain("ainda que o crédito seja liberado em parcelas");
+    // devolução/compensação no condomínio (regra da v4 preservada)
+    expect(html).toContain("você devolve a comissão ou ela é descontada das próximas");
+    expect(html).toContain("a diferença é devolvida ou descontada");
   });
 
   it("usa o percentual próprio do parceiro no CGI, sem mexer no de condomínio", () => {
     const h = mesclarContrato(CONTRATO_MODELO_VIGENTE, { ...PF, comissaoPadraoBps: 250 }, new Date());
-    expect(h).toContain("2,50% (dois vírgula cinco zero por cento)</strong> sobre o valor líquido da operação");
-    expect(h).toContain("comissão fixa de <strong>3,00%");
+    expect(h).toContain("2,50% (dois vírgula cinco zero por cento) sobre o valor líquido liberado ao cliente");
+    expect(h).toContain("3,00% (três vírgula zero zero por cento) sobre o valor líquido total contratado");
+  });
+
+  it("o resumo mostra os mesmos números das cláusulas (nunca divergem)", () => {
+    // Resumo e cláusula vêm dos mesmos campos — se um dia alguém escrever um
+    // número fixo no resumo, este teste pega a divergência.
+    const h = mesclarContrato(CONTRATO_MODELO_VIGENTE, { ...PF, comissaoPadraoBps: 250 }, new Date());
+    const resumo = h.split("<h2>Resumo</h2>")[1].split("<h2>1.")[0];
+    expect(resumo).toContain("2,50% do valor líquido liberado");
+    expect(resumo).toContain("3,00% do valor líquido contratado");
+    expect(resumo).toContain("até 10 dias úteis após a liberação");
+    expect(resumo).toContain("até 10 dias corridos após a assinatura do contrato de crédito");
+    expect(resumo).toContain("sem multa");
   });
 
   it("qualifica as partes e data por extenso em Brasília", () => {
@@ -74,6 +96,27 @@ describe("mescla do contrato vigente", () => {
     expect(nomeContratual(pj)).toBe("Imobiliária Exemplo Ltda");
   });
 
+  it("PJ com CNPJ alfanumérico (Receita, jul/2026) continua sendo PJ", () => {
+    // Regressão: a mescla tirava "tudo que não é dígito" — o CNPJ perdia as
+    // letras, virava 9 caracteres e o contrato saía em nome da PESSOA, com um
+    // número de documento inexistente.
+    const pj = {
+      ...PF,
+      empresa: "Nova Empresa Ltda",
+      cpfCnpj: "12ABC34501DE35",
+      representanteNome: "João Souza",
+      representanteCpf: "52998224725",
+    };
+    const h = mesclarContrato(CONTRATO_MODELO_VIGENTE, pj, new Date());
+    expect(h).toContain("Nova Empresa Ltda");
+    expect(h).toContain("12.ABC.345/01DE-35");
+    expect(h).toContain("representada por João Souza, CPF 529.982.247-25");
+    expect(h).not.toContain("123450135");
+    expect(nomeContratual(pj)).toBe("Nova Empresa Ltda");
+    // aceita o documento já mascarado, como vem de alguns cadastros
+    expect(nomeContratual({ ...pj, cpfCnpj: "12.ABC.345/01DE-35" })).toBe("Nova Empresa Ltda");
+  });
+
   it("escapa HTML vindo do cadastro", () => {
     const h = mesclarContrato(CONTRATO_MODELO_VIGENTE, { ...PF, nome: "<script>x</script>" }, new Date());
     expect(h).not.toContain("<script>");
@@ -81,10 +124,28 @@ describe("mescla do contrato vigente", () => {
 });
 
 describe("versões do modelo", () => {
-  it("a vigente é a 4 e a 3 continua intacta (contrato assinado não muda)", () => {
-    expect(VERSAO_MODELO).toBe(4);
+  it("a vigente é a 5; a 3 e a 4 continuam intactas (contrato assinado não muda)", () => {
+    expect(VERSAO_MODELO).toBe(5);
+    expect(CONTRATO_MODELO_VIGENTE).toBe(CONTRATO_MODELO_V5);
     expect(CONTRATO_MODELO_V3).toContain("sobre o valor líquido do crédito liberado ao condomínio");
     expect(CONTRATO_MODELO_V3).not.toContain("paga de uma única vez");
+    expect(CONTRATO_MODELO_V4).toContain("o PARCEIRO faz jus a comissão fixa de <strong>{{comissao.condominio}}%");
+    expect(CONTRATO_MODELO_V4).toContain("paga de uma única vez");
+  });
+
+  it("a v5 é mais curta e sem frases quilométricas", () => {
+    const palavras = (t: string) =>
+      t.replace(/<[^>]+>/g, " ").replace(/\{\{[^}]+\}\}/g, "X").split(/\s+/).filter(Boolean).length;
+    expect(palavras(CONTRATO_MODELO_V5)).toBeLessThan(palavras(CONTRATO_MODELO_V4) * 0.85);
+    const frases = CONTRATO_MODELO_V5.replace(/<[^>]+>/g, " ")
+      .split(/(?<=[.;:])\s/)
+      .map((f) => f.trim().split(/\s+/).length);
+    expect(Math.max(...frases)).toBeLessThanOrEqual(40);
+  });
+
+  it("a v5 só usa as tags que o gerador de PDF entende", () => {
+    const tags = new Set([...CONTRATO_MODELO_V5.matchAll(/<\/?([a-z0-9]+)/g)].map((m) => m[1]));
+    for (const t of tags) expect(["h1", "h2", "p", "strong"]).toContain(t);
   });
 });
 
@@ -106,6 +167,26 @@ describe("helpers", () => {
     expect(hashIgual(hashToken(otp), hash)).toBe(true);
     expect(hashIgual(hashToken("000000x"), hash)).toBe(false);
     expect(hashIgual("abc", hash)).toBe(false);
+  });
+});
+
+describe("código de verificação digitado", () => {
+  it("aceita como a pessoa digita e devolve o formato impresso", () => {
+    expect(normalizarCodigoVerificacao("CRD-ABCD-EF23")).toBe("CRD-ABCD-EF23");
+    expect(normalizarCodigoVerificacao("crd abcd ef23")).toBe("CRD-ABCD-EF23");
+    expect(normalizarCodigoVerificacao("CRDABCDEF23")).toBe("CRD-ABCD-EF23");
+    expect(normalizarCodigoVerificacao(" crd-abcd-ef23 ")).toBe("CRD-ABCD-EF23");
+  });
+  it("recusa o que não é código de contrato", () => {
+    expect(normalizarCodigoVerificacao("ABCD-EF23")).toBeNull();
+    expect(normalizarCodigoVerificacao("CRD-ABC-EF23")).toBeNull();
+    expect(normalizarCodigoVerificacao("")).toBeNull();
+  });
+  it("todo código gerado já sai no formato normalizado", () => {
+    for (let i = 0; i < 50; i++) {
+      const c = gerarCodigoVerificacao();
+      expect(normalizarCodigoVerificacao(c)).toBe(c);
+    }
   });
 });
 

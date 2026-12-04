@@ -1,4 +1,4 @@
-import { formatCpfOrCnpj } from "@/lib/formatters/cpf-cnpj";
+import { formatCpfOrCnpj, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { formatPhoneBr } from "@/lib/formatters/phone";
 
 import {
@@ -70,7 +70,10 @@ export function mesclarContrato(
   p: DadosParceiroContrato,
   data: Date,
 ): string {
-  const doc = p.cpfCnpj.replace(/\D/g, "");
+  // limparDocumento mantém as LETRAS do CNPJ alfanumérico (Receita, jul/2026).
+  // Tirar "tudo que não é dígito" encolhia o CNPJ e o contrato saía em nome da
+  // pessoa física, com número de documento inexistente.
+  const doc = limparDocumento(p.cpfCnpj);
   const pj = doc.length === 14;
   // PJ: quem contrata é a empresa; a pessoa cadastrada assina como representante.
   const nome = pj && p.empresa ? p.empresa : p.nome;
@@ -107,5 +110,5 @@ export function mesclarContrato(
 
 /** Nome que assina/aparece como parte (empresa, se PJ). */
 export function nomeContratual(p: Pick<DadosParceiroContrato, "nome" | "empresa" | "cpfCnpj">): string {
-  return p.cpfCnpj.replace(/\D/g, "").length === 14 && p.empresa ? p.empresa : p.nome;
+  return limparDocumento(p.cpfCnpj).length === 14 && p.empresa ? p.empresa : p.nome;
 }

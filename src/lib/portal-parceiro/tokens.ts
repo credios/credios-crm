@@ -24,6 +24,16 @@ export function gerarCodigoVerificacao(): string {
   return `CRD-${pick(4)}-${pick(4)}`;
 }
 
+/**
+ * Normaliza o código como a pessoa digita ("crd abcd efgh", "CRDABCDEFGH",
+ * "crd-abcd-efgh") pro formato impresso no contrato: CRD-XXXX-XXXX.
+ */
+export function normalizarCodigoVerificacao(codigoRaw: string): string | null {
+  const limpo = codigoRaw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!/^CRD[A-Z0-9]{8}$/.test(limpo)) return null;
+  return `CRD-${limpo.slice(3, 7)}-${limpo.slice(7, 11)}`;
+}
+
 /** OTP numérico de 6 dígitos para assinatura de contrato. */
 export function gerarOtp(): { otp: string; hash: string } {
   const otp = randomInt(0, 1_000_000).toString().padStart(6, "0");

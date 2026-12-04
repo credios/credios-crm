@@ -9,13 +9,20 @@
 // sobre o total contratado, mesmo com liberação em parcelas; representante
 // legal do parceiro PJ identificado com CPF e declarando poderes.
 //
+// v5 (2026-12-04): mesma substância da v4 reescrita em linguagem simples —
+// "você" no lugar de "o PARCEIRO", frases curtas, um assunto por cláusula e
+// um resumo no topo com o que o parceiro procura (o que faz, quanto ganha,
+// quando recebe, o que não pode, como sair). Nenhum termo de negócio mudou:
+// percentuais, prazos, base de cálculo, devolução no condomínio, nota fiscal,
+// LGPD, anticorrupção, rescisão e foro são os mesmos da v4.
+//
 // NUNCA edite o texto de uma versão já usada: contrato assinado guarda cópia
 // do texto (corpo_html), mas a versão identifica o que o parceiro aceitou.
 // Mudou cláusula → nova constante, novo número em VERSAO_MODELO.
 //
 // O gerador de PDF (pdf.ts) entende só <h1>, <h2>, <p> e <strong>.
 
-export const VERSAO_MODELO = 4;
+export const VERSAO_MODELO = 5;
 
 /** Contrato a partir desta versão cobre crédito para condomínios. */
 export const VERSAO_MINIMA_CONDOMINIO = 3;
@@ -149,5 +156,65 @@ export const CONTRATO_MODELO_V4 = `
 <p class="signature-date">Blumenau/SC, {{contrato.data}}.</p>
 `;
 
+export const CONTRATO_MODELO_V5 = `
+<h1>Contrato de Parceria — Programa de Parceiros Credios</h1>
+
+<p><strong>CREDIOS:</strong> {{credios.razaoSocial}}, CNPJ {{credios.cnpj}}, com sede na {{credios.endereco}}, representada na forma do seu contrato social.</p>
+
+<p><strong>PARCEIRO ("você"):</strong> {{parceiro.nome}}, inscrito(a) no CPF/CNPJ sob nº {{parceiro.documento}}{{parceiro.representante}}, e-mail {{parceiro.email}}, telefone {{parceiro.telefone}}.</p>
+
+<h2>Resumo</h2>
+<p><strong>O que você faz:</strong> indica clientes pelo Portal de Parceiros.</p>
+<p><strong>Quanto recebe:</strong> {{comissao.cgi}}% do valor líquido liberado (crédito com garantia de imóvel) e {{comissao.condominio}}% do valor líquido contratado (crédito para condomínio).</p>
+<p><strong>Quando recebe:</strong> até {{comissao.cgiPrazo}} dias úteis após a liberação (imóvel) ou até {{comissao.condominioPrazo}} dias corridos após a assinatura do contrato de crédito (condomínio).</p>
+<p><strong>O que não pode:</strong> cobrar do cliente, prometer aprovação, taxa ou prazo, ou falar em nome da Credios.</p>
+<p><strong>Como sair:</strong> avise por e-mail, quando quiser, sem multa.</p>
+<p>As regras completas estão nas cláusulas abaixo.</p>
+
+<h2>1. A parceria</h2>
+<p>1.1. Você indica clientes à Credios pelo Portal de Parceiros, nas modalidades liberadas no seu cadastro: crédito com garantia de imóvel (home equity) e/ou crédito para condomínio. A Credios pode mudar as modalidades liberadas a qualquer tempo, sem afetar indicações já registradas.</p>
+<p>1.2. Vale a indicação de cliente que, na data do registro, não tenha outra indicação ou atendimento em andamento na Credios. Se o mesmo cliente for indicado mais de uma vez, vale a primeira. Indicação encerrada sem operação perde a validade 90 (noventa) dias depois.</p>
+<p>1.3. A Credios não é instituição financeira e não concede crédito. Atua como correspondente no País das instituições financeiras (Resolução CMN nº 4.935/2021) e como originadora para os demais financiadores, como fundos de investimento e securitizadoras ("Financiador"). Só o Financiador aprova cada operação.</p>
+
+<h2>2. Comissão</h2>
+<p>2.1. <strong>Crédito com garantia de imóvel:</strong> {{comissao.cgi}}% ({{comissao.cgiExtenso}}) sobre o valor líquido liberado ao cliente, pago em até {{comissao.cgiPrazo}} dias úteis após a liberação.</p>
+<p>2.2. <strong>Crédito para condomínio:</strong> {{comissao.condominio}}% ({{comissao.condominioExtenso}}) sobre o valor líquido total contratado, pago de uma só vez em até {{comissao.condominioPrazo}} dias corridos após a assinatura do contrato de crédito com o Financiador, ainda que o crédito seja liberado em parcelas. Se o crédito não for liberado, você devolve a comissão ou ela é descontada das próximas; se for liberado só em parte, de forma definitiva, ela é recalculada sobre o valor liberado, e a diferença é devolvida ou descontada.</p>
+<p>2.3. Valor líquido é o que o Financiador deposita para o cliente, já descontados tributos, tarifas, seguros, custos de registro, demais encargos da liberação e valores usados para quitar dívidas da própria operação.</p>
+<p>2.4. Operação não concluída, recusada ou desistida, em qualquer fase, não gera comissão.</p>
+<p>2.5. O pagamento é feito por PIX ou transferência para conta em seu nome. Pessoa jurídica recebe mediante nota fiscal; se a nota chegar depois da liberação ou da assinatura do contrato de crédito, o prazo conta do recebimento dela.</p>
+<p>2.6. Cada parte paga os próprios tributos; a Credios faz as retenções exigidas por lei.</p>
+<p>2.7. Valem os percentuais do contrato em vigor na data da indicação. Eles só mudam por novo contrato aceito por você e nunca alcançam operações já liberadas ou contratadas.</p>
+
+<h2>3. Seus compromissos</h2>
+<p>3.1. Dar informações verdadeiras e completas sobre os clientes indicados.</p>
+<p>3.2. Não cobrar nem receber nada do cliente pela indicação ou pela operação.</p>
+<p>3.3. Não prometer aprovação, taxa, prazo ou condição em nome da Credios ou do Financiador.</p>
+<p>3.4. Não usar a marca Credios sem autorização por escrito.</p>
+<p>3.5. Informar ao cliente que você é parceiro indicador, sem poderes para representar a Credios.</p>
+<p>3.6. Cumprir a Lei Anticorrupção (nº 12.846/2013) e a Lei de Lavagem de Dinheiro (nº 9.613/1998), não oferecer vantagem indevida a ninguém e avisar a Credios de qualquer indício de fraude ou irregularidade em operação indicada.</p>
+
+<h2>4. Dados dos clientes</h2>
+<p>4.1. Antes de indicar, você informa o cliente, obtém a autorização dele para compartilhar os dados com a Credios para a análise do crédito e guarda a prova dessa autorização (Lei nº 13.709/2018 — LGPD).</p>
+<p>4.2. Cada parte responde pelos dados que trata, como controladora independente. A Credios usa os dados dos clientes indicados só para analisar, intermediar e formalizar o crédito, conforme sua Política de Privacidade.</p>
+<p>4.3. As partes guardam sigilo sobre as informações não públicas da parceria, mesmo depois do fim dela, e avisam uma à outra, sem demora, de qualquer incidente de segurança com dados de clientes.</p>
+
+<h2>5. Independência</h2>
+<p>5.1. A parceria não é exclusiva e não cria vínculo de emprego, sociedade, agência ou representação comercial. Você atua com autonomia, por sua conta e risco, sem subordinação, metas ou horário.</p>
+
+<h2>6. Duração e encerramento</h2>
+<p>6.1. O contrato vale a partir da sua assinatura, sem prazo final.</p>
+<p>6.2. Qualquer parte pode encerrá-lo a qualquer momento, por escrito (vale e-mail), sem multa. Você continua recebendo a comissão das indicações registradas até o encerramento que virarem operação concluída.</p>
+<p>6.3. A Credios pode suspender seu acesso ao Portal em caso de descumprimento ou indício de fraude, sem prejuízo das comissões já devidas.</p>
+<p>6.4. Este contrato substitui qualquer contrato de parceria anterior entre as partes, mantidos os direitos das operações indicadas na vigência do anterior.</p>
+
+<h2>7. Disposições finais</h2>
+<p>7.1. As partes reconhecem a validade da assinatura eletrônica (art. 10, §2º, da MP nº 2.200-2/2001 e Lei nº 14.063/2020) e aceitam como prova de autoria e integridade o código enviado ao e-mail de quem assina e a trilha de auditoria anexa.</p>
+<p>7.2. Sendo o PARCEIRO pessoa jurídica, quem assina declara, sob as penas da lei, ser seu representante legal ou procurador com poderes para obrigá-la.</p>
+<p>7.3. Tolerar um descumprimento não significa abrir mão da regra nem alterar o contrato.</p>
+<p>7.4. Fica eleito o foro da Comarca de Blumenau/SC.</p>
+
+<p class="signature-date">Blumenau/SC, {{contrato.data}}.</p>
+`;
+
 /** Modelo usado pra gerar contratos novos. */
-export const CONTRATO_MODELO_VIGENTE = CONTRATO_MODELO_V4;
+export const CONTRATO_MODELO_VIGENTE = CONTRATO_MODELO_V5;

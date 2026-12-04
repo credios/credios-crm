@@ -3,15 +3,21 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { normalizarCodigoVerificacao } from "@/lib/portal-parceiro/tokens";
 
 export const metadata = { title: "Verificar contrato" };
 
-type Props = { searchParams: Promise<{ codigo?: string }> };
+type Props = { searchParams: Promise<{ codigo?: string | string[] }> };
 
 export default async function VerificarPage({ searchParams }: Props) {
-  const { codigo } = await searchParams;
+  const { codigo: bruto } = await searchParams;
+  const codigo = Array.isArray(bruto) ? bruto[0] : bruto;
   if (codigo?.trim()) {
-    redirect(`/portal-parceiro/verificar/${encodeURIComponent(codigo.trim().toUpperCase())}`);
+    // Aceita como a pessoa digita ("crd abcd efgh", sem hífens) e leva pra URL
+    // canônica; código fora do formato segue como veio e a página mostra
+    // "não encontrado".
+    const canonico = normalizarCodigoVerificacao(codigo) ?? codigo.trim().toUpperCase();
+    redirect(`/portal-parceiro/verificar/${encodeURIComponent(canonico)}`);
   }
   return (
     <form className="space-y-4">
@@ -23,7 +29,7 @@ export default async function VerificarPage({ searchParams }: Props) {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="vf-codigo">Código de verificação</Label>
-        <Input id="vf-codigo" name="codigo" placeholder="CRD-XXXX-XXXX" autoCapitalize="characters" required />
+        <Input id="vf-codigo" name="codigo" placeholder="CRD-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" spellCheck={false} required />
       </div>
       <Button type="submit" className="w-full">Verificar</Button>
     </form>
