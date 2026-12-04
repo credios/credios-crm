@@ -618,8 +618,10 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     operacional
       ? db
           .select({
-            conversaTotal: sql<number>`count(*) filter (where ${interacoes.autorId} is null and ${interacoes.tipo} in ('whatsapp_enviado','whatsapp_recebido'))::int`,
-            conversaUltima: sql<Date | string | null>`max(${interacoes.criadoEm}) filter (where ${interacoes.autorId} is null and ${interacoes.tipo} in ('whatsapp_enviado','whatsapp_recebido'))`,
+            // Conversa = mensagens do número da Credios: Heloísa, cliente e as
+            // respostas da equipe pela caixa de entrada do WhatsApp.
+            conversaTotal: sql<number>`count(*) filter (where (${interacoes.autorId} is null or ${interacoes.metadata} ->> 'canal' = 'whatsapp_ia') and ${interacoes.tipo} in ('whatsapp_enviado','whatsapp_recebido'))::int`,
+            conversaUltima: sql<Date | string | null>`max(${interacoes.criadoEm}) filter (where (${interacoes.autorId} is null or ${interacoes.metadata} ->> 'canal' = 'whatsapp_ia') and ${interacoes.tipo} in ('whatsapp_enviado','whatsapp_recebido'))`,
             contatos: sql<number>`count(*) filter (where ${interacoes.tipo} in ('ligacao','email','reuniao','contato','contato_banco','analise_credito_solicitada','vistoria_realizada','documento_recebido') or (${interacoes.tipo} in ('whatsapp_enviado','whatsapp_recebido') and ${interacoes.autorId} is not null))::int`,
           })
           .from(interacoes)
@@ -1150,8 +1152,9 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
 
 async function ConversaBlock({ leadId }: { leadId: string }) {
   // Ambas as pontas da conversa (recebido + enviado), em ordem cronológica.
-  // Só mensagens do canal (Heloísa e cliente: sem autor). Registro manual do
-  // consultor tem autor e fica na Atividade.
+  // Só mensagens do número da Credios: Heloísa e cliente (sem autor) e as
+  // respostas da equipe pela caixa de entrada do WhatsApp (autor + canal
+  // whatsapp_ia). Registro manual do consultor (WhatsApp pessoal) fica na Atividade.
   const rows = await db
     .select({
       id: interacoes.id,
@@ -1159,13 +1162,15 @@ async function ConversaBlock({ leadId }: { leadId: string }) {
       conteudo: interacoes.conteudo,
       criadoEm: interacoes.criadoEm,
       metadata: interacoes.metadata,
+      autorNome: usersTable.nome,
     })
     .from(interacoes)
+    .leftJoin(usersTable, eq(usersTable.id, interacoes.autorId))
     .where(
       and(
         eq(interacoes.leadId, leadId),
         inArray(interacoes.tipo, ["whatsapp_recebido", "whatsapp_enviado"]),
-        isNull(interacoes.autorId),
+        or(isNull(interacoes.autorId), sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`),
       ),
     )
     .orderBy(interacoes.criadoEm)
@@ -1183,6 +1188,7 @@ async function ConversaBlock({ leadId }: { leadId: string }) {
         conteudo: r.conteudo,
         criadoEm: r.criadoEm.toISOString(),
         entrega: (r.metadata as { entrega?: string } | null)?.entrega ?? null,
+        autorNome: r.autorNome ?? null,
       }))}
     />
   );

@@ -14,7 +14,10 @@ import { db } from "@/lib/db";
 import type { Produto } from "@/lib/produtos";
 import { listActiveSources } from "@/lib/tracking/resolver";
 
-type Props = { searchParams: Promise<{ produto?: string }> };
+type Props = {
+  // nome/whatsapp: "Criar lead" da caixa de entrada do WhatsApp já preenche.
+  searchParams: Promise<{ produto?: string; nome?: string; whatsapp?: string }>;
+};
 
 export default async function NovoLeadPage({ searchParams }: Props) {
   const user = await getAppUser();
@@ -40,7 +43,11 @@ export default async function NovoLeadPage({ searchParams }: Props) {
   // Sources ativos da tabela tracking_sources (substitui o enum ORIGENS).
   const sources = await listActiveSources();
 
-  const { produto: produtoParam } = await searchParams;
+  const { produto: produtoParam, nome: nomeParam, whatsapp: whatsappParam } = await searchParams;
+  const inicial = {
+    nome: typeof nomeParam === "string" ? nomeParam.trim().slice(0, 120) : "",
+    whatsapp: typeof whatsappParam === "string" ? whatsappParam.replace(/[^0-9+]/g, "").slice(0, 20) : "",
+  };
   const produto: Produto = produtoParam === "CONDOMINIO" ? "CONDOMINIO" : "CGI";
 
   // Parceiros selecionáveis como indicador (só nome — a gestão é em /parceiros).
@@ -94,6 +101,7 @@ export default async function NovoLeadPage({ searchParams }: Props) {
           consultores={consultores}
           sources={sources}
           parceiros={parceiros}
+          inicial={inicial}
         />
       )}
     </>

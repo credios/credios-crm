@@ -1,0 +1,155 @@
+// Regras puras da caixa de entrada do WhatsApp (/admin/whatsapp). Sem banco:
+// testadas em tests/whatsapp-inbox.test.ts.
+
+/** O Meta só aceita texto livre até 24h depois da última mensagem do cliente. */
+export const JANELA_24H_MS = 24 * 60 * 60 * 1000;
+
+/** "Esperando resposta" só conta mensagem do cliente dos últimos 7 dias. */
+export const ESPERANDO_JANELA_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Resposta automática para número sem cadastro: no máximo uma a cada 24h. */
+export const AUTO_RESPOSTA_INTERVALO_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Se alguém da equipe respondeu esse número nos últimos 7 dias, a resposta
+ * automática ("não localizei seu cadastro") não sai: a conversa já é com gente.
+ */
+export const AUTO_RESPOSTA_SILENCIO_APOS_EQUIPE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Limite do Meta para uma mensagem de texto. */
+export const LIMITE_TEXTO = 4096;
+
+/**
+ * Chave da conversa: os últimos 8 dígitos do telefone — a mesma régua com que
+ * a Heloísa acha o lead (acharLead). Assim o "9" a mais ou a menos dos
+ * celulares brasileiros não separa a pessoa em duas conversas. Espelho em SQL:
+ * `public.wa_chave` (migration 0063).
+ */
+export function chaveWhatsapp(telefone: string | null | undefined): string | null {
+  const digitos = (telefone ?? "").replace(/[^0-9]/g, "");
+  return digitos.length >= 8 ? digitos.slice(-8) : null;
+}
+
+export function ehChaveValida(chave: string | null | undefined): chave is string {
+  return typeof chave === "string" && /^[0-9]{8}$/.test(chave);
+}
+
+/** Momento em que a janela de 24h fecha (null = o cliente nunca escreveu). */
+export function janelaFechaEm(ultimaEntradaEm: Date | null): Date | null {
+  return ultimaEntradaEm ? new Date(ultimaEntradaEm.getTime() + JANELA_24H_MS) : null;
+}
+
+export function janelaAberta(ultimaEntradaEm: Date | null, agora: Date = new Date()): boolean {
+  const fecha = janelaFechaEm(ultimaEntradaEm);
+  return !!fecha && fecha.getTime() > agora.getTime();
+}
+
+/**
+ * A conversa espera resposta: a última mensagem do cliente (dos últimos 7
+ * dias) veio depois da última resposta (da Heloísa, de alguém da equipe pelo
+ * número ou por ligação/e-mail/reunião registrados) e de quem a deu como
+ * resolvida. A resposta automática a número sem cadastro não conta.
+ */
+export function estaEsperando(
+  c: {
+    ultimaEntradaEm: Date | null;
+    ultimaRespostaEm: Date | null;
+    resolvidaEm: Date | null;
+  },
+  agora: Date = new Date(),
+): boolean {
+  if (!c.ultimaEntradaEm) return false;
+  if (agora.getTime() - c.ultimaEntradaEm.getTime() > ESPERANDO_JANELA_MS) return false;
+  const depois = Math.max(c.ultimaRespostaEm?.getTime() ?? -Infinity, c.resolvidaEm?.getTime() ?? -Infinity);
+  return c.ultimaEntradaEm.getTime() > depois;
+}
+
+/**
+ * Pode sair a resposta automática para número sem cadastro? Uma a cada 24h, e
+ * nunca quando a equipe respondeu esse número nos últimos 7 dias.
+ */
+export function podeResponderAutomatico(
+  c: { autoRespostaEm: Date | null; ultimaRespostaEquipeEm: Date | null },
+  agora: Date = new Date(),
+): boolean {
+  const t = agora.getTime();
+  if (c.ultimaRespostaEquipeEm && t - c.ultimaRespostaEquipeEm.getTime() < AUTO_RESPOSTA_SILENCIO_APOS_EQUIPE_MS) {
+    return false;
+  }
+  if (c.autoRespostaEm && t - c.autoRespostaEm.getTime() < AUTO_RESPOSTA_INTERVALO_MS) return false;
+  return true;
+}
+
+// Foto/PDF de lead chega com um marcador para a Heloísa ("📎 [o cliente enviou
+// uma foto, já salva nos documentos do lead]: legenda"). Na tela o arquivo
+// aparece de verdade, então só a legenda fica.
+const MARCADOR_MIDIA = /^📎 \[o cliente enviou (?:uma foto|um arquivo)[^\]]*\](?::\s*)?/u;
+
+/** Legenda de mensagem com arquivo, sem o marcador da Heloísa. */
+export function legendaSemMarcador(conteudo: string | null | undefined): string | null {
+  if (!conteudo) return null;
+  const t = conteudo.replace(MARCADOR_MIDIA, "").trim();
+  return t || null;
+}
+
+/** Uma linha para a lista de conversas. */
+export function previaMensagem(
+  conteudo: string | null | undefined,
+  midiaMime: string | null | undefined,
+): string {
+  if (midiaMime) {
+    const rotulo = midiaMime === "application/pdf" ? "📄 PDF" : "📷 Foto";
+    const legenda = legendaSemMarcador(conteudo);
+    return legenda ? `${rotulo} · ${legenda.replace(/\s+/g, " ").slice(0, 120)}` : rotulo;
+  }
+  return (conteudo ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+}
+
+/**
+ * Número do LEAD para o Meta: só dígitos, com DDI. Escrito sem "+" e com 10 ou
+ * 11 dígitos é número brasileiro salvo sem o 55 — ganha o 55 (sem isso o Meta
+ * leria o DDD como país). Número que veio do próprio WhatsApp (wa_id) vai como
+ * chegou, sem passar por aqui.
+ */
+export function destinoMeta(telefone: string | null | undefined): string | null {
+  const bruto = (telefone ?? "").trim();
+  const d = bruto.replace(/[^0-9]/g, "");
+  if (d.length < 8) return null;
+  if (!bruto.startsWith("+") && (d.length === 10 || d.length === 11)) return `55${d}`;
+  return d;
+}
+
+/** Texto pronto para enviar (sem espaço sobrando) ou null se não serve. */
+export function normalizarTexto(texto: unknown): string | null {
+  if (typeof texto !== "string") return null;
+  const t = texto.replace(/\r\n/g, "\n").trim();
+  if (!t || t.length > LIMITE_TEXTO) return null;
+  return t;
+}
+
+/** Erro do Meta no envio → frase para a tela. */
+export function motivoFalhaEnvio(erro: { status: number; corpo?: string | null }): string {
+  const corpo = erro.corpo ?? "";
+  const codigo = /"code"\s*:\s*(\d+)/.exec(corpo)?.[1];
+  if (codigo === "131047") return "O Meta recusou: já passaram 24h da última mensagem do cliente.";
+  if (codigo === "131026") return "O Meta recusou: esse número não pode receber mensagens.";
+  if (codigo === "131056") return "Muitas mensagens seguidas para esse número. Espere um pouco e tente de novo.";
+  if (codigo === "190" || erro.status === 401) return "O acesso do CRM ao WhatsApp expirou. Avise o suporte.";
+  if (erro.status === 0) return "Não foi possível falar com o WhatsApp. Confira a internet e tente de novo.";
+  return "O WhatsApp não aceitou a mensagem. Tente de novo em instantes.";
+}
+
+// Como o Postgres escreve timestamptz em texto (DateStyle ISO): sem perder os
+// microssegundos que o Date do JavaScript cortaria.
+const TIMESTAMP_PG = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)?$/;
+
+/** Separa "texto-do-postgres|id" do cursor. Null se veio quebrado. */
+export function lerCursor(cursor: string | null | undefined): { em: string; id: string } | null {
+  if (!cursor || cursor.length > 120) return null;
+  const i = cursor.lastIndexOf("|");
+  if (i <= 0) return null;
+  const em = cursor.slice(0, i);
+  const id = cursor.slice(i + 1);
+  if (!/^[0-9a-f-]{8,36}$/.test(id) || !TIMESTAMP_PG.test(em)) return null;
+  return { em, id };
+}

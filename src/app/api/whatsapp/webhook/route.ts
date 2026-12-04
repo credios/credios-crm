@@ -3,7 +3,15 @@ import crypto from "node:crypto";
 import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { enviarTextoWhatsApp, marcarLidaEDigitando } from "@/lib/whatsapp/meta";
+import {
+  registrarAcompanhada,
+  registrarAvulsaRecebida,
+  registrarEntregaAvulsa,
+  responderNaoIdentificadoSePreciso,
+  type AcompanhadaWebhook,
+} from "@/lib/whatsapp/inbox/avulsas";
+import { papelDoNumero } from "@/lib/whatsapp/inbox/numeros";
+import { marcarLidaEDigitando } from "@/lib/whatsapp/meta";
 import {
   msgNaoIdentificado,
   processarConversa,
@@ -55,7 +63,60 @@ type MetaStatus = {
   recipient_id?: string;
   errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
 };
-type MetaChange = { value?: { messages?: MetaMessage[]; statuses?: MetaStatus[] } };
+// Quem mandou: nome do perfil no WhatsApp (vai para a caixa de entrada).
+type MetaContact = { wa_id?: string; profile?: { name?: string } };
+// Cópia do que o consultor mandou pelo app do celular (número em coexistência,
+// campo `smb_message_echoes`): `from` é o número da Credios, `to` o cliente.
+type MetaEcho = MetaMessage & {
+  to?: string;
+  edit?: { original_message_id?: string; message?: MetaMessage };
+  revoke?: { original_message_id?: string };
+};
+type MetaChange = {
+  field?: string;
+  value?: {
+    messages?: MetaMessage[];
+    message_echoes?: MetaEcho[];
+    statuses?: MetaStatus[];
+    contacts?: MetaContact[];
+    // Número da Credios que recebeu/enviou (a conta pode ter mais de um).
+    metadata?: { phone_number_id?: string; display_phone_number?: string };
+  };
+};
+
+type Conteudo = { text: string; audioId?: string; midia?: MidiaRecebida };
+
+/**
+ * Texto, áudio (transcrito depois) ou arquivo de uma mensagem do Meta. Null
+ * para o que não pede registro (reação, evento de sistema, tipo desconhecido).
+ */
+function lerConteudo(m: MetaMessage): Conteudo | null {
+  if (m.type === "text") return { text: m.text?.body ?? "" };
+  if (m.type === "button") return { text: m.button?.text ?? m.button?.payload ?? "" };
+  if (m.type === "interactive")
+    return { text: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "" };
+  if (m.type === "audio") return m.audio?.id ? { text: "", audioId: m.audio.id } : null;
+  if (m.type === "image" && m.image?.id)
+    return { text: "", midia: { id: m.image.id, tipo: "image", mime: m.image.mime_type, legenda: m.image.caption } };
+  if (m.type === "document" && m.document?.id)
+    return {
+      text: "",
+      midia: {
+        id: m.document.id,
+        tipo: "document",
+        mime: m.document.mime_type,
+        nomeArquivo: m.document.filename,
+        legenda: m.document.caption,
+      },
+    };
+  if (m.type === "video" && m.video?.id)
+    return { text: "", midia: { id: m.video.id, tipo: "video", mime: m.video.mime_type, legenda: m.video.caption } };
+  if (m.type === "sticker" && m.sticker?.id)
+    return { text: "", midia: { id: m.sticker.id, tipo: "sticker", mime: m.sticker.mime_type } };
+  if (m.type === "location")
+    return { text: `📍 [o cliente enviou uma localização${m.location?.address ? `: ${m.location.address}` : ""}]` };
+  return null;
+}
 type MetaEntry = { changes?: MetaChange[] };
 type MetaPayload = { entry?: MetaEntry[] };
 
@@ -104,7 +165,10 @@ export async function POST(request: NextRequest) {
   // after()), foto/PDF (vão pros documentos do lead e a Heloísa lê), vídeo e
   // figurinha (viram aviso em texto). Reação a mensagem e eventos de sistema
   // são ignorados — não pedem resposta.
-  const mensagens: { from: string; wamid?: string; text: string; audioId?: string; midia?: MidiaRecebida }[] = [];
+  const mensagens: ({ from: string; wamid?: string; nomePerfil?: string } & Conteudo)[] = [];
+  // Números de consultores que o admin acompanha (só leitura): nada de Heloísa,
+  // resposta automática, "lido" ou "digitando…" — só gravar.
+  const doMonitorado: AcompanhadaWebhook[] = [];
   const statusEntrega: {
     wamid: string;
     status: "delivered" | "read" | "failed";
@@ -113,6 +177,65 @@ export async function POST(request: NextRequest) {
   }[] = [];
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
+      const papel = papelDoNumero(change.value?.metadata?.phone_number_id);
+      if (papel.tipo === "desconhecido") {
+        // Outro número da conta do Meta que ninguém configurou para acompanhar:
+        // ignorado — senão a Heloísa responderia, do número dela, os clientes dele.
+        console.warn(
+          "[whatsapp] evento de outro número da conta ignorado:",
+          change.value?.metadata?.display_phone_number ?? change.value?.metadata?.phone_number_id,
+        );
+        continue;
+      }
+      const nomes = new Map<string, string>();
+      for (const c of change.value?.contacts ?? []) {
+        if (c.wa_id && c.profile?.name) nomes.set(c.wa_id, c.profile.name);
+      }
+
+      if (papel.tipo === "monitorado") {
+        for (const m of change.value?.messages ?? []) {
+          const c = m.from ? lerConteudo(m) : null;
+          if (!c || !m.from) continue;
+          doMonitorado.push({
+            numero: papel.numero.id,
+            direcao: "recebida",
+            telefone: m.from,
+            wamid: m.id,
+            nomePerfil: nomes.get(m.from),
+            ...c,
+          });
+        }
+        for (const m of change.value?.message_echoes ?? []) {
+          if (!m.to) continue;
+          if (m.type === "edit" && m.edit?.original_message_id) {
+            const novo = m.edit.message ? lerConteudo(m.edit.message) : null;
+            doMonitorado.push({
+              numero: papel.numero.id,
+              direcao: "edicao",
+              telefone: m.to,
+              wamid: m.edit.original_message_id,
+              text: novo?.text ?? "",
+            });
+            continue;
+          }
+          if (m.type === "revoke" && m.revoke?.original_message_id) {
+            doMonitorado.push({
+              numero: papel.numero.id,
+              direcao: "apagada",
+              telefone: m.to,
+              wamid: m.revoke.original_message_id,
+              text: "",
+            });
+            continue;
+          }
+          const c = lerConteudo(m);
+          if (!c) continue;
+          doMonitorado.push({ numero: papel.numero.id, direcao: "enviada", telefone: m.to, wamid: m.id, ...c });
+        }
+        // Status de entrega do número acompanhado não interessa à tela.
+        continue;
+      }
+
       for (const m of change.value?.messages ?? []) {
         if (!m.from) {
           // Usuário com username do WhatsApp sem telefone no payload (BSUID):
@@ -120,45 +243,22 @@ export async function POST(request: NextRequest) {
           console.warn("[whatsapp] mensagem sem telefone (só BSUID) — ignorada:", m.id);
           continue;
         }
-        let text = "";
-        let audioId: string | undefined;
-        let midia: MidiaRecebida | undefined;
-        if (m.type === "text") text = m.text?.body ?? "";
-        else if (m.type === "button") text = m.button?.text ?? m.button?.payload ?? "";
-        else if (m.type === "interactive")
-          text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "";
-        else if (m.type === "audio") audioId = m.audio?.id;
-        else if (m.type === "image" && m.image?.id)
-          midia = { id: m.image.id, tipo: "image", mime: m.image.mime_type, legenda: m.image.caption };
-        else if (m.type === "document" && m.document?.id)
-          midia = {
-            id: m.document.id,
-            tipo: "document",
-            mime: m.document.mime_type,
-            nomeArquivo: m.document.filename,
-            legenda: m.document.caption,
-          };
-        else if (m.type === "video" && m.video?.id)
-          midia = { id: m.video.id, tipo: "video", mime: m.video.mime_type, legenda: m.video.caption };
-        else if (m.type === "sticker" && m.sticker?.id)
-          midia = { id: m.sticker.id, tipo: "sticker", mime: m.sticker.mime_type };
-        else if (m.type === "location")
-          text = `📍 [o cliente enviou uma localização${m.location?.address ? `: ${m.location.address}` : ""}]`;
-        else continue; // reaction, system, unsupported…
-        mensagens.push({ from: m.from, wamid: m.id, text, audioId, midia });
+        const c = lerConteudo(m);
+        if (!c) continue; // reaction, system, unsupported…
+        mensagens.push({ from: m.from, wamid: m.id, nomePerfil: nomes.get(m.from), ...c });
       }
       // Status de ENTREGA do Meta. Rastreamos delivered/read/failed (o 'sent' já
       // sabemos do envio). 'failed' carrega o motivo (ex.: 131026 = nº inválido).
-      for (const s of change.value?.statuses ?? []) {
-        if (!s.id || !s.status) continue;
-        if (s.status === "delivered" || s.status === "read" || s.status === "failed") {
-          const err = s.errors?.[0];
+      for (const st of change.value?.statuses ?? []) {
+        if (!st.id || !st.status) continue;
+        if (st.status === "delivered" || st.status === "read" || st.status === "failed") {
+          const err = st.errors?.[0];
           const erro =
-            s.status === "failed"
+            st.status === "failed"
               ? [err?.code, err?.title].filter(Boolean).join(" — ") +
                 (err?.error_data?.details ? ` (${err.error_data.details})` : "")
               : undefined;
-          statusEntrega.push({ wamid: s.id, status: s.status, to: s.recipient_id, erro });
+          statusEntrega.push({ wamid: st.id, status: st.status, to: st.recipient_id, erro });
         }
       }
     }
@@ -172,7 +272,6 @@ export async function POST(request: NextRequest) {
     const ultimaPorTelefone = new Map<string, EntradaRegistrada>();
     for (const msg of mensagens) {
       try {
-        if (msg.wamid) void marcarLidaEDigitando(msg.wamid);
         const texto = msg.audioId ? await transcreverAudioWhatsapp(msg.audioId) : msg.text;
         console.log(
           "[whatsapp] recebido de",
@@ -190,13 +289,42 @@ export async function POST(request: NextRequest) {
         if (r.tipo === "sem_lead") {
           // Consultor respondendo ao aviso de lead não é cliente: silêncio.
           if (!(await ehNumeroDaEquipe(msg.from))) {
-            await enviarTextoWhatsApp(msg.from, msgNaoIdentificado());
+            // Número sem cadastro: a mensagem fica na caixa de entrada do
+            // WhatsApp (/admin/whatsapp) e a Heloísa responde no máximo uma
+            // vez a cada 24h (antes: a cada mensagem, e nada ficava gravado).
+            const av = await registrarAvulsaRecebida({
+              telefone: msg.from,
+              wamid: msg.wamid,
+              texto,
+              eraAudio: !!msg.audioId,
+              midia: msg.midia,
+              nomePerfil: msg.nomePerfil,
+            });
+            if (av?.nova) {
+              await responderNaoIdentificadoSePreciso(msg.from, av.chave, msgNaoIdentificado());
+            }
           }
         } else if (r.tipo === "registrada") {
+          // "Lido" + "digitando…" só para lead: é a Heloísa que vai responder.
+          // (Número sem cadastro recebe no máximo uma resposta a cada 24h —
+          // mostrar "digitando…" e não responder seria pior.)
+          if (msg.wamid) void marcarLidaEDigitando(msg.wamid);
           ultimaPorTelefone.set(msg.from, { leadId: r.leadId, interacaoId: r.interacaoId });
         }
       } catch (e) {
         console.error("[whatsapp] erro registrando mensagem:", e);
+      }
+    }
+    // Números acompanhados: só grava (recebidas e o que o consultor mandou pelo celular).
+    for (const m of doMonitorado) {
+      try {
+        await registrarAcompanhada({
+          ...m,
+          texto: m.audioId ? await transcreverAudioWhatsapp(m.audioId) : m.text,
+          eraAudio: !!m.audioId,
+        });
+      } catch (e) {
+        console.error("[whatsapp] erro gravando número acompanhado:", e);
       }
     }
     if (ultimaPorTelefone.size > 0) {
@@ -213,7 +341,9 @@ export async function POST(request: NextRequest) {
     // sem wamid casado cai no registro por telefone (não perde a falha).
     for (const s of statusEntrega) {
       try {
-        const casou = await registrarEntregaStatus(s.wamid, s.status, s.erro);
+        const casou =
+          (await registrarEntregaStatus(s.wamid, s.status, s.erro)) ||
+          (await registrarEntregaAvulsa(s.wamid, s.status, s.erro));
         if (!casou && s.status === "failed" && s.to) {
           await registrarFalhaEntrega(s.to, { detalhe: s.erro });
         }

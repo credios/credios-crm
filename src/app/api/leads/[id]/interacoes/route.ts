@@ -18,6 +18,30 @@ import { createInteracaoSchema } from "@/lib/validators/lead";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+// Campos que só o sistema escreve (número da Credios, caixa de entrada do
+// WhatsApp, arquivos). Registro feito à mão na ficha não pode se passar por
+// mensagem do WhatsApp nem apontar para um arquivo qualquer.
+const CHAVES_RESERVADAS = [
+  "canal",
+  "wamid",
+  "telefone",
+  "midia",
+  "client_id",
+  "entrega",
+  "entrega_erro",
+  "origem",
+  "tratado",
+  "aviso_consultor_assumiu",
+];
+
+function semChavesReservadas(metadata: unknown): Record<string, unknown> | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const limpo = Object.fromEntries(
+    Object.entries(metadata as Record<string, unknown>).filter(([k]) => !CHAVES_RESERVADAS.includes(k)),
+  );
+  return Object.keys(limpo).length ? limpo : null;
+}
+
 const PAGE_SIZE = 30;
 const MAX_PAGE_SIZE = 100;
 
@@ -138,7 +162,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       autorId: user.id,
       tipo: data.tipo,
       conteudo: data.conteudo ?? null,
-      metadata: (data.metadata ?? null) as never,
+      metadata: semChavesReservadas(data.metadata) as never,
       criadoEm: now,
     })
     .returning();

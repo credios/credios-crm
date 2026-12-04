@@ -1,0 +1,263 @@
+import "server-only";
+
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+
+import { interacoes, leads, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
+import { reagendarPorInteracao } from "@/lib/cadencia/engine";
+import { db } from "@/lib/db";
+import { resolveSlaAlertsForLead } from "@/lib/sla/check";
+import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
+import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+
+import { leadsDaChave, listarMensagens, type MensagemInbox } from "./consultas";
+import { NUMERO_PRINCIPAL } from "./numeros";
+import { destinoMeta, ehChaveValida, janelaAberta, motivoFalhaEnvio } from "./regras";
+
+// Resposta escrita pelo admin na caixa de entrada do WhatsApp, pelo número da
+// Heloísa (números acompanhados são só leitura). Regras (owner, 04/12/2026):
+//  1. Só dentro da janela de 24h do Meta (última mensagem do cliente).
+//  2. Em conversa de lead, a resposta conta como contato do consultor
+//     (CLAUDE.md §16): a Heloísa sai da conversa.
+//
+// Ordem (revisão de 04/12): a Heloísa sai e a mensagem é gravada como
+// "enviando" ANTES de ir ao Meta. Assim uma rodada da Heloísa em andamento vê o
+// humano e desiste (sem resposta dupla), e o id do navegador é único no banco
+// (pedido repetido nunca envia duas vezes). Se o Meta recusar, o registro sai.
+
+export type ResultadoEnvio =
+  | { ok: true; mensagem: MensagemInbox | null; leadId: string | null }
+  | { ok: false; status: number; erro: string };
+
+/**
+ * Última mensagem do cliente nesse telefone (leads + número sem cadastro) e o
+ * número exato de onde ela veio (wa_id) — é para ele que a resposta vai, como
+ * a Heloísa faz.
+ */
+async function ultimaEntrada(
+  chave: string,
+  leadIds: string[],
+): Promise<{ em: Date; waId: string | null } | null> {
+  const [daAvulsa] = await db
+    .select({ em: whatsappAvulsas.criadoEm, waId: whatsappAvulsas.telefone })
+    .from(whatsappAvulsas)
+    .where(
+      and(
+        eq(whatsappAvulsas.numero, NUMERO_PRINCIPAL),
+        eq(whatsappAvulsas.chave, chave),
+        eq(whatsappAvulsas.direcao, "recebida"),
+      ),
+    )
+    .orderBy(desc(whatsappAvulsas.criadoEm))
+    .limit(1);
+  let maisRecente: { em: Date; waId: string | null } | null = daAvulsa ?? null;
+  if (leadIds.length) {
+    const [doLead] = await db
+      .select({ em: interacoes.criadoEm, waId: sql<string | null>`${interacoes.metadata} ->> 'telefone'` })
+      .from(interacoes)
+      .where(
+        and(
+          inArray(interacoes.leadId, leadIds),
+          eq(interacoes.tipo, "whatsapp_recebido"),
+          sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
+        ),
+      )
+      .orderBy(desc(interacoes.criadoEm))
+      .limit(1);
+    if (doLead && (!maisRecente || doLead.em > maisRecente.em)) maisRecente = doLead;
+  }
+  return maisRecente;
+}
+
+type EstadoDoPedido = "nenhum" | "enviando" | "enviada";
+
+/** O que já existe com esse id do navegador (pedido repetido)? */
+async function estadoDoPedido(leadIds: string[], clientId: string): Promise<EstadoDoPedido> {
+  const [avulsa] = await db
+    .select({ entrega: whatsappAvulsas.entrega })
+    .from(whatsappAvulsas)
+    .where(eq(whatsappAvulsas.clientId, clientId))
+    .limit(1);
+  if (avulsa) return avulsa.entrega === "enviando" ? "enviando" : "enviada";
+  if (!leadIds.length) return "nenhum";
+  const [doLead] = await db
+    .select({ entrega: sql<string | null>`${interacoes.metadata} ->> 'entrega'` })
+    .from(interacoes)
+    .where(sql`${interacoes.metadata} ->> 'client_id' = ${clientId}`)
+    .limit(1);
+  if (!doLead) return "nenhum";
+  return doLead.entrega === "enviando" ? "enviando" : "enviada";
+}
+
+/** A mensagem recém-gravada, no formato da tela. */
+async function mensagemGravada(chave: string, leadIds: string[], id: string): Promise<MensagemInbox | null> {
+  const { mensagens } = await listarMensagens(chave, leadIds, { limite: 10 });
+  return mensagens.find((m) => m.id === id) ?? null;
+}
+
+const REPETIDO: ResultadoEnvio = {
+  ok: false,
+  status: 409,
+  erro: "Essa mensagem ainda está sendo enviada. Espere alguns segundos.",
+};
+
+export async function enviarRespostaManual(p: {
+  chave: string;
+  texto: string;
+  clientId: string;
+  usuario: { id: string; nome: string };
+}): Promise<ResultadoEnvio> {
+  if (!ehChaveValida(p.chave)) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+
+  const leadsDoNumero = await leadsDaChave(p.chave);
+  const leadIds = leadsDoNumero.map((l) => l.id);
+  const lead = leadsDoNumero[0] ?? null;
+
+  const estado = await estadoDoPedido(leadIds, p.clientId);
+  if (estado === "enviando") return REPETIDO;
+  // Pedido repetido de algo que já saiu (rede caiu depois do envio): não manda de novo.
+  if (estado === "enviada") return { ok: true, mensagem: null, leadId: lead?.id ?? null };
+
+  const entrada = await ultimaEntrada(p.chave, leadIds);
+  if (!entrada || !janelaAberta(entrada.em)) {
+    return {
+      ok: false,
+      status: 409,
+      erro: "Já passaram 24h da última mensagem do cliente: o WhatsApp só deixa responder quando ele escrever de novo.",
+    };
+  }
+  // O número exato que escreveu; mensagem antiga (antes de guardarmos o wa_id) → o do lead.
+  const destino = entrada.waId || destinoMeta(lead?.whatsapp);
+  if (!destino) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+
+  if (lead) {
+    // 1) A Heloísa sai — `assumiu`: quem responde pelo próprio número da Credios
+    //    assumiu o atendimento (vale também para Perfil A, em que mensagem
+    //    enviada sozinha não a desliga); 2) grava "enviando" (id do navegador único).
+    await cederVezAoHumano(lead.id, "contato_manual", { assumiu: true });
+    const [criada] = await db
+      .insert(interacoes)
+      .values({
+        leadId: lead.id,
+        autorId: p.usuario.id,
+        tipo: "whatsapp_enviado",
+        conteudo: p.texto,
+        metadata: {
+          canal: "whatsapp_ia",
+          origem: "caixa_whatsapp",
+          client_id: p.clientId,
+          entrega: "enviando",
+          assumiu: true,
+          // A pessoa já está falando com alguém da equipe neste mesmo número:
+          // a Heloísa não precisa avisar que "o atendimento agora é com o
+          // consultor" (respostaComConsultor só manda esse aviso uma vez).
+          aviso_consultor_assumiu: true,
+        } as never,
+      })
+      .onConflictDoNothing()
+      .returning({ id: interacoes.id });
+    if (!criada) return REPETIDO; // outro pedido com o mesmo id chegou junto
+
+    const env = await enviarTextoWhatsApp(destino, p.texto);
+    if (!env.ok) {
+      await db.delete(interacoes).where(eq(interacoes.id, criada.id));
+      return { ok: false, status: 502, erro: motivoFalhaEnvio({ status: env.status, corpo: env.error }) };
+    }
+    // Saiu: guarda o wamid (status de entrega casa por ele). Se o "entregue" do
+    // Meta chegou antes, não volta para "enviado".
+    await db
+      .update(interacoes)
+      .set({
+        metadata: sql`CASE WHEN ${interacoes.metadata} ->> 'entrega' = 'enviando'
+          THEN (${interacoes.metadata} - 'entrega') ELSE ${interacoes.metadata} END
+          || jsonb_build_object('wamid', ${env.id ?? null}::text)`,
+      })
+      .where(eq(interacoes.id, criada.id));
+
+    // Mesmos efeitos de registrar um contato na ficha (api/leads/[id]/interacoes).
+    // Falha aqui não desfaz o envio — a mensagem já saiu.
+    try {
+      await db.update(leads).set({ ultimoContato: new Date() }).where(eq(leads.id, lead.id));
+      await reagendarPorInteracao(lead.id);
+      await resolveSlaAlertsForLead(lead.id);
+    } catch (e) {
+      console.error("[whatsapp/inbox] efeitos do contato falharam:", e);
+    }
+    await marcarLida(NUMERO_PRINCIPAL, p.chave).catch(() => {});
+    return {
+      ok: true,
+      mensagem: await mensagemGravada(p.chave, leadIds, `i:${criada.id}`).catch(() => null),
+      leadId: lead.id,
+    };
+  }
+
+  const [criada] = await db
+    .insert(whatsappAvulsas)
+    .values({
+      numero: NUMERO_PRINCIPAL,
+      chave: p.chave,
+      telefone: destino,
+      direcao: "enviada",
+      conteudo: p.texto,
+      autorId: p.usuario.id,
+      clientId: p.clientId,
+      entrega: "enviando",
+    })
+    .onConflictDoNothing()
+    .returning({ id: whatsappAvulsas.id });
+  if (!criada) return REPETIDO;
+
+  const env = await enviarTextoWhatsApp(destino, p.texto);
+  if (!env.ok) {
+    await db.delete(whatsappAvulsas).where(eq(whatsappAvulsas.id, criada.id));
+    return { ok: false, status: 502, erro: motivoFalhaEnvio({ status: env.status, corpo: env.error }) };
+  }
+  await db
+    .update(whatsappAvulsas)
+    .set({
+      wamid: env.id ?? null,
+      entrega: sql`CASE WHEN ${whatsappAvulsas.entrega} = 'enviando' THEN NULL ELSE ${whatsappAvulsas.entrega} END`,
+    })
+    .where(eq(whatsappAvulsas.id, criada.id));
+  await marcarLida(NUMERO_PRINCIPAL, p.chave).catch(() => {});
+  return {
+    ok: true,
+    mensagem: await mensagemGravada(p.chave, [], `a:${criada.id}`).catch(() => null),
+    leadId: null,
+  };
+}
+
+/** Marca a conversa como lida agora (zera as não lidas). */
+export async function marcarLida(numero: string, chave: string): Promise<void> {
+  if (!ehChaveValida(chave)) return;
+  // Relógio do banco (o mesmo das mensagens): uma mensagem gravada um instante
+  // antes não fica "não lida" por diferença de relógio.
+  const agora = sql`now()`;
+  await db
+    .insert(whatsappConversas)
+    .values({ numero, chave, lidaEm: agora, updatedAt: agora })
+    .onConflictDoUpdate({
+      target: [whatsappConversas.numero, whatsappConversas.chave],
+      set: { lidaEm: agora, updatedAt: agora },
+    });
+}
+
+/**
+ * "Resolvida": a conversa sai de "Esperando resposta" sem precisar responder
+ * (ex.: "ok, obrigado"). Mensagem nova do cliente faz voltar a esperar.
+ */
+export async function marcarResolvida(
+  numero: string,
+  chave: string,
+  usuarioId: string,
+  resolvida: boolean,
+): Promise<void> {
+  if (!ehChaveValida(chave)) return;
+  const agora = sql`now()`;
+  const valores = resolvida
+    ? { resolvidaEm: agora, resolvidaPor: usuarioId, lidaEm: agora, updatedAt: agora }
+    : { resolvidaEm: null, resolvidaPor: null, updatedAt: agora };
+  await db
+    .insert(whatsappConversas)
+    .values({ numero, chave, ...valores })
+    .onConflictDoUpdate({ target: [whatsappConversas.numero, whatsappConversas.chave], set: valores });
+}

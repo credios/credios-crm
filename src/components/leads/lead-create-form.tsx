@@ -95,9 +95,11 @@ type Props = {
   sources: Array<{ source: string; channel: string; displayName: string; ordem: number }>;
   /** Parceiros habilitados em CGI, para marcar quem indicou. */
   parceiros?: { id: string; nome: string }[];
+  /** Começa preenchido (ex.: "Criar lead" na caixa de entrada do WhatsApp). */
+  inicial?: { nome?: string; whatsapp?: string };
 };
 
-export function LeadCreateForm({ currentUser, consultores, sources, parceiros = [] }: Props) {
+export function LeadCreateForm({ currentUser, consultores, sources, parceiros = [], inicial }: Props) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -108,8 +110,8 @@ export function LeadCreateForm({ currentUser, consultores, sources, parceiros = 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      nome: "",
-      whatsapp: "",
+      nome: inicial?.nome ?? "",
+      whatsapp: inicial?.whatsapp ?? "",
       email: "",
       origem: "Manual",
       quemAtende: QUEM_ATENDE_EU,

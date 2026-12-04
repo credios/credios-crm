@@ -38,6 +38,11 @@ export type NavItem = {
   requerModuloParceiros?: boolean;
   /** Contador à direita do rótulo (vem de `getContadoresNav`). */
   contador?: "semDono" | "parceiros";
+  /**
+   * Segundo número, em âmbar, com ícone: conversas do WhatsApp esperando
+   * resposta (só o admin tem esse contador maior que zero).
+   */
+  alertaWhatsapp?: boolean;
 };
 
 export type NavEntry = NavItem | { divider: true };
@@ -60,8 +65,10 @@ export const NAV_ENTRIES: NavEntry[] = [
       "/admin/leads-novos",
       "/negociacoes",
       "/duplicidades",
+      "/admin/whatsapp",
     ],
     contador: "semDono",
+    alertaWhatsapp: true,
   },
   {
     href: "/parceiros",
@@ -148,7 +155,7 @@ export type SecaoDef = {
   /** Quem vê. */
   perfis: Perfil[];
   /** Contador (de `getContadoresNav`) mostrado depois do rótulo. */
-  contador?: "semDono" | "emNegociacao" | "duplicidades";
+  contador?: "semDono" | "emNegociacao" | "duplicidades" | "whatsapp";
   /** Só aparece quando o contador é maior que zero. */
   soComContador?: boolean;
 };
@@ -178,6 +185,14 @@ export const SECOES_LEADS: SecaoDef[] = [
     perfis: ["admin", "gerente"],
     contador: "duplicidades",
     soComContador: true,
+  },
+  {
+    // Caixa de entrada do WhatsApp da Credios (só admin, 04/12/2026). O número
+    // é de conversas esperando resposta.
+    href: "/admin/whatsapp",
+    label: "WhatsApp",
+    perfis: ["admin"],
+    contador: "whatsapp",
   },
 ];
 
@@ -231,6 +246,7 @@ export const DESTINOS: Destino[] = [
   { href: "/admin/leads-novos", label: "Sem dono", perfis: ["admin"], destaque: true, palavras: "triagem leads novos pool" },
   { href: "/negociacoes", label: "Em negociação", perfis: ATENDEM, palavras: "negociacoes bancos" },
   { href: "/duplicidades", label: "Duplicidades", perfis: ["admin", "gerente"], palavras: "cpf repetido" },
+  { href: "/admin/whatsapp", label: "WhatsApp", perfis: ["admin"], destaque: true, palavras: "conversas mensagens caixa de entrada responder" },
   { href: "/parceiros", label: "Parceiros", perfis: ATENDEM, destaque: true },
   { href: "/parceiros/comissoes", label: "Comissões de parceiros", perfis: ["admin"] },
   { href: "/meu-desempenho", label: "Meu desempenho", perfis: ATENDEM, palavras: "metas carteira" },

@@ -2,7 +2,7 @@ import "server-only";
 
 import { getAppUser } from "@/lib/auth/get-app-user";
 import type { Perfil } from "@/lib/auth/types";
-import { getContadoresNav, type ContadoresNav } from "@/lib/nav/contadores";
+import { getContadoresNav, ZERADO, type ContadoresNav } from "@/lib/nav/contadores";
 
 import {
   SECOES_LEADS,
@@ -30,7 +30,8 @@ function montar(
 }
 
 /**
- * Abas da área "Leads": Pipeline · Sem dono · Em negociação · Duplicidades.
+ * Abas da área "Leads": Pipeline · Sem dono · Em negociação · Duplicidades ·
+ * WhatsApp (admin).
  * Perfil com uma seção só (marketing) não mostra a barra.
  */
 export async function LeadsSections() {
@@ -46,11 +47,7 @@ export async function LeadsSections() {
 export async function RelatoriosSections() {
   const user = await getAppUser();
   if (!user) return null;
-  const itens = montar(
-    SECOES_RELATORIOS,
-    user.perfil,
-    { semDono: 0, emNegociacao: 0, duplicidades: 0, parceiros: 0 },
-  );
+  const itens = montar(SECOES_RELATORIOS, user.perfil, ZERADO);
   if (itens.length <= 1) return null;
   return <SectionTabs itens={itens} />;
 }

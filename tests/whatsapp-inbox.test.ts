@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  chaveWhatsapp,
+  destinoMeta,
+  ehChaveValida,
+  estaEsperando,
+  janelaAberta,
+  janelaFechaEm,
+  legendaSemMarcador,
+  lerCursor,
+  motivoFalhaEnvio,
+  normalizarTexto,
+  podeResponderAutomatico,
+  previaMensagem,
+} from "@/lib/whatsapp/inbox/regras";
+import { iniciais, quandoCurto, rotuloDia, telefoneLegivel } from "@/components/whatsapp-inbox/formatos";
+import { lerNumerosMonitorados } from "@/lib/whatsapp/inbox/numeros";
+
+const H = 60 * 60 * 1000;
+const D = 24 * H;
+const agora = new Date("2026-12-04T15:00:00.000Z"); // 12:00 em Brasília
+
+describe("chave da conversa (últimos 8 dígitos, como o acharLead)", () => {
+  it("junta o celular com e sem o 9", () => {
+    expect(chaveWhatsapp("5547999998888")).toBe("99998888");
+    expect(chaveWhatsapp("554799998888")).toBe("99998888");
+    expect(chaveWhatsapp("+55 (47) 99999-8888")).toBe("99998888");
+  });
+  it("número curto não vira conversa", () => {
+    expect(chaveWhatsapp("1234567")).toBeNull();
+    expect(chaveWhatsapp(null)).toBeNull();
+    expect(chaveWhatsapp("")).toBeNull();
+  });
+  it("valida a chave que chega na URL", () => {
+    expect(ehChaveValida("99998888")).toBe(true);
+    expect(ehChaveValida("9999888")).toBe(false);
+    expect(ehChaveValida("9999888a")).toBe(false);
+    expect(ehChaveValida("../../x")).toBe(false);
+    expect(ehChaveValida(undefined)).toBe(false);
+  });
+});
+
+describe("janela de 24h do Meta", () => {
+  it("aberta até 24h depois da última mensagem do cliente", () => {
+    expect(janelaAberta(new Date(agora.getTime() - 23 * H), agora)).toBe(true);
+    expect(janelaAberta(new Date(agora.getTime() - 24 * H), agora)).toBe(false);
+    expect(janelaAberta(new Date(agora.getTime() - 25 * H), agora)).toBe(false);
+  });
+  it("cliente que nunca escreveu: fechada", () => {
+    expect(janelaAberta(null, agora)).toBe(false);
+    expect(janelaFechaEm(null)).toBeNull();
+  });
+  it("fecha 24h depois", () => {
+    expect(janelaFechaEm(new Date("2026-12-04T10:00:00Z"))?.toISOString()).toBe("2026-12-05T10:00:00.000Z");
+  });
+});
+
+describe("esperando resposta", () => {
+  const msg = (horasAtras: number) => new Date(agora.getTime() - horasAtras * H);
+  it("cliente escreveu depois da última resposta", () => {
+    expect(
+      estaEsperando({ ultimaEntradaEm: msg(1), ultimaRespostaEm: msg(2), resolvidaEm: null }, agora),
+    ).toBe(true);
+  });
+  it("respondida depois da mensagem: não espera", () => {
+    expect(
+      estaEsperando({ ultimaEntradaEm: msg(2), ultimaRespostaEm: msg(1), resolvidaEm: null }, agora),
+    ).toBe(false);
+  });
+  it("dada como resolvida depois da mensagem: não espera; mensagem nova volta a esperar", () => {
+    expect(
+      estaEsperando({ ultimaEntradaEm: msg(3), ultimaRespostaEm: null, resolvidaEm: msg(1) }, agora),
+    ).toBe(false);
+    expect(
+      estaEsperando({ ultimaEntradaEm: msg(0.5), ultimaRespostaEm: null, resolvidaEm: msg(1) }, agora),
+    ).toBe(true);
+  });
+  it("mensagem com mais de 7 dias não conta", () => {
+    expect(
+      estaEsperando({ ultimaEntradaEm: msg(8 * 24), ultimaRespostaEm: null, resolvidaEm: null }, agora),
+    ).toBe(false);
+  });
+  it("conversa só nossa (cliente nunca escreveu): não espera", () => {
+    expect(estaEsperando({ ultimaEntradaEm: null, ultimaRespostaEm: msg(1), resolvidaEm: null }, agora)).toBe(false);
+  });
+});
+
+describe("resposta automática a número sem cadastro", () => {
+  it("primeira vez: sai", () => {
+    expect(podeResponderAutomatico({ autoRespostaEm: null, ultimaRespostaEquipeEm: null }, agora)).toBe(true);
+  });
+  it("no máximo uma a cada 24h", () => {
+    const ha = (h: number) => new Date(agora.getTime() - h * H);
+    expect(podeResponderAutomatico({ autoRespostaEm: ha(2), ultimaRespostaEquipeEm: null }, agora)).toBe(false);
+    expect(podeResponderAutomatico({ autoRespostaEm: ha(25), ultimaRespostaEquipeEm: null }, agora)).toBe(true);
+  });
+  it("não sai se a equipe respondeu o número nos últimos 7 dias", () => {
+    const ha = (d: number) => new Date(agora.getTime() - d * D);
+    expect(podeResponderAutomatico({ autoRespostaEm: null, ultimaRespostaEquipeEm: ha(3) }, agora)).toBe(false);
+    expect(podeResponderAutomatico({ autoRespostaEm: null, ultimaRespostaEquipeEm: ha(8) }, agora)).toBe(true);
+  });
+});
+
+describe("texto da resposta", () => {
+  it("tira espaço sobrando e recusa vazio ou longo demais", () => {
+    expect(normalizarTexto("  oi\r\ntudo bem?  ")).toBe("oi\ntudo bem?");
+    expect(normalizarTexto("   ")).toBeNull();
+    expect(normalizarTexto(42)).toBeNull();
+    expect(normalizarTexto("a".repeat(4096))).toHaveLength(4096);
+    expect(normalizarTexto("a".repeat(4097))).toBeNull();
+  });
+});
+
+describe("número do lead para o Meta", () => {
+  it("E.164 vai como está", () => {
+    expect(destinoMeta("+5547999998888")).toBe("5547999998888");
+    expect(destinoMeta("+15551234567")).toBe("15551234567");
+  });
+  it("brasileiro salvo sem o 55 ganha o 55", () => {
+    expect(destinoMeta("(47) 99999-8888")).toBe("5547999998888");
+    expect(destinoMeta("4733334444")).toBe("554733334444");
+  });
+  it("vazio ou curto: nenhum destino", () => {
+    expect(destinoMeta(null)).toBeNull();
+    expect(destinoMeta("1234")).toBeNull();
+  });
+});
+
+describe("prévia e legenda", () => {
+  it("tira o marcador que a Heloísa usa para fotos e PDFs", () => {
+    expect(legendaSemMarcador("📎 [o cliente enviou uma foto, já salva nos documentos do lead]: matrícula")).toBe(
+      "matrícula",
+    );
+    expect(legendaSemMarcador("📎 [o cliente enviou um arquivo (ir.pdf), já salvo nos documentos do lead]")).toBeNull();
+    expect(legendaSemMarcador("texto normal")).toBe("texto normal");
+  });
+  it("prévia de arquivo e de texto", () => {
+    expect(previaMensagem("📎 [o cliente enviou uma foto]", "image/jpeg")).toBe("📷 Foto");
+    expect(previaMensagem("📎 [o cliente enviou um arquivo (x.pdf)]: segue", "application/pdf")).toBe("📄 PDF · segue");
+    expect(previaMensagem("oi\n\ntudo   bem", null)).toBe("oi tudo bem");
+    expect(previaMensagem(null, null)).toBe("");
+  });
+});
+
+describe("cursor de paginação", () => {
+  it("aceita o texto do Postgres com microssegundos", () => {
+    expect(lerCursor("2026-12-04 15:00:00.123456+00|99998888")).toEqual({
+      em: "2026-12-04 15:00:00.123456+00",
+      id: "99998888",
+    });
+    expect(lerCursor("2026-12-04 15:00:00+00|0b8f6e0e-6a39-4d8e-9a77-2c3b4f1e9d10")?.id).toBe(
+      "0b8f6e0e-6a39-4d8e-9a77-2c3b4f1e9d10",
+    );
+  });
+  it("recusa cursor quebrado ou injetado", () => {
+    expect(lerCursor(null)).toBeNull();
+    expect(lerCursor("abc")).toBeNull();
+    expect(lerCursor("2026-12-04 15:00:00+00|x'; drop table leads;--")).toBeNull();
+    expect(lerCursor("ontem|99998888")).toBeNull();
+  });
+});
+
+describe("motivo de falha do Meta", () => {
+  it("janela fechada", () => {
+    expect(motivoFalhaEnvio({ status: 400, corpo: '{"error":{"code":131047}}' })).toMatch(/24h/);
+  });
+  it("sem rede", () => {
+    expect(motivoFalhaEnvio({ status: 0, corpo: null })).toMatch(/internet/);
+  });
+  it("erro desconhecido tem frase genérica", () => {
+    expect(motivoFalhaEnvio({ status: 500, corpo: "x" })).toMatch(/não aceitou/);
+  });
+});
+
+describe("formatos da tela", () => {
+  it("horário curto como no WhatsApp", () => {
+    expect(quandoCurto("2026-12-04T13:05:00Z", agora)).toBe("10:05");
+    expect(quandoCurto("2026-12-03T13:05:00Z", agora)).toBe("Ontem");
+    expect(quandoCurto("2026-11-20T13:05:00Z", agora)).toBe("20/11");
+  });
+  it("separador de dia", () => {
+    expect(rotuloDia("2026-12-04T02:00:00Z", agora)).toBe("Ontem"); // 23h do dia 3 em Brasília
+    expect(rotuloDia("2026-12-04T12:00:00Z", agora)).toBe("Hoje");
+  });
+  it("telefone e iniciais", () => {
+    expect(telefoneLegivel("5547999998888")).toBe("+55 47 99999-8888");
+    expect(telefoneLegivel("15551234567")).toBe("+15551234567");
+    expect(iniciais("Maria da Silva")).toBe("MS");
+    expect(iniciais("+5547999998888")).toBe("88");
+    expect(iniciais("")).toBe("?");
+  });
+});
+
+describe("números acompanhados (WHATSAPP_NUMEROS_MONITORADOS)", () => {
+  it("lê id:nome separados por vírgula", () => {
+    expect(lerNumerosMonitorados("123456789012345:Rodrigo, 998877665544332:Ana")).toEqual([
+      { id: "123456789012345", rotulo: "Rodrigo", somenteLeitura: true },
+      { id: "998877665544332", rotulo: "Ana", somenteLeitura: true },
+    ]);
+  });
+  it("ignora entrada malformada ou repetida e dá nome a quem veio sem", () => {
+    expect(lerNumerosMonitorados("abc:X,123456789012345:Rodrigo,123456789012345:Outro,55555555555")).toEqual([
+      { id: "123456789012345", rotulo: "Rodrigo", somenteLeitura: true },
+      { id: "55555555555", rotulo: "Número 5555", somenteLeitura: true },
+    ]);
+    expect(lerNumerosMonitorados(undefined)).toEqual([]);
+    expect(lerNumerosMonitorados("")).toEqual([]);
+  });
+});

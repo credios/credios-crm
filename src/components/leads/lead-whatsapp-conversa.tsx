@@ -7,6 +7,8 @@ export type WhatsappMensagem = {
   conteudo: string | null;
   criadoEm: string; // ISO
   entrega?: string | null; // delivered | read | failed (status do Meta)
+  /** Quem da equipe respondeu pela caixa de entrada do WhatsApp (null = Heloísa). */
+  autorNome?: string | null;
 };
 
 function horario(iso: string): string {
@@ -27,7 +29,7 @@ function entregaLabel(e: string): string {
 }
 
 /**
- * Conversa de WhatsApp (Heloísa ↔ cliente) como chat — somente leitura (plano de
+ * Conversa de WhatsApp (Heloísa/equipe ↔ cliente) como chat — somente leitura (plano de
  * design, 5.12 e 6.3). Mostra as DUAS pontas (recebidas e as enviadas pela IA), na
  * ordem real, e só as mensagens do canal: o que o consultor registra à mão fica
  * na Atividade. Balão recebido em cinza, enviado em azul-claro, até 72% da largura.
@@ -58,7 +60,7 @@ export function LeadWhatsappConversa({ mensagens }: { mensagens: WhatsappMensage
               >
                 <p className="whitespace-pre-wrap break-words">{m.conteudo}</p>
                 <p className={cn("mt-1 text-2xs text-fg-tertiary", daHeloisa && "text-right")}>
-                  {daHeloisa ? "Heloísa" : "Cliente"} · {horario(m.criadoEm)}
+                  {daHeloisa ? (m.autorNome ?? "Heloísa") : "Cliente"} · {horario(m.criadoEm)}
                   {daHeloisa && m.entrega ? (
                     <>
                       {" · "}

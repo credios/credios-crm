@@ -1,0 +1,569 @@
+"use client";
+
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  FileText,
+  Loader2,
+  UserPlus,
+} from "lucide-react";
+import Link from "next/link";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+
+import { StatusBadge } from "@/components/leads/status-badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
+import type { ConversaResumo, LeadDaConversa, MensagemInbox } from "@/lib/whatsapp/inbox/tipos";
+
+import { diaDe, faltaPara, hora, rotuloDia, telefoneLegivel } from "./formatos";
+
+export type MensagemTela = MensagemInbox & {
+  /** Enviando (ainda sem resposta do servidor). */
+  pendente?: boolean;
+  /** Não saiu: motivo para mostrar e opção de tentar de novo. */
+  falhou?: string | null;
+};
+
+export type DetalheConversa = {
+  conversa: ConversaResumo;
+  leads: LeadDaConversa[];
+  /** Número da Credios da conversa ("principal" = Heloísa). */
+  numero: string;
+  /** Número acompanhado: só leitura (o consultor responde pelo celular). */
+  somenteLeitura: boolean;
+  mensagens: MensagemTela[];
+  anteriores: string | null;
+};
+
+const URL_RE = /(https?:\/\/[^\s<>"]+)/g;
+
+/** Texto com links clicáveis (o React já escapa o resto). */
+function comLinks(texto: string): ReactNode[] {
+  return texto.split(URL_RE).map((parte, i) =>
+    i % 2 === 1 ? (
+      <a
+        key={i}
+        href={parte}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="break-all text-text-link underline underline-offset-2"
+      >
+        {parte}
+      </a>
+    ) : (
+      <Fragment key={i}>{parte}</Fragment>
+    ),
+  );
+}
+
+function urlMidia(id: string, baixar = false): string {
+  return `/api/admin/whatsapp/midia/${encodeURIComponent(id)}${baixar ? "?baixar=1" : ""}`;
+}
+
+function Midia({ m }: { m: MensagemTela }) {
+  if (!m.midia) return null;
+  const { mime, nome } = m.midia;
+  // HEIC (foto de iPhone mandada como arquivo) não abre no navegador: baixa.
+  const imagem = mime.startsWith("image/") && !/hei[cf]/.test(mime);
+  if (imagem) {
+    return (
+      <a href={urlMidia(m.midia.id)} target="_blank" rel="noopener noreferrer" className="mb-1 block">
+        {/* eslint-disable-next-line @next/next/no-img-element -- link assinado e de curta duração, não passa pelo otimizador */}
+        <img
+          src={urlMidia(m.midia.id)}
+          alt="Foto enviada no WhatsApp"
+          loading="lazy"
+          className="max-h-72 max-w-full rounded-lg object-contain"
+        />
+      </a>
+    );
+  }
+  const rotulo = nome || (mime === "application/pdf" ? "Documento PDF" : "Foto (formato do iPhone)");
+  return (
+    <a
+      href={urlMidia(m.midia.id, !mime.startsWith("application/pdf"))}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mb-1 flex items-center gap-2 rounded-lg bg-background px-2.5 py-2 text-sm text-fg-primary hover:bg-hover"
+    >
+      <FileText aria-hidden className="size-4 shrink-0 text-fg-tertiary" />
+      <span className="min-w-0 truncate">{rotulo}</span>
+    </a>
+  );
+}
+
+function Entrega({ m }: { m: MensagemTela }) {
+  if (m.entrada) return null;
+  // Do celular do consultor o Meta não manda entregue/lido: sem tique.
+  if (m.autor === "consultor") return null;
+  if (m.pendente || m.entrega === "enviando") return <Clock aria-label="Enviando" className="size-3" />;
+  if (m.falhou || m.entrega === "failed") {
+    return (
+      <span title={m.falhou ?? m.entregaErro ?? "Não entregue"}>
+        <AlertCircle aria-label="Não entregue" className="size-3 text-danger-fg" />
+      </span>
+    );
+  }
+  if (m.entrega === "read") return <CheckCheck aria-label="Lida" className="size-3.5 text-brand" />;
+  if (m.entrega === "delivered") return <CheckCheck aria-label="Entregue" className="size-3.5" />;
+  return <Check aria-label="Enviada" className="size-3.5" />;
+}
+
+function nomeDoAutor(m: MensagemTela, rotuloNumero: string): string {
+  if (m.autor === "heloisa") return "Heloísa";
+  if (m.autor === "consultor") return `${rotuloNumero} (celular)`;
+  return m.autorNome ?? "Equipe";
+}
+
+function Bolha({
+  m,
+  mostrarAutor,
+  rotuloNumero,
+  onTentarDeNovo,
+  onDescartar,
+}: {
+  m: MensagemTela;
+  mostrarAutor: boolean;
+  rotuloNumero: string;
+  onTentarDeNovo: (m: MensagemTela) => void;
+  onDescartar: (m: MensagemTela) => void;
+}) {
+  const saida = !m.entrada;
+  return (
+    <div className={cn("flex flex-col", saida ? "items-end" : "items-start")}>
+      <div
+        className={cn(
+          "max-w-[min(78%,36rem)] rounded-2xl px-3 py-1.5 text-sm leading-5 text-fg-primary",
+          saida ? "rounded-br-sm bg-primary-soft" : "rounded-bl-sm bg-muted",
+          m.pendente && "opacity-70",
+        )}
+      >
+        {saida && mostrarAutor ? (
+          <p className="mb-0.5 text-2xs font-medium text-fg-secondary">{nomeDoAutor(m, rotuloNumero)}</p>
+        ) : null}
+        <Midia m={m} />
+        {m.texto ? <p className="whitespace-pre-wrap break-words">{comLinks(m.texto)}</p> : null}
+        <p className="mt-0.5 flex items-center justify-end gap-1 text-2xs tabular-nums text-fg-tertiary">
+          {hora(m.criadoEm)}
+          <Entrega m={m} />
+        </p>
+      </div>
+      {!m.falhou && m.entrega === "failed" && m.entregaErro && !m.entrada ? (
+        <p className="mt-1 max-w-[min(78%,36rem)] text-right text-2xs text-danger-fg">{m.entregaErro}</p>
+      ) : null}
+      {m.falhou ? (
+        <div className="mt-1 flex max-w-[min(78%,36rem)] flex-wrap items-center justify-end gap-x-2 text-2xs text-danger-fg">
+          <span>{m.falhou}</span>
+          <button type="button" className="font-medium underline" onClick={() => onTentarDeNovo(m)}>
+            Tentar de novo
+          </button>
+          <button type="button" className="text-fg-secondary underline" onClick={() => onDescartar(m)}>
+            Descartar
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Cabecalho({
+  d,
+  rotuloNumero,
+  onVoltar,
+  onResolver,
+  resolvendo,
+}: {
+  d: DetalheConversa;
+  rotuloNumero: string;
+  onVoltar: () => void;
+  onResolver: () => void;
+  resolvendo: boolean;
+}) {
+  const c = d.conversa;
+  const lead = d.leads[0] ?? null;
+  const telefone = telefoneLegivel(c.telefone);
+  const novoLead = `/leads/novo?${new URLSearchParams({
+    whatsapp: c.telefone ? `+${c.telefone}` : "",
+    nome: c.nomePerfil ?? "",
+  }).toString()}`;
+  return (
+    <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line-subtle px-3 py-2">
+      <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onVoltar} aria-label="Voltar para a lista">
+        <ArrowLeft />
+      </Button>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="truncate text-sm font-medium text-fg-primary">{c.nome}</p>
+          {lead ? <StatusBadge status={lead.status} className="shrink-0" /> : null}
+        </div>
+        <p className="truncate text-xs text-fg-tertiary">
+          {d.somenteLeitura ? `${rotuloNumero} · ` : ""}
+          {telefone}
+          {lead?.consultorNome ? ` · com ${lead.consultorNome}` : lead ? " · sem dono" : " · sem cadastro"}
+          {d.leads.length > 1 ? ` · ${d.leads.length} cadastros com este número` : ""}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {/* No celular os botões viram só ícone, para o nome caber. */}
+        {c.esperando ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onResolver}
+            disabled={resolvendo}
+            aria-label="Marcar como resolvida"
+            title="Tira a conversa de Esperando sem precisar responder"
+          >
+            <CheckCircle2 aria-hidden />
+            <span className="hidden lg:inline">Marcar como resolvida</span>
+          </Button>
+        ) : null}
+        {lead ? (
+          <Link
+            href={`/leads/${lead.id}`}
+            aria-label="Abrir ficha do lead"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <ExternalLink aria-hidden />
+            <span className="hidden sm:inline">Abrir ficha</span>
+          </Link>
+        ) : (
+          <Link
+            href={novoLead}
+            aria-label="Criar lead com este número"
+            className={buttonVariants({ variant: "tonal", size: "sm" })}
+          >
+            <UserPlus aria-hidden />
+            <span className="hidden sm:inline">Criar lead</span>
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Número acompanhado: no lugar do campo de resposta, o aviso de só leitura. */
+function SoLeitura({ rotuloNumero }: { rotuloNumero: string }) {
+  return (
+    <div className="shrink-0 border-t border-line-subtle px-4 py-3 text-xs text-fg-secondary">
+      Só leitura: {rotuloNumero} responde pelo celular. O que ele manda de lá aparece aqui.
+    </div>
+  );
+}
+
+function Compositor({
+  c,
+  rascunho,
+  onRascunho,
+  onEnviar,
+  agora,
+}: {
+  c: ConversaResumo;
+  rascunho: string;
+  onRascunho: (t: string) => void;
+  onEnviar: (t: string) => void;
+  agora: Date;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const aberta = !!c.janelaFechaEm && Date.parse(c.janelaFechaEm) > agora.getTime();
+  const texto = rascunho;
+  const valido = texto.trim().length > 0 && texto.length <= LIMITE_TEXTO;
+
+  // No computador o cursor já vai para a resposta; no celular não (abriria o
+  // teclado em cima da conversa).
+  useEffect(() => {
+    if (aberta && window.matchMedia("(min-width: 768px)").matches) {
+      ref.current?.focus({ preventScroll: true });
+    }
+  }, [c.chave, aberta]);
+
+  function enviar() {
+    if (!valido) return;
+    onEnviar(texto.trim());
+    onRascunho("");
+    ref.current?.focus();
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter envia; Shift+Enter quebra a linha (como no WhatsApp Web).
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      enviar();
+    }
+  }
+
+  if (!aberta) {
+    return (
+      <div className="shrink-0 border-t border-line-subtle px-4 py-3 text-xs text-fg-secondary">
+        {c.ultimaEntradaEm
+          ? "Já passaram 24h da última mensagem do cliente. O WhatsApp só deixa responder depois que ele escrever de novo."
+          : "O cliente ainda não escreveu para o número da Credios, então o WhatsApp não deixa mandar mensagem livre."}
+      </div>
+    );
+  }
+
+  return (
+    <div className="shrink-0 border-t border-line-subtle px-3 pb-3 pt-2">
+      <p className="mb-1.5 text-2xs text-fg-tertiary">
+        Dá para responder por mais {faltaPara(c.janelaFechaEm!, agora)} (24h desde a última mensagem do cliente).
+        {c.leadId ? " Responder daqui tira a Heloísa da conversa." : ""}
+      </p>
+      <div className="flex items-end gap-2">
+        <Textarea
+          ref={ref}
+          value={texto}
+          onChange={(e) => onRascunho(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="Mensagem"
+          aria-label="Mensagem"
+          rows={1}
+          maxLength={LIMITE_TEXTO}
+          className="max-h-40 min-h-(--control-h) resize-none overflow-y-auto py-1.5"
+        />
+        <Button onClick={enviar} disabled={!valido}>
+          Enviar
+        </Button>
+      </div>
+      {texto.length > LIMITE_TEXTO - 400 ? (
+        <p className="mt-1 text-right text-2xs tabular-nums text-fg-tertiary">
+          {texto.length.toLocaleString("pt-BR")} / {LIMITE_TEXTO.toLocaleString("pt-BR")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Separador de dia antes da primeira mensagem de cada dia e nome de quem
+ * mandou só quando muda (como no WhatsApp).
+ */
+function agrupar(mensagens: MensagemTela[]): { m: MensagemTela; novoDia: boolean; mostrarAutor: boolean }[] {
+  let diaAnterior = "";
+  let autorAnterior = "";
+  return mensagens.map((m) => {
+    const dia = diaDe(m.criadoEm);
+    const novoDia = dia !== diaAnterior;
+    const autor = m.entrada ? "cliente" : `${m.autor}:${m.autorNome ?? ""}`;
+    const mostrarAutor = novoDia || autor !== autorAnterior;
+    diaAnterior = dia;
+    autorAnterior = autor;
+    return { m, novoDia, mostrarAutor };
+  });
+}
+
+const SEM_MENSAGENS: MensagemTela[] = [];
+
+/** Painel da conversa aberta: cabeçalho, mensagens (rolagem) e campo de resposta. */
+export function PainelConversa({
+  detalhe,
+  rotuloNumero,
+  carregando,
+  erro,
+  carregandoAnteriores,
+  agora,
+  rascunho,
+  onRascunho,
+  onEnviar,
+  onTentarDeNovo,
+  onDescartar,
+  onCarregarAnteriores,
+  onVoltar,
+  onResolver,
+  resolvendo,
+}: {
+  detalhe: DetalheConversa | null;
+  /** Nome do número escolhido ("Credios", "Rodrigo"). */
+  rotuloNumero: string;
+  carregando: boolean;
+  erro: string | null;
+  carregandoAnteriores: boolean;
+  agora: Date;
+  rascunho: string;
+  onRascunho: (t: string) => void;
+  onEnviar: (texto: string) => void;
+  onTentarDeNovo: (m: MensagemTela) => void;
+  onDescartar: (m: MensagemTela) => void;
+  /** true se chegaram mensagens (a rolagem então mantém o lugar). */
+  onCarregarAnteriores: () => Promise<boolean>;
+  onVoltar: () => void;
+  onResolver: () => void;
+  resolvendo: boolean;
+}) {
+  const rolagem = useRef<HTMLDivElement>(null);
+  const pertoDoFim = useRef(true);
+  // Carregando as anteriores: altura e primeira mensagem de antes. O ajuste só
+  // vale quando a primeira mudou (chegaram as antigas), não para mensagem nova
+  // que chegue embaixo no meio-tempo.
+  const alturaAntesDeCarregar = useRef<{ altura: number; primeiraId: string | null } | null>(null);
+  const ultimaVista = useRef<{ chave: string | null; ultimaId: string | null }>({ chave: null, ultimaId: null });
+  const [novasAbaixo, setNovasAbaixo] = useState(false);
+
+  const chave = detalhe?.conversa.chave ?? null;
+  const mensagens = detalhe?.mensagens ?? SEM_MENSAGENS;
+  const ultima = mensagens[mensagens.length - 1] ?? null;
+
+  const irParaOFim = useCallback((suave = false) => {
+    const el = rolagem.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: suave ? "smooth" : "auto" });
+    setNovasAbaixo(false);
+  }, []);
+
+  // Rolagem: conversa nova → fim; mensagens antigas carregadas → mantém o
+  // lugar; mensagem nova → desce se a pessoa já estava no fim (ou se foi ela
+  // quem mandou), senão mostra o botão "novas mensagens".
+  useLayoutEffect(() => {
+    const el = rolagem.current;
+    if (!el) return;
+    const antes = ultimaVista.current;
+    const prepend = alturaAntesDeCarregar.current;
+    if (prepend && antes.chave === chave && (mensagens[0]?.id ?? null) !== prepend.primeiraId) {
+      el.scrollTop += el.scrollHeight - prepend.altura;
+      alturaAntesDeCarregar.current = null;
+    } else if (antes.chave !== chave) {
+      alturaAntesDeCarregar.current = null;
+      el.scrollTop = el.scrollHeight;
+      pertoDoFim.current = true;
+      setNovasAbaixo(false);
+    } else if (ultima && ultima.id !== antes.ultimaId) {
+      // Desce sozinho se a pessoa já estava no fim ou se foi ela quem mandou.
+      if (pertoDoFim.current || ultima.autor === "equipe") irParaOFim(true);
+      else setNovasAbaixo(true);
+    }
+    ultimaVista.current = { chave, ultimaId: ultima?.id ?? null };
+  }, [chave, ultima, mensagens, irParaOFim]);
+
+  async function carregarAnteriores() {
+    const el = rolagem.current;
+    if (!el || carregandoAnteriores || !detalhe?.anteriores) return;
+    alturaAntesDeCarregar.current = { altura: el.scrollHeight, primeiraId: mensagens[0]?.id ?? null };
+    const chegou = await onCarregarAnteriores();
+    // Nada chegou (erro): o ajuste não pode sobrar para a próxima mensagem.
+    if (!chegou) alturaAntesDeCarregar.current = null;
+  }
+
+  // Rolar até o topo busca as anteriores sozinho, mas no máximo a cada 3 s
+  // (se a busca falhar, não fica tentando a cada movimento da rolagem).
+  const ultimaBuscaPorRolagem = useRef(0);
+  function onScroll() {
+    const el = rolagem.current;
+    if (!el) return;
+    pertoDoFim.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (pertoDoFim.current) setNovasAbaixo(false);
+    if (
+      el.scrollTop < 60 &&
+      detalhe?.anteriores &&
+      !carregandoAnteriores &&
+      Date.now() - ultimaBuscaPorRolagem.current > 3000
+    ) {
+      ultimaBuscaPorRolagem.current = Date.now();
+      void carregarAnteriores();
+    }
+  }
+
+  if (!detalhe) {
+    return (
+      <div className="flex h-full items-center justify-center p-6 text-center text-sm text-fg-tertiary">
+        {carregando ? (
+          <Loader2 aria-label="Carregando" className="size-5 animate-spin" />
+        ) : erro ? (
+          <span className="text-danger-fg">{erro}</span>
+        ) : (
+          "Escolha uma conversa à esquerda."
+        )}
+      </div>
+    );
+  }
+
+  const itens = agrupar(mensagens);
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <Cabecalho
+        d={detalhe}
+        rotuloNumero={rotuloNumero}
+        onVoltar={onVoltar}
+        onResolver={onResolver}
+        resolvendo={resolvendo}
+      />
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={rolagem}
+          onScroll={onScroll}
+          className="h-full overflow-y-auto px-3 py-3 md:px-6"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
+          {detalhe.anteriores ? (
+            <div className="mb-3 flex justify-center">
+              <Button variant="ghost" size="sm" onClick={() => void carregarAnteriores()} disabled={carregandoAnteriores}>
+                {carregandoAnteriores ? <Loader2 className="animate-spin" aria-hidden /> : null}
+                Mensagens anteriores
+              </Button>
+            </div>
+          ) : null}
+          <div className="flex flex-col gap-1.5">
+            {itens.map(({ m, novoDia, mostrarAutor }) => {
+              return (
+                <Fragment key={m.id}>
+                  {novoDia ? (
+                    <div className="my-2 flex justify-center">
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-2xs font-medium text-fg-secondary">
+                        {rotuloDia(m.criadoEm, agora)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <Bolha
+                    m={m}
+                    mostrarAutor={mostrarAutor}
+                    rotuloNumero={rotuloNumero}
+                    onTentarDeNovo={onTentarDeNovo}
+                    onDescartar={onDescartar}
+                  />
+                </Fragment>
+              );
+            })}
+          </div>
+        </div>
+        {novasAbaixo ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-background"
+            onClick={() => irParaOFim(true)}
+          >
+            <ArrowDown aria-hidden />
+            Novas mensagens
+          </Button>
+        ) : null}
+      </div>
+      {detalhe.somenteLeitura ? (
+        <SoLeitura rotuloNumero={rotuloNumero} />
+      ) : (
+        <Compositor
+          c={detalhe.conversa}
+          rascunho={rascunho}
+          onRascunho={onRascunho}
+          onEnviar={onEnviar}
+          agora={agora}
+        />
+      )}
+    </div>
+  );
+}

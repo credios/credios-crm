@@ -10,6 +10,7 @@ import {
   pgEnum,
   pgSchema,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -1497,3 +1498,59 @@ export const parceirosConfig = pgTable("parceiros_config", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
 });
+
+// ============================================================================
+// Caixa de entrada do WhatsApp (migration 0063) — tela /admin/whatsapp
+// ============================================================================
+// Conversa = um telefone, pela chave dos últimos 8 dígitos (a mesma régua do
+// acharLead da Heloísa). Mensagens de lead seguem em `interacoes`; as de número
+// sem cadastro ficam aqui.
+
+export type MidiaAvulsa = { storagePath: string; mime: string; nome?: string | null };
+
+export const whatsappAvulsas = pgTable(
+  "whatsapp_avulsas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "principal" = número da Heloísa; senão, o phone_number_id do número acompanhado. */
+    numero: text("numero").notNull().default("principal"),
+    chave: text("chave").notNull(),
+    /** Número como o Meta mandou (wa_id): é para ele que a resposta vai. */
+    telefone: text("telefone").notNull(),
+    direcao: text("direcao").$type<"recebida" | "enviada">().notNull(),
+    conteudo: text("conteudo"),
+    nomePerfil: text("nome_perfil"),
+    wamid: text("wamid"),
+    clientId: uuid("client_id"),
+    automatica: boolean("automatica").notNull().default(false),
+    /** Enviada pelo consultor no app do celular (cópia do Meta, smb_message_echoes). */
+    ecoada: boolean("ecoada").notNull().default(false),
+    autorId: uuid("autor_id").references(() => users.id, { onDelete: "set null" }),
+    midia: jsonb("midia").$type<MidiaAvulsa>(),
+    entrega: text("entrega"),
+    entregaErro: text("entrega_erro"),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_whatsapp_avulsas_chave").on(table.numero, table.chave, sql`${table.criadoEm} DESC`),
+    index("idx_whatsapp_avulsas_criado").on(sql`${table.criadoEm} DESC`),
+    uniqueIndex("uq_whatsapp_avulsas_wamid").on(table.wamid).where(sql`${table.wamid} IS NOT NULL`),
+    uniqueIndex("uq_whatsapp_avulsas_client_id")
+      .on(table.clientId)
+      .where(sql`${table.clientId} IS NOT NULL`),
+  ],
+);
+
+export const whatsappConversas = pgTable(
+  "whatsapp_conversas",
+  {
+    numero: text("numero").notNull().default("principal"),
+    chave: text("chave").notNull(),
+    lidaEm: timestamp("lida_em", { withTimezone: true }),
+    resolvidaEm: timestamp("resolvida_em", { withTimezone: true }),
+    resolvidaPor: uuid("resolvida_por").references(() => users.id, { onDelete: "set null" }),
+    autoRespostaEm: timestamp("auto_resposta_em", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.numero, table.chave] })],
+);

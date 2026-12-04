@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -92,6 +92,8 @@ export async function heloisaJaFalou(leadId: string): Promise<boolean> {
         eq(interacoes.tipo, "whatsapp_enviado"),
         sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
         sql`coalesce(${interacoes.metadata} ->> 'proativo', '') <> 'true'`,
+        // Resposta da equipe pela caixa de entrada do WhatsApp não é a Heloísa.
+        isNull(interacoes.autorId),
       ),
     )
     .limit(1);

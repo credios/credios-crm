@@ -252,6 +252,9 @@ export async function registrarEntrada(
       metadata: {
         canal: "whatsapp_ia",
         wamid: e.wamid ?? null,
+        // Número exato que escreveu (wa_id): a resposta pela caixa de entrada
+        // do WhatsApp vai para ele, como a da Heloísa.
+        telefone: phone.replace(/\D/g, "") || null,
         audio_falhou: !e.texto.trim() && !!e.eraAudio && !e.midia,
         ...(salvo ? { midia: { storagePath: salvo.storagePath, mime: salvo.mime } } : {}),
       } as never,
@@ -1284,7 +1287,14 @@ async function conversaPosQualificacao(
   return {
     texto: await anexarPedidoDocumentos(lead.id, turn, texto),
     simulacao: "antes",
-    tag: ofereceu || turn.pedirDocumentos ? { oferta_documentos: true } : undefined,
+    tag:
+      ofereceu || turn.pedirDocumentos || !turn.resposta
+        ? {
+            ...(ofereceu || turn.pedirDocumentos ? { oferta_documentos: true } : {}),
+            // Sem texto da IA saiu o "já avisei o consultor": não é resposta.
+            ...(!turn.resposta ? { fallback: true } : {}),
+          }
+        : undefined,
   };
 }
 
@@ -1730,7 +1740,9 @@ export async function processarConversa(phone: string, ref: EntradaRegistrada): 
       return;
     }
     console.error("[whatsapp] heloisa falhou — fallback:", e);
-    saida = { texto: msgFallbackAtivo(lead) };
+    // `fallback`: aviso de "já avisei o consultor" — na caixa de entrada não
+    // conta como resposta (o cliente continua esperando alguém).
+    saida = { texto: msgFallbackAtivo(lead), tag: { fallback: true } };
     await alertarEquipe(lead, "precisa_consultor", pendentes.map((p) => p.conteudo).join("\n"),
       "A Heloísa não conseguiu responder automaticamente (erro técnico).").catch(() => {});
   }

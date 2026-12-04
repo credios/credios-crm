@@ -44,8 +44,12 @@ export const TIPOS_VISIVEIS = new Set([
 ]);
 
 /** Mensagem do canal automático (Heloísa e cliente): sem autor humano. */
-export function ehMensagemDaConversa(i: { tipo: string; autorId: string | null }): boolean {
-  return (i.tipo === "whatsapp_enviado" || i.tipo === "whatsapp_recebido") && !i.autorId;
+export function ehMensagemDaConversa(i: { tipo: string; autorId: string | null; metadata?: unknown }): boolean {
+  if (i.tipo !== "whatsapp_enviado" && i.tipo !== "whatsapp_recebido") return false;
+  // Heloísa e cliente (sem autor) e a resposta da equipe pela caixa de entrada
+  // do WhatsApp (com autor, mas pelo número da Credios): tudo isso é a Conversa.
+  // WhatsApp registrado à mão (celular do consultor) continua na Atividade.
+  return !i.autorId || (i.metadata as { canal?: unknown } | null)?.canal === "whatsapp_ia";
 }
 
 export type ItemSistema = { interacao: InteracaoFluxo; texto: string };

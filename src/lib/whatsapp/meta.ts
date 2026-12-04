@@ -139,14 +139,14 @@ export async function enviarTemplateWhatsApp(
 export async function enviarTextoWhatsApp(
   to: string,
   texto: string,
-): Promise<{ ok: boolean; status: number; id?: string }> {
+): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!token || !phoneId) {
     console.error(
       "[whatsapp] credenciais ausentes (WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID)",
     );
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, error: "credenciais ausentes" };
   }
   try {
     const resp = await fetch(`${GRAPH}/${phoneId}/messages`, {
@@ -165,13 +165,13 @@ export async function enviarTextoWhatsApp(
     if (!resp.ok) {
       const body = await resp.text().catch(() => "");
       console.error("[whatsapp] envio falhou:", resp.status, body.slice(0, 300));
-      return { ok: false, status: resp.status };
+      return { ok: false, status: resp.status, error: body.slice(0, 500) };
     }
     const data = (await resp.json().catch(() => null)) as { messages?: { id?: string }[] } | null;
     return { ok: true, status: resp.status, id: data?.messages?.[0]?.id };
   } catch (e) {
     console.error("[whatsapp] envio erro:", e);
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : "erro de rede" };
   }
 }
 

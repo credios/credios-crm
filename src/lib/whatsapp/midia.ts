@@ -45,6 +45,44 @@ export function midiaGuardavel(mime: string): boolean {
   return mimeBase(mime) in EXT;
 }
 
+/** Pasta, no bucket de documentos, dos arquivos de números sem cadastro. */
+export const PASTA_AVULSAS = "whatsapp-avulsas";
+
+/**
+ * Foto/PDF de número SEM cadastro ou de número acompanhado (caixa de entrada
+ * do WhatsApp): baixa do Meta e guarda em `whatsapp-avulsas/<subpasta>/`, sem
+ * documento de lead. Null se o formato/tamanho não serve ou se algo falhou (a
+ * mensagem fica sem o arquivo).
+ */
+export async function salvarMidiaAvulsa(
+  subpasta: string,
+  mediaId: string,
+): Promise<{ storagePath: string; mime: string } | null> {
+  const midia = await baixarMidiaWhatsApp(mediaId);
+  if (!midia) return null;
+  const mime = mimeBase(midia.mime);
+  if (!midiaGuardavel(mime) || midia.data.byteLength === 0 || midia.data.byteLength > MAX_ARQUIVO) {
+    return null;
+  }
+  const storagePath = `${PASTA_AVULSAS}/${subpasta.replace(/[^0-9A-Za-z_-]+/g, "/")}/${crypto.randomUUID()}.${EXT[mime]}`;
+  const { error } = await createAdminClient()
+    .storage.from(DOCUMENTOS_BUCKET)
+    .upload(storagePath, new Uint8Array(midia.data), { contentType: mime, upsert: false });
+  if (error) {
+    console.error("[whatsapp/midia] storage (avulsa) falhou:", error);
+    return null;
+  }
+  return { storagePath, mime };
+}
+
+/** Apaga um arquivo guardado por engano (mensagem duplicada). Best-effort. */
+export async function removerMidiaAvulsa(storagePath: string): Promise<void> {
+  await createAdminClient()
+    .storage.from(DOCUMENTOS_BUCKET)
+    .remove([storagePath])
+    .catch(() => {});
+}
+
 /**
  * Baixa do Meta e guarda nos documentos do lead. Retorna o caminho no storage
  * (ou null se não deu — o recebimento segue normal, só sem o arquivo).

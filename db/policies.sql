@@ -722,3 +722,8 @@ ALTER TABLE public.parceiro_simulacoes ENABLE ROW LEVEL SECURITY;
 -- RLS sem policy = deny total (server-side).
 ALTER TABLE public.parceiro_carteira_historico ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parceiros_config ENABLE ROW LEVEL SECURITY;
+
+-- Caixa de entrada do WhatsApp (0063) — mensagens de número sem cadastro e
+-- estado das conversas: RLS sem policy = deny total (admin, server-side).
+ALTER TABLE public.whatsapp_avulsas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.whatsapp_conversas ENABLE ROW LEVEL SECURITY;

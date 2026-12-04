@@ -3,6 +3,7 @@
 // (o servidor não tem acesso); padrão correto, o lint não distingue.
 "use client";
 
+import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -61,6 +62,7 @@ export function Sidebar({ perfil, moduloParceiros, contadores, onNavigate, class
         const href =
           entrada.href === "/leads" && visaoLeads === "kanban" ? "/leads/kanban" : entrada.href;
         const n = entrada.contador ? contadores?.[entrada.contador] : 0;
+        const w = entrada.alertaWhatsapp ? (contadores?.whatsapp ?? 0) : 0;
         return (
           <Link
             key={entrada.href}
@@ -79,12 +81,25 @@ export function Sidebar({ perfil, moduloParceiros, contadores, onNavigate, class
               className={cn("size-4 shrink-0", ativo ? "text-brand" : "text-fg-tertiary")}
             />
             <span className="truncate">{entrada.label}</span>
-            {n ? (
-              <span
-                className="ml-auto rounded-full bg-muted px-1.5 text-2xs font-medium tabular-nums text-fg-secondary"
-                title={`${n} sem dono`}
-              >
-                {n}
+            {w || n ? (
+              <span className="ml-auto flex items-center gap-1">
+                {w ? (
+                  <span
+                    className="flex items-center gap-0.5 rounded-full bg-warning-bg px-1.5 text-2xs font-medium tabular-nums text-warning-fg"
+                    title={`${w} ${w === 1 ? "conversa" : "conversas"} no WhatsApp esperando resposta`}
+                  >
+                    <MessageCircle aria-hidden className="size-3" />
+                    {w}
+                  </span>
+                ) : null}
+                {n ? (
+                  <span
+                    className="rounded-full bg-muted px-1.5 text-2xs font-medium tabular-nums text-fg-secondary"
+                    title={`${n} sem dono`}
+                  >
+                    {n}
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </Link>
