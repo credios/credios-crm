@@ -278,12 +278,28 @@ export async function aceitarConvite(
   return { ok: true };
 }
 
+/** Link de redefinição ainda válido? A tela confere antes de pedir a senha. */
+export async function lerReset(token: string) {
+  const [u] = await db
+    .select({ email: parceiroUsuarios.email })
+    .from(parceiroUsuarios)
+    .where(
+      and(
+        eq(parceiroUsuarios.resetTokenHash, hashToken(token)),
+        gt(parceiroUsuarios.resetExpiraEm, new Date()),
+      ),
+    )
+    .limit(1);
+  return u ?? null;
+}
+
 /** Sempre "ok" pra quem chama — não revela se o e-mail tem conta. */
 export async function solicitarResetSenha(emailRaw: string): Promise<void> {
   const email = emailRaw.toLowerCase().trim();
   const [u] = await db
     .select({
       id: parceiroUsuarios.id,
+      parceiroId: parceiroUsuarios.parceiroId,
       nome: parceiroUsuarios.nome,
       senhaHash: parceiroUsuarios.senhaHash,
       portalAcesso: parceiros.portalAcesso,
@@ -292,8 +308,37 @@ export async function solicitarResetSenha(emailRaw: string): Promise<void> {
     .innerJoin(parceiros, eq(parceiros.id, parceiroUsuarios.parceiroId))
     .where(eq(parceiroUsuarios.email, email))
     .limit(1);
-  // Só pra conta ativa que já tem senha: reset não substitui convite.
-  if (!u || !u.senhaHash || u.portalAcesso !== "ativo") return;
+  if (!u) return;
+
+  // Ainda sem senha (convite expirado ou perdido): "esqueci a senha" vira
+  // "primeiro acesso" e reemite o convite. Antes isso saía em silêncio — a tela
+  // dizia "enviamos um link" e nada chegava; foi o que aconteceu com os 11
+  // convites de out/2026 que expiraram sem uso. Suspenso continua sem nada.
+  if (!u.senhaHash) {
+    if (u.portalAcesso !== "convidado" && u.portalAcesso !== "ativo") return;
+    const { token, hash } = gerarToken();
+    await db
+      .update(parceiroUsuarios)
+      .set({
+        conviteTokenHash: hash,
+        conviteExpiraEm: new Date(Date.now() + CONVITE_MS),
+        updatedAt: new Date(),
+      })
+      .where(eq(parceiroUsuarios.id, u.id));
+    const envio = await sendConviteParceiroEmail({ nome: u.nome, email, token });
+    await db.insert(parceiroInteracoes).values({
+      parceiroId: u.parceiroId,
+      tipo: "evento_sistema",
+      conteudo: envio.ok
+        ? `Parceiro pediu acesso pelo "esqueci a senha"; convite reenviado para ${email}.`
+        : `Parceiro pediu acesso pelo "esqueci a senha", mas o e-mail falhou (${envio.reason ?? "erro"}).`,
+      metadata: { kind: "portal_convite", origem: "esqueci_senha", emailOk: envio.ok },
+    });
+    return;
+  }
+
+  // Com senha: redefinição normal, só pra conta ativa.
+  if (u.portalAcesso !== "ativo") return;
 
   const { token, hash } = gerarToken();
   await db

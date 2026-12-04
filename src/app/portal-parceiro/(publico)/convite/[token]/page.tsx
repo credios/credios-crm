@@ -14,13 +14,22 @@ export default async function ConvitePage({ params }: Props) {
   if (!convite) {
     return (
       <div className="space-y-3">
-        <h1 className="text-lg font-semibold">Convite indisponível</h1>
+        <h1 className="text-lg font-semibold">Este link expirou</h1>
         <p className="text-sm text-muted-foreground">
-          Este convite expirou ou já foi usado. Peça um novo à Credios.
+          O link de convite vale por 7 dias e só pode ser usado uma vez. Gere um novo
+          agora mesmo com o e-mail cadastrado na Credios.
         </p>
-        <Link href="/portal-parceiro/entrar" className="text-sm text-primary hover:underline">
-          Já tenho senha
-        </Link>
+        <div className="flex flex-col gap-2 pt-1">
+          <Link
+            href="/portal-parceiro/recuperar-senha"
+            className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Receber um novo link
+          </Link>
+          <Link href="/portal-parceiro/entrar" className="text-center text-sm text-primary hover:underline">
+            Já tenho senha
+          </Link>
+        </div>
       </div>
     );
   }

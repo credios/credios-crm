@@ -90,7 +90,7 @@ export function LoginForm({ aviso }: { aviso?: string }) {
       <Enviar pending={pending}>Entrar</Enviar>
       <p className="text-center text-sm">
         <Link href="/portal-parceiro/recuperar-senha" className="text-primary hover:underline">
-          Esqueci minha senha
+          Primeiro acesso ou esqueci a senha
         </Link>
       </p>
     </form>
@@ -115,7 +115,7 @@ function NovaSenhaCampos({
       <div className="space-y-1.5">
         <Label htmlFor="pp-nova">Nova senha</Label>
         <Input id="pp-nova" type="password" autoComplete="new-password" required value={senha} onChange={(e) => setSenha(e.target.value)} disabled={pending} />
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Pelo menos 10 caracteres, com letras e números.
         </p>
       </div>
@@ -138,7 +138,7 @@ export function ConviteForm({ token }: { token: string }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErro(null);
-    if (senha !== confirma) return setErro("As senhas não conferem.");
+    if (senha !== confirma) return setErro("As duas senhas estão diferentes. Digite a mesma senha nos dois campos.");
     if (!termos) return setErro("Aceite os termos para continuar.");
     setPending(true);
     const r = await postar("/api/portal-parceiro/convite", { token, senha, aceitouTermos: true });
@@ -189,8 +189,9 @@ export function RecuperarForm() {
     return (
       <Alert>
         <AlertDescription>
-          Se este e-mail tiver acesso ao portal, você recebe em instantes um link para
-          redefinir a senha. Ele vale por 1 hora.
+          Se este e-mail estiver cadastrado no portal, você recebe em instantes um link
+          para criar ou redefinir sua senha. Não chegou em alguns minutos? Confira a
+          caixa de spam.
         </AlertDescription>
       </Alert>
     );
@@ -217,7 +218,7 @@ export function RedefinirForm({ token }: { token: string }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErro(null);
-    if (senha !== confirma) return setErro("As senhas não conferem.");
+    if (senha !== confirma) return setErro("As duas senhas estão diferentes. Digite a mesma senha nos dois campos.");
     setPending(true);
     const r = await postar("/api/portal-parceiro/redefinir", { token, senha });
     if (!r.ok) {
@@ -249,7 +250,7 @@ export function TrocarSenhaForm() {
     e.preventDefault();
     setErro(null);
     setOk(false);
-    if (senha !== confirma) return setErro("As senhas não conferem.");
+    if (senha !== confirma) return setErro("As duas senhas estão diferentes. Digite a mesma senha nos dois campos.");
     setPending(true);
     const r = await postar("/api/portal-parceiro/senha", { senhaAtual: atual, novaSenha: senha });
     setPending(false);

@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 
 import { precisaAssinarContrato } from "@/lib/portal-parceiro/contrato/servico";
-import { erro } from "@/lib/portal-parceiro/http";
+import { erro, irParaLogin } from "@/lib/portal-parceiro/http";
 import { getParceiroSessao } from "@/lib/portal-parceiro/sessao";
 import { pdfDaSimulacao, podeSimularCondominio } from "@/lib/portal-parceiro/simulacoes";
 
@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 // ?download=1 baixa; sem ele abre no visualizador do navegador.
 export async function GET(request: NextRequest, { params }: Ctx) {
   const sessao = await getParceiroSessao();
-  if (!sessao) return erro("unauthorized", 401);
+  if (!sessao) return irParaLogin(request); // download é navegação: manda pro login
   if (!podeSimularCondominio(sessao)) return erro("forbidden", 403);
   if (await precisaAssinarContrato(sessao.parceiroId, sessao.produtosHabilitados)) {
     return erro("Assine o contrato de parceria antes de simular.", 403);

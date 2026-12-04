@@ -51,5 +51,32 @@ export async function lerJson(request: NextRequest): Promise<unknown | null> {
   }
 }
 
+// Códigos técnicos que as rotas usam por concisão → texto que o parceiro lê.
+// Os formulários mostram `error` como veio; antes, sessão expirada aparecia
+// como "unauthorized" na tela, sem dizer o que fazer.
+const MENSAGEM_AO_PARCEIRO: Record<string, string> = {
+  unauthorized:
+    "Sua sessão expirou. Entre de novo no portal em outra aba e volte aqui — o que você digitou continua nesta tela.",
+  forbidden: "Não conseguimos confirmar o envio. Recarregue a página e tente de novo.",
+  "não encontrado": "Não encontramos este item. Ele pode ter sido removido — recarregue a página.",
+  inválido: "Algo não saiu como esperado. Recarregue a página e tente de novo.",
+};
+
 export const erro = (mensagem: string, status = 400, extra?: Record<string, unknown>) =>
-  NextResponse.json({ error: mensagem, ...extra }, { status });
+  NextResponse.json(
+    {
+      error: MENSAGEM_AO_PARCEIRO[mensagem] ?? mensagem,
+      // Código estável pra quem precisar reagir (ex.: tela de sessão expirada).
+      ...(status === 401 ? { codigo: "sessao_expirada" } : {}),
+      ...extra,
+    },
+    { status },
+  );
+
+/**
+ * Downloads (PDF de contrato, simulação, comprovante) são navegação GET: sem
+ * sessão, mandar pro login em vez de abrir uma página com JSON cru.
+ */
+export function irParaLogin(request: NextRequest): NextResponse {
+  return NextResponse.redirect(new URL("/portal-parceiro/entrar", request.url), 303);
+}
