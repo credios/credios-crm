@@ -8,7 +8,9 @@ export function somarDias(iso: string, dias: number): string {
 }
 
 
-export const ARQUIVO_MAX_BYTES = 5 * 1024 * 1024;
+// 4 MB: o corpo de requisição das funções da Vercel para em ~4,5 MB, então um
+// limite de 5 MB deixava passar no texto da tela e falhar com 413 no envio.
+export const ARQUIVO_MAX_BYTES = 4 * 1024 * 1024;
 
 /** Aceita só PDF, PNG ou JPEG — conferido pelos primeiros bytes, não pelo
  *  nome nem pelo tipo que o navegador declara. */

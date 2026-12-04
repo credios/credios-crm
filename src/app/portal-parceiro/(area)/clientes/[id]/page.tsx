@@ -28,7 +28,7 @@ export default async function IndicacaoPage({ params }: Props) {
   const sessao = await exigirParceiroComContrato();
   const { id } = await params;
   // id malformado ou de outro parceiro → 404 igual (não revela que existe).
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const ind = await buscarIndicacao(sessao.parceiroId, id);
   if (!ind) notFound();
 

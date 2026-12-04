@@ -13,7 +13,7 @@ import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Meus clientes" };
 
-type Props = { searchParams: Promise<{ q?: string }> };
+type Props = { searchParams: Promise<{ q?: string | string[] }> };
 
 const fmtData = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -24,7 +24,9 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
 
 export default async function ClientesPage({ searchParams }: Props) {
   const sessao = await exigirParceiroComContrato();
-  const { q } = await searchParams;
+  // ?q=a&q=b chega como array — antes virava TypeError (500) no .trim().
+  const { q: qBruto } = await searchParams;
+  const q = (Array.isArray(qBruto) ? qBruto[0] : qBruto)?.slice(0, 100);
   const indicacoes = await listarIndicacoes(sessao.parceiroId, { q });
 
   return (

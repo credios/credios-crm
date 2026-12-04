@@ -154,7 +154,7 @@ export function ComissaoAcoes({ c }: { c: ComissaoAcao }) {
                 disabled={busy}
               />
               <p className="text-xs text-fg-tertiary">
-                PDF, PNG ou JPG até 5 MB. O parceiro vê o comprovante no portal.
+                PDF, PNG ou JPG até 4 MB. O parceiro vê o comprovante no portal.
               </p>
             </div>
           </div>

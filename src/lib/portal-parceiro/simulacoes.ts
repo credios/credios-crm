@@ -122,7 +122,7 @@ export async function listarSimulacoes(parceiroId: string, limite = 20) {
 
 /** Dados da simulação pra pré-preencher a indicação (só do próprio parceiro). */
 export async function simulacaoDoParceiro(id: string, parceiroId: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
   const [row] = await db
     .select()
     .from(parceiroSimulacoes)

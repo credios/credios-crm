@@ -22,8 +22,12 @@ export const config = {
     /*
      * Casa todos os paths exceto:
      * - _next/static, _next/image, favicon.ico
-     * - arquivos de imagem (svg, png, jpg, jpeg, gif, webp)
+     * - arquivos de imagem (svg, png, jpg, jpeg, gif, webp) FORA de /api/.
+     *
+     * O "fora de /api/" importa: sem ele, `/api/qualquer-coisa.png` pulava o
+     * proxy inteiro — a barreira de MFA e o isolamento do host do portal.
+     * Coberto em tests/proxy-matcher.test.ts.
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|(?!api/).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

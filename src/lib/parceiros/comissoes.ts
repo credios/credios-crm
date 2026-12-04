@@ -149,7 +149,7 @@ export async function lerUpload(
   if (!(arquivo instanceof File) || arquivo.size === 0) {
     return { ok: false, erro: "Selecione um arquivo." };
   }
-  if (arquivo.size > ARQUIVO_MAX_BYTES) return { ok: false, erro: "Arquivo acima de 5 MB." };
+  if (arquivo.size > ARQUIVO_MAX_BYTES) return { ok: false, erro: "O arquivo passa de 4 MB. Envie um PDF ou uma foto menor." };
   const bytes = Buffer.from(await arquivo.arrayBuffer());
   const mime = tipoDoArquivo(bytes);
   if (!mime) return { ok: false, erro: "Envie um PDF, PNG ou JPG." };

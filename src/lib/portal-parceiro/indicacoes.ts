@@ -11,9 +11,10 @@ import {
 } from "../../../db/schema";
 import { logAction } from "@/lib/audit";
 import { aoCriarLeadCadencia } from "@/lib/cadencia/engine";
-import { salvarCondominio } from "@/lib/condominio/persist";
+import { registrarDuplicidadeCnpj, salvarCondominio } from "@/lib/condominio/persist";
 import { db } from "@/lib/db";
 import { formatProperName } from "@/lib/formatters/proper-name";
+import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { sendLeadAssignedEmail, sendNewLeadEmail } from "@/lib/notifications/email";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
 import { aplicarRoteamento } from "@/lib/routing/engine";
@@ -43,7 +44,9 @@ export type ResultadoIndicacao =
  * prioridade. Bloqueia se já existe lead com o mesmo documento que esteja
  * ativo, fechado, ou encerrado (perdido/desqualificado) há menos de 90 dias.
  */
-async function buscarDuplicado(input: IndicacaoInput) {
+type Leitor = Pick<typeof db, "select">;
+
+async function buscarDuplicado(input: IndicacaoInput, exec: Leitor = db) {
   const corte = new Date(Date.now() - REINDICAR_APOS_DIAS * 24 * 60 * 60 * 1000);
   const bloqueia = or(
     notInArray(leads.status, ["perdido", "desqualificado"]),
@@ -52,7 +55,7 @@ async function buscarDuplicado(input: IndicacaoInput) {
   const campos = { id: leads.id, parceiroId: leads.parceiroId };
 
   if (input.produto === "CONDOMINIO") {
-    const [row] = await db
+    const [row] = await exec
       .select(campos)
       .from(leads)
       .innerJoin(leadCondominio, eq(leadCondominio.leadId, leads.id))
@@ -61,15 +64,91 @@ async function buscarDuplicado(input: IndicacaoInput) {
       .limit(1);
     return row ?? null;
   }
-  // CGI com CNPJ: `leads.cpf` só guarda CPF — sem chave pra deduplicar.
-  if (input.documento.length !== 11) return null;
-  const [row] = await db
+  if (input.documento.length !== 11) {
+    // CGI com CNPJ: `leads.cpf` só guarda CPF, então a chave é o documento que
+    // a própria indicação grava no raw_payload. Cobre parceiro × parceiro (o
+    // caso da regra "primeiro a cadastrar"); antes, CGI-PJ nunca deduplicava.
+    const [row] = await exec
+      .select(campos)
+      .from(leads)
+      .where(
+        and(
+          eq(leads.produto, "CGI"),
+          sql`${leads.rawPayload}->>'via' = 'portal_parceiro'`,
+          sql`upper(regexp_replace(${leads.rawPayload}->>'documento', '[^0-9A-Za-z]', '', 'g')) = ${input.documento}`,
+          bloqueia,
+        ),
+      )
+      .orderBy(desc(leads.createdAt))
+      .limit(1);
+    return row ?? null;
+  }
+  // Só dígitos dos dois lados: há leads legados (importação) com CPF salvo
+  // formatado ("123.456.789-09") — a igualdade exata deixava passar.
+  const [row] = await exec
     .select(campos)
     .from(leads)
-    .where(and(eq(leads.cpf, input.documento), bloqueia))
+    .where(and(sql`regexp_replace(${leads.cpf}, '[^0-9]', '', 'g') = ${input.documento}`, bloqueia))
     .orderBy(desc(leads.createdAt))
     .limit(1);
   return row ?? null;
+}
+
+const MENSAGEM_DUPLICADO =
+  "Não foi possível registrar: este cliente já tem atendimento registrado na Credios, e pelo contrato vale a indicação feita primeiro. Se achar que é engano, fale com a gente em parceiros@credios.com.br.";
+
+/** Acima disso, em 24h, o parceiro não consulta mais documentos (anti-sondagem). */
+const LIMITE_RECUSAS_DUPLICADO_24H = 10;
+
+/**
+ * A resposta de duplicado diz, por natureza, que o documento já existe na
+ * Credios. Pra isso não virar um "consultor de CPF", o teto conta no BANCO (o
+ * rate-limit em memória é por instância/IP) as recusas do parceiro em 24h.
+ */
+async function excedeuRecusasDeDuplicado(parceiroId: string): Promise<boolean> {
+  const [r] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(interacoes)
+    .where(
+      and(
+        sql`${interacoes.metadata}->>'kind' = 'indicacao_duplicada'`,
+        sql`${interacoes.metadata}->>'parceiroId' = ${parceiroId}`,
+        gte(interacoes.criadoEm, new Date(Date.now() - 24 * 60 * 60 * 1000)),
+      ),
+    );
+  return (r?.n ?? 0) >= LIMITE_RECUSAS_DUPLICADO_24H;
+}
+
+async function responderDuplicado(
+  sessao: ParceiroSessao,
+  duplicado: { id: string; parceiroId: string | null },
+): Promise<ResultadoIndicacao> {
+  if (duplicado.parceiroId === sessao.parceiroId) {
+    return { ok: false, duplicadaPropria: duplicado.id };
+  }
+  // Avisa a equipe na timeline do lead existente — UMA vez por parceiro: antes
+  // cada nova tentativa escrevia outra nota na ficha do cliente.
+  const [jaAvisado] = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, duplicado.id),
+        sql`${interacoes.metadata}->>'kind' = 'indicacao_duplicada'`,
+        sql`${interacoes.metadata}->>'parceiroId' = ${sessao.parceiroId}`,
+      ),
+    )
+    .limit(1);
+  if (!jaAvisado) {
+    await db.insert(interacoes).values({
+      leadId: duplicado.id,
+      autorId: null,
+      tipo: "evento_sistema",
+      conteudo: `O parceiro ${sessao.parceiroNome} tentou indicar este cliente pelo portal. Regra aplicada: primeiro a cadastrar tem prioridade.`,
+      metadata: { kind: "indicacao_duplicada", parceiroId: sessao.parceiroId } as never,
+    });
+  }
+  return { ok: false, erro: MENSAGEM_DUPLICADO };
 }
 
 export async function criarIndicacao(
@@ -87,22 +166,16 @@ export async function criarIndicacao(
     }
   }
 
-  const duplicado = await buscarDuplicado(input);
-  if (duplicado) {
-    if (duplicado.parceiroId === sessao.parceiroId) {
-      return { ok: false, duplicadaPropria: duplicado.id };
-    }
-    // Avisa a equipe na timeline do lead existente; pro parceiro, mensagem
-    // neutra — não revela quem indicou nem que o cliente já é da Credios.
-    await db.insert(interacoes).values({
-      leadId: duplicado.id,
-      autorId: null,
-      tipo: "evento_sistema",
-      conteudo: `O parceiro ${sessao.parceiroNome} tentou indicar este cliente pelo portal. Regra aplicada: primeiro a cadastrar tem prioridade.`,
-      metadata: { kind: "indicacao_duplicada", parceiroId: sessao.parceiroId } as never,
-    });
-    return { ok: false, erro: "Este cliente já possui uma indicação ativa na Credios." };
+  if (await excedeuRecusasDeDuplicado(sessao.parceiroId)) {
+    return {
+      ok: false,
+      erro: "Muitas indicações recusadas nas últimas 24 horas. Tente de novo amanhã ou fale com a gente em parceiros@credios.com.br.",
+    };
   }
+
+  // Checagem rápida, antes do roteamento (não gastar a vez do rodízio à toa).
+  const duplicado = await buscarDuplicado(input);
+  if (duplicado) return responderDuplicado(sessao, duplicado);
 
   const cgi = input.produto === "CGI" ? input : null;
   const routing = await aplicarRoteamento(
@@ -122,6 +195,13 @@ export async function criarIndicacao(
   // Lead + tabela-irmã do condomínio + evento numa transação só: falha no
   // meio não deixa lead de condomínio sem CNPJ/síndico.
   const criado = await db.transaction(async (tx) => {
+    // Dois parceiros mandando o mesmo documento ao mesmo tempo passavam os dois
+    // pela checagem acima. A trava por documento serializa, e a checagem
+    // refeita aqui dentro é a que vale.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"indicacao:" + input.documento}))`);
+    const corrida = await buscarDuplicado(input, tx);
+    if (corrida) return { tipo: "duplicado" as const, duplicado: corrida };
+
     const [novo] = await tx
       .insert(leads)
       .values({
@@ -186,10 +266,11 @@ export async function criarIndicacao(
       metadata: { source: SOURCE, parceiroId: sessao.parceiroId, routing } as never,
     });
 
-    return { ok: true as const, leadId: lead.id };
+    return { tipo: "criado" as const, leadId: lead.id };
   });
+  if (criado.tipo === "duplicado") return responderDuplicado(sessao, criado.duplicado);
   await aoCriarLeadCadencia({ id: criado.leadId, status: "novo" });
-  return criado;
+  return { ok: true, leadId: criado.leadId };
 }
 
 /**
@@ -204,6 +285,17 @@ export async function notificarIndicacao(
 ): Promise<void> {
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
   if (!lead) return;
+
+  // Mesmo documento em lead antigo que NÃO bloqueou (encerrado há mais de 90
+  // dias) vai pra fila de revisão, como em todo caminho que grava documento.
+  try {
+    if (lead.cpf) await registrarDuplicidadeCpf(lead.id, lead.cpf);
+    const cnpj = (lead.rawPayload as { documento?: string } | null)?.documento;
+    if (lead.produto === "CONDOMINIO" && cnpj) await registrarDuplicidadeCnpj(lead.id, cnpj);
+  } catch (e) {
+    console.error("[portal-parceiro] registro de duplicidade falhou:", e);
+  }
+
   await logAction(null, null, "lead_criado_portal_parceiro", "lead", lead.id, {
     parceiroId: sessao.parceiroId,
     produto: lead.produto,
