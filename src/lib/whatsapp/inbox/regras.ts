@@ -47,21 +47,36 @@ export function janelaAberta(ultimaEntradaEm: Date | null, agora: Date = new Dat
 /**
  * A conversa espera resposta: a última mensagem do cliente (dos últimos 7
  * dias) veio depois da última resposta (da Heloísa, de alguém da equipe pelo
- * número ou por ligação/e-mail/reunião registrados) e de quem a deu como
- * resolvida. A resposta automática a número sem cadastro não conta.
+ * número ou por ligação/e-mail/reunião registrados), de quem a deu como
+ * resolvida e de quem a arquivou. A resposta automática a número sem cadastro
+ * não conta.
  */
 export function estaEsperando(
   c: {
     ultimaEntradaEm: Date | null;
     ultimaRespostaEm: Date | null;
     resolvidaEm: Date | null;
+    arquivadaEm?: Date | null;
   },
   agora: Date = new Date(),
 ): boolean {
   if (!c.ultimaEntradaEm) return false;
   if (agora.getTime() - c.ultimaEntradaEm.getTime() > ESPERANDO_JANELA_MS) return false;
-  const depois = Math.max(c.ultimaRespostaEm?.getTime() ?? -Infinity, c.resolvidaEm?.getTime() ?? -Infinity);
+  const depois = Math.max(
+    c.ultimaRespostaEm?.getTime() ?? -Infinity,
+    c.resolvidaEm?.getTime() ?? -Infinity,
+    c.arquivadaEm?.getTime() ?? -Infinity,
+  );
   return c.ultimaEntradaEm.getTime() > depois;
+}
+
+/**
+ * Arquivada: alguém arquivou e o cliente não escreveu depois disso (mensagem
+ * nova do cliente devolve a conversa à lista, como no WhatsApp).
+ */
+export function estaArquivada(c: { arquivadaEm: Date | null; ultimaEntradaEm: Date | null }): boolean {
+  if (!c.arquivadaEm) return false;
+  return !c.ultimaEntradaEm || c.ultimaEntradaEm.getTime() <= c.arquivadaEm.getTime();
 }
 
 /**

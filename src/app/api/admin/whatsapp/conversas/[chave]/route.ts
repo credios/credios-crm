@@ -1,7 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
+import { extractRequestMeta, logAction } from "@/lib/audit";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
 import { leadsDaChave, listarConversas, listarMensagens } from "@/lib/whatsapp/inbox/consultas";
+import { excluirConversa } from "@/lib/whatsapp/inbox/enviar";
 import { numeroDaCaixa } from "@/lib/whatsapp/inbox/numeros";
 import { ehChaveValida } from "@/lib/whatsapp/inbox/regras";
 
@@ -46,5 +48,40 @@ export async function GET(request: NextRequest, { params }: Ctx) {
   } catch (e) {
     console.error("[whatsapp/inbox] conversa falhou:", e);
     return NextResponse.json({ error: "Não foi possível abrir a conversa." }, { status: 500 });
+  }
+}
+
+/**
+ * DELETE /api/admin/whatsapp/conversas/[chave]?numero=
+ * Exclui a conversa da caixa de entrada (ver `excluirConversa`): mensagens de
+ * número sem cadastro e de número acompanhado são apagadas de vez; as de lead
+ * continuam na ficha do lead. Não dá para desfazer.
+ */
+export async function DELETE(request: NextRequest, { params }: Ctx) {
+  const acesso = await adminDaCaixa();
+  if ("resposta" in acesso) return acesso.resposta;
+
+  const { chave } = await params;
+  if (!ehChaveValida(chave)) {
+    return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
+  }
+  const numero = numeroDaCaixa(new URL(request.url).searchParams.get("numero"));
+  try {
+    const { apagadas } = await excluirConversa(numero.id, chave);
+    after(() =>
+      logAction(
+        null,
+        acesso.user.id,
+        "whatsapp_conversa_excluida",
+        "whatsapp_conversa",
+        null,
+        { numero: numero.id, chave, mensagensApagadas: apagadas },
+        extractRequestMeta(request),
+      ),
+    );
+    return NextResponse.json({ ok: true, apagadas }, { headers: SEM_CACHE });
+  } catch (e) {
+    console.error("[whatsapp/inbox] excluir conversa falhou:", e);
+    return NextResponse.json({ error: "Não foi possível excluir a conversa." }, { status: 500 });
   }
 }

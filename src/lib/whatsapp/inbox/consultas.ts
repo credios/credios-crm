@@ -9,6 +9,7 @@ import {
   destinoMeta,
   ESPERANDO_JANELA_MS,
   ehChaveValida,
+  estaArquivada,
   estaEsperando,
   janelaAberta,
   janelaFechaEm,
@@ -84,13 +85,21 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
         (i.metadata -> 'midia' ->> 'mime') AS midia_mime
       FROM public.interacoes i
       JOIN chaves c ON c.lead_id = i.lead_id
+      LEFT JOIN estado ec ON ec.chave = c.chave
       WHERE i.tipo IN ('whatsapp_recebido', 'whatsapp_enviado')
         AND (i.metadata ->> 'canal') = 'whatsapp_ia'
         AND c.chave ~ '^[0-9]{8}$'
+        -- Conversa excluída da caixa: só o que veio depois do corte.
+        AND i.criado_em > coalesce(ec.excluida_em, '-infinity'::timestamptz)
         ${corteI}
       UNION ALL`
       : sql``;
   return sql`
+    estado AS (
+      SELECT e.chave, e.lida_em, e.resolvida_em, e.arquivada_em, e.excluida_em
+      FROM public.whatsapp_conversas e
+      WHERE e.numero = ${o.numero}
+    ),
     chaves AS (
       SELECT l.id AS lead_id, public.wa_chave(l.whatsapp) AS chave
       FROM public.leads l
@@ -107,7 +116,9 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
         a.conteudo, a.autor_id, a.ecoada, a.entrega,
         (a.midia ->> 'mime') AS midia_mime
       FROM public.whatsapp_avulsas a
+      LEFT JOIN estado ea ON ea.chave = a.chave
       WHERE a.numero = ${o.numero} ${soChaveA} ${corteA}
+        AND a.criado_em > coalesce(ea.excluida_em, '-infinity'::timestamptz)
     ),
     -- Resposta por outro canal nos últimos 7 dias, registrada no lead: ligação
     -- atendida, e-mail, reunião, contato, WhatsApp pessoal, "Revisei — dei
@@ -137,14 +148,14 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
           WHERE m.entrada AND m.criado_em > coalesce(e.lida_em, '-infinity'::timestamptz)
         )::int AS nao_lidas
       FROM msgs m
-      LEFT JOIN public.whatsapp_conversas e ON e.numero = ${o.numero} AND e.chave = m.chave
+      LEFT JOIN estado e ON e.chave = m.chave
       GROUP BY m.chave
     ),
     conv AS (
-      SELECT g.*, e.resolvida_em,
+      SELECT g.*, e.resolvida_em, e.arquivada_em,
         greatest(g.ultima_saida_em, x.em) AS ultima_resposta_em
       FROM agg g
-      LEFT JOIN public.whatsapp_conversas e ON e.numero = ${o.numero} AND e.chave = g.chave
+      LEFT JOIN estado e ON e.chave = g.chave
       LEFT JOIN externas x ON x.chave = g.chave
     )
   `;
@@ -154,8 +165,12 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
 function condicaoEsperando(): SQL {
   const seteDias = new Date(Date.now() - ESPERANDO_JANELA_MS).toISOString();
   return sql`(conv.ultima_entrada_em > ${seteDias}::timestamptz
-    AND conv.ultima_entrada_em > coalesce(greatest(conv.ultima_resposta_em, conv.resolvida_em), '-infinity'::timestamptz))`;
+    AND conv.ultima_entrada_em > coalesce(greatest(conv.ultima_resposta_em, conv.resolvida_em, conv.arquivada_em), '-infinity'::timestamptz))`;
 }
+
+/** Mesma regra de `estaArquivada` (regras.ts), em SQL. */
+const ARQUIVADA = sql`(conv.arquivada_em IS NOT NULL
+  AND conv.arquivada_em >= coalesce(conv.ultima_entrada_em, '-infinity'::timestamptz))`;
 
 function escaparLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -168,6 +183,7 @@ type LinhaConversa = {
   ultima_entrada_em: unknown;
   ultima_resposta_em: unknown;
   resolvida_em: unknown;
+  arquivada_em: unknown;
   nao_lidas: number;
   ultima_entrada: boolean;
   ultima_conteudo: string | null;
@@ -213,9 +229,11 @@ function montarResumo(r: LinhaConversa, agora: Date): ConversaResumo {
         ultimaEntradaEm: ultimaEntrada,
         ultimaRespostaEm: aData(r.ultima_resposta_em),
         resolvidaEm: aData(r.resolvida_em),
+        arquivadaEm: aData(r.arquivada_em),
       },
       agora,
     ),
+    arquivada: estaArquivada({ arquivadaEm: aData(r.arquivada_em), ultimaEntradaEm: ultimaEntrada }),
     ultimaEntradaEm: ultimaEntrada?.toISOString() ?? null,
     janelaFechaEm: fecha && janelaAberta(ultimaEntrada, agora) ? fecha.toISOString() : null,
     resolvidaEm: aIso(r.resolvida_em),
@@ -245,6 +263,8 @@ export async function listarConversas(opts: {
 
   if (opts.chave != null && !ehChaveValida(opts.chave)) return { conversas: [], proximo: null };
   const chave = opts.chave ?? null;
+  // Arquivadas só aparecem no filtro delas (e no cabeçalho da conversa aberta).
+  if (!chave) filtros.push(opts.filtro === "arquivadas" ? ARQUIVADA : sql`NOT ${ARQUIVADA}`);
   switch (opts.filtro) {
     case "nao_lidas":
       filtros.push(sql`conv.nao_lidas > 0`);
@@ -302,6 +322,7 @@ export async function listarConversas(opts: {
       conv.ultima_entrada_em,
       conv.ultima_resposta_em,
       conv.resolvida_em,
+      conv.arquivada_em,
       conv.nao_lidas,
       ult.entrada AS ultima_entrada,
       ult.conteudo AS ultima_conteudo,
@@ -474,6 +495,11 @@ export async function listarMensagens(
       WHERE a.numero = ${numero} AND a.chave = ${chave}
     ) x
     WHERE ${cur ? sql`(x.criado_em, x.id) < (${cur.em}::timestamptz, ${cur.id})` : sql`true`}
+      -- Conversa excluída da caixa: só o que veio depois do corte.
+      AND x.criado_em > coalesce(
+        (SELECT e.excluida_em FROM public.whatsapp_conversas e WHERE e.numero = ${numero} AND e.chave = ${chave}),
+        '-infinity'::timestamptz
+      )
     ORDER BY x.criado_em DESC, x.id DESC
     LIMIT ${limite + 1}
   `)) as unknown as LinhaMensagem[];

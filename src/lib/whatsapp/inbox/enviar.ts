@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { removerMidiasAvulsas } from "@/lib/whatsapp/midia";
 
 import { leadsDaChave, listarMensagens, type MensagemInbox } from "./consultas";
 import { NUMERO_PRINCIPAL } from "./numeros";
@@ -260,4 +261,64 @@ export async function marcarResolvida(
     .insert(whatsappConversas)
     .values({ numero, chave, ...valores })
     .onConflictDoUpdate({ target: [whatsappConversas.numero, whatsappConversas.chave], set: valores });
+}
+
+/**
+ * Arquivar: a conversa sai da lista principal (vai para "Arquivadas") e deixa
+ * de contar em "Esperando" — até o cliente escrever de novo, quando volta
+ * sozinha (como no WhatsApp). Arquivar também marca como lida.
+ */
+export async function marcarArquivada(numero: string, chave: string, arquivar: boolean): Promise<void> {
+  if (!ehChaveValida(chave)) return;
+  const agora = sql`now()`;
+  const valores = arquivar
+    ? { arquivadaEm: agora, lidaEm: agora, updatedAt: agora }
+    : { arquivadaEm: null, updatedAt: agora };
+  await db
+    .insert(whatsappConversas)
+    .values({ numero, chave, ...valores })
+    .onConflictDoUpdate({ target: [whatsappConversas.numero, whatsappConversas.chave], set: valores });
+}
+
+/**
+ * Excluir da caixa de entrada. Grava o corte (só o que vier depois aparece) e
+ * apaga de vez as mensagens anteriores de número sem cadastro e dos números
+ * acompanhados, com os arquivos. Mensagens de lead NÃO são apagadas: continuam
+ * na ficha do lead (aba Conversa) e no histórico que a Heloísa usa — só somem
+ * da caixa. Se a pessoa escrever de novo, a conversa volta só com o que é novo.
+ */
+export async function excluirConversa(numero: string, chave: string): Promise<{ apagadas: number }> {
+  if (!ehChaveValida(chave)) return { apagadas: 0 };
+  const { apagadas, arquivos } = await db.transaction(async (tx) => {
+    // Um relógio só para o corte e para o que é apagado (now() é o mesmo na transação).
+    const agora = sql`now()`;
+    const valores = {
+      excluidaEm: agora,
+      arquivadaEm: null,
+      resolvidaEm: null,
+      resolvidaPor: null,
+      lidaEm: agora,
+      updatedAt: agora,
+    };
+    await tx
+      .insert(whatsappConversas)
+      .values({ numero, chave, ...valores })
+      .onConflictDoUpdate({ target: [whatsappConversas.numero, whatsappConversas.chave], set: valores });
+    const removidas = await tx
+      .delete(whatsappAvulsas)
+      .where(
+        and(
+          eq(whatsappAvulsas.numero, numero),
+          eq(whatsappAvulsas.chave, chave),
+          sql`${whatsappAvulsas.criadoEm} <= now()`,
+        ),
+      )
+      .returning({ midia: whatsappAvulsas.midia });
+    return {
+      apagadas: removidas.length,
+      arquivos: removidas.flatMap((r) => (r.midia?.storagePath ? [r.midia.storagePath] : [])),
+    };
+  });
+  if (arquivos.length) await removerMidiasAvulsas(arquivos);
+  return { apagadas };
 }

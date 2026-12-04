@@ -1,8 +1,8 @@
 // Tipos da caixa de entrada do WhatsApp, usados no servidor e na tela.
 
-export type FiltroConversas = "todas" | "nao_lidas" | "esperando" | "sem_cadastro";
+export type FiltroConversas = "todas" | "nao_lidas" | "esperando" | "sem_cadastro" | "arquivadas";
 
-export const FILTROS: FiltroConversas[] = ["todas", "nao_lidas", "esperando", "sem_cadastro"];
+export const FILTROS: FiltroConversas[] = ["todas", "nao_lidas", "esperando", "sem_cadastro", "arquivadas"];
 
 /** cliente; heloisa (automática); equipe (pela tela); consultor (pelo celular, número acompanhado). */
 export type AutorMensagem = "cliente" | "heloisa" | "equipe" | "consultor";
@@ -25,6 +25,8 @@ export type ConversaResumo = {
   ultimaEntradaEm: string | null;
   janelaFechaEm: string | null;
   resolvidaEm: string | null;
+  /** Fora da lista principal (em "Arquivadas") até o cliente escrever de novo. */
+  arquivada: boolean;
   /** Cursor da paginação (texto exato do Postgres, sem perder microssegundos). */
   cursor: string;
 };

@@ -504,6 +504,57 @@ export function CaixaWhatsapp({
     }
   }
 
+  async function arquivar(chave: string, numeroId: string, arquivarConversa: boolean) {
+    try {
+      await lerJson(
+        await fetch(`${API}/${chave}/estado`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ acao: arquivarConversa ? "arquivar" : "desarquivar", numero: numeroId }),
+        }),
+      );
+      // Na hora, sem esperar o tempo real: o cabeçalho e a lista já mudam.
+      setDetalhe((d) =>
+        d && d.conversa.chave === chave && d.numero === numeroId
+          ? { ...d, conversa: { ...d.conversa, arquivada: arquivarConversa, esperando: false, naoLidas: 0 } }
+          : d,
+      );
+      if (arquivarConversa && filtroRef.current !== "arquivadas") {
+        setConversas((cs) => cs.filter((c) => c.chave !== chave));
+      }
+      if (arquivarConversa) {
+        toast("Conversa arquivada. Ela volta para a lista se o cliente escrever de novo.", {
+          duration: 5000,
+          action: { label: "Desfazer", onClick: () => void arquivar(chave, numeroId, false) },
+        });
+      }
+      agendar(chave);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível arquivar.");
+    }
+  }
+
+  async function excluir(chave: string, numeroId: string) {
+    // Lança em caso de erro: o diálogo de confirmação fica aberto.
+    try {
+      await lerJson(
+        await fetch(`${API}/${chave}?numero=${encodeURIComponent(numeroId)}`, { method: "DELETE" }),
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível excluir a conversa.");
+      throw e;
+    }
+    setConversas((cs) => cs.filter((c) => c.chave !== chave));
+    setRascunhos((r) => {
+      const resto = { ...r };
+      delete resto[chave];
+      return resto;
+    });
+    if (selecionadaRef.current === chave) abrir(null);
+    toast("Conversa excluída.");
+    agendar(null, { soLista: true });
+  }
+
   // Altura: a caixa ocupa o que sobra da janela (as duas colunas rolam por dentro).
   const caixa = useRef<HTMLDivElement>(null);
   const [altura, setAltura] = useState<number | null>(null);
@@ -570,6 +621,12 @@ export function CaixaWhatsapp({
           onVoltar={() => abrir(null)}
           onResolver={() => {
             if (chaveAberta) void mudarResolvida(chaveAberta, numero.id, true);
+          }}
+          onArquivar={(arquivarConversa) => {
+            if (chaveAberta) void arquivar(chaveAberta, numero.id, arquivarConversa);
+          }}
+          onExcluir={async () => {
+            if (chaveAberta) await excluir(chaveAberta, numero.id);
           }}
           resolvendo={resolvendo}
         />

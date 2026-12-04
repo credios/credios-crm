@@ -14,6 +14,7 @@ const ROTULOS: { valor: FiltroConversas; rotulo: string }[] = [
   { valor: "esperando", rotulo: "Esperando" },
   { valor: "nao_lidas", rotulo: "Não lidas" },
   { valor: "sem_cadastro", rotulo: "Sem cadastro" },
+  { valor: "arquivadas", rotulo: "Arquivadas" },
 ];
 
 const VAZIO: Record<FiltroConversas, string> = {
@@ -21,6 +22,7 @@ const VAZIO: Record<FiltroConversas, string> = {
   esperando: "Nenhuma conversa esperando resposta.",
   nao_lidas: "Nenhuma conversa com mensagem não lida.",
   sem_cadastro: "Nenhuma conversa de número sem cadastro.",
+  arquivadas: "Nenhuma conversa arquivada.",
 };
 
 function Previa({ c, rotuloNumero }: { c: ConversaResumo; rotuloNumero: string }) {

@@ -4,6 +4,7 @@ import {
   chaveWhatsapp,
   destinoMeta,
   ehChaveValida,
+  estaArquivada,
   estaEsperando,
   janelaAberta,
   janelaFechaEm,
@@ -206,5 +207,25 @@ describe("números acompanhados (WHATSAPP_NUMEROS_MONITORADOS)", () => {
     ]);
     expect(lerNumerosMonitorados(undefined)).toEqual([]);
     expect(lerNumerosMonitorados("")).toEqual([]);
+  });
+});
+
+describe("arquivar", () => {
+  const ha = (h: number) => new Date(agora.getTime() - h * H);
+  it("arquivada tira de Esperando", () => {
+    expect(
+      estaEsperando({ ultimaEntradaEm: ha(3), ultimaRespostaEm: null, resolvidaEm: null, arquivadaEm: ha(1) }, agora),
+    ).toBe(false);
+  });
+  it("mensagem nova do cliente depois de arquivar: volta a esperar e sai de Arquivadas", () => {
+    expect(
+      estaEsperando({ ultimaEntradaEm: ha(0.5), ultimaRespostaEm: null, resolvidaEm: null, arquivadaEm: ha(1) }, agora),
+    ).toBe(true);
+    expect(estaArquivada({ arquivadaEm: ha(1), ultimaEntradaEm: ha(0.5) })).toBe(false);
+  });
+  it("arquivada enquanto o cliente não escreve", () => {
+    expect(estaArquivada({ arquivadaEm: ha(1), ultimaEntradaEm: ha(3) })).toBe(true);
+    expect(estaArquivada({ arquivadaEm: ha(1), ultimaEntradaEm: null })).toBe(true);
+    expect(estaArquivada({ arquivadaEm: null, ultimaEntradaEm: ha(3) })).toBe(false);
   });
 });

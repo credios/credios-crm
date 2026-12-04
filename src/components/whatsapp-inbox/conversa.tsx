@@ -2,6 +2,8 @@
 
 import {
   AlertCircle,
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowLeft,
   Check,
@@ -11,6 +13,8 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  MoreHorizontal,
+  Trash2,
   UserPlus,
 } from "lucide-react";
 import Link from "next/link";
@@ -26,7 +30,15 @@ import {
 } from "react";
 
 import { StatusBadge } from "@/components/leads/status-badge";
+import { Confirmar } from "@/components/shared/confirmar";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
@@ -183,17 +195,30 @@ function Bolha({
   );
 }
 
+/** O que "Excluir" faz com esta conversa, em uma frase para o diálogo. */
+function textoExclusao(d: DetalheConversa): string {
+  const volta = "Se a pessoa escrever de novo, a conversa volta só com o que for novo.";
+  if (d.numero === "principal" && d.leads.length > 0) {
+    return `A conversa some da caixa de entrada. As mensagens continuam na ficha do lead (aba Conversa); as de antes do cadastro, se houver, são apagadas. ${volta}`;
+  }
+  return `As mensagens e os arquivos desta conversa são apagados do CRM. Não dá para desfazer. ${volta}`;
+}
+
 function Cabecalho({
   d,
   rotuloNumero,
   onVoltar,
   onResolver,
+  onArquivar,
+  onExcluir,
   resolvendo,
 }: {
   d: DetalheConversa;
   rotuloNumero: string;
   onVoltar: () => void;
   onResolver: () => void;
+  onArquivar: (arquivar: boolean) => void;
+  onExcluir: () => Promise<void>;
   resolvendo: boolean;
 }) {
   const c = d.conversa;
@@ -218,6 +243,7 @@ function Cabecalho({
           {telefone}
           {lead?.consultorNome ? ` · com ${lead.consultorNome}` : lead ? " · sem dono" : " · sem cadastro"}
           {d.leads.length > 1 ? ` · ${d.leads.length} cadastros com este número` : ""}
+          {c.arquivada ? " · arquivada" : ""}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -254,6 +280,36 @@ function Cabecalho({
             <span className="hidden sm:inline">Criar lead</span>
           </Link>
         )}
+        <Confirmar
+          titulo="Excluir conversa?"
+          descricao={textoExclusao(d)}
+          rotulo="Excluir"
+          destrutivo
+          onConfirmar={onExcluir}
+        >
+          {(abrirConfirmacao) => (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label="Mais ações da conversa">
+                    <MoreHorizontal />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="min-w-48">
+                <DropdownMenuItem onClick={() => onArquivar(!c.arquivada)}>
+                  {c.arquivada ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                  {c.arquivada ? "Desarquivar" : "Arquivar conversa"}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={abrirConfirmacao}>
+                  <Trash2 aria-hidden />
+                  Excluir conversa…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </Confirmar>
       </div>
     </div>
   );
@@ -386,6 +442,8 @@ export function PainelConversa({
   onCarregarAnteriores,
   onVoltar,
   onResolver,
+  onArquivar,
+  onExcluir,
   resolvendo,
 }: {
   detalhe: DetalheConversa | null;
@@ -404,6 +462,8 @@ export function PainelConversa({
   onCarregarAnteriores: () => Promise<boolean>;
   onVoltar: () => void;
   onResolver: () => void;
+  onArquivar: (arquivar: boolean) => void;
+  onExcluir: () => Promise<void>;
   resolvendo: boolean;
 }) {
   const rolagem = useRef<HTMLDivElement>(null);
@@ -500,6 +560,8 @@ export function PainelConversa({
         rotuloNumero={rotuloNumero}
         onVoltar={onVoltar}
         onResolver={onResolver}
+        onArquivar={onArquivar}
+        onExcluir={onExcluir}
         resolvendo={resolvendo}
       />
       <div className="relative min-h-0 flex-1">

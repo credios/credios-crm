@@ -77,10 +77,22 @@ export async function salvarMidiaAvulsa(
 
 /** Apaga um arquivo guardado por engano (mensagem duplicada). Best-effort. */
 export async function removerMidiaAvulsa(storagePath: string): Promise<void> {
-  await createAdminClient()
-    .storage.from(DOCUMENTOS_BUCKET)
-    .remove([storagePath])
-    .catch(() => {});
+  await removerMidiasAvulsas([storagePath]);
+}
+
+/**
+ * Apaga arquivos da pasta de números sem cadastro / acompanhados (conversa
+ * excluída). Só aceita caminhos dessa pasta. Best-effort: falha só loga.
+ */
+export async function removerMidiasAvulsas(caminhos: string[]): Promise<void> {
+  const daPasta = caminhos.filter((c) => c.startsWith(`${PASTA_AVULSAS}/`) && !c.includes(".."));
+  for (let i = 0; i < daPasta.length; i += 100) {
+    const { error } = await createAdminClient()
+      .storage.from(DOCUMENTOS_BUCKET)
+      .remove(daPasta.slice(i, i + 100))
+      .catch((e: unknown) => ({ error: e }));
+    if (error) console.error("[whatsapp/midia] apagar arquivos falhou:", error);
+  }
 }
 
 /**

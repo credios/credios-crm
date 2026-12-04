@@ -1550,6 +1550,10 @@ export const whatsappConversas = pgTable(
     resolvidaEm: timestamp("resolvida_em", { withTimezone: true }),
     resolvidaPor: uuid("resolvida_por").references(() => users.id, { onDelete: "set null" }),
     autoRespostaEm: timestamp("auto_resposta_em", { withTimezone: true }),
+    /** Fora da lista principal até o cliente escrever de novo (migration 0064). */
+    arquivadaEm: timestamp("arquivada_em", { withTimezone: true }),
+    /** Corte: na caixa só aparece o que veio depois (migration 0064). */
+    excluidaEm: timestamp("excluida_em", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.numero, table.chave] })],
