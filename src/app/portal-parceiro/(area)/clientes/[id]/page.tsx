@@ -30,8 +30,10 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export default async function IndicacaoPage({ params, searchParams }: Props) {
-  const sessao = await exigirParceiroComContrato();
   const { id } = await params;
+  const sessao = await exigirParceiroComContrato(
+    /^[0-9a-f-]{36}$/i.test(id) ? `/portal-parceiro/clientes/${id}` : undefined,
+  );
   const { enviada } = await searchParams;
   // id malformado ou de outro parceiro → 404 igual (não revela que existe).
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();

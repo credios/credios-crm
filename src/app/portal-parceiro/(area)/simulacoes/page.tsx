@@ -26,7 +26,7 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
 const pct = (v: number) => v.toFixed(2).replace(".", ",") + "%";
 
 export default async function SimulacoesPage() {
-  const sessao = await exigirParceiroComContrato();
+  const sessao = await exigirParceiroComContrato("/portal-parceiro/simulacoes");
 
   if (!podeSimularCondominio(sessao)) {
     return (

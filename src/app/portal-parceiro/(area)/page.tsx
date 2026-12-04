@@ -17,7 +17,7 @@ import { podeSimularCondominio } from "@/lib/portal-parceiro/simulacoes";
 export const dynamic = "force-dynamic";
 
 export default async function InicioPage() {
-  const sessao = await exigirParceiroComContrato();
+  const sessao = await exigirParceiroComContrato("/portal-parceiro/");
   const [resumo, indicacoes, contrato, [cad]] = await Promise.all([
     resumoDoParceiro(sessao.parceiroId),
     listarIndicacoes(sessao.parceiroId),

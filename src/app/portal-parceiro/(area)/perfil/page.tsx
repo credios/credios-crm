@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Perfil" };
 
 export default async function PerfilPage() {
-  const sessao = await exigirParceiro();
+  const sessao = await exigirParceiro("/portal-parceiro/perfil");
   const [p] = await db
     .select({ pixChave: parceiros.pixChave })
     .from(parceiros)

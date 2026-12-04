@@ -453,6 +453,19 @@ export async function salvarRepresentante(
 ): Promise<Resultado> {
   if (nome.trim().length < 3) return { ok: false, erro: "Informe o nome completo do representante." };
   if (!isValidCpf(cpf)) return { ok: false, erro: "CPF do representante inválido." };
+  // Depois de assinado, quem assina pela empresa está no contrato: trocar
+  // pelo portal mudaria o signatário sem nova assinatura. Só a Credios troca.
+  const [p0] = await db
+    .select({ rep: parceiros.representanteNome })
+    .from(parceiros)
+    .where(eq(parceiros.id, parceiroId))
+    .limit(1);
+  if (p0?.rep && (await contratoVigente(parceiroId))) {
+    return {
+      ok: false,
+      erro: `Quem assina pela empresa já está no contrato assinado. Para trocar, escreva para ${CREDIOS.emailParcerias}.`,
+    };
+  }
   await db
     .update(parceiros)
     .set({

@@ -6,6 +6,19 @@ const nextConfig: NextConfig = {
   // fora do bundle das funções e o contrato sair sem logo (a falha é silenciosa).
   // O mesmo vale pra fontes e logo do PDF da simulação do fundo
   // (src/lib/simulador/fundo-pdf.ts, lidos de assets/fundo).
+  // O portal do parceiro (login, senha, assinatura) nunca é exibido dentro de
+  // página de outro site — evita clickjacking na assinatura e no login.
+  async headers() {
+    return [
+      {
+        source: "/portal-parceiro/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        ],
+      },
+    ];
+  },
   outputFileTracingIncludes: {
     "/*": ["./public/credios-logo.png", "./assets/fundo/*.ttf", "./assets/fundo/*.png"],
   },

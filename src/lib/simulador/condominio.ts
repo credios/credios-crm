@@ -69,7 +69,9 @@ export function gerarCodigoSimulacaoCondominio(
   const seq = Math.floor(rand() * 1_000_000)
     .toString()
     .padStart(6, "0");
-  return `CD-${agora.getFullYear()}-${seq}`;
+  // Ano de Brasília: no servidor (UTC), 31/12 depois das 21h já seria o ano seguinte.
+  const ano = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(agora);
+  return `CD-${ano}-${seq}`;
 }
 
 export function anualiza(taxaAmPct: number): number {

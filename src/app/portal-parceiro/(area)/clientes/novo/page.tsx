@@ -10,7 +10,7 @@ export const metadata = { title: "Indicar cliente" };
 type Props = { searchParams: Promise<{ simulacao?: string }> };
 
 export default async function NovaIndicacaoPage({ searchParams }: Props) {
-  const sessao = await exigirParceiroComContrato();
+  const sessao = await exigirParceiroComContrato("/portal-parceiro/clientes/novo");
   // Só produtos que têm formulário próprio E estão habilitados pro parceiro.
   const produtos = PRODUTOS_ATIVOS.filter((p) => sessao.produtosLiberados.includes(p));
 

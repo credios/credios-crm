@@ -27,7 +27,7 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export default async function ContratoPage({ searchParams }: Props) {
-  const sessao = await exigirParceiro();
+  const sessao = await exigirParceiro("/portal-parceiro/contrato");
   const situacao = await situacaoContratual(sessao.parceiroId, sessao.produtosHabilitados);
   // Bloqueado = nenhum produto liberado. Produto novo sem contrato (ou nova
   // versão emitida pela Credios) pede assinatura, mas não tira o que já vale.

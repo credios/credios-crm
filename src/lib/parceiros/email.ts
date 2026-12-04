@@ -166,3 +166,45 @@ export async function sendParceirosNaCarteiraEmail(input: {
     console.error("[parceiros/email] carteira falhou:", err);
   }
 }
+
+/** Resumo semanal da carteira para o responsável (cron, às segundas). */
+export async function sendResumoSemanalCarteiraEmail(input: {
+  para: { email: string; nome: string };
+  carteira: number;
+  ativos: number;
+  leadsSemana: number;
+  alertas: { parceiroId: string; nome: string; rotulo: string }[];
+}): Promise<void> {
+  if (!resend) return;
+  const primeiro = input.para.nome.trim().split(/\s+/)[0] || input.para.nome;
+  const itens = input.alertas
+    .slice(0, 20)
+    .map(
+      (a) =>
+        `<li><a href="${appUrl(`/parceiros/${a.parceiroId}`)}">${escape(a.nome)}</a> — ${escape(a.rotulo)}</li>`,
+    )
+    .join("");
+  try {
+    const html = renderEmailLayout({
+      preheader: `${input.leadsSemana} indicação(ões) na semana · ${input.alertas.length} ponto(s) de atenção`,
+      eyebrow: "Parceiros",
+      title: `${primeiro}, sua carteira na semana`,
+      intro: `Você cuida de ${input.carteira} parceiro(s), ${input.ativos} ativo(s). Eles indicaram ${input.leadsSemana} cliente(s) nos últimos 7 dias.`,
+      contentHtml: input.alertas.length
+        ? `<p style="margin:0 0 8px;font-weight:600">Precisa de você</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.7">${itens}</ul>` +
+          (input.alertas.length > 20 ? `<p>E mais ${input.alertas.length - 20} no CRM.</p>` : "")
+        : `<p style="margin:0 0 16px">Nada pendente. Bom momento para chamar quem anda quieto.</p>`,
+      ctas: [{ href: appUrl("/parceiros?responsavel=eu"), label: "Abrir minha carteira" }],
+    });
+    const r = await resend.emails.send({
+      from,
+      to: [input.para.email],
+      replyTo,
+      subject: `Sua carteira de parceiros na semana (${input.alertas.length} ponto(s) de atenção)`,
+      html,
+    });
+    if (r.error) console.error("[parceiros/email] resumo semanal:", r.error);
+  } catch (err) {
+    console.error("[parceiros/email] resumo semanal falhou:", err);
+  }
+}

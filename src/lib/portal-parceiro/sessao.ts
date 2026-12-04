@@ -102,10 +102,23 @@ export const getParceiroSessao = cache(async (): Promise<ParceiroSessao | null> 
   };
 });
 
-/** Pra páginas: sem sessão, manda pro login do portal. */
-export async function exigirParceiro(): Promise<ParceiroSessao> {
+/** Caminho de volta aceito depois do login: só dentro do portal. */
+export function voltarSeguro(v: string | null | undefined): string | null {
+  if (!v || !v.startsWith("/portal-parceiro/") || v.startsWith("//") || /[\\\s]/.test(v)) return null;
+  return v.slice(0, 300);
+}
+
+/**
+ * Pra páginas: sem sessão, manda pro login do portal. `voltar` = a página que
+ * a pessoa queria (link de e-mail com a sessão vencida) — depois do login ela
+ * cai lá, não no início.
+ */
+export async function exigirParceiro(voltar?: string): Promise<ParceiroSessao> {
   const sessao = await getParceiroSessao();
-  if (!sessao) redirect(ROTA_ENTRAR);
+  if (!sessao) {
+    const destino = voltarSeguro(voltar);
+    redirect(destino ? `${ROTA_ENTRAR}?voltar=${encodeURIComponent(destino)}` : ROTA_ENTRAR);
+  }
   return sessao;
 }
 

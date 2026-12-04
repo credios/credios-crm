@@ -122,6 +122,38 @@ export async function sendResetSenhaParceiroEmail(input: {
   });
 }
 
+/** Aviso de segurança: a senha ou a chave PIX do parceiro mudou. */
+export async function sendAvisoSegurancaParceiroEmail(input: {
+  nome: string;
+  email: string;
+  oque: "senha" | "pix";
+}) {
+  const quando = new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: "America/Sao_Paulo",
+  }).format(new Date());
+  const coisa = input.oque === "senha" ? "a senha do seu acesso" : "a chave PIX onde você recebe as comissões";
+  const html = renderClientEmail({
+    preheader: `Alteramos ${coisa}.`,
+    title: `${primeiroNome(input.nome)}, ${input.oque === "senha" ? "sua senha foi alterada" : "sua chave PIX foi alterada"}`,
+    bodyHtml:
+      p(`Em ${quando}, ${coisa} no portal de parceiros da Credios foi alterada.`) +
+      p(
+        `Se foi você, não precisa fazer nada. <strong style="color:#0f1b3d">Se não foi</strong>, responda este e-mail ou escreva para parceiros@credios.com.br agora mesmo${input.oque === "pix" ? " — seguramos o próximo pagamento até confirmar com você" : ""}.`,
+      ),
+  });
+  return enviar({
+    to: input.email,
+    subject:
+      input.oque === "senha"
+        ? "Sua senha do portal de parceiros foi alterada"
+        : "Sua chave PIX no portal de parceiros foi alterada",
+    html,
+    tag: `aviso-${input.oque}`,
+  });
+}
+
 export async function sendIndicacaoRecebidaEmail(input: {
   nome: string;
   email: string;
@@ -214,6 +246,60 @@ export async function sendNovoContratoParceiroEmail(input: {
       : "Seu contrato de parceria está pronto — Credios",
     html,
     tag: "novo-contrato",
+  });
+}
+
+/** Lembrete: contrato emitido e ainda não assinado (cron diário). */
+export async function sendLembreteContratoEmail(input: {
+  nome: string;
+  email: string;
+  produtos: string[];
+  /** 1º ou 2º lembrete (o 2º é o último). */
+  ordem: 1 | 2;
+}) {
+  const html = renderClientEmail({
+    preheader: "Seu contrato de parceria está esperando a sua assinatura.",
+    title: `${primeiroNome(input.nome)}, falta só assinar`,
+    bodyHtml:
+      p(
+        `Seu contrato de parceria com a Credios (${listaDeProdutos(input.produtos)}) está pronto e esperando a sua assinatura. Leva dois minutos: você lê, recebe um código neste e-mail e assina pelo portal.`,
+      ) +
+      p(
+        input.ordem === 2
+          ? "Este é o último lembrete. Se ficou alguma dúvida sobre o contrato, é só responder este e-mail."
+          : "Ficou alguma dúvida? É só responder este e-mail.",
+      ),
+    cta: { href: portalParceiroUrl("/contrato"), label: "Ler e assinar" },
+  });
+  return enviar({
+    to: input.email,
+    subject: "Seu contrato de parceria está esperando a sua assinatura",
+    html,
+    tag: "lembrete-contrato",
+  });
+}
+
+/** Lembrete: comissão a pagar de parceiro PJ sem nota fiscal (cron diário). */
+export async function sendLembreteNotaFiscalEmail(input: {
+  nome: string;
+  email: string;
+  clientes: string[];
+}) {
+  const lista = input.clientes.slice(0, 10).map(esc).join(", ");
+  const html = renderClientEmail({
+    preheader: "Envie a nota fiscal para receber sua comissão.",
+    title: `${primeiroNome(input.nome)}, falta a nota fiscal`,
+    bodyHtml:
+      p(
+        `Sua comissão ${input.clientes.length > 1 ? "das indicações" : "da indicação"} de <strong style="color:#0f1b3d">${lista}</strong> está liberada para pagamento. Como seu cadastro é de pessoa jurídica, o pagamento sai depois que a nota fiscal chega.`,
+      ) + p("Envie a nota pelo portal, na tela de comissões (PDF ou imagem, até 4 MB)."),
+    cta: { href: portalParceiroUrl("/comissoes"), label: "Enviar nota fiscal" },
+  });
+  return enviar({
+    to: input.email,
+    subject: "Envie a nota fiscal para receber sua comissão — Credios",
+    html,
+    tag: "lembrete-nf",
   });
 }
 

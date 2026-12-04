@@ -142,9 +142,83 @@ function wrapText(
 // ---------------------------------------------------------------------------
 
 type BlockKind = "h1" | "h2" | "p" | "notice";
+/** Trecho de texto com ou sem negrito (vem de <strong>). */
+export interface Run {
+  text: string;
+  bold: boolean;
+}
 interface Block {
   kind: BlockKind;
   text: string;
+  /** Parágrafos: os trechos, para o <strong> sair em negrito no PDF. */
+  runs?: Run[];
+}
+
+/** "<strong>A:</strong> b" → [{A:, negrito}, { b, normal}] (espaços preservados). */
+export function parseRuns(inner: string): Run[] {
+  const plano = (t: string) =>
+    sanitizeWinAnsi(decodeEntities(t.replace(/<(?!\/?strong\b)[^>]+>/gi, "").replace(/<[^>]+>/g, ""))).replace(
+      /\s+/g,
+      " ",
+    );
+  const runs: Run[] = [];
+  const re = /<strong\b[^>]*>([\s\S]*?)<\/strong>/gi;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(inner)) !== null) {
+    if (m.index > last) runs.push({ text: plano(inner.slice(last, m.index)), bold: false });
+    runs.push({ text: plano(m[1]!), bold: true });
+    last = m.index + m[0].length;
+  }
+  if (last < inner.length) runs.push({ text: plano(inner.slice(last)), bold: false });
+  // Tira espaço do começo e do fim do parágrafo.
+  if (runs.length) {
+    runs[0]!.text = runs[0]!.text.replace(/^\s+/, "");
+    runs[runs.length - 1]!.text = runs[runs.length - 1]!.text.replace(/\s+$/, "");
+  }
+  return runs.filter((r) => r.text.length > 0);
+}
+
+type Token = { text: string; bold: boolean; espacoAntes: boolean };
+
+/** Quebra os trechos em linhas, medindo cada palavra com a fonte dela. */
+export function wrapRuns(
+  runs: Run[],
+  fonts: { regular: PDFFont; bold: PDFFont },
+  size: number,
+  maxWidth: number,
+): Token[][] {
+  const tokens: Token[] = [];
+  let espaco = false;
+  for (const run of runs) {
+    for (const parte of run.text.split(/(\s+)/)) {
+      if (!parte) continue;
+      if (/^\s+$/.test(parte)) {
+        espaco = true;
+        continue;
+      }
+      tokens.push({ text: parte, bold: run.bold, espacoAntes: espaco && tokens.length > 0 });
+      espaco = false;
+    }
+  }
+  const largura = (t: Token) => (t.bold ? fonts.bold : fonts.regular).widthOfTextAtSize(t.text, size);
+  const espacoW = fonts.regular.widthOfTextAtSize(" ", size);
+  const linhas: Token[][] = [];
+  let atual: Token[] = [];
+  let w = 0;
+  for (const t of tokens) {
+    const add = (atual.length && t.espacoAntes ? espacoW : 0) + largura(t);
+    if (atual.length && w + add > maxWidth && t.espacoAntes) {
+      linhas.push(atual);
+      atual = [{ ...t, espacoAntes: false }];
+      w = largura(t);
+    } else {
+      atual.push(atual.length ? t : { ...t, espacoAntes: false });
+      w += atual.length === 1 ? largura(t) : add;
+    }
+  }
+  if (atual.length) linhas.push(atual);
+  return linhas;
 }
 
 function htmlToPlainText(inner: string): string {
@@ -166,7 +240,7 @@ function parseBlocks(html: string): Block[] {
     if (!text) continue;
     const kind: BlockKind =
       tag === "p" && /draft-notice/i.test(m[2]) ? "notice" : tag;
-    blocks.push({ kind, text });
+    blocks.push({ kind, text, ...(kind === "p" ? { runs: parseRuns(m[3]) } : {}) });
   }
   return blocks;
 }
@@ -321,13 +395,25 @@ export async function renderContractPdf(
         w.y -= boxH + 12;
         break;
       }
-      default:
-        drawParagraph(w, block.text, {
-          font: helv,
-          size: 10.5,
-          lineHeight: 16,
-          spacingAfter: 8,
-        });
+      default: {
+        // Parágrafo com <strong>: cada trecho na fonte dele (negrito de verdade).
+        const size = 10.5;
+        const lineHeight = 16;
+        const linhas = wrapRuns(block.runs ?? [{ text: block.text, bold: false }], { regular: helv, bold: helvBold }, size, CONTENT_W);
+        const espacoW = helv.widthOfTextAtSize(" ", size);
+        for (const linha of linhas) {
+          ensure(w, lineHeight);
+          w.y -= lineHeight;
+          let x = MARGIN;
+          for (const t of linha) {
+            if (t.espacoAntes) x += espacoW;
+            const font = t.bold ? helvBold : helv;
+            w.page.drawText(t.text, { x, y: w.y, size, font, color: INK });
+            x += font.widthOfTextAtSize(t.text, size);
+          }
+        }
+        w.y -= 8;
+      }
     }
   }
 

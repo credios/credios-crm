@@ -50,7 +50,7 @@ function Enviar({ pending, children }: { pending: boolean; children: React.React
   );
 }
 
-export function LoginForm({ aviso }: { aviso?: string }) {
+export function LoginForm({ aviso, voltar = "/portal-parceiro" }: { aviso?: string; voltar?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -67,7 +67,7 @@ export function LoginForm({ aviso }: { aviso?: string }) {
       setPending(false);
       return;
     }
-    router.replace("/portal-parceiro");
+    router.replace(voltar);
     router.refresh();
   }
 

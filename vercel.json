@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/pre-analise",
       "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/parceiros-lembretes",
+      "schedule": "0 12 * * *"
     }
   ]
 }

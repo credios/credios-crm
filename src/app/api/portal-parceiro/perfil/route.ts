@@ -2,10 +2,11 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { parceiroInteracoes, parceiroUsuarios, parceiros } from "../../../../../db/schema";
+import { parceiroInteracoes, parceiros } from "../../../../../db/schema";
 import { db } from "@/lib/db";
+import { conferirSenhaDoLogado } from "@/lib/portal-parceiro/conta";
+import { sendAvisoSegurancaParceiroEmail } from "@/lib/portal-parceiro/email";
 import { erro, lerJson, limitar, origemInvalida } from "@/lib/portal-parceiro/http";
-import { verificarSenha } from "@/lib/portal-parceiro/senha";
 import { getParceiroSessao } from "@/lib/portal-parceiro/sessao";
 
 const schema = z.object({
@@ -26,14 +27,9 @@ export async function PATCH(request: NextRequest) {
   const parsed = schema.safeParse(await lerJson(request));
   if (!parsed.success) return erro("Informe a chave PIX e a sua senha.");
 
-  const [u] = await db
-    .select({ senhaHash: parceiroUsuarios.senhaHash })
-    .from(parceiroUsuarios)
-    .where(eq(parceiroUsuarios.id, sessao.usuarioId))
-    .limit(1);
-  if (!u || !(await verificarSenha(parsed.data.senhaAtual, u.senhaHash))) {
-    return erro("Senha incorreta.");
-  }
+  // Mesma trava do login: 5 erros seguidos bloqueiam por 15 minutos.
+  const conferida = await conferirSenhaDoLogado(sessao.usuarioId, parsed.data.senhaAtual);
+  if (!conferida.ok) return erro(conferida.erro);
 
   await db
     .update(parceiros)
@@ -46,5 +42,11 @@ export async function PATCH(request: NextRequest) {
     conteudo: "Parceiro alterou a chave PIX pelo portal. Confirme com ele antes do próximo pagamento.",
     metadata: { kind: "pix_alterado_pelo_parceiro" },
   });
+  // Aviso ao parceiro: se não foi ele, sabe na hora (é para onde vai o dinheiro).
+  await sendAvisoSegurancaParceiroEmail({
+    nome: conferida.nome,
+    email: conferida.email,
+    oque: "pix",
+  }).catch(() => {});
   return NextResponse.json({ ok: true });
 }

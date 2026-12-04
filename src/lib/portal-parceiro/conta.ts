@@ -5,7 +5,11 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import { parceiroInteracoes, parceiroUsuarios, parceiros } from "../../../db/schema";
 import { db } from "@/lib/db";
 
-import { sendConviteParceiroEmail, sendResetSenhaParceiroEmail } from "./email";
+import {
+  sendAvisoSegurancaParceiroEmail,
+  sendConviteParceiroEmail,
+  sendResetSenhaParceiroEmail,
+} from "./email";
 import { hashSenha, validarSenha, verificarSenha } from "./senha";
 import { criarSessao, encerrarTodasAsSessoes } from "./sessao";
 import { gerarToken, hashToken } from "./tokens";
@@ -79,6 +83,55 @@ export async function autenticar(emailRaw: string, senha: string, meta: Meta): P
 }
 
 /**
+ * Confere a senha de quem JÁ está logado (troca de senha, troca de PIX) com a
+ * mesma trava do login: 5 erros seguidos bloqueiam a conta por 15 minutos.
+ * Sem isso, uma sessão roubada podia testar senhas à vontade nessas telas.
+ */
+export async function conferirSenhaDoLogado(
+  usuarioId: string,
+  senha: string,
+): Promise<{ ok: true; email: string; nome: string } | { ok: false; erro: string }> {
+  const [u] = await db
+    .select({
+      senhaHash: parceiroUsuarios.senhaHash,
+      bloqueadoAte: parceiroUsuarios.bloqueadoAte,
+      email: parceiroUsuarios.email,
+      nome: parceiroUsuarios.nome,
+    })
+    .from(parceiroUsuarios)
+    .where(eq(parceiroUsuarios.id, usuarioId))
+    .limit(1);
+  if (!u) return { ok: false, erro: "Senha incorreta." };
+  if (u.bloqueadoAte && u.bloqueadoAte > new Date()) {
+    return { ok: false, erro: "Muitas tentativas com senha errada. Aguarde 15 minutos e tente de novo." };
+  }
+  if (await verificarSenha(senha, u.senhaHash)) {
+    await db
+      .update(parceiroUsuarios)
+      .set({ falhasLogin: 0, bloqueadoAte: null })
+      .where(eq(parceiroUsuarios.id, usuarioId));
+    return { ok: true, email: u.email, nome: u.nome };
+  }
+  const [f] = await db
+    .update(parceiroUsuarios)
+    .set({ falhasLogin: sql`${parceiroUsuarios.falhasLogin} + 1` })
+    .where(eq(parceiroUsuarios.id, usuarioId))
+    .returning({ falhas: parceiroUsuarios.falhasLogin });
+  if ((f?.falhas ?? 0) >= MAX_FALHAS) {
+    await db
+      .update(parceiroUsuarios)
+      .set({ falhasLogin: 0, bloqueadoAte: new Date(Date.now() + BLOQUEIO_MS) })
+      .where(eq(parceiroUsuarios.id, usuarioId));
+    await encerrarTodasAsSessoes(usuarioId);
+    return {
+      ok: false,
+      erro: "Muitas tentativas com senha errada. Por segurança, você saiu do portal; entre de novo em 15 minutos.",
+    };
+  }
+  return { ok: false, erro: "Senha incorreta." };
+}
+
+/**
  * Admin trocou o e-mail do parceiro: o login acompanha. Só o admin chega
  * aqui (a rota barra os demais quando o acesso ao portal já existe).
  */
@@ -125,7 +178,8 @@ export async function sincronizarEmailDeLogin(
  */
 export async function convidarParceiro(
   parceiroId: string,
-  autorId: string,
+  /** null = automático (lembrete do cron). */
+  autorId: string | null,
   opts: { contratoProdutos?: string[] | null } = {},
 ): Promise<Resultado> {
   const [p] = await db
@@ -406,13 +460,9 @@ export async function trocarSenha(
 ): Promise<Resultado> {
   const erroSenha = validarSenha(novaSenha);
   if (erroSenha) return { ok: false, erro: erroSenha };
-  const [u] = await db
-    .select({ senhaHash: parceiroUsuarios.senhaHash })
-    .from(parceiroUsuarios)
-    .where(eq(parceiroUsuarios.id, usuarioId))
-    .limit(1);
-  if (!u || !(await verificarSenha(senhaAtual, u.senhaHash))) {
-    return { ok: false, erro: "Senha atual incorreta." };
+  const conferida = await conferirSenhaDoLogado(usuarioId, senhaAtual);
+  if (!conferida.ok) {
+    return { ok: false, erro: conferida.erro === "Senha incorreta." ? "Senha atual incorreta." : conferida.erro };
   }
   await db
     .update(parceiroUsuarios)
@@ -427,6 +477,12 @@ export async function trocarSenha(
     .where(eq(parceiroUsuarios.id, usuarioId));
   await encerrarTodasAsSessoes(usuarioId);
   await criarSessao(usuarioId, meta);
+  // Aviso por e-mail: se não foi o parceiro, ele sabe na hora.
+  await sendAvisoSegurancaParceiroEmail({
+    nome: conferida.nome,
+    email: conferida.email,
+    oque: "senha",
+  }).catch(() => {});
   return { ok: true };
 }
 

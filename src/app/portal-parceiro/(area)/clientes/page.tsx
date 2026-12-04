@@ -23,7 +23,7 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export default async function ClientesPage({ searchParams }: Props) {
-  const sessao = await exigirParceiroComContrato();
+  const sessao = await exigirParceiroComContrato("/portal-parceiro/clientes");
   // ?q=a&q=b chega como array — antes virava TypeError (500) no .trim().
   const { q: qBruto } = await searchParams;
   const q = (Array.isArray(qBruto) ? qBruto[0] : qBruto)?.slice(0, 100);

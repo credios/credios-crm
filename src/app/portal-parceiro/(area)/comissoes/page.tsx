@@ -25,7 +25,7 @@ function dataBr(iso: string | null): string | null {
 }
 
 export default async function ComissoesPage() {
-  const sessao = await exigirParceiroComContrato();
+  const sessao = await exigirParceiroComContrato("/portal-parceiro/comissoes");
   const [comissoes, resumo, [cad]] = await Promise.all([
     listarComissoes(sessao.parceiroId),
     resumoDoParceiro(sessao.parceiroId),

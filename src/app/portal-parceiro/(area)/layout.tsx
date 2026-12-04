@@ -6,13 +6,16 @@ import { contatoDoParceiro } from "@/lib/portal-parceiro/contato";
 import { CREDIOS } from "@/lib/portal-parceiro/contrato/modelo";
 import { situacaoContratual } from "@/lib/portal-parceiro/contrato/servico";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
-import { exigirParceiro } from "@/lib/portal-parceiro/sessao";
+import { getParceiroSessao } from "@/lib/portal-parceiro/sessao";
 import { podeSimularCondominio } from "@/lib/portal-parceiro/simulacoes";
 
 // Área logada do parceiro. `exigirParceiro` também roda em cada página — o
 // layout não é barreira suficiente sozinho (pode ser reaproveitado do cache).
 export default async function AreaLayout({ children }: { children: React.ReactNode }) {
-  const sessao = await exigirParceiro();
+  // Sem sessão o layout não redireciona: a página faz isso levando o caminho
+  // de volta (exigirParceiro(voltar)), para o login devolver a pessoa lá.
+  const sessao = await getParceiroSessao();
+  if (!sessao) return <>{children}</>;
   // Sem contrato assinado, o menu mostra só Contrato e Perfil: as outras abas
   // apenas redirecionavam pro contrato, sem dizer por quê.
   const [situacao, contato] = await Promise.all([
