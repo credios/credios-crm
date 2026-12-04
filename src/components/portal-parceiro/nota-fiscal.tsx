@@ -12,9 +12,18 @@ export function EnviarNotaFiscal({ comissaoId, jaTem }: { comissaoId: string; ja
   const input = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
 
   async function enviar(arquivo: File) {
     setErro(null);
+    setOk(false);
+    // Confere o tamanho antes de subir: acima de ~4,5 MB a Vercel recusa o envio
+    // e a pessoa via só "não foi possível".
+    if (arquivo.size > 4 * 1024 * 1024) {
+      setErro("O arquivo passa de 4 MB. Envie um PDF ou uma foto menor.");
+      if (input.current) input.current.value = "";
+      return;
+    }
     setPending(true);
     try {
       const form = new FormData();
@@ -25,10 +34,13 @@ export function EnviarNotaFiscal({ comissaoId, jaTem }: { comissaoId: string; ja
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
-        setErro(json.error ?? "Não foi possível enviar.");
-      } else router.refresh();
+        setErro(json.error ?? "Não foi possível enviar. Tente de novo.");
+      } else {
+        setOk(true);
+        router.refresh();
+      }
     } catch {
-      setErro("Falha de conexão.");
+      setErro("Falha de conexão. Confira a internet e tente de novo.");
     }
     setPending(false);
     if (input.current) input.current.value = "";
@@ -50,15 +62,24 @@ export function EnviarNotaFiscal({ comissaoId, jaTem }: { comissaoId: string; ja
       <Button
         type="button"
         variant="outline"
-        size="sm"
-        className="gap-1.5"
+        className="h-11 gap-1.5 sm:h-8"
         disabled={pending}
         onClick={() => input.current?.click()}
       >
         {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
         {jaTem ? "Trocar nota fiscal" : "Enviar nota fiscal"}
       </Button>
-      {erro && <span className="text-xs text-destructive">{erro}</span>}
+      {!erro && !ok && <span className="text-xs text-muted-foreground">PDF, PNG ou JPG até 4 MB</span>}
+      {ok && (
+        <span role="status" className="text-xs text-success">
+          Nota fiscal enviada.
+        </span>
+      )}
+      {erro && (
+        <span role="alert" className="text-xs text-destructive">
+          {erro}
+        </span>
+      )}
     </span>
   );
 }

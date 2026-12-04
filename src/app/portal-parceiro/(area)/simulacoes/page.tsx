@@ -34,7 +34,7 @@ export default async function SimulacoesPage() {
         <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">Simular</h1>
         <p className="text-sm text-muted-foreground">
           A simulação está disponível para parceiros habilitados em crédito para
-          condomínio. Fale com a Credios para habilitar.
+          condomínio. Para habilitar, escreva para parceiros@credios.com.br.
         </p>
       </>
     );

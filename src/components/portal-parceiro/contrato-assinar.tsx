@@ -24,7 +24,10 @@ async function postar(url: string, body: unknown) {
     });
     if (res.ok) return { ok: true as const };
     const json = (await res.json().catch(() => ({}))) as { error?: string };
-    return { ok: false as const, erro: json.error ?? "Não foi possível concluir." };
+    return {
+      ok: false as const,
+      erro: json.error ?? "Não foi possível concluir.",
+    };
   } catch {
     return { ok: false as const, erro: "Falha de conexão. Tente de novo." };
   }
@@ -34,25 +37,40 @@ const PASSOS = ["Ler o contrato", "Confirmar o código", "Assinar"] as const;
 
 function Passos({ atual }: { atual: number }) {
   return (
-    <ol className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Etapas da assinatura">
-      {PASSOS.map((p, i) => (
-        <li key={p} className="flex items-center gap-2 text-sm" aria-current={i === atual ? "step" : undefined}>
-          <span
-            className={cn(
-              "flex size-6 items-center justify-center rounded-full border text-xs font-semibold",
-              i < atual && "border-emerald-600 bg-emerald-600 text-white",
-              i === atual && "border-primary bg-primary text-primary-foreground",
-              i > atual && "border-border text-muted-foreground",
-            )}
+    <>
+      {/* No celular a barra fica presa embaixo: uma linha só, pra sobrar tela pro texto. */}
+      <p className="text-xs font-medium text-muted-foreground sm:hidden">
+        Passo {atual + 1} de {PASSOS.length}: {PASSOS[atual]}
+      </p>
+      <ol
+        className="hidden flex-wrap items-center gap-x-4 gap-y-2 sm:flex"
+        aria-label="Etapas da assinatura"
+      >
+        {PASSOS.map((p, i) => (
+          <li
+            key={p}
+            className="flex items-center gap-2 text-sm"
+            aria-current={i === atual ? "step" : undefined}
           >
-            {i < atual ? <Check className="size-3.5" aria-hidden /> : i + 1}
-          </span>
-          <span className={i === atual ? "font-medium" : "text-muted-foreground"}>{p}</span>
-        </li>
-      ))}
-    </ol>
+            <span
+              className={cn(
+                "flex size-6 items-center justify-center rounded-full border text-xs font-semibold",
+                i < atual && "border-emerald-600 bg-emerald-600 text-white",
+                i === atual && "border-primary bg-primary text-primary-foreground",
+                i > atual && "border-border text-muted-foreground",
+              )}
+            >
+              {i < atual ? <Check className="size-3.5" aria-hidden /> : i + 1}
+            </span>
+            <span className={i === atual ? "font-medium" : "text-muted-foreground"}>{p}</span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
+
+const ESPERA_REENVIO_S = 30;
 
 export function ContratoAssinar({
   contratoId,
@@ -69,6 +87,16 @@ export function ContratoAssinar({
   const [aceito, setAceito] = useState(false);
   const [pending, setPending] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  // Segundos até poder reenviar o código: evita cliques repetidos que só
+  // geram e-mails em fila (e o rate limit do servidor).
+  const [espera, setEspera] = useState(0);
+
+  useEffect(() => {
+    if (espera <= 0) return;
+    const t = setTimeout(() => setEspera((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [espera]);
 
   // "Contrato aberto" entra na trilha só quando a página é exibida de fato.
   useEffect(() => {
@@ -80,6 +108,7 @@ export function ContratoAssinar({
     depois: () => void,
   ) {
     setErro(null);
+    setAviso(null);
     setPending(true);
     const r = await fn();
     setPending(false);
@@ -112,6 +141,11 @@ export function ContratoAssinar({
           <AlertDescription>{erro}</AlertDescription>
         </Alert>
       )}
+      {aviso && !erro && (
+        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+          {aviso}
+        </p>
+      )}
 
       {etapa === 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -119,7 +153,16 @@ export function ContratoAssinar({
             Depois de ler, enviamos um código de 6 dígitos para{" "}
             <strong className="text-foreground">{email}</strong>.
           </p>
-          <Button disabled={pending} onClick={() => void rodar(pedirCodigo, () => setEtapa(1))}>
+          <Button
+            className="h-11 w-full sm:h-9 sm:w-auto"
+            disabled={pending}
+            onClick={() =>
+              void rodar(pedirCodigo, () => {
+                setEtapa(1);
+                setEspera(ESPERA_REENVIO_S);
+              })
+            }
+          >
             {pending && <Loader2 className="size-4 animate-spin" />}
             Li o contrato — enviar código
           </Button>
@@ -132,7 +175,11 @@ export function ContratoAssinar({
           onSubmit={(e) => {
             e.preventDefault();
             void rodar(
-              () => postar("/api/portal-parceiro/contrato/verificar", { contratoId, codigo }),
+              () =>
+                postar("/api/portal-parceiro/contrato/verificar", {
+                  contratoId,
+                  codigo,
+                }),
               () => setEtapa(2),
             );
           }}
@@ -144,26 +191,36 @@ export function ContratoAssinar({
               inputMode="numeric"
               autoComplete="one-time-code"
               autoFocus
-              maxLength={6}
-              className="w-40 text-center text-lg tracking-[0.4em]"
+              className="h-11 w-40 text-center text-lg tracking-[0.4em]"
               value={codigo}
-              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ""))}
+              // Sem maxLength: colar "123 456" ou "123-456" cortava o último
+              // dígito antes da limpeza. Limpa primeiro, corta depois.
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))}
               disabled={pending}
             />
           </div>
-          <Button type="submit" disabled={pending || codigo.length !== 6}>
+          <Button type="submit" className="h-11 sm:h-9" disabled={pending || codigo.length !== 6}>
             {pending && <Loader2 className="size-4 animate-spin" />}
             Conferir código
           </Button>
           <Button
             type="button"
             variant="ghost"
-            disabled={pending}
-            onClick={() => void rodar(pedirCodigo, () => setCodigo(""))}
+            className="h-11 sm:h-9"
+            disabled={pending || espera > 0}
+            onClick={() =>
+              void rodar(pedirCodigo, () => {
+                setCodigo("");
+                setEspera(ESPERA_REENVIO_S);
+                setAviso(`Enviamos um novo código para ${email}. Use o mais recente.`);
+              })
+            }
           >
-            Reenviar
+            {espera > 0 ? `Reenviar em ${espera}s` : "Reenviar código"}
           </Button>
-          <p className="w-full text-[11px] text-muted-foreground">O código vale por 10 minutos.</p>
+          <p className="w-full text-xs text-muted-foreground">
+            O código vale por 10 minutos. Não chegou? Confira a caixa de spam.
+          </p>
         </form>
       )}
 
@@ -183,10 +240,15 @@ export function ContratoAssinar({
             </span>
           </label>
           <Button
+            className="h-11 w-full sm:h-9 sm:w-auto"
             disabled={pending || !aceito}
             onClick={() =>
               void rodar(
-                () => postar("/api/portal-parceiro/contrato/assinar", { contratoId, aceito: true }),
+                () =>
+                  postar("/api/portal-parceiro/contrato/assinar", {
+                    contratoId,
+                    aceito: true,
+                  }),
                 () => {
                   router.replace("/portal-parceiro/contrato?assinado=1");
                   router.refresh();
@@ -236,7 +298,12 @@ export function RepresentanteForm({ nomeSugerido }: { nomeSugerido: string }) {
       )}
       <div className="space-y-1.5">
         <Label htmlFor="rp-nome">Nome completo de quem assina</Label>
-        <Input id="rp-nome" value={nome} onChange={(e) => setNome(e.target.value)} disabled={pending} />
+        <Input
+          id="rp-nome"
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          disabled={pending}
+        />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="rp-cpf">CPF</Label>
@@ -258,8 +325,8 @@ export function RepresentanteForm({ nomeSugerido }: { nomeSugerido: string }) {
           className="mt-0.5"
         />
         <span>
-          Declaro que sou representante legal ou procurador da empresa, com poderes para
-          assinar contratos em nome dela.
+          Declaro que sou representante legal ou procurador da empresa, com poderes para assinar
+          contratos em nome dela.
         </span>
       </label>
       <Button type="submit" disabled={pending}>

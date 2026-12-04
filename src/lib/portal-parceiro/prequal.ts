@@ -60,7 +60,7 @@ export function prequalCgi(d: CgiPrequalInput): Record<string, string> {
   if (d.valorImovelCentavos < FUNIL_MIN_IMOVEL_CENTAVOS) {
     erros.valorImovel = `O imóvel precisa valer no mínimo ${brl(FUNIL_MIN_IMOVEL_CENTAVOS)}.`;
   } else if (d.valorImovelCentavos > MAX_IMOVEL_CENTAVOS) {
-    erros.valorImovel = `Imóvel acima de ${brl(MAX_IMOVEL_CENTAVOS)} exige análise caso a caso — fale com a Credios.`;
+    erros.valorImovel = `Imóvel acima de ${brl(MAX_IMOVEL_CENTAVOS)} exige análise caso a caso — escreva para parceiros@credios.com.br.`;
   }
 
   const teto = Math.floor(d.valorImovelCentavos * tipo.ltv);

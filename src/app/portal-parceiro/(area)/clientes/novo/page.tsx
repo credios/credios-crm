@@ -33,7 +33,7 @@ export default async function NovaIndicacaoPage({ searchParams }: Props) {
       <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">Indicar cliente</h1>
       {produtos.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Seu cadastro ainda não tem produtos habilitados. Fale com a Credios.
+          Seu cadastro ainda não tem produtos habilitados. Para liberar, escreva para parceiros@credios.com.br.
         </p>
       ) : (
         <IndicacaoForm produtos={produtos} inicial={inicial} />

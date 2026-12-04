@@ -39,7 +39,7 @@ export default async function PerfilPage() {
             </dd>
           </dl>
           <p className="mt-3 text-xs text-muted-foreground">
-            Para alterar cadastro ou produtos, fale com a Credios.
+            Para alterar cadastro ou produtos, escreva para parceiros@credios.com.br.
           </p>
         </CardContent>
       </Card>

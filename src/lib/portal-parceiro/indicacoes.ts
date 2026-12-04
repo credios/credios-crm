@@ -445,6 +445,22 @@ export type ComissaoDoParceiro = {
 };
 
 /** Comissões do parceiro (sem as canceladas e sem observação interna). */
+/** Comissão (não cancelada) de UMA indicação do parceiro — pro detalhe do cliente. */
+export async function comissaoDaIndicacao(parceiroId: string, leadId: string) {
+  const [c] = await db
+    .select({ valorCentavos: parceiroComissoes.valorCentavos, status: parceiroComissoes.status })
+    .from(parceiroComissoes)
+    .where(
+      and(
+        eq(parceiroComissoes.parceiroId, parceiroId),
+        eq(parceiroComissoes.leadId, leadId),
+        ne(parceiroComissoes.status, "cancelada"),
+      ),
+    )
+    .limit(1);
+  return c ?? null;
+}
+
 export async function listarComissoes(parceiroId: string): Promise<ComissaoDoParceiro[]> {
   return db
     .select({

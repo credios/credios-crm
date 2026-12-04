@@ -288,7 +288,8 @@ export function SairButton() {
   return (
     <Button
       variant="ghost"
-      size="sm"
+      // 44px de alvo no celular (o "sm" tinha 28px); volta ao compacto no desktop.
+      className="h-11 px-3 sm:h-8"
       disabled={pending}
       onClick={async () => {
         setPending(true);

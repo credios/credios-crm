@@ -1,10 +1,15 @@
-import { Calculator, Plus } from "lucide-react";
+import { eq } from "drizzle-orm";
+import { Calculator, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
+
+import { parceiros } from "../../../../db/schema";
 
 import { EtapaBadge } from "@/components/portal-parceiro/etapa";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { db } from "@/lib/db";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
+import { contratoVigente } from "@/lib/portal-parceiro/contrato/servico";
 import { listarIndicacoes, resumoDoParceiro } from "@/lib/portal-parceiro/indicacoes";
 import { exigirParceiroComContrato } from "@/lib/portal-parceiro/acesso";
 import { podeSimularCondominio } from "@/lib/portal-parceiro/simulacoes";
@@ -13,10 +18,18 @@ export const dynamic = "force-dynamic";
 
 export default async function InicioPage() {
   const sessao = await exigirParceiroComContrato();
-  const [resumo, indicacoes] = await Promise.all([
+  const [resumo, indicacoes, contrato, [cad]] = await Promise.all([
     resumoDoParceiro(sessao.parceiroId),
     listarIndicacoes(sessao.parceiroId),
+    contratoVigente(sessao.parceiroId),
+    db
+      .select({ pixChave: parceiros.pixChave })
+      .from(parceiros)
+      .where(eq(parceiros.id, sessao.parceiroId))
+      .limit(1),
   ]);
+  const semPix = !cad?.pixChave;
+  const aguardandoCredios = contrato?.status === "assinado_parceiro";
 
   const cards = [
     { label: "Indicações", valor: String(resumo.total) },
@@ -51,11 +64,37 @@ export default async function InicioPage() {
         </div>
       </div>
 
+      {(semPix || aguardandoCredios) && (
+        <div className="space-y-2">
+          {semPix && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm">
+              <p>
+                <span className="font-medium">Cadastre sua chave PIX</span> — é para ela que
+                transferimos suas comissões.
+              </p>
+              <Link
+                href="/portal-parceiro/perfil"
+                className={buttonVariants({ size: "sm", variant: "outline", className: "h-11 sm:h-8" })}
+              >
+                Cadastrar chave PIX
+              </Link>
+            </div>
+          )}
+          {aguardandoCredios && (
+            <div className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+              Seu contrato está assinado e aguarda a assinatura da Credios. Você já pode
+              indicar normalmente — a via final chega por e-mail assim que for concluída.
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((c) => (
           <Card key={c.label}>
             <CardContent className="pt-5">
-              <p className="text-2xl font-semibold tabular-nums">{c.valor}</p>
+              {/* text-xl no celular: "R$ 12.345,67" não estoura o card de meia largura */}
+              <p className="text-xl font-semibold tabular-nums sm:text-2xl">{c.valor}</p>
               <p className="text-xs text-muted-foreground">{c.label}</p>
             </CardContent>
           </Card>
@@ -68,20 +107,42 @@ export default async function InicioPage() {
         </CardHeader>
         <CardContent>
           {indicacoes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Você ainda não indicou nenhum cliente.
-            </p>
+            <div className="space-y-3 text-sm">
+              <p className="text-muted-foreground">Você ainda não indicou nenhum cliente. Funciona assim:</p>
+              <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+                <li>Você indica o cliente com nome, WhatsApp e o valor que ele procura.</li>
+                <li>Nossa equipe fala com ele em até 1 dia útil.</li>
+                <li>Você acompanha cada etapa aqui e recebe a comissão quando o crédito sai.</li>
+              </ol>
+              <Link href="/portal-parceiro/clientes/novo" className={buttonVariants({ className: "gap-1.5" })}>
+                <Plus className="size-4" /> Indicar meu primeiro cliente
+              </Link>
+            </div>
           ) : (
-            <ul className="divide-y">
-              {indicacoes.slice(0, 5).map((i) => (
-                <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
-                  <Link href={`/portal-parceiro/clientes/${i.id}`} className="min-w-0 flex-1 font-medium hover:underline">
-                    {i.nome}
-                  </Link>
-                  <EtapaBadge etapa={i.etapa} />
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="-mx-2 divide-y">
+                {indicacoes.slice(0, 5).map((i) => (
+                  <li key={i.id}>
+                    {/* A linha inteira é o link — alvo de toque maior que só o nome. */}
+                    <Link
+                      href={`/portal-parceiro/clientes/${i.id}`}
+                      className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2.5 text-sm hover:bg-muted/50"
+                    >
+                      <span className="min-w-0 flex-1 font-medium">{i.nome}</span>
+                      <EtapaBadge etapa={i.etapa} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {indicacoes.length > 5 && (
+                <Link
+                  href="/portal-parceiro/clientes"
+                  className="mt-2 inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline"
+                >
+                  Ver todos os {indicacoes.length} clientes <ChevronRight className="size-4" />
+                </Link>
+              )}
+            </>
           )}
         </CardContent>
       </Card>

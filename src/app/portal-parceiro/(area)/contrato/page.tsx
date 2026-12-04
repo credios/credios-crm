@@ -38,8 +38,8 @@ export default async function ContratoPage({ searchParams }: Props) {
           {pendente.faltaRepresentante ? (
             <>
               <p className="max-w-xl text-sm text-muted-foreground">
-                Seu cadastro é de pessoa jurídica. Antes de gerar o contrato, informe quem
-                assina pela empresa.
+                Seu cadastro é de pessoa jurídica. Antes de gerar o contrato, informe quem assina
+                pela empresa.
               </p>
               <RepresentanteForm nomeSugerido={sessao.nome} />
             </>
@@ -50,16 +50,31 @@ export default async function ContratoPage({ searchParams }: Props) {
       );
     }
 
+    // Quem já tem contrato assinado e caiu aqui de novo (ex.: passou a indicar
+    // condomínios, que exigem a versão nova) precisa saber por que assinar outra vez.
+    const jaAssinouAntes = (await contratosDoParceiro(sessao.parceiroId)).some(
+      (c) => c.status === "assinado_parceiro" || c.status === "concluido",
+    );
+
     return (
       <>
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
-            Assine seu contrato de parceria
+            {jaAssinouAntes
+              ? "Assine a nova versão do contrato"
+              : "Assine seu contrato de parceria"}
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Leia o contrato com calma. Para assinar, você confirma um código enviado ao seu
-            e-mail. Depois disso já pode indicar clientes.
+            {jaAssinouAntes
+              ? "Sua parceria passou a incluir crédito para condomínios, que o contrato anterior não cobre. Leia a versão nova abaixo; para assinar, você confirma um código enviado ao seu e-mail."
+              : "Leia o contrato com calma — o resumo no começo traz os pontos principais. Para assinar, você confirma um código enviado ao seu e-mail. Depois disso já pode indicar clientes."}
           </p>
+          <a
+            href={`/api/portal-parceiro/contrato/${pendente.id}/pdf`}
+            className="mt-2 inline-flex min-h-11 items-center text-sm text-primary hover:underline sm:min-h-0"
+          >
+            Baixar o contrato em PDF para ler depois
+          </a>
         </div>
         {/* Texto gerado pelo próprio sistema a partir do modelo; os dados do
             parceiro entram escapados (mescla.ts). Página inteira, sem rolagem
@@ -101,7 +116,9 @@ export default async function ContratoPage({ searchParams }: Props) {
           </Link>
         </div>
       )}
-      <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">Contrato de parceria</h1>
+      <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
+        Contrato de parceria
+      </h1>
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Seus contratos</CardTitle>
@@ -132,8 +149,8 @@ export default async function ContratoPage({ searchParams }: Props) {
           </ul>
           {contratos.some((c) => c.status !== "concluido") && (
             <p className="mt-3 text-xs text-muted-foreground">
-              A via final, com as duas assinaturas e a trilha de auditoria, fica disponível
-              aqui e chega por e-mail assim que a Credios assinar.
+              A via final, com as duas assinaturas e a trilha de auditoria, fica disponível aqui e
+              chega por e-mail assim que a Credios assinar.
             </p>
           )}
         </CardContent>
