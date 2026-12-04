@@ -35,6 +35,7 @@ import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
+import { COMISSAO_CGI_PADRAO_BPS } from "@/lib/portal-parceiro/contrato/modelo";
 import {
   COMISSAO_STATUS_LABEL,
   type ComissaoStatus,
@@ -163,7 +164,7 @@ export function ParceiroGestaoComercial({
                   valor:
                     parceiro.comissaoPadraoBps != null
                       ? `${pctDeBps(parceiro.comissaoPadraoBps)}%`
-                      : "Caso a caso",
+                      : `${pctDeBps(COMISSAO_CGI_PADRAO_BPS)}% (padrão do contrato)`,
                 },
               ]
             : []),
@@ -297,7 +298,9 @@ export function ParceiroComissoes({
   function abrir() {
     setLeadId("");
     setBase(null);
-    setPct(pctDeBps(comissaoPadraoBps));
+    // Sem percentual próprio, vale o padrão do contrato (3%) — o mesmo que o
+    // portal antigo pagava a todos. Antes o campo vinha vazio.
+    setPct(pctDeBps(comissaoPadraoBps ?? COMISSAO_CGI_PADRAO_BPS));
     setValor(null);
     setObs("");
     setOpen(true);
@@ -306,7 +309,9 @@ export function ParceiroComissoes({
   function escolherLead(id: string) {
     setLeadId(id);
     const ind = indicacoes.find((i) => i.leadId === id);
-    setBase(ind?.valorLiberadoCentavos ?? ind?.valorCreditoCentavos ?? null);
+    // A comissão é sobre o valor LÍQUIDO LIBERADO. Sem ele, a base fica em
+    // branco: sugerir o crédito PEDIDO levava a calcular sobre o valor errado.
+    setBase(ind?.valorLiberadoCentavos ?? null);
     setValor(null);
   }
 

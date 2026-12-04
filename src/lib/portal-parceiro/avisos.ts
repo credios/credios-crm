@@ -12,11 +12,17 @@ import { etapaDoStatus, type Etapa } from "./status";
 
 const ETAPAS_AVISADAS: Etapa[] = ["em_credito", "liberada", "nao_aprovada"];
 
-type LeadDoAviso = { id: string; nome: string; parceiroId: string | null };
+type LeadDoAviso = {
+  id: string;
+  nome: string;
+  parceiroId: string | null;
+  motivoDesqualificacao?: string | null;
+  produto?: string | null;
+};
 
 export async function avisarParceiroDaEtapa(lead: LeadDoAviso, novoStatus: string): Promise<void> {
   if (!lead.parceiroId) return;
-  const etapa = etapaDoStatus(novoStatus);
+  const etapa = etapaDoStatus(novoStatus, lead.motivoDesqualificacao);
   if (!ETAPAS_AVISADAS.includes(etapa)) return;
 
   // Só quem tem login ativo no portal — o e-mail leva pro acompanhamento lá.
@@ -50,6 +56,7 @@ export async function avisarParceiroDaEtapa(lead: LeadDoAviso, novoStatus: strin
     clienteNome: lead.nome,
     leadId: lead.id,
     etapa,
+    produto: lead.produto,
   });
   if (!envio.ok) return; // não registra: a próxima mudança tenta de novo
   await db.insert(parceiroInteracoes).values({

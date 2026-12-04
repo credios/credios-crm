@@ -351,6 +351,7 @@ export async function listarIndicacoes(
       produto: leads.produto,
       valorCreditoCentavos: leads.valorCreditoCentavos,
       status: leads.status,
+      motivoDesqualificacao: leads.motivoDesqualificacao,
       atualizadoEm: leads.updatedAt,
       criadoEm: leads.createdAt,
     })
@@ -359,7 +360,10 @@ export async function listarIndicacoes(
     .orderBy(desc(leads.createdAt))
     .limit(500);
 
-  return rows.map(({ status, ...r }) => ({ ...r, etapa: etapaDoStatus(status) }));
+  return rows.map(({ status, motivoDesqualificacao, ...r }) => ({
+    ...r,
+    etapa: etapaDoStatus(status, motivoDesqualificacao),
+  }));
 }
 
 export type IndicacaoDetalhe = IndicacaoResumo & {
@@ -383,6 +387,7 @@ export async function buscarIndicacao(
       valorCreditoCentavos: leads.valorCreditoCentavos,
       valorLiberadoCentavos: leads.valorLiberadoCentavos,
       status: leads.status,
+      motivoDesqualificacao: leads.motivoDesqualificacao,
       cidade: leads.cidade,
       estado: leads.estado,
       observacoes: leads.observacoesParceiro,
@@ -408,13 +413,14 @@ export async function buscarIndicacao(
   const historico: { etapa: Etapa; em: Date }[] = [{ etapa: "recebida", em: l.criadoEm }];
   for (const m of mudancas) {
     if (!m.para) continue;
-    const etapa = etapaDoStatus(m.para);
+    const etapa = etapaDoStatus(m.para, l.motivoDesqualificacao);
     if (historico[historico.length - 1]!.etapa !== etapa) historico.push({ etapa, em: m.em });
   }
 
-  const etapa = etapaDoStatus(l.status);
-  const { status: _status, ...resto } = l;
+  const etapa = etapaDoStatus(l.status, l.motivoDesqualificacao);
+  const { status: _status, motivoDesqualificacao: _motivo, ...resto } = l;
   void _status;
+  void _motivo; // interno — nunca sai pro parceiro
   return {
     ...resto,
     etapa,

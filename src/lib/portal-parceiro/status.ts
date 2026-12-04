@@ -35,7 +35,7 @@ export const ETAPA_META: Record<
   em_credito: {
     label: "Análise de crédito",
     descricao: "A operação está em análise de crédito, para definir as condições do cliente.",
-    tom: "alerta",
+    tom: "info",
   },
   liberada: {
     label: "Crédito liberado",
@@ -78,10 +78,21 @@ const MAPA: Record<string, Etapa> = {
 };
 
 /**
+ * Desqualificação por motivo ADMINISTRATIVO (lead duplicado, teste) não é
+ * "não aprovada": o crédito nem chegou a ser analisado. Pro parceiro vira
+ * "Cancelada" — que não gera e-mail. Antes ele recebia "Não aprovada" quando
+ * o consultor encerrava um duplicado.
+ */
+const MOTIVO_ADMINISTRATIVO = /duplicad|\bteste\b/i;
+
+/**
  * Status interno do lead → etapa pública. Status custom criado pelo admin
  * (o campo é livre) cai em "em análise": nunca vaza nome interno pro parceiro.
  */
-export function etapaDoStatus(status: string): Etapa {
+export function etapaDoStatus(status: string, motivoDesqualificacao?: string | null): Etapa {
+  if (status === "desqualificado" && motivoDesqualificacao && MOTIVO_ADMINISTRATIVO.test(motivoDesqualificacao)) {
+    return "cancelada";
+  }
   return MAPA[status] ?? "em_analise";
 }
 

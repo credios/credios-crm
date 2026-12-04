@@ -142,14 +142,28 @@ export async function sendEtapaIndicacaoEmail(input: {
   clienteNome: string;
   leadId: string;
   etapa: Etapa;
+  produto?: string | null;
 }) {
   const meta = ETAPA_META[input.etapa];
+  // Uma frase por etapa: "avançou para Não aprovada" não faz sentido.
+  const cliente = `<strong style="color:#0f1b3d">${esc(input.clienteNome)}</strong>`;
+  const frase: Partial<Record<Etapa, string>> = {
+    em_credito: `A indicação de ${cliente} entrou em análise de crédito.`,
+    // Condomínio "fecha" na assinatura do contrato de crédito — a liberação
+    // pode vir depois, em parcelas. Dizer "liberado" ali seria falso.
+    liberada:
+      input.produto === "CONDOMINIO"
+        ? `Boa notícia: o contrato de crédito do condomínio ${cliente} foi assinado.`
+        : `Boa notícia: o crédito de ${cliente} foi liberado.`,
+    nao_aprovada: `A indicação de ${cliente} não foi aprovada.`,
+  };
   const html = renderClientEmail({
     preheader: `${esc(input.clienteNome)}: ${meta.label}.`,
     title: `${primeiroNome(input.nome)}, novidade na sua indicação`,
     bodyHtml:
       p(
-        `A indicação de <strong style="color:#0f1b3d">${esc(input.clienteNome)}</strong> avançou para <strong style="color:#0f1b3d">${meta.label}</strong>.`,
+        frase[input.etapa] ??
+          `A indicação de ${cliente} está em <strong style="color:#0f1b3d">${meta.label}</strong>.`,
       ) + p(meta.descricao),
     cta: { href: portalParceiroUrl(`/clientes/${input.leadId}`), label: "Ver no portal" },
   });

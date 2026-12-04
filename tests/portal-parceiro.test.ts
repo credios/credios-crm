@@ -63,6 +63,25 @@ describe("etapas públicas da indicação", () => {
   });
 });
 
+describe("desqualificação: crédito × motivo administrativo", () => {
+  it("motivo de crédito continua 'não aprovada'", () => {
+    expect(etapaDoStatus("desqualificado", "Renda insuficiente")).toBe("nao_aprovada");
+    expect(etapaDoStatus("desqualificado", "LTV muito alto")).toBe("nao_aprovada");
+    expect(etapaDoStatus("desqualificado", null)).toBe("nao_aprovada");
+  });
+  it("duplicado ou teste vira 'cancelada' — o parceiro não recebe 'Não aprovada'", () => {
+    expect(etapaDoStatus("desqualificado", "Lead duplicado")).toBe("cancelada");
+    expect(etapaDoStatus("desqualificado", "Cliente duplicado no CRM")).toBe("cancelada");
+    expect(etapaDoStatus("desqualificado", "Teste do aviso de WhatsApp")).toBe("cancelada");
+    // "teste" como palavra solta, não dentro de outra (ex.: "atestado")
+    expect(etapaDoStatus("desqualificado", "Sem atestado de renda")).toBe("nao_aprovada");
+  });
+  it("o motivo só importa pra desqualificado", () => {
+    expect(etapaDoStatus("perdido", "Lead duplicado")).toBe("cancelada");
+    expect(etapaDoStatus("fechado", "Lead duplicado")).toBe("liberada");
+  });
+});
+
 describe("pré-qualificação de CGI do parceiro", () => {
   const ok: CgiPrequalInput = {
     tipoImovel: "Apartamento",

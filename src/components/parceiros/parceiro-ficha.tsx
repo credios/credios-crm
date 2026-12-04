@@ -11,7 +11,6 @@ import {
   ParceiroContratos,
   type ContratoRow,
 } from "@/components/parceiros/parceiro-contratos";
-import { ParceiroConvidarPortal } from "@/components/parceiros/parceiro-convidar-portal";
 import { ParceiroEditar } from "@/components/parceiros/parceiro-editar";
 import {
   ParceiroComissoes,
@@ -135,7 +134,10 @@ export function ParceiroFicha({
   ultimoLoginPortal,
 }: Props) {
   const wa = whatsappUrl(p.whatsapp);
-  const mostrarPortal = superAdmin || (admin && portalLegadoAtivo);
+  // Só o portal NOVO: o convite pro portal antigo saiu da ficha (cada uso dele
+  // criava mais um parceiro no portal que está sendo aposentado — e era o único
+  // controle que o gerente via). Acesso ao portal é decisão de admin.
+  const mostrarPortal = superAdmin;
   const produtosCurtos = p.produtosHabilitados
     .map((x) => PRODUTO_LABEL_CURTO[x as Produto] ?? x)
     .join(", ");
@@ -357,20 +359,6 @@ export function ParceiroFicha({
                   <ParceiroContratos parceiroId={p.id} contratos={contratos} />
                 )}
 
-                {/* Convite para o portal ANTIGO: some quando a integração é
-                    desligada (PORTAL_WEBHOOK_URL removida na virada). */}
-                {admin && portalLegadoAtivo && (
-                  <ParceiroConvidarPortal
-                    parceiro={{
-                      id: p.id,
-                      status: p.status,
-                      email: p.email,
-                      cpfCnpj: p.cpfCnpj,
-                      portalPartnerId: p.portalPartnerId,
-                      convidadoPortalEm: p.convidadoPortalEm,
-                    }}
-                  />
-                )}
               </TabsContent>
             )}
 
