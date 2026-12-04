@@ -126,6 +126,7 @@ export async function sincronizarEmailDeLogin(
 export async function convidarParceiro(
   parceiroId: string,
   autorId: string,
+  opts: { contratoProdutos?: string[] | null } = {},
 ): Promise<Resultado> {
   const [p] = await db
     .select({
@@ -182,7 +183,12 @@ export async function convidarParceiro(
       .where(eq(parceiros.id, parceiroId));
   }
 
-  const envio = await sendConviteParceiroEmail({ nome: p.nome, email, token });
+  const envio = await sendConviteParceiroEmail({
+    nome: p.nome,
+    email,
+    token,
+    contratoProdutos: opts.contratoProdutos ?? null,
+  });
   await db.insert(parceiroInteracoes).values({
     parceiroId,
     autorId,

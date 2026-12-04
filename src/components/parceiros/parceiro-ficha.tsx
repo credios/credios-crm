@@ -1,11 +1,12 @@
-import { Mail, MessageCircle } from "lucide-react";
+import { AlertCircle, Mail, MessageCircle } from "lucide-react";
 import Link from "next/link";
 
 import {
-  ParceiroAtribuir,
   ParceiroRegistrarContato,
   ParceiroStatusSelect,
 } from "@/components/parceiros/parceiro-acoes";
+import { ParceiroEmitirContrato } from "@/components/parceiros/parceiro-emitir-contrato";
+import { ParceiroTransferir } from "@/components/parceiros/parceiro-transferir";
 import { ParceiroAcessoPortal } from "@/components/parceiros/parceiro-acesso-portal";
 import {
   ParceiroContratos,
@@ -22,6 +23,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Money } from "@/components/shared/money";
 import { PageHeader } from "@/components/shared/page-header";
 import { Stat, StatGroup } from "@/components/shared/stat";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,6 +36,8 @@ import {
   type ParceiroSegmento,
   type ParceiroStatus,
 } from "@/lib/parceiros/constants";
+import { COMISSAO_STATUS_LABEL, type ComissaoStatus } from "@/lib/parceiros/constants";
+import { diasDesde, SAUDE_ROTULO, SAUDE_TOM, type Saude } from "@/lib/parceiros/saude";
 import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 
 const PORTAL_ROTULO: Record<string, string> = {
@@ -62,8 +66,10 @@ export type ParceiroFichaDados = {
   notas: string | null;
   motivoPerda: string | null;
   produtosHabilitados: string[];
+  produtosContratados: string[];
   pixChave: string | null;
   comissaoPadraoBps: number | null;
+  comissaoCondominioBps: number | null;
   portalAcesso: string;
   portalPartnerId: string | null;
   convidadoPortalEm: string | null;
@@ -86,6 +92,9 @@ export type IndicacaoFicha = {
   status: string;
   valorCreditoCentavos: number | null;
   valorLiberadoCentavos: number | null;
+  consultorNome?: string | null;
+  /** Quem está vendo pode abrir o lead (admin/gerente ou quem atende). */
+  podeAbrir?: boolean;
 };
 
 export type ProducaoFicha = {
@@ -111,6 +120,11 @@ type Props = {
   superAdmin: boolean;
   portalLegadoAtivo: boolean;
   ultimoLoginPortal: string | null;
+  /** Sinais "Precisa de você" deste parceiro, do mais urgente ao menos. */
+  alertas: string[];
+  saude: Saude | null;
+  ultimaIndicacao: string | null;
+  temAcessoPortal: boolean;
 };
 
 /**
@@ -132,15 +146,36 @@ export function ParceiroFicha({
   superAdmin,
   portalLegadoAtivo,
   ultimoLoginPortal,
+  alertas,
+  saude,
+  ultimaIndicacao,
+  temAcessoPortal,
 }: Props) {
   const wa = whatsappUrl(p.whatsapp);
-  // Só o portal NOVO: o convite pro portal antigo saiu da ficha (cada uso dele
-  // criava mais um parceiro no portal que está sendo aposentado — e era o único
-  // controle que o gerente via). Acesso ao portal é decisão de admin.
-  const mostrarPortal = superAdmin;
-  const produtosCurtos = p.produtosHabilitados
-    .map((x) => PRODUTO_LABEL_CURTO[x as Produto] ?? x)
-    .join(", ");
+  // Portal e contrato: quem gere o parceiro convida e emite contrato; suspender,
+  // contra-assinar e cancelar continuam do admin.
+  const mostrarPortal = true;
+  const encerrado = p.status === "encerrado" || p.status === "perdido";
+  const emitir = !encerrado ? (
+    <ParceiroEmitirContrato
+      admin={superAdmin}
+      parceiro={{
+        id: p.id,
+        nome: p.nome,
+        email: p.email,
+        cpfCnpj: p.cpfCnpj,
+        empresa: p.empresa,
+        representanteNome: p.representanteNome,
+        representanteCpf: p.representanteCpf,
+        produtosHabilitados: p.produtosHabilitados,
+        produtosContratados: p.produtosContratados,
+        comissaoPadraoBps: p.comissaoPadraoBps,
+        comissaoCondominioBps: p.comissaoCondominioBps,
+        temAcessoPortal,
+      }}
+    />
+  ) : null;
+  const semIndicar = diasDesde(ultimaIndicacao);
 
   return (
     <>
@@ -178,10 +213,28 @@ export function ParceiroFicha({
                 }
               />
             )}
-            <ParceiroStatusSelect parceiroId={p.id} status={p.status as ParceiroStatus} />
+            {emitir}
+            <ParceiroStatusSelect
+              parceiroId={p.id}
+              status={p.status as ParceiroStatus}
+              podeEncerrar={superAdmin}
+            />
           </>
         }
       />
+
+      {/* Próximo passo: o sinal mais urgente deste parceiro. */}
+      {alertas.length > 0 && (
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-sm">
+          <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning-fg" aria-hidden />
+          <p>
+            <span className="font-medium">Próximo passo:</span> {alertas[0]}
+            {alertas.length > 1 && (
+              <span className="text-fg-secondary"> · também: {alertas.slice(1).join(" · ")}</span>
+            )}
+          </p>
+        </div>
+      )}
 
       {/* Destaques: o que se quer ver sem abrir nada. */}
       <dl className="mb-6 flex flex-wrap gap-x-10 gap-y-3 border-b border-line-subtle pb-4">
@@ -190,23 +243,49 @@ export function ParceiroFicha({
             ? (PARCEIRO_SEGMENTO_LABEL[p.segmento as ParceiroSegmento] ?? p.segmento)
             : "Não informado"}
         </Destaque>
-        <Destaque rotulo="Produtos">{produtosCurtos || "Nenhum"}</Destaque>
-        <Destaque rotulo="Indicações">{producao?.total ?? 0}</Destaque>
-        <Destaque rotulo="Responsável">
-          {admin ? (
-            <ParceiroAtribuir
-              parceiroId={p.id}
-              consultorId={p.consultorId}
-              consultores={consultores}
-            />
-          ) : (
-            (consultorAtual ?? "Sem dono")
+        <Destaque rotulo="Produtos">
+          {p.produtosHabilitados.length === 0
+            ? "Nenhum"
+            : p.produtosHabilitados.map((x, i) => (
+                <span key={x}>
+                  {i > 0 ? ", " : ""}
+                  {PRODUTO_LABEL_CURTO[x as Produto] ?? x}
+                  {!p.produtosContratados.includes(x) && (
+                    <span className="font-normal text-warning-fg"> (sem contrato)</span>
+                  )}
+                </span>
+              ))}
+        </Destaque>
+        <Destaque rotulo="Indicações">
+          {producao?.total ?? 0}
+          {semIndicar != null && (
+            <span className="font-normal text-fg-secondary"> · última há {semIndicar} d</span>
           )}
+        </Destaque>
+        {saude && (
+          <Destaque rotulo="Situação">
+            <Badge variant={SAUDE_TOM[saude]}>{SAUDE_ROTULO[saude]}</Badge>
+          </Destaque>
+        )}
+        <Destaque rotulo="Responsável">
+          <span className="inline-flex items-center gap-2">
+            {consultorAtual ?? "Sem responsável (triagem)"}
+            {admin && (
+              <ParceiroTransferir
+                parceiroIds={[p.id]}
+                responsavelAtualId={p.consultorId}
+                responsaveis={consultores}
+                rotulo={p.consultorId ? "Transferir" : "Atribuir"}
+                variant="ghost"
+                size="sm"
+              />
+            )}
+          </span>
         </Destaque>
         <Destaque rotulo="Último contato">
           {p.ultimoContato ? tempoRelativo(p.ultimoContato) : "Nenhum contato"}
         </Destaque>
-        {superAdmin && <Destaque rotulo="Portal">{PORTAL_ROTULO[p.portalAcesso] ?? p.portalAcesso}</Destaque>}
+        <Destaque rotulo="Portal">{PORTAL_ROTULO[p.portalAcesso] ?? p.portalAcesso}</Destaque>
       </dl>
 
       <div className="grid gap-8 lg:grid-cols-[344px_minmax(0,1fr)]">
@@ -237,8 +316,10 @@ export function ParceiroFicha({
             parceiro={{
               id: p.id,
               produtosHabilitados: p.produtosHabilitados,
+              produtosContratados: p.produtosContratados,
               pixChave: superAdmin ? p.pixChave : null,
               comissaoPadraoBps: superAdmin ? p.comissaoPadraoBps : null,
+              comissaoCondominioBps: superAdmin ? p.comissaoCondominioBps : null,
             }}
             canEdit={superAdmin}
           />
@@ -257,7 +338,7 @@ export function ParceiroFicha({
                 <span className="tabular-nums text-fg-tertiary">{producao?.total ?? 0}</span>
               </TabsTrigger>
               {mostrarPortal && <TabsTrigger value="portal">Portal e contrato</TabsTrigger>}
-              {superAdmin && <TabsTrigger value="comissoes">Comissões</TabsTrigger>}
+              <TabsTrigger value="comissoes">Comissões</TabsTrigger>
             </TabsList>
 
             <TabsContent value="historico" className="space-y-4">
@@ -288,20 +369,30 @@ export function ParceiroFicha({
                 />
               ) : (
                 <>
+                  {admin && (
+                    <Link
+                      href={`/leads?parceiroId=${p.id}&parceiroNome=${encodeURIComponent(p.nome)}&incluirEncerrados=1&incluirFechados=1`}
+                      className="text-sm text-text-link hover:underline"
+                    >
+                      Abrir estas indicações na lista de leads
+                    </Link>
+                  )}
                   {producao && (
                     <StatGroup>
                       <Stat label="Indicações" value={producao.total} />
                       <Stat label="No funil" value={producao.ativos} />
                       <Stat label="Fechadas" value={producao.fechados} />
-                      <Stat
-                        label="Liberado"
-                        value={<Money centavos={Number(producao.valorLiberado)} />}
-                        hint={
-                          <>
-                            Em aberto: <Money centavos={Number(producao.valorPipeline)} />
-                          </>
-                        }
-                      />
+                      {superAdmin && (
+                        <Stat
+                          label="Liberado"
+                          value={<Money centavos={Number(producao.valorLiberado)} />}
+                          hint={
+                            <>
+                              Em aberto: <Money centavos={Number(producao.valorPipeline)} />
+                            </>
+                          }
+                        />
+                      )}
                     </StatGroup>
                   )}
                   {indicacoes.length > 0 && (
@@ -311,6 +402,7 @@ export function ParceiroFicha({
                           <Th>Cliente</Th>
                           <Th>Produto</Th>
                           <Th numeric>Valor buscado</Th>
+                          <Th>Quem atende</Th>
                           <Th>Etapa</Th>
                         </Tr>
                       </THead>
@@ -318,12 +410,16 @@ export function ParceiroFicha({
                         {indicacoes.map((i) => (
                           <Tr key={i.leadId}>
                             <Td className="min-w-40">
-                              <Link
-                                href={`/leads/${i.leadId}`}
-                                className="font-medium text-fg-primary hover:underline"
-                              >
-                                {i.nome}
-                              </Link>
+                              {i.podeAbrir === false ? (
+                                <span className="font-medium text-fg-primary">{i.nome}</span>
+                              ) : (
+                                <Link
+                                  href={`/leads/${i.leadId}`}
+                                  className="font-medium text-fg-primary hover:underline"
+                                >
+                                  {i.nome}
+                                </Link>
+                              )}
                             </Td>
                             <Td className="text-fg-secondary">
                               {PRODUTO_LABEL_CURTO[i.produto as Produto] ?? i.produto}
@@ -331,6 +427,7 @@ export function ParceiroFicha({
                             <Td numeric>
                               <Money centavos={i.valorCreditoCentavos} />
                             </Td>
+                            <Td className="text-fg-secondary">{i.consultorNome ?? "Sem dono"}</Td>
                             <Td className="min-w-40">
                               <StatusBadge status={i.status} />
                             </Td>
@@ -345,23 +442,62 @@ export function ParceiroFicha({
 
             {mostrarPortal && (
               <TabsContent value="portal" className="space-y-2">
-                {superAdmin && (
-                  <ParceiroAcessoPortal
-                    parceiroId={p.id}
-                    acesso={p.portalAcesso}
-                    temEmail={Boolean(p.email)}
-                    legadoAtivo={portalLegadoAtivo}
-                    ultimoLogin={ultimoLoginPortal}
-                  />
-                )}
-
-                {superAdmin && (
-                  <ParceiroContratos parceiroId={p.id} contratos={contratos} />
-                )}
-
+                <ParceiroAcessoPortal
+                  parceiroId={p.id}
+                  acesso={p.portalAcesso}
+                  temEmail={Boolean(p.email)}
+                  legadoAtivo={portalLegadoAtivo}
+                  ultimoLogin={ultimoLoginPortal}
+                  podeSuspender={superAdmin}
+                />
+                <ParceiroContratos
+                  parceiroId={p.id}
+                  contratos={contratos}
+                  admin={superAdmin}
+                />
               </TabsContent>
             )}
 
+            {!superAdmin && (
+              <TabsContent value="comissoes">
+                {comissoes.length === 0 ? (
+                  <EmptyState
+                    size="section"
+                    title="Nenhuma comissão ainda"
+                    description="Quando uma indicação fechar, a comissão aparece aqui com a situação do pagamento."
+                  />
+                ) : (
+                  <Table>
+                    <THead>
+                      <Tr>
+                        <Th>Operação</Th>
+                        <Th>Situação</Th>
+                        <Th>Vencimento</Th>
+                      </Tr>
+                    </THead>
+                    <TBody>
+                      {comissoes.map((c) => (
+                        <Tr key={c.id}>
+                          <Td className="min-w-40">{c.leadNome ?? c.descricao ?? "—"}</Td>
+                          <Td>
+                            {COMISSAO_STATUS_LABEL[c.status as ComissaoStatus] ?? c.status}
+                            {c.status === "paga" && c.pagoEm
+                              ? ` em ${c.pagoEm.split("-").reverse().join("/")}`
+                              : ""}
+                          </Td>
+                          <Td className="text-fg-secondary">
+                            {c.vencimento ? c.vencimento.split("-").reverse().join("/") : "—"}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </TBody>
+                  </Table>
+                )}
+                <p className="mt-2 text-xs text-fg-tertiary">
+                  Valores de comissão ficam com o administrador.
+                </p>
+              </TabsContent>
+            )}
             {superAdmin && (
               <TabsContent value="comissoes">
                 <ParceiroComissoes

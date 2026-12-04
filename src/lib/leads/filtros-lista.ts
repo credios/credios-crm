@@ -27,6 +27,7 @@ export const CHAVES_FILTRO = [
   "estado",
   "dispositivo",
   "produto",
+  "parceiroId",
   "valorMin",
   "valorMax",
   "dataDe",
@@ -300,6 +301,18 @@ export function montarChips(params: URLSearchParams, ctx: ContextoChips): ChipLi
       chave: "produto",
       rotulo: `Produto: ${ctx.rotuloProduto(produto)}`,
       remover: { produto: null },
+    });
+  }
+
+  const parceiro = params.get("parceiroId");
+  if (parceiro) {
+    chips.push({
+      chave: "parceiro",
+      rotulo:
+        parceiro === "qualquer"
+          ? "Indicados por parceiros"
+          : `Parceiro: ${params.get("parceiroNome") ?? "selecionado"}`,
+      remover: { parceiroId: null, parceiroNome: null },
     });
   }
 

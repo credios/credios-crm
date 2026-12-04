@@ -60,6 +60,8 @@ describe("filtros da lista de parceiros", () => {
       triagem: 2,
       andamento: 5,
       ativos: 2,
+      esfriando: 0,
+      inativos: 0,
       perdidos: 1,
     });
     expect(contarPorFiltro([])).toEqual({
@@ -67,6 +69,8 @@ describe("filtros da lista de parceiros", () => {
       triagem: 0,
       andamento: 0,
       ativos: 0,
+      esfriando: 0,
+      inativos: 0,
       perdidos: 0,
     });
   });

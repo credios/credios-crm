@@ -17,7 +17,7 @@ import { formatProperName } from "@/lib/formatters/proper-name";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { sendLeadAssignedEmail, sendNewLeadEmail } from "@/lib/notifications/email";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
-import { aplicarRoteamento } from "@/lib/routing/engine";
+import { rotearComCarteira } from "@/lib/parceiros/atribuicao";
 import { condominioSchema } from "@/lib/validators/condominio";
 import type { IndicacaoInput } from "@/lib/validators/indicacao";
 import { normalizarWhatsapp } from "@/lib/validators/webhook";
@@ -155,8 +155,13 @@ export async function criarIndicacao(
   sessao: ParceiroSessao,
   input: IndicacaoInput,
 ): Promise<ResultadoIndicacao> {
-  if (!sessao.produtosHabilitados.includes(input.produto)) {
-    return { ok: false, erro: "Você não está habilitado a indicar este produto." };
+  if (!sessao.produtosLiberados.includes(input.produto)) {
+    return {
+      ok: false,
+      erro: sessao.produtosHabilitados.includes(input.produto)
+        ? "Para indicar este produto, assine antes a nova versão do contrato (menu Contrato)."
+        : "Você não está habilitado a indicar este produto.",
+    };
   }
 
   if (input.produto === "CGI") {
@@ -178,7 +183,9 @@ export async function criarIndicacao(
   if (duplicado) return responderDuplicado(sessao, duplicado);
 
   const cgi = input.produto === "CGI" ? input : null;
-  const routing = await aplicarRoteamento(
+  // Carteira primeiro: o lead vai para o responsável pelo parceiro.
+  const routing = await rotearComCarteira(
+    sessao.parceiroId,
     {
       valorCreditoCentavos: input.valorCreditoCentavos,
       valorImovelCentavos: cgi?.valorImovelCentavos ?? null,

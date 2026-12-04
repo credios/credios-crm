@@ -106,7 +106,16 @@ type Props = {
   /** Null = sem "Gerar proposta" (só CGI, e não para o marketing). */
   proposta: PropostaConfig | null;
   /** Null = quem vê não define parceiro (só admin e gerente). */
-  parceiros: { atual: string | null; lista: { id: string; nome: string }[] } | null;
+  parceiros: {
+    atual: string | null;
+    lista: {
+      id: string;
+      nome: string;
+      responsavelId?: string | null;
+      responsavelNome?: string | null;
+    }[];
+    consultorAtualId?: string | null;
+  } | null;
   /** Link do portal de documentos (só CGI, para quem edita). */
   portalDocs: boolean;
   /** "Consultar score" no menu (só admin, só CGI). */
@@ -528,6 +537,7 @@ export function LeadDetailHeader({
           leadId={lead.id}
           parceiroId={parceiros.atual}
           parceiros={parceiros.lista}
+          consultorAtualId={parceiros.consultorAtualId ?? null}
         />
       )}
       {dialogo === "trocar" && (

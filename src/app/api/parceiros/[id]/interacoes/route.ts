@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { parceiroInteracoes, parceiros } from "../../../../../../db/schema";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { isAdminOrGerente } from "@/lib/auth/permissions";
+import { podeGerirParceiro } from "@/lib/parceiros/acesso";
 import { db } from "@/lib/db";
 import { PARCEIRO_INTERACAO_TIPOS } from "@/lib/parceiros/constants";
 
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     .from(parceiros)
     .where(eq(parceiros.id, id))
     .limit(1);
-  if (!parceiro || (!isAdminOrGerente(user) && parceiro.consultorId !== user.id)) {
+  if (!parceiro || !podeGerirParceiro(user, parceiro)) {
     return NextResponse.json({ error: "não encontrado" }, { status: 404 });
   }
 

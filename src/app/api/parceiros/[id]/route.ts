@@ -2,18 +2,22 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import {
-  parceiroInteracoes,
-  parceiros,
-  users as usersTable,
-} from "../../../../../db/schema";
+import { parceiroInteracoes, parceiros } from "../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
-import { getAppUser, type AppUser } from "@/lib/auth/get-app-user";
-import { isAdmin, isAdminOrGerente } from "@/lib/auth/permissions";
+import { getAppUser } from "@/lib/auth/get-app-user";
+import { isAdmin } from "@/lib/auth/permissions";
+import {
+  podeAtribuirParceiros,
+  podeDefinirComercial,
+  podeGerirParceiro,
+} from "@/lib/parceiros/acesso";
+import { transferirParceiros } from "@/lib/parceiros/carteira";
+import { definirAcessoPortal } from "@/lib/portal-parceiro/conta";
 import { db } from "@/lib/db";
 import { isValidCpf, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { sincronizarEmailDeLogin } from "@/lib/portal-parceiro/conta";
 import {
+  PARCEIRO_MOTIVOS_ENCERRAMENTO,
   PARCEIRO_MOTIVOS_PERDA,
   PARCEIRO_SEGMENTOS,
   PARCEIRO_STATUS,
@@ -25,12 +29,13 @@ import { PRODUTO_LABEL_CURTO, PRODUTOS_ATIVOS } from "@/lib/produtos";
 type Ctx = { params: Promise<{ id: string }> };
 
 // PATCH /api/parceiros/[id] — edição de dados, transição de status e
-// atribuição (triagem). Regras:
-//   - marketing: bloqueado
-//   - consultor: só os SEUS parceiros; não reatribui
-//   - atribuição (consultorId): só admin/gerente — triagem é do admin
-//   - status perdido exige motivo; ativo/convidado_portal têm timestamps
-//   - gestão comercial (produtos habilitados, PIX, comissão padrão): só admin
+// atribuição (triagem/transferência). Regras (src/lib/parceiros/acesso.ts):
+//   - sem o módulo de parceiros: bloqueado
+//   - com o módulo: só os parceiros da própria carteira; não reatribui
+//   - atribuição (consultorId): admin/gerente — vira transferência, com
+//     histórico e os leads no começo indo junto (src/lib/parceiros/carteira.ts)
+//   - perdido e encerrado exigem motivo; encerrar suspende o portal
+//   - gestão comercial (produtos, PIX, comissões): só admin
 
 const patchSchema = z.object({
   nome: z.string().min(2).max(160).optional(),
@@ -47,10 +52,15 @@ const patchSchema = z.object({
   status: z.enum(PARCEIRO_STATUS).optional(),
   motivoPerda: z.enum(PARCEIRO_MOTIVOS_PERDA).optional().nullable(),
   motivoPerdaDetalhe: z.string().max(400).optional().nullable(),
+  motivoEncerramento: z.enum(PARCEIRO_MOTIVOS_ENCERRAMENTO).optional().nullable(),
   consultorId: z.string().uuid().optional().nullable(),
+  /** Transferência: leads que vão junto (ausente = seleção padrão). */
+  leadIds: z.array(z.string().uuid()).max(500).optional(),
+  motivoTransferencia: z.string().max(300).optional().nullable(),
   produtosHabilitados: z.array(z.enum(PRODUTOS_ATIVOS)).min(1).optional(),
   pixChave: z.string().max(160).optional().nullable(),
   comissaoPadraoBps: z.number().int().min(0).max(10_000).optional().nullable(),
+  comissaoCondominioBps: z.number().int().min(0).max(10_000).optional().nullable(),
 });
 
 async function loadParceiro(id: string) {
@@ -62,19 +72,13 @@ async function loadParceiro(id: string) {
   return p ?? null;
 }
 
-function podeVer(user: AppUser, p: { consultorId: string | null }): boolean {
-  if (user.perfil === "marketing") return false;
-  if (isAdminOrGerente(user)) return true;
-  return p.consultorId === user.id;
-}
-
 export async function PATCH(request: NextRequest, { params }: Ctx) {
   const user = await getAppUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const { id } = await params;
   const parceiro = await loadParceiro(id);
-  if (!parceiro || !podeVer(user, parceiro)) {
+  if (!parceiro || !podeGerirParceiro(user, parceiro)) {
     return NextResponse.json({ error: "não encontrado" }, { status: 404 });
   }
 
@@ -149,9 +153,10 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (
     data.produtosHabilitados !== undefined ||
     data.pixChave !== undefined ||
-    data.comissaoPadraoBps !== undefined
+    data.comissaoPadraoBps !== undefined ||
+    data.comissaoCondominioBps !== undefined
   ) {
-    if (!isAdmin(user)) {
+    if (!podeDefinirComercial(user)) {
       return NextResponse.json(
         { error: "apenas admin altera a gestão comercial do parceiro" },
         { status: 403 },
@@ -176,6 +181,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     if (data.pixChave !== undefined) set.pixChave = data.pixChave?.trim() || null;
     if (data.comissaoPadraoBps !== undefined)
       set.comissaoPadraoBps = data.comissaoPadraoBps;
+    if (data.comissaoCondominioBps !== undefined)
+      set.comissaoCondominioBps = data.comissaoCondominioBps;
   }
 
   // ── Transição de status ──
@@ -186,7 +193,28 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
         { status: 400 },
       );
     }
+    if (data.status === "encerrado" && !data.motivoEncerramento) {
+      return NextResponse.json({ error: "Informe o motivo do encerramento." }, { status: 400 });
+    }
+    if (data.status === "encerrado" && !isAdmin(user)) {
+      return NextResponse.json(
+        { error: "Só o administrador encerra uma parceria." },
+        { status: 403 },
+      );
+    }
     set.status = data.status;
+    if (data.status === "encerrado") {
+      const detalhe = data.motivoPerdaDetalhe?.trim();
+      set.encerradoEm = new Date();
+      set.motivoEncerramento = detalhe
+        ? `${data.motivoEncerramento}: ${detalhe}`
+        : data.motivoEncerramento;
+    }
+    // Reabrir uma parceria encerrada limpa o registro do encerramento.
+    if (parceiro.status === "encerrado" && data.status !== "encerrado") {
+      set.encerradoEm = null;
+      set.motivoEncerramento = null;
+    }
     if (data.status === "perdido") {
       const detalhe = data.motivoPerdaDetalhe?.trim();
       set.motivoPerda = detalhe
@@ -203,46 +231,48 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
         de: parceiro.status,
         para: data.status,
         ...(data.status === "perdido" ? { motivo: set.motivoPerda } : {}),
+        ...(data.status === "encerrado" ? { motivo: set.motivoEncerramento } : {}),
       },
     });
   }
 
-  // ── Atribuição (triagem) ──
-  if (data.consultorId !== undefined && data.consultorId !== parceiro.consultorId) {
-    if (!isAdminOrGerente(user)) {
-      return NextResponse.json(
-        { error: "apenas admin/gerente atribuem parceiros" },
-        { status: 403 },
-      );
-    }
-    set.consultorId = data.consultorId;
-    set.atribuidoEm = data.consultorId ? new Date() : null;
-    let nomeNovo = "pool de triagem";
-    if (data.consultorId) {
-      const [u] = await db
-        .select({ nome: usersTable.nome })
-        .from(usersTable)
-        .where(eq(usersTable.id, data.consultorId))
-        .limit(1);
-      nomeNovo = u?.nome ?? "consultor";
-    }
-    eventos.push({
-      parceiroId: id,
-      autorId: user.id,
-      tipo: "mudanca_atribuicao",
-      conteudo: `Atribuído a ${nomeNovo} por ${user.nome}.`,
-      metadata: { de: parceiro.consultorId, para: data.consultorId },
+  // ── Atribuição (triagem / transferência) ──
+  const transferir =
+    data.consultorId !== undefined && data.consultorId !== parceiro.consultorId;
+  if (transferir && !podeAtribuirParceiros(user)) {
+    return NextResponse.json(
+      { error: "Só administradores e gerentes transferem parceiros." },
+      { status: 403 },
+    );
+  }
+
+  const meta = extractRequestMeta(request);
+  if (transferir) {
+    const r = await transferirParceiros({
+      parceiroIds: [id],
+      novoResponsavelId: data.consultorId ?? null,
+      autor: { id: user.id, nome: user.nome },
+      motivo: data.motivoTransferencia ?? null,
+      leadIds: data.leadIds,
+      meta,
     });
+    if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.status });
   }
 
   if (Object.keys(set).length === 0) {
-    return NextResponse.json({ ok: true, semMudanca: true });
+    return NextResponse.json({ ok: true, semMudanca: !transferir });
   }
   set.updatedAt = new Date();
   await db.update(parceiros).set(set).where(eq(parceiros.id, id));
   if (eventos.length > 0) await db.insert(parceiroInteracoes).values(eventos);
 
-  const meta = extractRequestMeta(request);
+  // Parceria encerrada: o portal fica suspenso (as comissões devidas seguem).
+  if (set.status === "encerrado" && parceiro.portalAcesso !== "sem_acesso") {
+    await definirAcessoPortal(id, "suspender", user.id).catch((e) =>
+      console.error("[parceiros] suspender portal no encerramento falhou:", e),
+    );
+  }
+
   void logAction(null, user.id, "parceiro_editado", "parceiro", id, {
     campos: Object.keys(set),
   }, meta);

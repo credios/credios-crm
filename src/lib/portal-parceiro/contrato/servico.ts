@@ -30,11 +30,16 @@ import {
 } from "../tokens";
 import { mesclarContrato, nomeContratual, type DadosParceiroContrato } from "./mescla";
 import {
-  CONTRATO_MODELO_VIGENTE,
+  COMISSAO_CGI_PADRAO_BPS,
+  COMISSAO_CONDOMINIO_BPS,
+  coberturaDoContrato,
   CREDIOS,
-  VERSAO_MINIMA_CONDOMINIO,
+  modeloVigente,
+  normalizarProdutos,
+  type ProdutoContrato,
   VERSAO_MODELO,
 } from "./modelo";
+import { escolherComissaoPorData, produtosLiberados } from "./cobertura";
 import { buildSignedPdf, renderContractPdf } from "./pdf";
 
 // Ciclo do contrato de parceria: gerar → parceiro lê → código por e-mail →
@@ -66,6 +71,9 @@ const resumo = {
   crediosAssinadoEm: parceiroContratos.crediosAssinadoEm,
   crediosAssinanteNome: parceiroContratos.crediosAssinanteNome,
   hashDocumento: parceiroContratos.hashDocumento,
+  produtos: parceiroContratos.produtos,
+  comissoesBps: parceiroContratos.comissoesBps,
+  emitidoPor: parceiroContratos.emitidoPor,
   createdAt: parceiroContratos.createdAt,
 };
 export type ContratoResumo = Awaited<ReturnType<typeof contratoVigente>>;
@@ -109,7 +117,8 @@ function ehViolacaoDeUnicidade(e: unknown): boolean {
  * cadastro mudar depois de gerado o pendente, o hash muda e o contrato é
  * refeito — o parceiro nunca assina texto com dado desatualizado.
  */
-function hashDosDados(p: DadosParceiroContrato): string {
+export function hashDosDados(p: DadosParceiroContrato): string {
+  const produtos = normalizarProdutos(p.produtos ?? []);
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -122,9 +131,22 @@ function hashDosDados(p: DadosParceiroContrato): string {
         p.comissaoPadraoBps,
         p.representanteNome ?? null,
         p.representanteCpf ?? null,
+        // v6: produtos e percentual de cada um entram no que o parceiro assina.
+        produtos,
+        produtos.includes("CONDOMINIO") ? (p.comissaoCondominioBps ?? null) : null,
       ]),
     )
     .digest("hex");
+}
+
+/** Percentual (bps) de cada produto que entra no contrato. */
+function comissoesDoContrato(p: DadosParceiroContrato): Partial<Record<ProdutoContrato, number>> {
+  const produtos = normalizarProdutos(p.produtos ?? []);
+  const out: Partial<Record<ProdutoContrato, number>> = {};
+  if (produtos.includes("CGI")) out.CGI = p.comissaoPadraoBps ?? COMISSAO_CGI_PADRAO_BPS;
+  if (produtos.includes("CONDOMINIO"))
+    out.CONDOMINIO = p.comissaoCondominioBps ?? COMISSAO_CONDOMINIO_BPS;
+  return out;
 }
 
 /** Contrato assinado mais recente do parceiro (pelo parceiro ou concluído). */
@@ -140,10 +162,57 @@ export async function contratoVigente(parceiroId: string) {
   return c ?? null;
 }
 
+export type SituacaoContratual = {
+  vigente: ContratoResumo;
+  /** Produtos cobertos pelo contrato vigente. */
+  cobertos: ProdutoContrato[];
+  /** Habilitados no cadastro E cobertos: o que o parceiro pode indicar. */
+  liberados: ProdutoContrato[];
+  /** Habilitados no cadastro, mas ainda sem contrato que cubra. */
+  faltando: ProdutoContrato[];
+  /** Contrato emitido aguardando a assinatura do parceiro. */
+  pendente: { id: string; produtos: ProdutoContrato[] } | null;
+};
+
+/** O que o parceiro pode fazer hoje, produto a produto. */
+export async function situacaoContratual(
+  parceiroId: string,
+  produtosHabilitados: readonly string[],
+): Promise<SituacaoContratual> {
+  const [vigente, [pend]] = await Promise.all([
+    contratoVigente(parceiroId),
+    db
+      .select({
+        id: parceiroContratos.id,
+        versaoModelo: parceiroContratos.versaoModelo,
+        produtos: parceiroContratos.produtos,
+      })
+      .from(parceiroContratos)
+      .where(
+        and(eq(parceiroContratos.parceiroId, parceiroId), inArray(parceiroContratos.status, PENDENTES)),
+      )
+      .limit(1),
+  ]);
+  const cobertos = vigente ? coberturaDoContrato(vigente) : [];
+  const { liberados, faltando } = produtosLiberados(produtosHabilitados, cobertos);
+  return {
+    vigente,
+    cobertos,
+    liberados,
+    faltando,
+    pendente: pend
+      ? {
+          id: pend.id,
+          produtos: pend.produtos?.length ? normalizarProdutos(pend.produtos) : coberturaDoContrato(pend),
+        }
+      : null,
+  };
+}
+
 /**
- * O parceiro precisa assinar contrato antes de usar o portal? Sim se não tem
- * nenhum assinado, ou se está habilitado em condomínio e o contrato dele é
- * anterior à versão que cobre esse produto.
+ * O parceiro precisa assinar antes de usar o portal? Só quando NENHUM
+ * produto habilitado está coberto por contrato assinado. Produto novo sem
+ * contrato não bloqueia os que já estão liberados (plano de 04/12/2026, 4.4).
  */
 export async function precisaAssinarContrato(
   parceiroId: string,
@@ -151,9 +220,46 @@ export async function precisaAssinarContrato(
 ): Promise<boolean> {
   const c = await contratoVigente(parceiroId);
   if (!c) return true;
-  return (
-    produtosHabilitados.includes("CONDOMINIO") && c.versaoModelo < VERSAO_MINIMA_CONDOMINIO
-  );
+  return produtosLiberados(produtosHabilitados, coberturaDoContrato(c)).liberados.length === 0;
+}
+
+/**
+ * Grava em `parceiros.produtos_contratados` o que o contrato vigente cobre.
+ * Chamada na assinatura e no cancelamento — é o que a sessão e os filtros leem.
+ */
+export async function recalcularProdutosContratados(parceiroId: string): Promise<ProdutoContrato[]> {
+  const c = await contratoVigente(parceiroId);
+  const cobertos = c ? coberturaDoContrato(c) : [];
+  await db
+    .update(parceiros)
+    .set({ produtosContratados: cobertos, updatedAt: new Date() })
+    .where(eq(parceiros.id, parceiroId));
+  return cobertos;
+}
+
+/**
+ * Percentual contratado para um produto na data da indicação (cláusula 2.7):
+ * o do contrato assinado mais recente ATÉ aquela data que cobre o produto; se
+ * a indicação é anterior a qualquer contrato, o primeiro que cobre o produto.
+ */
+export async function comissaoContratadaBps(
+  parceiroId: string,
+  produto: ProdutoContrato,
+  em: Date,
+): Promise<number | null> {
+  const contratos = await db
+    .select({
+      versaoModelo: parceiroContratos.versaoModelo,
+      produtos: parceiroContratos.produtos,
+      comissoesBps: parceiroContratos.comissoesBps,
+      assinadoEm: parceiroContratos.assinadoEm,
+    })
+    .from(parceiroContratos)
+    .where(
+      and(eq(parceiroContratos.parceiroId, parceiroId), inArray(parceiroContratos.status, ASSINADOS)),
+    )
+    .orderBy(asc(parceiroContratos.assinadoEm));
+  return escolherComissaoPorData(contratos, produto, em);
 }
 
 async function dadosDoParceiro(parceiroId: string) {
@@ -165,6 +271,8 @@ async function dadosDoParceiro(parceiroId: string) {
       email: parceiros.email,
       whatsapp: parceiros.whatsapp,
       comissaoPadraoBps: parceiros.comissaoPadraoBps,
+      comissaoCondominioBps: parceiros.comissaoCondominioBps,
+      produtos: parceiros.produtosHabilitados,
       representanteNome: parceiros.representanteNome,
       representanteCpf: parceiros.representanteCpf,
     })
@@ -175,17 +283,37 @@ async function dadosDoParceiro(parceiroId: string) {
 }
 
 export type ContratoPendente =
-  | { ok: true; id: string; corpoHtml: string; codigo: string; otpVerificado: boolean }
-  | { ok: false; erro: string; faltaRepresentante?: boolean };
+  | {
+      ok: true;
+      id: string;
+      corpoHtml: string;
+      codigo: string;
+      otpVerificado: boolean;
+      produtos: ProdutoContrato[];
+    }
+  | { ok: false; erro: string; faltaRepresentante?: boolean; nenhum?: boolean };
 
 /**
  * Devolve o contrato pendente do parceiro, gerando se não existir. Pendente
  * de versão antiga ou com dados que não batem mais com o cadastro é
  * cancelado e refeito (nunca dois pendentes — índice único da 0054).
  */
-export async function garantirContratoPendente(parceiroId: string): Promise<ContratoPendente> {
+export async function garantirContratoPendente(
+  parceiroId: string,
+  opts: {
+    /** false = só devolve o pendente que já existe (não gera um novo). */
+    criar?: boolean;
+    /** Usuário do CRM que emitiu (null = gerado pelo portal). */
+    emitidoPor?: string | null;
+  } = {},
+): Promise<ContratoPendente> {
+  const criar = opts.criar ?? true;
   const p = await dadosDoParceiro(parceiroId);
   if (!p) return { ok: false, erro: "Parceiro não encontrado." };
+  const produtos = normalizarProdutos(p.produtos);
+  if (produtos.length === 0) {
+    return { ok: false, erro: "Nenhum produto (CGI ou condomínio) habilitado no cadastro." };
+  }
   // Aceita CNPJ alfanumérico: tira só a pontuação.
   const doc = (p.cpfCnpj ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
   if (!p.email || (doc.length !== 11 && doc.length !== 14)) {
@@ -203,7 +331,7 @@ export async function garantirContratoPendente(parceiroId: string): Promise<Cont
     };
   }
 
-  const dados: DadosParceiroContrato = { ...p, cpfCnpj: doc, email: p.email };
+  const dados: DadosParceiroContrato = { ...p, cpfCnpj: doc, email: p.email, produtos };
   const dadosHash = hashDosDados(dados);
   const agoraValido = new Date(Date.now() - OTP_VERIFICADO_MS);
 
@@ -226,6 +354,9 @@ export async function garantirContratoPendente(parceiroId: string): Promise<Cont
   const atual = pendentes.find(
     (c) => c.versaoModelo === VERSAO_MODELO && c.dadosHash === dadosHash,
   );
+  // Sem pendente válido e sem pedido de gerar: nada a fazer (e o pendente
+  // desatualizado, se houver, fica para quem for gerar o novo cancelar).
+  if (!atual && !criar) return { ok: false, nenhum: true, erro: "Nenhum contrato pendente." };
   const descartar = pendentes.filter((c) => c.id !== atual?.id).map((c) => c.id);
   if (descartar.length > 0) {
     await db
@@ -241,11 +372,12 @@ export async function garantirContratoPendente(parceiroId: string): Promise<Cont
       codigo: atual.codigo,
       otpVerificado:
         atual.otpVerificado && !!atual.otpVerificadoEm && atual.otpVerificadoEm > agoraValido,
+      produtos,
     };
   }
 
   const agora = new Date();
-  const corpoHtml = mesclarContrato(CONTRATO_MODELO_VIGENTE, dados, agora);
+  const corpoHtml = mesclarContrato(modeloVigente(produtos), dados, agora);
   const codigo = gerarCodigoVerificacao();
   const pdf = Buffer.from(await renderContractPdf(corpoHtml, { verifyCode: codigo }));
 
@@ -264,11 +396,14 @@ export async function garantirContratoPendente(parceiroId: string): Promise<Cont
         hashOriginal: createHash("sha256").update(pdf).digest("hex"),
         dadosHash,
         enviadoEm: agora,
+        produtos,
+        comissoesBps: comissoesDoContrato(dados) as never,
+        emitidoPor: opts.emitidoPor ?? null,
       })
       .returning({ id: parceiroContratos.id });
-    await evento(novo!.id, "GENERATED");
+    await evento(novo!.id, "GENERATED", {}, { produtos, emitidoPor: opts.emitidoPor ?? null });
     await evento(novo!.id, "SENT");
-    return { ok: true, id: novo!.id, corpoHtml, codigo, otpVerificado: false };
+    return { ok: true, id: novo!.id, corpoHtml, codigo, otpVerificado: false, produtos };
   } catch (e) {
     if (!ehViolacaoDeUnicidade(e)) throw e;
   }
@@ -284,7 +419,7 @@ export async function garantirContratoPendente(parceiroId: string): Promise<Cont
     )
     .limit(1);
   if (!vencedor) return { ok: false, erro: "Não foi possível gerar o contrato. Recarregue a página." };
-  return { ok: true, ...vencedor, otpVerificado: false };
+  return { ok: true, ...vencedor, otpVerificado: false, produtos };
 }
 
 /**
@@ -296,7 +431,12 @@ async function dadosAindaConferem(parceiroId: string, contratoId: string, dadosH
   const p = await dadosDoParceiro(parceiroId);
   if (!p?.email) return false;
   const doc = (p.cpfCnpj ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
-  const atual = hashDosDados({ ...p, cpfCnpj: doc, email: p.email });
+  const atual = hashDosDados({
+    ...p,
+    cpfCnpj: doc,
+    email: p.email,
+    produtos: normalizarProdutos(p.produtos),
+  });
   if (atual === dadosHash) return true;
   await db
     .update(parceiroContratos)
@@ -554,6 +694,7 @@ export async function assinarComoParceiro(
     conteudo: `Parceiro assinou o contrato de parceria (modelo v${c.versaoModelo}). Aguardando a assinatura da Credios.`,
     metadata: { kind: "contrato_assinado_parceiro", contratoId: c.id },
   });
+  await recalcularProdutosContratados(parceiroId);
   // Parceria formalizada: o pipeline de relacionamento vira "ativo".
   await db
     .update(parceiros)
@@ -711,11 +852,13 @@ export async function cancelarContrato(
     .returning({ id: parceiroContratos.id });
   if (!c) return { ok: false, erro: "Só dá pra cancelar contrato ainda não concluído." };
   await evento(c.id, "CANCELLED", meta, { adminId: admin.id, adminName: admin.nome });
+  // Cancelar um assinado pelo parceiro devolve a vigência ao anterior.
+  await recalcularProdutosContratados(parceiroId);
   await db.insert(parceiroInteracoes).values({
     parceiroId,
     autorId: admin.id,
     tipo: "evento_sistema",
-    conteudo: `Contrato de parceria cancelado por ${admin.nome}. O parceiro precisará assinar de novo.`,
+    conteudo: `Contrato de parceria cancelado por ${admin.nome}.`,
     metadata: { kind: "contrato_cancelado", contratoId: c.id },
   });
   return { ok: true };
@@ -773,6 +916,7 @@ export async function verificarPorCodigo(codigoRaw: string) {
       crediosAssinanteNome: parceiroContratos.crediosAssinanteNome,
       hashDocumento: parceiroContratos.hashDocumento,
       signatario: parceiroContratos.signatario,
+      produtos: parceiroContratos.produtos,
       nome: parceiros.nome,
       empresa: parceiros.empresa,
       cpfCnpj: parceiros.cpfCnpj,
@@ -798,5 +942,6 @@ export async function verificarPorCodigo(codigoRaw: string) {
     crediosAssinadoEm: c.crediosAssinadoEm,
     crediosAssinanteNome: c.crediosAssinanteNome,
     hashDocumento: c.hashDocumento,
+    produtos: coberturaDoContrato(c),
   };
 }

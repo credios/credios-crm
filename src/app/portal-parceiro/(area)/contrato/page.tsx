@@ -4,11 +4,14 @@ import Link from "next/link";
 import { ContratoAssinar, RepresentanteForm } from "@/components/portal-parceiro/contrato-assinar";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { coberturaDoContrato } from "@/lib/portal-parceiro/contrato/modelo";
 import {
   contratosDoParceiro,
   garantirContratoPendente,
-  precisaAssinarContrato,
+  situacaoContratual,
+  type ContratoPendente,
 } from "@/lib/portal-parceiro/contrato/servico";
+import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 import { exigirParceiro } from "@/lib/portal-parceiro/sessao";
 
 export const dynamic = "force-dynamic";
@@ -25,11 +28,16 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
 
 export default async function ContratoPage({ searchParams }: Props) {
   const sessao = await exigirParceiro();
-  const precisa = await precisaAssinarContrato(sessao.parceiroId, sessao.produtosHabilitados);
+  const situacao = await situacaoContratual(sessao.parceiroId, sessao.produtosHabilitados);
+  // Bloqueado = nenhum produto liberado. Produto novo sem contrato (ou nova
+  // versão emitida pela Credios) pede assinatura, mas não tira o que já vale.
+  const bloqueado = situacao.liberados.length === 0;
+  const precisaGerar = bloqueado || situacao.faltando.length > 0;
 
-  if (precisa) {
-    const pendente = await garantirContratoPendente(sessao.parceiroId);
-    if (!pendente.ok) {
+  let pendente: ContratoPendente | null = null;
+  if (precisaGerar || situacao.pendente) {
+    pendente = await garantirContratoPendente(sessao.parceiroId, { criar: precisaGerar });
+    if (!pendente.ok && !pendente.nenhum) {
       return (
         <>
           <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
@@ -49,56 +57,53 @@ export default async function ContratoPage({ searchParams }: Props) {
         </>
       );
     }
-
-    // Quem já tem contrato assinado e caiu aqui de novo (ex.: passou a indicar
-    // condomínios, que exigem a versão nova) precisa saber por que assinar outra vez.
-    const jaAssinouAntes = (await contratosDoParceiro(sessao.parceiroId)).some(
-      (c) => c.status === "assinado_parceiro" || c.status === "concluido",
-    );
-
-    return (
-      <>
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
-            {jaAssinouAntes
-              ? "Assine a nova versão do contrato"
-              : "Assine seu contrato de parceria"}
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            {jaAssinouAntes
-              ? "Sua parceria passou a incluir crédito para condomínios, que o contrato anterior não cobre. Leia a versão nova abaixo; para assinar, você confirma um código enviado ao seu e-mail."
-              : "Leia o contrato com calma — o resumo no começo traz os pontos principais. Para assinar, você confirma um código enviado ao seu e-mail. Depois disso já pode indicar clientes."}
-          </p>
-          <a
-            href={`/api/portal-parceiro/contrato/${pendente.id}/pdf`}
-            className="mt-2 inline-flex min-h-11 items-center text-sm text-primary hover:underline sm:min-h-0"
-          >
-            Baixar o contrato em PDF para ler depois
-          </a>
-        </div>
-        {/* Texto gerado pelo próprio sistema a partir do modelo; os dados do
-            parceiro entram escapados (mescla.ts). Página inteira, sem rolagem
-            interna: a barra de assinatura fica presa embaixo. */}
-        <article
-          className="rounded-xl border bg-card p-5 text-sm leading-relaxed sm:p-8 [&_h1]:mb-5 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:font-semibold [&_p]:mb-3"
-          dangerouslySetInnerHTML={{ __html: pendente.corpoHtml }}
-        />
-        <p className="text-xs text-muted-foreground">
-          Código de verificação do documento: {pendente.codigo}
-        </p>
-        <ContratoAssinar
-          contratoId={pendente.id}
-          email={sessao.email}
-          jaVerificado={pendente.otpVerificado}
-        />
-      </>
-    );
   }
 
   const { assinado } = await searchParams;
   const contratos = (await contratosDoParceiro(sessao.parceiroId)).filter(
     (c) => c.status === "assinado_parceiro" || c.status === "concluido",
   );
+
+  const assinatura = pendente?.ok ? (
+    <>
+      <div>
+        <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
+          {situacao.vigente ? "Assine a nova versão do contrato" : "Assine seu contrato de parceria"}
+        </h1>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          {!situacao.vigente
+            ? "Leia o contrato com calma — o resumo no começo traz os pontos principais. Para assinar, você confirma um código enviado ao seu e-mail. Depois disso já pode indicar clientes."
+            : situacao.faltando.length > 0
+              ? `Sua parceria passou a incluir ${listaDeProdutos(situacao.faltando)}, que o contrato atual não cobre. Leia a versão nova abaixo e assine para indicar ${situacao.faltando.length > 1 ? "esses produtos" : "esse produto"}.${situacao.liberados.length > 0 ? ` Enquanto isso, ${listaDeProdutos(situacao.liberados)} continua liberado.` : ""}`
+              : "A Credios emitiu uma nova versão do seu contrato. Leia e assine; até lá, o contrato atual continua valendo."}
+        </p>
+        <a
+          href={`/api/portal-parceiro/contrato/${pendente.id}/pdf`}
+          className="mt-2 inline-flex min-h-11 items-center text-sm text-primary hover:underline sm:min-h-0"
+        >
+          Baixar o contrato em PDF para ler depois
+        </a>
+      </div>
+      {/* Texto gerado pelo próprio sistema a partir do modelo; os dados do
+          parceiro entram escapados (mescla.ts). Página inteira, sem rolagem
+          interna: a barra de assinatura fica presa embaixo. */}
+      <article
+        className="rounded-xl border bg-card p-5 text-sm leading-relaxed sm:p-8 [&_h1]:mb-5 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:font-semibold [&_p]:mb-3"
+        dangerouslySetInnerHTML={{ __html: pendente.corpoHtml }}
+      />
+      <p className="text-xs text-muted-foreground">
+        Código de verificação do documento: {pendente.codigo}
+      </p>
+      <ContratoAssinar
+        contratoId={pendente.id}
+        email={sessao.email}
+        jaVerificado={pendente.otpVerificado}
+      />
+    </>
+  ) : null;
+
+  // Sem contrato nenhum: só a assinatura, como antes.
+  if (assinatura && bloqueado) return assinatura;
 
   return (
     <>
@@ -112,29 +117,35 @@ export default async function ContratoPage({ searchParams }: Props) {
             </p>
           </div>
           <Link href="/portal-parceiro/clientes/novo" className={buttonVariants({})}>
-            Indicar meu primeiro cliente
+            Indicar um cliente
           </Link>
         </div>
       )}
-      <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
-        Contrato de parceria
-      </h1>
+      {assinatura}
+      {!assinatura && (
+        <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">
+          Contrato de parceria
+        </h1>
+      )}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Seus contratos</CardTitle>
+          <CardTitle className="text-base">
+            {assinatura ? "Contratos assinados" : "Seus contratos"}
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <ul className="divide-y">
-            {contratos.map((c) => (
+            {contratos.map((c, i) => (
               <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">
                     {c.status === "concluido"
                       ? "Assinado pelas duas partes"
                       : "Assinado por você — aguardando a assinatura da Credios"}
+                    {i === 0 ? "" : " · substituído por versão mais nova"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Código {c.codigoVerificacao}
+                    Cobre {listaDeProdutos(coberturaDoContrato(c))} · Código {c.codigoVerificacao}
                     {c.assinadoEm ? ` · assinado em ${fmtData.format(c.assinadoEm)}` : ""}
                   </p>
                 </div>

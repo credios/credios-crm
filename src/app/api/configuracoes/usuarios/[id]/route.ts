@@ -4,12 +4,15 @@ import { after, NextResponse, type NextRequest } from "next/server";
 
 import {
   leads as leadsTable,
+  parceiros,
   users as usersTable,
 } from "../../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import { podeSerResponsavel } from "@/lib/parceiros/acesso";
+import { transferirParceiros } from "@/lib/parceiros/carteira";
 import { SYSTEM_TERMINAL_KEYS } from "@/lib/status/canonical";
 import { updateUserSchema } from "@/lib/validators/user";
 
@@ -72,8 +75,43 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (data.nome != null) updates.nome = data.nome;
   if (data.perfil != null) updates.perfil = data.perfil;
   if (data.ativo != null) updates.ativo = data.ativo;
+  if (data.moduloParceiros != null) updates.moduloParceiros = data.moduloParceiros;
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: "no fields to update" }, { status: 400 });
+  }
+
+  // Perdeu o direito de ter carteira (desativado, sem módulo, virou
+  // marketing) e tem parceiros: a carteira precisa ir para alguém antes.
+  const depois = {
+    id,
+    perfil: (updates.perfil as typeof existing.perfil) ?? existing.perfil,
+    ativo: (updates.ativo as boolean | undefined) ?? existing.ativo,
+    moduloParceiros: (updates.moduloParceiros as boolean | undefined) ?? existing.moduloParceiros,
+  };
+  if (!podeSerResponsavel(depois)) {
+    const carteira = await db
+      .select({ id: parceiros.id })
+      .from(parceiros)
+      .where(eq(parceiros.consultorId, id));
+    if (carteira.length > 0) {
+      if (data.carteiraPara === undefined) {
+        return NextResponse.json(
+          {
+            error: `${existing.nome} é responsável por ${carteira.length} parceiro(s). Escolha para quem vai a carteira.`,
+            carteira: carteira.length,
+          },
+          { status: 409 },
+        );
+      }
+      const r = await transferirParceiros({
+        parceiroIds: carteira.map((c) => c.id),
+        novoResponsavelId: data.carteiraPara,
+        autor: { id: user.id, nome: user.nome },
+        motivo: `${existing.nome} deixou de ter carteira`,
+        meta: extractRequestMeta(request),
+      });
+      if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.status });
+    }
   }
 
   const [updated] = await db
@@ -89,7 +127,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     "usuario_editado",
     "usuario",
     id,
-    { fields: Object.keys(updates), antes: { nome: existing.nome, perfil: existing.perfil, ativo: existing.ativo }, depois: updates },
+    { fields: Object.keys(updates), antes: { nome: existing.nome, perfil: existing.perfil, ativo: existing.ativo, moduloParceiros: existing.moduloParceiros }, depois: updates },
     extractRequestMeta(request),
   )
   );

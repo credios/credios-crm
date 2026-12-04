@@ -12,6 +12,7 @@ type Props = {
     nome: string;
     email: string;
     perfil: Perfil;
+    moduloParceiros?: boolean;
   };
   contadores?: ContadoresNav;
 };
@@ -29,7 +30,11 @@ export function Header({ user, contadores }: Props) {
   return (
     <header className="sticky top-0 z-30 border-b border-line-subtle bg-surface-page">
       <div className="flex h-12 items-center gap-2 px-4 lg:px-6">
-        <MobileNav perfil={user.perfil} contadores={contadores} />
+        <MobileNav
+          perfil={user.perfil}
+          moduloParceiros={user.moduloParceiros}
+          contadores={contadores}
+        />
         <div className="flex items-center gap-2 md:hidden">
           <CrediosLogo size="sm" />
           <span className="text-2xs font-medium uppercase tracking-wider text-gold-text">

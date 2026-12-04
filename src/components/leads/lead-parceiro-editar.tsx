@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -35,17 +36,30 @@ export function LeadParceiroDialog({
   leadId,
   parceiroId,
   parceiros,
+  consultorAtualId = null,
 }: {
   open: boolean;
   onOpenChange: (aberto: boolean) => void;
   leadId: string;
   parceiroId: string | null;
-  parceiros: { id: string; nome: string }[];
+  parceiros: {
+    id: string;
+    nome: string;
+    responsavelId?: string | null;
+    responsavelNome?: string | null;
+  }[];
+  /** Quem atende o lead hoje (para não oferecer "atribuir" a quem já está). */
+  consultorAtualId?: string | null;
 }) {
   const router = useRouter();
   const [valor, setValor] = useState(parceiroId ?? NENHUM);
   const [busy, setBusy] = useState(false);
+  // Ligar a um parceiro não reatribui sozinho; aqui o admin escolhe.
+  const [atribuir, setAtribuir] = useState(false);
   const mudou = valor !== (parceiroId ?? NENHUM);
+  const escolhido = parceiros.find((p) => p.id === valor);
+  const ofereceAtribuir =
+    !!escolhido?.responsavelId && escolhido.responsavelId !== consultorAtualId;
 
   async function salvar() {
     setBusy(true);
@@ -61,7 +75,19 @@ export function LeadParceiroDialog({
           description: typeof json.error === "string" ? json.error : "Tente de novo.",
         });
       } else {
-        toast.success("Parceiro que indicou atualizado.");
+        if (atribuir && ofereceAtribuir) {
+          const r2 = await fetch(`/api/leads/${leadId}/atribuicao`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ consultorId: escolhido!.responsavelId }),
+          }).catch(() => null);
+          if (!r2?.ok) toast.error("Parceiro salvo, mas não foi possível atribuir o lead.");
+        }
+        toast.success(
+          atribuir && ofereceAtribuir
+            ? `Parceiro salvo e lead atribuído a ${escolhido!.responsavelNome ?? "responsável"}.`
+            : "Parceiro que indicou atualizado.",
+        );
         onOpenChange(false);
         router.refresh();
       }
@@ -97,6 +123,20 @@ export function LeadParceiroDialog({
             ))}
           </SelectContent>
         </Select>
+        {ofereceAtribuir && mudou && (
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
+            <Checkbox
+              checked={atribuir}
+              onCheckedChange={(v) => setAtribuir(v === true)}
+              disabled={busy}
+              className="mt-0.5"
+            />
+            <span>
+              Atribuir também o lead a {escolhido?.responsavelNome ?? "quem cuida do parceiro"}{" "}
+              <span className="text-fg-secondary">(responsável pelo parceiro)</span>
+            </span>
+          </label>
+        )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
             Cancelar

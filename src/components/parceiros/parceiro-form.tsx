@@ -28,11 +28,13 @@ import {
   PARCEIRO_SEGMENTOS,
   type ParceiroSegmento,
 } from "@/lib/parceiros/constants";
+import { maskCpfCnpj } from "@/lib/formatters/cpf-cnpj";
 import { PRODUTO_LABEL, PRODUTOS_ATIVOS } from "@/lib/produtos";
 
 // Cadastro manual de parceiro (indicação, prospecção ativa, evento).
-// Só admin cadastra (a API barra os demais); ele escolhe o responsável ou
-// deixa na triagem.
+// Quem tem o módulo de parceiros cadastra (vira o responsável); admin e
+// gerente escolhem o responsável ou deixam na triagem. O sistema recusa
+// parceiro repetido (documento, e-mail ou WhatsApp) e mostra de quem é.
 
 type ConsultorOption = { id: string; nome: string };
 
@@ -56,7 +58,9 @@ export function ParceiroForm({
     origem: "prospeccao",
     notas: "",
     consultorId: "",
+    cpfCnpj: "",
   });
+  const [existente, setExistente] = useState<{ id: string; erro: string } | null>(null);
 
   const [produtos, setProdutos] = useState<string[]>(["CGI"]);
 
@@ -89,6 +93,7 @@ export function ParceiroForm({
           estado: f.estado || null,
           origem: f.origem,
           notas: f.notas || null,
+          cpfCnpj: f.cpfCnpj || null,
           consultorId: isAdmin ? f.consultorId || null : undefined,
           produtosHabilitados: produtos,
         }),
@@ -96,7 +101,13 @@ export function ParceiroForm({
       const json = (await res.json().catch(() => ({}))) as {
         data?: { id: string };
         error?: string;
+        existenteId?: string;
       };
+      if (res.status === 409 && json.existenteId) {
+        setExistente({ id: json.existenteId, erro: json.error ?? "Parceiro já cadastrado." });
+        setBusy(false);
+        return;
+      }
       if (!res.ok || !json.data) {
         toast.error(mensagemDeErro(json, "cadastrar o parceiro"));
         setBusy(false);
@@ -112,6 +123,20 @@ export function ParceiroForm({
 
   return (
     <form onSubmit={submit}>
+      {existente && (
+        <div className="mb-4 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-sm">
+          {existente.erro}{" "}
+          {isAdmin ? (
+            <a href={`/parceiros/${existente.id}`} className="font-medium text-text-link hover:underline">
+              Abrir o cadastro
+            </a>
+          ) : (
+            <span className="text-fg-secondary">
+              Se ele está trabalhando com você, peça a transferência ao administrador.
+            </span>
+          )}
+        </div>
+      )}
       <Section title="Dados do parceiro" bare>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
@@ -133,6 +158,16 @@ export function ParceiroForm({
               className="h-9"
               value={f.empresa}
               onChange={(e) => set("empresa", e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pf-doc">CPF ou CNPJ</Label>
+            <Input
+              id="pf-doc"
+              className="h-9"
+              value={f.cpfCnpj}
+              onChange={(e) => set("cpfCnpj", maskCpfCnpj(e.target.value))}
+              placeholder="Opcional agora; obrigatório no contrato"
             />
           </div>
           <div className="space-y-1.5">

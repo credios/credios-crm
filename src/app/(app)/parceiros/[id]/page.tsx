@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, max, ne, or, sql } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 
 import {
@@ -11,9 +11,19 @@ import {
 } from "../../../../../db/schema";
 import { ParceiroFicha } from "@/components/parceiros/parceiro-ficha";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { isAdmin, isAdminOrGerente } from "@/lib/auth/permissions";
+import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import {
+  podeAtribuirParceiros,
+  podeSerResponsavel,
+  podeVerParceiro,
+  podeVerValoresDeParceiro,
+} from "@/lib/parceiros/acesso";
+import { alertasDeParceiros, escopoDoUsuario } from "@/lib/parceiros/alertas";
+import { saudeDoParceiro } from "@/lib/parceiros/saude";
+import { coberturaDoContrato } from "@/lib/portal-parceiro/contrato/modelo";
 import { contratosDoParceiro } from "@/lib/portal-parceiro/contrato/servico";
+import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +43,13 @@ export default async function ParceiroDetalhePage({ params }: Props) {
   if (user.perfil === "marketing") redirect("/sem-permissao");
 
   const { id } = await params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const [p] = await db.select().from(parceiros).where(eq(parceiros.id, id)).limit(1);
   if (!p) notFound();
 
-  const admin = isAdminOrGerente(user);
-  if (!admin && p.consultorId !== user.id) notFound();
+  // Admin/gerente veem todos; quem tem o módulo, a própria carteira.
+  if (!podeVerParceiro(user, p)) notFound();
+  const admin = podeAtribuirParceiros(user);
   const portalLegadoAtivo = Boolean(process.env.PORTAL_WEBHOOK_URL);
 
   const [timeline, consultores, consultorAtual] = await Promise.all([
@@ -54,9 +66,16 @@ export default async function ParceiroDetalhePage({ params }: Props) {
       .where(eq(parceiroInteracoes.parceiroId, id))
       .orderBy(desc(parceiroInteracoes.criadoEm))
       .limit(50),
+    // Quem pode receber a carteira: ativos com o módulo (admin e gerente sempre).
     admin
       ? db
-          .select({ id: usersTable.id, nome: usersTable.nome })
+          .select({
+            id: usersTable.id,
+            nome: usersTable.nome,
+            perfil: usersTable.perfil,
+            ativo: usersTable.ativo,
+            moduloParceiros: usersTable.moduloParceiros,
+          })
           .from(usersTable)
           .where(
             and(
@@ -65,6 +84,7 @@ export default async function ParceiroDetalhePage({ params }: Props) {
             ),
           )
           .orderBy(usersTable.nome)
+          .then((rows) => rows.filter(podeSerResponsavel).map((u) => ({ id: u.id, nome: u.nome })))
       : Promise.resolve([]),
     p.consultorId
       ? db
@@ -85,7 +105,9 @@ export default async function ParceiroDetalhePage({ params }: Props) {
       )
     : eq(leadsTable.parceiroId, p.id);
 
-  // Consultor só enxerga na lista os leads que são dele.
+  // O responsável vê TODAS as indicações dos parceiros dele (etapa e quem
+  // atende), mesmo as que estão com outro consultor — sem valor liberado.
+  const verValores = podeVerValoresDeParceiro(user);
   const indicacoes = await db
     .select({
       leadId: leadsTable.id,
@@ -94,17 +116,27 @@ export default async function ParceiroDetalhePage({ params }: Props) {
       status: leadsTable.status,
       valorCreditoCentavos: leadsTable.valorCreditoCentavos,
       valorLiberadoCentavos: leadsTable.valorLiberadoCentavos,
+      consultorId: leadsTable.consultorId,
+      consultorNome: usersTable.nome,
       createdAt: leadsTable.createdAt,
     })
     .from(leadsTable)
-    .where(admin ? ehDoParceiro : and(ehDoParceiro, eq(leadsTable.consultorId, user.id)))
+    .leftJoin(usersTable, eq(usersTable.id, leadsTable.consultorId))
+    .where(ehDoParceiro)
     .orderBy(desc(leadsTable.createdAt))
-    .limit(100);
+    .limit(100)
+    .then((rows) =>
+      rows.map((r) => ({
+        ...r,
+        valorLiberadoCentavos: verValores ? r.valorLiberadoCentavos : null,
+        // Abre o lead quem pode ler leads de todos, ou quem atende este.
+        podeAbrir: admin || r.consultorId === user.id,
+      })),
+    );
 
-  // Comissões: custo confidencial — só admin carrega.
+  // Comissões: valores só para o admin; o responsável vê a situação.
   const superAdmin = isAdmin(user);
-  const comissoes = superAdmin
-    ? await db
+  const comissoes = await db
         .select({
           id: parceiroComissoes.id,
           leadId: parceiroComissoes.leadId,
@@ -129,18 +161,31 @@ export default async function ParceiroDetalhePage({ params }: Props) {
           ),
         )
         .orderBy(desc(parceiroComissoes.createdAt))
-    : [];
+        .then((rows) =>
+          superAdmin
+            ? rows
+            : rows.map((c) => ({ ...c, baseCentavos: null, percentualBps: null, valorCentavos: 0 })),
+        );
 
-  const ultimoLoginPortal = superAdmin
-    ? await db
-        .select({ em: parceiroUsuarios.ultimoLoginEm })
-        .from(parceiroUsuarios)
-        .where(eq(parceiroUsuarios.parceiroId, p.id))
-        .limit(1)
-        .then((r) => r[0]?.em ?? null)
-    : null;
-
-  const contratos = superAdmin ? await contratosDoParceiro(p.id) : [];
+  const [ultimoLoginPortal, contratos, ultimaIndicacao, alertas, emissores] = await Promise.all([
+    db
+      .select({ em: parceiroUsuarios.ultimoLoginEm })
+      .from(parceiroUsuarios)
+      .where(eq(parceiroUsuarios.parceiroId, p.id))
+      .limit(1)
+      .then((r) => r[0]?.em ?? null),
+    contratosDoParceiro(p.id),
+    db
+      .select({ em: max(leadsTable.createdAt) })
+      .from(leadsTable)
+      .where(eq(leadsTable.parceiroId, p.id))
+      .then((r) => r[0]?.em ?? null),
+    alertasDeParceiros(escopoDoUsuario(user)).then((a) => a.filter((x) => x.parceiroId === p.id)),
+    db
+      .select({ id: usersTable.id, nome: usersTable.nome })
+      .from(usersTable)
+      .then((rows) => new Map(rows.map((u) => [u.id, u.nome]))),
+  ]);
 
   const producao = indicacoes.length > 0 || p.portalPartnerId
     ? await db
@@ -178,8 +223,10 @@ export default async function ParceiroDetalhePage({ params }: Props) {
         notas: p.notas,
         motivoPerda: p.motivoPerda,
         produtosHabilitados: p.produtosHabilitados,
-        pixChave: p.pixChave,
+        produtosContratados: p.produtosContratados,
+        pixChave: superAdmin ? p.pixChave : null,
         comissaoPadraoBps: p.comissaoPadraoBps,
+        comissaoCondominioBps: p.comissaoCondominioBps,
         portalAcesso: p.portalAcesso,
         portalPartnerId: p.portalPartnerId,
         convidadoPortalEm: p.convidadoPortalEm?.toISOString() ?? null,
@@ -202,11 +249,24 @@ export default async function ParceiroDetalhePage({ params }: Props) {
         codigoVerificacao: c.codigoVerificacao,
         assinadoEm: c.assinadoEm ? fmtDataHora.format(c.assinadoEm) : null,
         crediosAssinadoEm: c.crediosAssinadoEm ? fmtDataHora.format(c.crediosAssinadoEm) : null,
+        cobre: (() => {
+          try {
+            const t = listaDeProdutos(coberturaDoContrato(c));
+            return t.charAt(0).toUpperCase() + t.slice(1);
+          } catch {
+            return undefined;
+          }
+        })(),
+        emitidoPor: c.emitidoPor ? (emissores.get(c.emitidoPor) ?? null) : null,
       }))}
       consultores={consultores}
       consultorAtual={consultorAtual}
       admin={admin}
       superAdmin={superAdmin}
+      alertas={alertas.map((a) => a.rotulo)}
+      saude={saudeDoParceiro({ status: p.status, ativoEm: p.ativoEm, ultimaIndicacao })}
+      ultimaIndicacao={ultimaIndicacao ? ultimaIndicacao.toISOString() : null}
+      temAcessoPortal={p.portalAcesso !== "sem_acesso"}
       portalLegadoAtivo={portalLegadoAtivo}
       ultimoLoginPortal={ultimoLoginPortal ? fmtDataHora.format(ultimoLoginPortal) : null}
     />

@@ -23,6 +23,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import {
+  PARCEIRO_MOTIVO_ENCERRAMENTO_LABEL,
+  PARCEIRO_MOTIVOS_ENCERRAMENTO,
   PARCEIRO_INTERACAO_TIPOS,
   PARCEIRO_INTERACAO_LABEL,
   PARCEIRO_MOTIVO_PERDA_LABEL,
@@ -59,15 +61,22 @@ async function patchParceiro(id: string, body: unknown, acao: string): Promise<s
 export function ParceiroStatusSelect({
   parceiroId,
   status,
+  podeEncerrar = false,
 }: {
   parceiroId: string;
   status: ParceiroStatus;
+  /** "Encerrado" (rescisão da parceria): só admin. */
+  podeEncerrar?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [perdidoOpen, setPerdidoOpen] = useState(false);
+  const [encerrarOpen, setEncerrarOpen] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [detalhe, setDetalhe] = useState("");
+  const opcoes = PARCEIRO_STATUS.filter(
+    (s) => s !== "encerrado" || podeEncerrar || status === "encerrado",
+  );
 
   async function mudar(novo: string, extra?: Record<string, unknown>) {
     setBusy(true);
@@ -79,6 +88,9 @@ export function ParceiroStatusSelect({
     }
     toast.success(`Status: ${PARCEIRO_STATUS_LABEL[novo as ParceiroStatus]}.`);
     setPerdidoOpen(false);
+    setEncerrarOpen(false);
+    setMotivo("");
+    setDetalhe("");
     router.refresh();
   }
 
@@ -93,6 +105,10 @@ export function ParceiroStatusSelect({
             setPerdidoOpen(true);
             return;
           }
+          if (v === "encerrado") {
+            setEncerrarOpen(true);
+            return;
+          }
           void mudar(v);
         }}
       >
@@ -102,7 +118,7 @@ export function ParceiroStatusSelect({
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {PARCEIRO_STATUS.map((s) => (
+          {opcoes.map((s) => (
             <SelectItem key={s} value={s}>
               {PARCEIRO_STATUS_LABEL[s]}
             </SelectItem>
@@ -155,6 +171,64 @@ export function ParceiroStatusSelect({
               }
             >
               Confirmar perda
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={encerrarOpen} onOpenChange={setEncerrarOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Encerrar a parceria</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-fg-secondary">
+            O acesso ao portal é suspenso. As comissões já devidas continuam valendo (cláusula
+            6.2 do contrato). Avise o parceiro por escrito — e-mail serve.
+          </p>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Motivo *</Label>
+              <Select value={motivo} onValueChange={(v) => setMotivo(v ?? "")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Escolha o motivo">
+                    {(v: unknown) =>
+                      typeof v === "string" && v
+                        ? (PARCEIRO_MOTIVO_ENCERRAMENTO_LABEL[
+                            v as keyof typeof PARCEIRO_MOTIVO_ENCERRAMENTO_LABEL
+                          ] ?? v)
+                        : null
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {PARCEIRO_MOTIVOS_ENCERRAMENTO.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {PARCEIRO_MOTIVO_ENCERRAMENTO_LABEL[m]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Detalhe (opcional)</Label>
+              <Textarea value={detalhe} onChange={(e) => setDetalhe(e.target.value)} rows={2} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEncerrarOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!motivo || busy}
+              onClick={() =>
+                void mudar("encerrado", {
+                  motivoEncerramento: motivo,
+                  motivoPerdaDetalhe: detalhe || null,
+                })
+              }
+            >
+              Encerrar parceria
             </Button>
           </DialogFooter>
         </DialogContent>

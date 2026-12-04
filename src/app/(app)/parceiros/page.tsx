@@ -1,131 +1,128 @@
-import { and, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { parceiros, users as usersTable } from "../../../../db/schema";
+import { users as usersTable } from "../../../../db/schema";
 import { ConvidarEmLote } from "@/components/parceiros/convidar-em-lote";
+import { ParceirosAtencao } from "@/components/parceiros/parceiros-atencao";
 import { ParceirosBarra } from "@/components/parceiros/parceiros-barra";
-import { ParceirosTabela, type ParceiroLinha } from "@/components/parceiros/parceiros-tabela";
+import { ParceirosQuadro } from "@/components/parceiros/parceiros-quadro";
+import { ParceirosSecoes } from "@/components/parceiros/parceiros-secoes";
+import { ParceirosTabela } from "@/components/parceiros/parceiros-tabela";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageWidth } from "@/components/shared/page-width";
 import { Button } from "@/components/ui/button";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { isAdmin, isAdminOrGerente } from "@/lib/auth/permissions";
+import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import {
+  podeCadastrarParceiro,
+  podeSerResponsavel,
+  podeVerValoresDeParceiro,
+  temModuloParceiros,
+  veTodosOsParceiros,
+} from "@/lib/parceiros/acesso";
+import { alertasDeParceiros, escopoDoUsuario } from "@/lib/parceiros/alertas";
 import { PARCEIRO_STATUS } from "@/lib/parceiros/constants";
 import {
+  bateComBusca,
+  contarPorFiltro,
   lerFiltroParceiros,
   lerSegmentoParceiro,
-  padraoDeBusca,
+  pertenceAoFiltro,
+  RESPONSAVEL_EU,
   RESPONSAVEL_SEM_DONO,
-  STATUS_EM_ANDAMENTO,
   termoDeBuscaParceiro,
 } from "@/lib/parceiros/filtros";
-import { getParceirosAtencao } from "@/lib/parceiros/mesa";
+import { listarParceirosComMetricas } from "@/lib/parceiros/lista";
+import {
+  lerOrdem,
+  ordenarLinhas,
+  passaNosFiltros,
+  SITUACAO_CONTRATO_ROTULO,
+  SITUACAO_PORTAL_ROTULO,
+  type FiltrosExtras,
+} from "@/lib/parceiros/lista-regras";
 import { parceirosParaConvidar } from "@/lib/portal-parceiro/lote";
+import { periodFromFilters } from "@/lib/reports/period";
+import { PERIODO_PRESETS, type PeriodoPreset, type ReportFilters } from "@/lib/validators/report";
 
 export const dynamic = "force-dynamic";
 
-// Lista de parceiros: UMA tabela, sem kanban. A triagem é o filtro "Triagem"
-// (com "Chamar" e "Fazer triagem" na linha). Consultor vê só os seus.
+// Lista de parceiros (plano de 04/12/2026, 5.1): métricas do período, filtros
+// de produto/contrato/portal/indicações, seleção em massa e o quadro dos
+// prospects. Quem tem o módulo vê a própria carteira; admin e gerente, todos.
 
 type Props = {
-  searchParams: Promise<{
-    filtro?: string;
-    status?: string;
-    q?: string;
-    segmento?: string;
-    responsavel?: string;
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
+
+const um = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? undefined;
+const LIMITE = 500;
 
 export default async function ParceirosPage({ searchParams }: Props) {
   const user = await getAppUser();
   if (!user) redirect("/login");
-  if (user.perfil === "marketing") redirect("/sem-permissao");
+  if (!temModuloParceiros(user) || user.perfil === "marketing") redirect("/sem-permissao");
 
   const sp = await searchParams;
-  const admin = isAdminOrGerente(user);
-  // A triagem é do admin e do gerente; para o consultor o link cai em "todos".
-  const filtroLido = lerFiltroParceiros(sp.filtro);
-  const filtro = !admin && filtroLido === "triagem" ? "todos" : filtroLido;
-  const termo = termoDeBuscaParceiro(sp.q);
-  const segmento = lerSegmentoParceiro(sp.segmento);
-  const responsavel = admin && sp.responsavel ? sp.responsavel : null;
+  const gestor = veTodosOsParceiros(user);
+  const verValores = podeVerValoresDeParceiro(user);
 
-  const escopo = admin ? undefined : eq(parceiros.consultorId, user.id);
+  const filtroLido = lerFiltroParceiros(um(sp.filtro));
+  // A triagem é de quem distribui; para os demais o link cai em "todos".
+  const filtro = !gestor && filtroLido === "triagem" ? "todos" : filtroLido;
+  const termo = termoDeBuscaParceiro(um(sp.q));
+  const segmento = lerSegmentoParceiro(um(sp.segmento));
+  const responsavel = gestor ? (um(sp.responsavel) ?? null) : null;
+  const visao = um(sp.visao) === "quadro" ? "quadro" : "lista";
+  const ordem = lerOrdem(um(sp.ordem));
 
-  // Recorte comum aos contadores e à lista: escopo, busca, segmento e
-  // responsável. Os contadores do alternador mostram quanto cada filtro
-  // devolveria dentro deste recorte.
-  const recorte: (SQL | undefined)[] = [escopo];
-  if (termo) {
-    const padrao = padraoDeBusca(termo);
-    recorte.push(or(ilike(parceiros.nome, padrao), ilike(parceiros.empresa, padrao)));
-  }
-  if (segmento) recorte.push(eq(parceiros.segmento, segmento));
-  if (responsavel === RESPONSAVEL_SEM_DONO) recorte.push(isNull(parceiros.consultorId));
-  else if (responsavel) recorte.push(eq(parceiros.consultorId, responsavel));
-  const base = and(...recorte);
+  const presetLido = um(sp.periodo);
+  const preset: PeriodoPreset = (PERIODO_PRESETS as readonly string[]).includes(presetLido ?? "")
+    ? (presetLido as PeriodoPreset)
+    : "90d";
+  const periodo = periodFromFilters({
+    periodo: preset,
+    dataDe: um(sp.dataDe),
+    dataAte: um(sp.dataAte),
+  } as ReportFilters);
 
-  const emAndamento = STATUS_EM_ANDAMENTO.map((s) => `'${s}'`).join(",");
-  const [contagem] = await db
-    .select({
-      todos: count(),
-      triagem: count(
-        sql`CASE WHEN ${parceiros.status} = 'novo' AND ${parceiros.consultorId} IS NULL THEN 1 END`,
-      ),
-      andamento: count(sql`CASE WHEN ${parceiros.status} IN (${sql.raw(emAndamento)}) THEN 1 END`),
-      ativos: count(sql`CASE WHEN ${parceiros.status} = 'ativo' THEN 1 END`),
-      perdidos: count(sql`CASE WHEN ${parceiros.status} = 'perdido' THEN 1 END`),
-    })
-    .from(parceiros)
-    .where(base);
+  const extras: FiltrosExtras = {
+    produto: (["CGI", "CONDOMINIO", "ambos"] as const).find((x) => x === um(sp.produto)) ?? null,
+    contrato:
+      (Object.keys(SITUACAO_CONTRATO_ROTULO) as (keyof typeof SITUACAO_CONTRATO_ROTULO)[]).find(
+        (x) => x === um(sp.contrato),
+      ) ?? null,
+    portal:
+      (Object.keys(SITUACAO_PORTAL_ROTULO) as (keyof typeof SITUACAO_PORTAL_ROTULO)[]).find(
+        (x) => x === um(sp.portal),
+      ) ?? null,
+    indicou: um(sp.indicou) === "sim" ? "sim" : um(sp.indicou) === "nao" ? "nao" : null,
+  };
 
-  // Link antigo (?status=novo) continua valendo quando não há filtro novo.
-  const statusLegado =
-    sp.status && (PARCEIRO_STATUS as readonly string[]).includes(sp.status) ? sp.status : null;
-  const porFiltro: SQL | undefined =
-    filtro === "triagem"
-      ? and(eq(parceiros.status, "novo"), isNull(parceiros.consultorId))
-      : filtro === "andamento"
-        ? inArray(parceiros.status, [...STATUS_EM_ANDAMENTO])
-        : filtro === "ativos"
-          ? eq(parceiros.status, "ativo")
-          : filtro === "perdidos"
-            ? eq(parceiros.status, "perdido")
-            : statusLegado
-              ? eq(parceiros.status, statusLegado)
-              : undefined;
+  // Escopo: carteira própria para quem não é gestor; gestor pode pedir a dele.
+  const escopoUserId = !gestor ? user.id : responsavel === RESPONSAVEL_EU ? user.id : null;
 
-  const [lista, atencao, consultores] = await Promise.all([
-    db
-      .select({
-        id: parceiros.id,
-        nome: parceiros.nome,
-        empresa: parceiros.empresa,
-        segmento: parceiros.segmento,
-        cidade: parceiros.cidade,
-        estado: parceiros.estado,
-        status: parceiros.status,
-        whatsapp: parceiros.whatsapp,
-        ultimoContato: parceiros.ultimoContato,
-        createdAt: parceiros.createdAt,
-        consultorNome: usersTable.nome,
-        semDono: isNull(parceiros.consultorId),
-      })
-      .from(parceiros)
-      .leftJoin(usersTable, eq(usersTable.id, parceiros.consultorId))
-      .where(and(base, porFiltro))
-      .orderBy(desc(parceiros.createdAt))
-      .limit(300),
-    // Parceiros do consultor que precisam de atenção (sem contato, esfriando):
-    // viram um aviso na coluna "Últ. contato" em vez de um bloco à parte.
-    getParceirosAtencao(user.id),
-    admin
+  const alertas = await alertasDeParceiros(escopoDoUsuario(user)).catch(() => []);
+  const [todas, responsaveis, paraConvidar] = await Promise.all([
+    listarParceirosComMetricas({
+      escopoUserId,
+      de: periodo.from,
+      ate: periodo.to,
+      verValores,
+      alertas,
+    }),
+    gestor
       ? db
-          .select({ id: usersTable.id, nome: usersTable.nome })
+          .select({
+            id: usersTable.id,
+            nome: usersTable.nome,
+            perfil: usersTable.perfil,
+            ativo: usersTable.ativo,
+            moduloParceiros: usersTable.moduloParceiros,
+          })
           .from(usersTable)
           .where(
             and(
@@ -134,43 +131,59 @@ export default async function ParceirosPage({ searchParams }: Props) {
             ),
           )
           .orderBy(usersTable.nome)
+          .then((rows) => rows.filter(podeSerResponsavel).map((u) => ({ id: u.id, nome: u.nome })))
       : Promise.resolve([]),
+    isAdmin(user) ? parceirosParaConvidar().then((r) => r.length) : Promise.resolve(0),
   ]);
 
-  const motivoAtencao = new Map(atencao.map((a) => [a.id, a.motivo]));
-  const linhas: ParceiroLinha[] = lista.map((p) => ({
-    id: p.id,
-    nome: p.nome,
-    empresa: p.empresa,
-    segmento: p.segmento,
-    cidade: p.cidade,
-    estado: p.estado,
-    status: p.status,
-    whatsapp: p.whatsapp,
-    semDono: Boolean(p.semDono),
-    consultorNome: p.consultorNome,
-    ultimoContato: p.ultimoContato ? p.ultimoContato.toISOString() : null,
-    createdAt: p.createdAt.toISOString(),
-    atencao: motivoAtencao.get(p.id) ?? null,
-  }));
-
-  const paraConvidar = isAdmin(user) ? (await parceirosParaConvidar()).length : 0;
-  const filtrando = Boolean(termo || segmento || responsavel);
+  // Recorte comum aos contadores e à lista (tudo, menos o estágio).
+  const statusLegado = um(sp.status);
+  const recorte = todas.filter(
+    (l) =>
+      bateComBusca(l, termo) &&
+      (!segmento || l.segmento === segmento) &&
+      (responsavel === RESPONSAVEL_SEM_DONO
+        ? l.consultorId === null
+        : responsavel && responsavel !== RESPONSAVEL_EU
+          ? l.consultorId === responsavel
+          : true) &&
+      passaNosFiltros(l, extras) &&
+      (!statusLegado ||
+        !(PARCEIRO_STATUS as readonly string[]).includes(statusLegado) ||
+        l.status === statusLegado),
+  );
+  const contagem = contarPorFiltro(recorte);
+  const filtradas = ordenarLinhas(
+    recorte.filter((l) => pertenceAoFiltro(l, filtro)),
+    ordem,
+  );
+  const linhas = filtradas.slice(0, LIMITE);
+  const filtrando =
+    Boolean(termo || segmento || responsavel) ||
+    Object.values(extras).some(Boolean) ||
+    filtro !== "todos";
 
   return (
     <>
       <PageWidth width="full" />
       <PageHeader
         title="Parceiros"
-        count={contagem?.todos ?? 0}
+        count={contagem.todos}
+        description={
+          gestor
+            ? undefined
+            : "Sua carteira: os clientes que estes parceiros indicarem vêm para você."
+        }
         actions={
-          isAdmin(user) ? (
-            <>
+          <>
+            {isAdmin(user) && (
               <Button
                 variant="outline"
                 nativeButton={false}
                 render={<Link href="/parceiros/comissoes">Comissões</Link>}
               />
+            )}
+            {podeCadastrarParceiro(user) && (
               <Button
                 nativeButton={false}
                 render={
@@ -179,37 +192,52 @@ export default async function ParceirosPage({ searchParams }: Props) {
                   </Link>
                 }
               />
-            </>
-          ) : undefined
+            )}
+          </>
         }
       />
+      <ParceirosSecoes gestor={gestor} admin={isAdmin(user)} />
 
       {paraConvidar > 0 && <ConvidarEmLote quantidade={paraConvidar} />}
+      <ParceirosAtencao alertas={alertas} />
 
       <ParceirosBarra
         filtro={filtro}
-        contagem={{
-          todos: contagem?.todos ?? 0,
-          triagem: contagem?.triagem ?? 0,
-          andamento: contagem?.andamento ?? 0,
-          ativos: contagem?.ativos ?? 0,
-          perdidos: contagem?.perdidos ?? 0,
-        }}
+        contagem={contagem}
         q={termo ?? ""}
-        segmento={segmento}
         responsavel={responsavel}
-        responsaveis={consultores}
+        responsaveis={responsaveis}
+        periodo={preset}
+        periodoRotulo={periodo.label}
+        ordem={ordem}
+        visao={visao}
       />
 
-      <ParceirosTabela
-        parceiros={linhas}
-        admin={admin}
-        mensagemVazia={
-          filtrando || filtro !== "todos"
-            ? "Nenhum parceiro com estes filtros. Mude a busca ou o filtro."
-            : "Candidatos do site aparecem aqui automaticamente."
-        }
-      />
+      {visao === "quadro" ? (
+        <ParceirosQuadro linhas={recorte} />
+      ) : (
+        <>
+          <ParceirosTabela
+            linhas={linhas}
+            gestor={gestor}
+            verValores={verValores}
+            responsaveis={responsaveis}
+            periodoRotulo={periodo.label}
+            mensagemVazia={
+              filtrando
+                ? "Nenhum parceiro com estes filtros. Mude a busca ou os filtros."
+                : gestor
+                  ? "Candidatos do site aparecem aqui automaticamente."
+                  : "Cadastre seu primeiro parceiro em “Novo parceiro”."
+            }
+          />
+          {filtradas.length > LIMITE && (
+            <p className="mt-2 text-xs text-fg-secondary">
+              Mostrando {LIMITE} de {filtradas.length}. Use os filtros para achar o resto.
+            </p>
+          )}
+        </>
+      )}
     </>
   );
 }

@@ -17,6 +17,8 @@ type Row = {
   perfil: Perfil;
   ativo: boolean;
   whatsapp: string | null;
+  moduloParceiros: boolean;
+  carteira: number;
   createdAt: Date;
   lastSignInAt: Date | null;
   hasMfa: boolean;
@@ -30,6 +32,8 @@ export default async function ConfiguracoesUsuariosPage() {
   const rows = await db.execute<Row>(sql`
     SELECT
       u.id, u.nome, u.email, u.perfil, u.ativo, u.whatsapp,
+      u.modulo_parceiros AS "moduloParceiros",
+      (SELECT count(*)::int FROM public.parceiros p WHERE p.consultor_id = u.id) AS "carteira",
       u.created_at AS "createdAt",
       a.last_sign_in_at AS "lastSignInAt",
       EXISTS(
@@ -47,6 +51,8 @@ export default async function ConfiguracoesUsuariosPage() {
     email: r.email,
     perfil: r.perfil,
     ativo: r.ativo,
+    moduloParceiros: r.moduloParceiros,
+    carteira: Number(r.carteira ?? 0),
     hasMfa: r.hasMfa,
     lastSignInAt: r.lastSignInAt,
     createdAt: r.createdAt,

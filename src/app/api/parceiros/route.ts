@@ -1,10 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { parceiroInteracoes, parceiros } from "../../../../db/schema";
+import { eq, or, sql } from "drizzle-orm";
+
+import { parceiroInteracoes, parceiros, users } from "../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { isAdmin } from "@/lib/auth/permissions";
+import { podeAtribuirParceiros, podeCadastrarParceiro } from "@/lib/parceiros/acesso";
+import { registrarPeriodoNaCarteira } from "@/lib/parceiros/carteira";
 import { db } from "@/lib/db";
 import { limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import {
@@ -14,9 +17,10 @@ import {
 import { PRODUTOS_ATIVOS } from "@/lib/produtos";
 
 // POST /api/parceiros — criação manual (indicação, prospecção ativa, evento).
-// Cadastrar parceiro é SÓ do admin (decisão do owner, 2026-10-13); os demais
-// perfis seguem vendo e atendendo os parceiros que já são deles. Candidatos
-// do site continuam entrando sozinhos pelo webhook.
+// Quem tem o módulo de parceiros cadastra e vira o responsável (plano de
+// 04/12/2026); admin e gerente escolhem o responsável ou deixam na triagem.
+// Antes de salvar, procura o mesmo parceiro por CPF/CNPJ, e-mail e WhatsApp:
+// vale quem cadastrou primeiro. Candidatos do site entram pelo webhook.
 
 const createSchema = z.object({
   nome: z.string().min(2).max(160),
@@ -34,6 +38,22 @@ const createSchema = z.object({
   produtosHabilitados: z.array(z.enum(PRODUTOS_ATIVOS)).min(1).optional(),
 });
 
+/** Parceiro já cadastrado com o mesmo documento, e-mail ou WhatsApp. */
+async function buscarExistente(doc: string | null, email: string | null, whatsapp: string | null) {
+  const conds = [];
+  if (doc) conds.push(eq(parceiros.cpfCnpj, doc));
+  if (email) conds.push(sql`lower(${parceiros.email}) = ${email}`);
+  if (whatsapp) conds.push(eq(parceiros.whatsapp, whatsapp));
+  if (conds.length === 0) return null;
+  const [p] = await db
+    .select({ id: parceiros.id, nome: parceiros.nome, responsavel: users.nome })
+    .from(parceiros)
+    .leftJoin(users, eq(users.id, parceiros.consultorId))
+    .where(or(...conds))
+    .limit(1);
+  return p ?? null;
+}
+
 function normalizaWhatsapp(v: string | null | undefined): string | null {
   if (!v) return null;
   const d = v.replace(/\D/g, "");
@@ -44,9 +64,9 @@ function normalizaWhatsapp(v: string | null | undefined): string | null {
 export async function POST(request: NextRequest) {
   const user = await getAppUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isAdmin(user)) {
+  if (!podeCadastrarParceiro(user)) {
     return NextResponse.json(
-      { error: "apenas admin cadastra parceiros" },
+      { error: "Seu usuário não tem o módulo de parceiros. Peça ao administrador para ligar." },
       { status: 403 },
     );
   }
@@ -66,31 +86,62 @@ export async function POST(request: NextRequest) {
   }
   const data = parsed.data;
 
-  const consultorId = data.consultorId ?? null;
+  // Quem não faz triagem cadastra para a própria carteira.
+  const consultorId = podeAtribuirParceiros(user) ? (data.consultorId ?? null) : user.id;
+  // Produtos marcados no cadastro são a intenção; só valem para indicar
+  // depois do contrato assinado (que confirma ou muda a escolha).
+  const produtosHabilitados = data.produtosHabilitados;
+
+  const doc = limparDocumento(data.cpfCnpj) || null;
+  const email = data.email?.trim().toLowerCase() || null;
+  const whatsapp = normalizaWhatsapp(data.whatsapp);
+  const existente = await buscarExistente(doc, email, whatsapp);
+  if (existente) {
+    return NextResponse.json(
+      {
+        error: existente.responsavel
+          ? `Este parceiro já está cadastrado (${existente.nome}), na carteira de ${existente.responsavel}.`
+          : `Este parceiro já está cadastrado (${existente.nome}), ainda sem responsável.`,
+        existenteId: existente.id,
+      },
+      { status: 409 },
+    );
+  }
 
   const [criado] = await db
     .insert(parceiros)
     .values({
       nome: data.nome.trim(),
       empresa: data.empresa?.trim() ?? null,
-      email: data.email?.trim().toLowerCase() ?? null,
-      whatsapp: normalizaWhatsapp(data.whatsapp),
+      email,
+      whatsapp,
       segmento: data.segmento ?? null,
       cidade: data.cidade?.trim() ?? null,
       estado: data.estado?.toUpperCase() ?? null,
-      cpfCnpj: limparDocumento(data.cpfCnpj) || null,
+      cpfCnpj: doc,
       origem: data.origem,
       notas: data.notas?.trim() ?? null,
-      ...(data.produtosHabilitados
-        ? { produtosHabilitados: data.produtosHabilitados }
-        : {}),
+      ...(produtosHabilitados ? { produtosHabilitados } : {}),
       consultorId,
       atribuidoEm: consultorId ? new Date() : null,
+      atribuidoPor: consultorId ? user.id : null,
+      // Quem cadastra para a própria carteira já está em contato.
+      ...(consultorId && consultorId === user.id && !podeAtribuirParceiros(user)
+        ? { status: "em_contato" }
+        : {}),
       createdBy: user.id,
     })
     .returning({ id: parceiros.id });
 
   const id = criado!.id;
+  if (consultorId) {
+    await registrarPeriodoNaCarteira(db, {
+      parceiroId: id,
+      userId: consultorId,
+      motivo: consultorId === user.id ? "Cadastrou o parceiro" : "Atribuído no cadastro",
+      feitoPor: user.id,
+    });
+  }
   await db.insert(parceiroInteracoes).values({
     parceiroId: id,
     autorId: user.id,

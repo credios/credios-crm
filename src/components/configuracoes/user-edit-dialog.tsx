@@ -33,6 +33,10 @@ export type UserRow = {
   email: string;
   perfil: Perfil;
   ativo: boolean;
+  /** Chave do módulo de parceiros (0062). */
+  moduloParceiros?: boolean;
+  /** Quantos parceiros a pessoa tem na carteira. */
+  carteira?: number;
   hasMfa: boolean;
   lastSignInAt?: Date | string | null;
   createdAt?: Date | string;
@@ -43,10 +47,21 @@ type Props = {
   onOpenChange: (o: boolean) => void;
   user: UserRow;
   isSelf: boolean;
+  /** Quem pode receber a carteira desta pessoa, se ela perder o acesso. */
+  responsaveis?: UserRow[];
   onSaved: () => void;
 };
 
-export function UserEditDialog({ open, onOpenChange, user, isSelf, onSaved }: Props) {
+const TRIAGEM = "__triagem__";
+
+export function UserEditDialog({
+  open,
+  onOpenChange,
+  user,
+  isSelf,
+  responsaveis = [],
+  onSaved,
+}: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -55,6 +70,7 @@ export function UserEditDialog({ open, onOpenChange, user, isSelf, onSaved }: Pr
             key={user.id}
             user={user}
             isSelf={isSelf}
+            responsaveis={responsaveis}
             onCancel={() => onOpenChange(false)}
             onSaved={() => {
               onSaved();
@@ -70,17 +86,25 @@ export function UserEditDialog({ open, onOpenChange, user, isSelf, onSaved }: Pr
 function UserEditForm({
   user,
   isSelf,
+  responsaveis,
   onCancel,
   onSaved,
 }: {
   user: UserRow;
   isSelf: boolean;
+  responsaveis: UserRow[];
   onCancel: () => void;
   onSaved: () => void;
 }) {
   const [nome, setNome] = useState(user.nome);
   const [perfil, setPerfil] = useState<Perfil>(user.perfil);
   const [ativo, setAtivo] = useState(user.ativo);
+  const [modulo, setModulo] = useState(user.moduloParceiros ?? false);
+  // Pessoa com carteira que perde o acesso: para quem vão os parceiros.
+  const [carteiraPara, setCarteiraPara] = useState<string | null>(null);
+  const perdeCarteira =
+    (user.carteira ?? 0) > 0 &&
+    (!ativo || perfil === "marketing" || (perfil === "consultor" && !modulo));
   const [pending, setPending] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -92,11 +116,23 @@ function UserEditForm({
       setError("Informe o nome (mínimo de 2 letras).");
       return;
     }
+    if (perdeCarteira && !carteiraPara) {
+      setError(`Escolha para quem vão os ${user.carteira} parceiro(s) da carteira de ${user.nome}.`);
+      return;
+    }
     setPending(true);
     const res = await fetch(`/api/configuracoes/usuarios/${user.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ nome: nome.trim(), perfil, ativo }),
+      body: JSON.stringify({
+        nome: nome.trim(),
+        perfil,
+        ativo,
+        moduloParceiros: modulo,
+        ...(perdeCarteira && carteiraPara
+          ? { carteiraPara: carteiraPara === TRIAGEM ? null : carteiraPara }
+          : {}),
+      }),
     });
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -240,6 +276,59 @@ function UserEditForm({
             {ativo ? "Ativo" : "Desativado"}
           </Label>
         </div>
+
+        {perfil === "consultor" ? (
+          <div className="flex items-start gap-2">
+            <Switch
+              checked={modulo}
+              onCheckedChange={setModulo}
+              disabled={pending}
+              id="ed-modulo"
+              className="mt-0.5"
+            />
+            <Label htmlFor="ed-modulo" className="cursor-pointer flex-col items-start gap-0.5">
+              <span>Módulo de parceiros</span>
+              <span className="text-xs font-normal text-fg-secondary">
+                Cadastra parceiros, tem carteira própria e recebe os leads que eles indicam.
+              </span>
+            </Label>
+          </div>
+        ) : perfil === "admin" || perfil === "gerente" ? (
+          <p className="text-xs text-fg-secondary">
+            Administradores e gerentes têm o módulo de parceiros sempre.
+          </p>
+        ) : null}
+
+        {perdeCarteira && (
+          <div className="space-y-1.5 rounded-lg border border-warning-border bg-warning-bg p-3">
+            <Label>
+              Para quem vão os {user.carteira} parceiro(s) de {user.nome}?
+            </Label>
+            <Select value={carteiraPara ?? ""} onValueChange={(v) => setCarteiraPara(v || null)}>
+              <SelectTrigger>
+                <SelectValue placeholder="Escolha o novo responsável">
+                  {(v: unknown) =>
+                    v === TRIAGEM
+                      ? "Triagem (sem responsável)"
+                      : (responsaveis.find((r) => r.id === v)?.nome ?? null)
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {responsaveis.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.nome}
+                  </SelectItem>
+                ))}
+                <SelectItem value={TRIAGEM}>Triagem (sem responsável)</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-fg-secondary">
+              Os leads ainda no começo vão junto; os que já estão em documentação ou negociação
+              ficam com quem atende.
+            </p>
+          </div>
+        )}
 
         <div className="space-y-2 rounded-lg border border-line-subtle bg-sunken p-3">
           <div className="flex items-center justify-between gap-2">

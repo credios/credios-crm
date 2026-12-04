@@ -7,6 +7,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lte,
   not,
@@ -248,6 +249,8 @@ function buildWhere(filters: ListLeadsQuery, user: AppUser) {
   if (filters.estado) conds.push(eq(leadsTable.estado, filters.estado));
   if (filters.dispositivo) conds.push(eq(leadsTable.dispositivo, filters.dispositivo));
   if (filters.produto) conds.push(eq(leadsTable.produto, filters.produto));
+  if (filters.parceiroId === "qualquer") conds.push(isNotNull(leadsTable.parceiroId));
+  else if (filters.parceiroId) conds.push(eq(leadsTable.parceiroId, filters.parceiroId));
   if (filters.valorMin != null)
     conds.push(gte(leadsTable.valorCreditoCentavos, filters.valorMin));
   if (filters.valorMax != null)

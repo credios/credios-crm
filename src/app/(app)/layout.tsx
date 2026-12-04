@@ -48,7 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const [contadores, statuses] = await Promise.all([
-    getContadoresNav(appUser.perfil, appUser.id),
+    getContadoresNav(appUser.perfil, appUser.id, appUser.moduloParceiros),
     // Cache de 5 min (lib/status/queries). Se falhar, o provedor usa a configuração padrão.
     listAllStatuses().catch(() => []),
   ]);
@@ -75,7 +75,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             CRM
           </span>
         </div>
-        <Sidebar perfil={appUser.perfil} contadores={contadores} className="flex-1" />
+        <Sidebar
+          perfil={appUser.perfil}
+          moduloParceiros={appUser.moduloParceiros}
+          contadores={contadores}
+          className="flex-1"
+        />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <Header
@@ -83,6 +88,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             nome: appUser.nome,
             email: appUser.email,
             perfil: appUser.perfil,
+            moduloParceiros: appUser.moduloParceiros,
           }}
           contadores={contadores}
         />

@@ -5,6 +5,7 @@ import { unstable_cache } from "next/cache";
 
 import { db } from "@/lib/db";
 import type { Perfil } from "@/lib/auth/types";
+import { alertasDeParceiros, escopoDoUsuario } from "@/lib/parceiros/alertas";
 
 /**
  * Números mostrados no menu e nas abas das áreas "Leads" e "Relatórios":
@@ -18,11 +19,21 @@ export type ContadoresNav = {
   semDono: number;
   emNegociacao: number;
   duplicidades: number;
+  /** Parceiros com algo pedindo ação ("Precisa de você"). */
+  parceiros: number;
 };
 
-const ZERADO: ContadoresNav = { semDono: 0, emNegociacao: 0, duplicidades: 0 };
+const ZERADO: ContadoresNav = { semDono: 0, emNegociacao: 0, duplicidades: 0, parceiros: 0 };
 
-async function buscar(perfil: Perfil, userId: string): Promise<ContadoresNav> {
+async function contarParceiros(perfil: Perfil, userId: string, modulo: boolean): Promise<number> {
+  const comModulo = perfil === "admin" || perfil === "gerente" || (modulo && perfil !== "marketing");
+  if (!comModulo) return 0;
+  const alertas = await alertasDeParceiros(escopoDoUsuario({ id: userId, perfil })).catch(() => []);
+  return new Set(alertas.map((a) => a.parceiroId)).size;
+}
+
+async function buscar(perfil: Perfil, userId: string, modulo: boolean): Promise<ContadoresNav> {
+  const parceirosAtencao = contarParceiros(perfil, userId, modulo);
   const soDele = perfil === "consultor";
   const rows = await db.execute<{
     sem_dono: number;
@@ -40,8 +51,9 @@ async function buscar(perfil: Perfil, userId: string): Promise<ContadoresNav> {
         WHERE resolvido_em IS NULL) AS duplicidades
   `);
   const r = rows[0];
-  if (!r) return ZERADO;
+  if (!r) return { ...ZERADO, parceiros: await parceirosAtencao };
   return {
+    parceiros: await parceirosAtencao,
     semDono: perfil === "admin" ? Number(r.sem_dono ?? 0) : 0,
     emNegociacao: Number(r.em_negociacao ?? 0),
     duplicidades:
@@ -53,11 +65,12 @@ async function buscar(perfil: Perfil, userId: string): Promise<ContadoresNav> {
 export async function getContadoresNav(
   perfil: Perfil,
   userId: string,
+  moduloParceiros = false,
 ): Promise<ContadoresNav> {
   if (perfil === "marketing") return ZERADO;
   // Cache por perfil e, para o consultor, por usuário (o número é só dele).
-  const chave = perfil === "consultor" ? `consultor:${userId}` : perfil;
-  return unstable_cache(() => buscar(perfil, userId), ["nav:contadores", chave], {
+  const chave = perfil === "consultor" ? `consultor:${userId}:${moduloParceiros ? 1 : 0}` : perfil;
+  return unstable_cache(() => buscar(perfil, userId, moduloParceiros), ["nav:contadores", chave], {
     revalidate: 60,
   })().catch(() => ZERADO);
 }

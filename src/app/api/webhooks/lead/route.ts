@@ -46,6 +46,7 @@ import {
 import { contextFromWebhook } from "@/lib/routing/context";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
 import { aplicarRoteamento } from "@/lib/routing/engine";
+import { rotearComCarteira } from "@/lib/parceiros/atribuicao";
 import { aoCriarLeadCadencia, encerrarCadencia } from "@/lib/cadencia/engine";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
@@ -803,9 +804,6 @@ export async function POST(request: NextRequest) {
   try {
     // 6. Detecção de CPF duplicado: passo 10, depois do insert.
 
-    // 7. Engine de roteamento (CLAUDE.md §6.4).
-    routing = await aplicarRoteamento(contextFromWebhook(payload), realRoutingDeps);
-
     // 7b. Detecção de valores monetários fora do range esperado. Lead é
     // aceito normalmente — admin/gerente revisa via UI no /leads/[id].
     // As faixas são as do CGI; outro produto não passa por esse crivo.
@@ -839,6 +837,10 @@ export async function POST(request: NextRequest) {
         console.warn(`[webhook] parceiro ${p.id} não habilitado em CONDOMINIO — lead sem parceiro_id`);
       }
     }
+
+    // 7. Engine de roteamento (CLAUDE.md §6.4). Lead de parceiro vai antes
+    // para o responsável pelo parceiro (carteira).
+    routing = await rotearComCarteira(parceiroId, contextFromWebhook(payload), realRoutingDeps);
 
     const finalidadeCondominio =
       payload.produto === "CONDOMINIO"

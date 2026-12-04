@@ -4,6 +4,7 @@ import { Resend } from "resend";
 
 import { renderClientEmail } from "@/lib/notifications/client-email";
 
+import { listaDeProdutos } from "./produtos-texto";
 import { ETAPA_META, type Etapa } from "./status";
 
 const apiKey = process.env.RESEND_API_KEY;
@@ -70,15 +71,24 @@ export async function sendConviteParceiroEmail(input: {
   nome: string;
   email: string;
   token: string;
+  /** Contrato emitido junto com o convite: produtos que ele cobre. */
+  contratoProdutos?: string[] | null;
 }) {
   const nome = primeiroNome(input.nome);
+  const contrato = input.contratoProdutos?.length
+    ? p(
+        `Seu contrato de parceria (${listaDeProdutos(input.contratoProdutos)}) já está pronto: depois de criar a senha, você lê e assina pelo próprio portal, com um código enviado a este e-mail.`,
+      )
+    : "";
   const html = renderClientEmail({
     preheader: "Seu acesso ao portal de parceiros da Credios está pronto — crie sua senha.",
     title: `${nome}, seu acesso ao portal está pronto`,
     bodyHtml:
       p(
         "Você foi convidado para o <strong style=\"color:#0f1b3d\">portal de parceiros da Credios</strong>. Por lá você indica clientes, acompanha cada operação e vê suas comissões.",
-      ) + p("O link abaixo vale por 7 dias e só pode ser usado uma vez."),
+      ) +
+      contrato +
+      p("O link abaixo vale por 7 dias e só pode ser usado uma vez."),
     cta: { href: portalParceiroUrl(`/convite/${input.token}`), label: "Criar minha senha" },
     footer: "Se você não esperava este convite, pode ignorar este e-mail.",
   });
@@ -172,6 +182,38 @@ export async function sendEtapaIndicacaoEmail(input: {
     subject: `${meta.label}: ${input.clienteNome.replace(/[\r\n]/g, " ")}`,
     html,
     tag: "etapa",
+  });
+}
+
+/** Parceiro que já tem login: há um contrato novo para assinar no portal. */
+export async function sendNovoContratoParceiroEmail(input: {
+  nome: string;
+  email: string;
+  produtos: string[];
+  /** Já tem contrato assinado (nova versão) ou é o primeiro. */
+  novaVersao: boolean;
+}) {
+  const html = renderClientEmail({
+    preheader: "Seu contrato de parceria está pronto para assinar no portal.",
+    title: `${primeiroNome(input.nome)}, ${input.novaVersao ? "há uma nova versão do seu contrato" : "seu contrato está pronto"}`,
+    bodyHtml:
+      p(
+        `${input.novaVersao ? "A Credios emitiu uma nova versão do seu contrato de parceria" : "Seu contrato de parceria está pronto"}, cobrindo ${listaDeProdutos(input.produtos)}.`,
+      ) +
+      p(
+        input.novaVersao
+          ? "Leia e assine pelo portal, com um código enviado a este e-mail. Até lá, o contrato atual continua valendo."
+          : "Leia e assine pelo portal, com um código enviado a este e-mail. Depois disso você já pode indicar clientes.",
+      ),
+    cta: { href: portalParceiroUrl("/contrato"), label: "Ler e assinar" },
+  });
+  return enviar({
+    to: input.email,
+    subject: input.novaVersao
+      ? "Nova versão do seu contrato de parceria — Credios"
+      : "Seu contrato de parceria está pronto — Credios",
+    html,
+    tag: "novo-contrato",
   });
 }
 

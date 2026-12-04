@@ -12,7 +12,7 @@ type Props = { searchParams: Promise<{ simulacao?: string }> };
 export default async function NovaIndicacaoPage({ searchParams }: Props) {
   const sessao = await exigirParceiroComContrato();
   // Só produtos que têm formulário próprio E estão habilitados pro parceiro.
-  const produtos = PRODUTOS_ATIVOS.filter((p) => sessao.produtosHabilitados.includes(p));
+  const produtos = PRODUTOS_ATIVOS.filter((p) => sessao.produtosLiberados.includes(p));
 
   // Vindo de "Indicar este condomínio" numa simulação: já chega preenchido.
   const { simulacao } = await searchParams;

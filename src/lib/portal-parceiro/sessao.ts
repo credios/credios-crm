@@ -26,6 +26,11 @@ export type ParceiroSessao = {
   email: string;
   parceiroNome: string;
   produtosHabilitados: string[];
+  /**
+   * Habilitados E cobertos por contrato assinado: o que o parceiro pode
+   * indicar e simular agora (plano de 04/12/2026, 4.4).
+   */
+  produtosLiberados: string[];
 };
 
 export async function criarSessao(
@@ -71,6 +76,7 @@ export const getParceiroSessao = cache(async (): Promise<ParceiroSessao | null> 
       email: parceiroUsuarios.email,
       parceiroNome: parceiros.nome,
       produtosHabilitados: parceiros.produtosHabilitados,
+      produtosContratados: parceiros.produtosContratados,
       portalAcesso: parceiros.portalAcesso,
     })
     .from(parceiroSessoes)
@@ -92,6 +98,7 @@ export const getParceiroSessao = cache(async (): Promise<ParceiroSessao | null> 
     email: row.email,
     parceiroNome: row.parceiroNome,
     produtosHabilitados: row.produtosHabilitados,
+    produtosLiberados: row.produtosHabilitados.filter((p) => row.produtosContratados.includes(p)),
   };
 });
 

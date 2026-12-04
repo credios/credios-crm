@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 
-// Acesso do parceiro ao portal dentro do CRM (login próprio). Admin only.
+// Acesso do parceiro ao portal dentro do CRM (login próprio). Convidar e
+// reenviar: quem gere o parceiro. Suspender e reativar: só admin.
 
 const LABEL: Record<string, string> = {
   sem_acesso: "Sem acesso",
@@ -25,6 +26,7 @@ export function ParceiroAcessoPortal({
   temEmail,
   ultimoLogin,
   legadoAtivo,
+  podeSuspender = true,
 }: {
   parceiroId: string;
   acesso: string;
@@ -32,6 +34,7 @@ export function ParceiroAcessoPortal({
   ultimoLogin: string | null;
   /** Enquanto o portal antigo ainda existe, deixa claro qual é qual. */
   legadoAtivo: boolean;
+  podeSuspender?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -96,7 +99,7 @@ export function ParceiroAcessoPortal({
                   : "Enviar link de nova senha"}
             </Button>
           )}
-          {(acesso === "ativo" || acesso === "convidado") && (
+          {podeSuspender && (acesso === "ativo" || acesso === "convidado") && (
             <Confirmar
               titulo="Suspender o acesso ao portal?"
               descricao="O parceiro é desconectado na hora e não consegue mais entrar. Indicações e comissões ficam preservadas, e você pode reativar depois."
@@ -111,7 +114,7 @@ export function ParceiroAcessoPortal({
               )}
             </Confirmar>
           )}
-          {acesso === "suspenso" && (
+          {podeSuspender && acesso === "suspenso" && (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void agir("reativar")}>
               Reativar acesso
             </Button>

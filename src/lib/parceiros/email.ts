@@ -120,3 +120,49 @@ export async function sendParceiroAutoReplyEmail(candidato: {
     console.error("[parceiros/email] auto-reply falhou:", err);
   }
 }
+
+/**
+ * Avisa quem recebeu parceiro(s) na carteira — transferência, distribuição
+ * automática da triagem ou atribuição pelo admin. Um e-mail por lote.
+ */
+export async function sendParceirosNaCarteiraEmail(input: {
+  para: { email: string; nome: string };
+  parceiros: { id: string; nome: string }[];
+  motivo?: string | null;
+  leadsMovidos?: number;
+}): Promise<void> {
+  if (!resend || input.parceiros.length === 0) return;
+  const um = input.parceiros.length === 1;
+  try {
+    const lista = input.parceiros
+      .slice(0, 15)
+      .map((p) => `<li><a href="${appUrl(`/parceiros/${p.id}`)}">${escape(p.nome)}</a></li>`)
+      .join("");
+    const html = renderEmailLayout({
+      preheader: um
+        ? `${input.parceiros[0]!.nome} agora está na sua carteira.`
+        : `${input.parceiros.length} parceiros agora estão na sua carteira.`,
+      eyebrow: "Parceiros",
+      title: um ? "Parceiro novo na sua carteira" : "Parceiros novos na sua carteira",
+      intro:
+        `Os clientes que ${um ? "ele indicar" : "eles indicarem"} passam a vir para você.` +
+        (input.leadsMovidos ? ` ${input.leadsMovidos} lead(s) em andamento vieram junto.` : "") +
+        (input.motivo ? ` Motivo: ${escape(input.motivo)}.` : ""),
+      contentHtml: `<ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.7">${lista}</ul>` +
+        (input.parceiros.length > 15 ? `<p>E mais ${input.parceiros.length - 15}.</p>` : ""),
+      ctas: [{ href: appUrl("/parceiros?responsavel=eu"), label: "Abrir minha carteira" }],
+    });
+    const r = await resend.emails.send({
+      from,
+      to: [input.para.email],
+      replyTo,
+      subject: um
+        ? `Parceiro na sua carteira: ${input.parceiros[0]!.nome.replace(/[\r\n]/g, " ")}`
+        : `${input.parceiros.length} parceiros na sua carteira`,
+      html,
+    });
+    if (r.error) console.error("[parceiros/email] carteira:", r.error);
+  } catch (err) {
+    console.error("[parceiros/email] carteira falhou:", err);
+  }
+}

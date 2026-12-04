@@ -19,7 +19,7 @@ import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { resumirProblemas } from "@/lib/leads/novo-lead";
 import { contextFromCreateLead } from "@/lib/routing/context";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
-import { aplicarRoteamento } from "@/lib/routing/engine";
+import { rotearComCarteira } from "@/lib/parceiros/atribuicao";
 import { condominioSchema } from "@/lib/validators/condominio";
 import { createLeadSchema, listLeadsQuerySchema } from "@/lib/validators/lead";
 import { normalizarCpf, normalizarWhatsapp } from "@/lib/validators/webhook";
@@ -135,7 +135,9 @@ export async function POST(request: NextRequest) {
     }
     if (!consultorId) consultorId = user.id;
   } else if (consultorId == null) {
-    const routing = await aplicarRoteamento(
+    // Com parceiro: o responsável pelo parceiro recebe (carteira).
+    const routing = await rotearComCarteira(
+      data.parceiroId ?? null,
       contextFromCreateLead(data),
       realRoutingDeps,
     );

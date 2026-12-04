@@ -12,7 +12,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Section } from "@/components/shared/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -43,7 +42,6 @@ import {
 import {
   PRODUTO_LABEL,
   PRODUTO_LABEL_CURTO,
-  PRODUTOS_ATIVOS,
   type Produto,
 } from "@/lib/produtos";
 
@@ -69,8 +67,11 @@ function bpsDePct(s: string): number | null {
 type GestaoDados = {
   id: string;
   produtosHabilitados: string[];
+  /** Cobertos pelo contrato vigente (0062). */
+  produtosContratados?: string[];
   pixChave: string | null;
   comissaoPadraoBps: number | null;
+  comissaoCondominioBps?: number | null;
 };
 
 export function ParceiroGestaoComercial({
@@ -83,36 +84,22 @@ export function ParceiroGestaoComercial({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [produtos, setProdutos] = useState<string[]>(parceiro.produtosHabilitados);
   const [pix, setPix] = useState(parceiro.pixChave ?? "");
-  const [comissao, setComissao] = useState(pctDeBps(parceiro.comissaoPadraoBps));
 
   function abrir() {
-    setProdutos(parceiro.produtosHabilitados);
     setPix(parceiro.pixChave ?? "");
-    setComissao(pctDeBps(parceiro.comissaoPadraoBps));
     setOpen(true);
   }
 
   async function salvar() {
-    if (produtos.length === 0) {
-      toast.error("Habilite pelo menos um produto.");
-      return;
-    }
-    if (comissao.trim() && bpsDePct(comissao) == null) {
-      toast.error("A comissão padrão deve ficar entre 0 e 100%.");
-      return;
-    }
     setBusy(true);
     try {
       const res = await fetch(`/api/parceiros/${parceiro.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          produtosHabilitados: produtos,
-          pixChave: pix.trim() || null,
-          comissaoPadraoBps: bpsDePct(comissao),
-        }),
+        // Produtos e percentuais mudam pelo "Emitir contrato" (o contrato
+        // acompanha); aqui fica só o dado de pagamento.
+        body: JSON.stringify({ pixChave: pix.trim() || null }),
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -147,11 +134,19 @@ export function ParceiroGestaoComercial({
             label: "Produtos",
             valor: (
               <span className="flex flex-wrap gap-1">
-                {parceiro.produtosHabilitados.map((p) => (
-                  <Badge key={p} variant="outline">
-                    {PRODUTO_LABEL[p as Produto] ?? p}
-                  </Badge>
-                ))}
+                {parceiro.produtosHabilitados.map((p) => {
+                  const coberto = parceiro.produtosContratados?.includes(p) ?? true;
+                  return (
+                    <Badge
+                      key={p}
+                      variant={coberto ? "outline" : "warning"}
+                      title={coberto ? "Coberto pelo contrato assinado" : "Falta o parceiro assinar o contrato deste produto"}
+                    >
+                      {PRODUTO_LABEL[p as Produto] ?? p}
+                      {coberto ? "" : " · sem contrato"}
+                    </Badge>
+                  );
+                })}
               </span>
             ),
           },
@@ -160,11 +155,18 @@ export function ParceiroGestaoComercial({
             ? [
                 { label: "Chave PIX", valor: parceiro.pixChave, copiar: parceiro.pixChave ?? undefined },
                 {
-                  label: "Comissão padrão",
+                  label: "Comissão CGI",
                   valor:
                     parceiro.comissaoPadraoBps != null
                       ? `${pctDeBps(parceiro.comissaoPadraoBps)}%`
-                      : `${pctDeBps(COMISSAO_CGI_PADRAO_BPS)}% (padrão do contrato)`,
+                      : `${pctDeBps(COMISSAO_CGI_PADRAO_BPS)}% (padrão)`,
+                },
+                {
+                  label: "Comissão condomínio",
+                  valor:
+                    parceiro.comissaoCondominioBps != null
+                      ? `${pctDeBps(parceiro.comissaoCondominioBps)}%`
+                      : `${pctDeBps(COMISSAO_CGI_PADRAO_BPS)}% (padrão)`,
                 },
               ]
             : []),
@@ -174,49 +176,16 @@ export function ParceiroGestaoComercial({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Gestão comercial</DialogTitle>
+            <DialogTitle>Dados de pagamento</DialogTitle>
             <DialogDescription>
-              O parceiro só pode indicar clientes dos produtos habilitados.
+              Produtos e percentuais mudam pelo botão “Emitir contrato”, para o contrato
+              acompanhar.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Produtos habilitados</Label>
-              {PRODUTOS_ATIVOS.map((p) => (
-                <label key={p} className="flex cursor-pointer items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={produtos.includes(p)}
-                    onCheckedChange={(v) =>
-                      setProdutos((prev) =>
-                        v === true
-                          ? Array.from(new Set([...prev, p]))
-                          : prev.filter((x) => x !== p),
-                      )
-                    }
-                    disabled={busy}
-                  />
-                  {PRODUTO_LABEL[p]}
-                </label>
-              ))}
-            </div>
             <div className="space-y-1.5">
               <Label htmlFor="pg-pix">Chave PIX</Label>
               <Input id="pg-pix" value={pix} onChange={(e) => setPix(e.target.value)} disabled={busy} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="pg-com">Comissão padrão (%)</Label>
-              <Input
-                id="pg-com"
-                inputMode="decimal"
-                placeholder="Em branco = caso a caso"
-                value={comissao}
-                onChange={(e) => setComissao(e.target.value)}
-                disabled={busy}
-              />
-              <p className="text-xs text-fg-tertiary">
-                Só preenche o percentual ao registrar uma comissão; o valor de cada operação
-                é definido na hora.
-              </p>
             </div>
           </div>
           <DialogFooter>

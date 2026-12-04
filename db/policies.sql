@@ -717,3 +717,8 @@ ALTER TABLE public.parceiro_contrato_eventos ENABLE ROW LEVEL SECURITY;
 -- RLS sem policy = deny total (server-side).
 ALTER TABLE public.simulacao_condominio_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parceiro_simulacoes ENABLE ROW LEVEL SECURITY;
+
+-- Gestão de parceiros (0062) — histórico da carteira e configuração do módulo:
+-- RLS sem policy = deny total (server-side).
+ALTER TABLE public.parceiro_carteira_historico ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.parceiros_config ENABLE ROW LEVEL SECURITY;

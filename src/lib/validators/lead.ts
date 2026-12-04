@@ -210,6 +210,12 @@ export const listLeadsQuerySchema = z.object({
   estado: z.string().optional(),
   dispositivo: z.string().optional(),
   produto: z.enum(PRODUTOS).optional(),
+  /** Leads de um parceiro (uuid) ou de qualquer parceiro ("qualquer"). */
+  parceiroId: z
+    .string()
+    .regex(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|qualquer)$/i)
+    .optional()
+    .catch(undefined),
   q: z.string().optional(),
   // Atalhos dos cartões de saúde em /meu-desempenho ("Ver lista"). Valor
   // desconhecido vira "sem filtro" em vez de derrubar a página.

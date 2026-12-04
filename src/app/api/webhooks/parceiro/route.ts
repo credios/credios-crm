@@ -15,7 +15,10 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 import {
   sendParceiroAutoReplyEmail,
   sendParceiroCandidatoEmail,
+  sendParceirosNaCarteiraEmail,
 } from "@/lib/parceiros/email";
+import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
+import { escolherResponsavelDaTriagem, registrarPeriodoNaCarteira } from "@/lib/parceiros/carteira";
 import { PARCEIRO_SEGMENTOS } from "@/lib/parceiros/constants";
 
 // Webhook do módulo de Parceiros. Dois emissores, mesmo secret do ecossistema
@@ -327,6 +330,34 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "whatsapp inválido" }, { status: 400 });
   }
 
+  // Mesmo candidato de novo (mesmo WhatsApp ou e-mail): não duplica — registra
+  // no histórico do cadastro que já existe, para quem cuida dele ver.
+  const emailNorm = data.email?.trim().toLowerCase() || null;
+  const [jaExiste] = await db
+    .select({ id: parceiros.id })
+    .from(parceiros)
+    .where(
+      emailNorm
+        ? or(eq(parceiros.whatsapp, whatsapp), sql`lower(${parceiros.email}) = ${emailNorm}`)
+        : eq(parceiros.whatsapp, whatsapp),
+    )
+    .limit(1);
+  if (jaExiste) {
+    await db.insert(parceiroInteracoes).values({
+      parceiroId: jaExiste.id,
+      tipo: "evento_sistema",
+      conteudo: `Preencheu de novo o formulário de parceiros do site${data.mensagem?.trim() ? `: "${data.mensagem.trim().slice(0, 500)}"` : "."}`,
+      metadata: { kind: "candidato_site_repetido" },
+    });
+    return NextResponse.json({ ok: true, parceiro_id: jaExiste.id, existente: true }, { status: 200 });
+  }
+
+  // Distribuição automática (se ligada em Parceiros → Configurações).
+  const config = await lerConfigParceiros().catch(() => null);
+  const distribuido = config?.distribuirTriagem
+    ? await escolherResponsavelDaTriagem().catch(() => null)
+    : null;
+
   const [criado] = await db
     .insert(parceiros)
     .values({
@@ -339,19 +370,39 @@ export async function POST(request: NextRequest) {
       mensagem: data.mensagem?.trim() ?? null,
       origem: data.origem ?? "site",
       rawPayload: raw,
-      // consultorId fica NULL de propósito: triagem é do admin.
+      // Sem distribuição automática, fica sem dono: a triagem é do admin.
+      ...(distribuido
+        ? { consultorId: distribuido.id, atribuidoEm: new Date() }
+        : {}),
     })
     .returning({ id: parceiros.id });
 
   const id = criado!.id;
+  if (distribuido) {
+    await registrarPeriodoNaCarteira(db, {
+      parceiroId: id,
+      userId: distribuido.id,
+      motivo: "Distribuição automática da triagem",
+      feitoPor: null,
+    });
+  }
   after(async () => {
     try {
       await db.insert(parceiroInteracoes).values({
         parceiroId: id,
         tipo: "evento_sistema",
-        conteudo: "Candidato chegou pela página de parceiros do site.",
-        metadata: { kind: "candidato_site" },
+        conteudo: distribuido
+          ? `Candidato chegou pela página de parceiros do site e foi distribuído para ${distribuido.nome}.`
+          : "Candidato chegou pela página de parceiros do site.",
+        metadata: { kind: "candidato_site", distribuidoPara: distribuido?.id ?? null },
       });
+      if (distribuido) {
+        await sendParceirosNaCarteiraEmail({
+          para: { email: distribuido.email, nome: distribuido.nome },
+          parceiros: [{ id, nome: data.nome.trim() }],
+          motivo: "candidato novo pelo site (distribuição automática)",
+        });
+      }
       const admins = await adminEmails();
       await sendParceiroCandidatoEmail(
         {

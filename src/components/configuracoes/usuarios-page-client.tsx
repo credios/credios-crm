@@ -76,7 +76,14 @@ export function UsuariosPageClient({ users, currentUserId }: Props) {
                     {u.email}
                   </Td>
                   <Td className="min-w-28">
-                    <Badge variant="outline">{PERFIL_LABEL[u.perfil]}</Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant="outline">{PERFIL_LABEL[u.perfil]}</Badge>
+                      {u.perfil === "consultor" && u.moduloParceiros && (
+                        <Badge variant="neutral" title="Módulo de parceiros ligado">
+                          Parceiros{u.carteira ? ` · ${u.carteira}` : ""}
+                        </Badge>
+                      )}
+                    </div>
                   </Td>
                   <Td className="min-w-24">
                     {u.ativo ? (
@@ -125,6 +132,14 @@ export function UsuariosPageClient({ users, currentUserId }: Props) {
           onOpenChange={(o) => !o && setEditing(null)}
           user={editing}
           isSelf={editing.id === currentUserId}
+          responsaveis={users.filter(
+            (u) =>
+              u.id !== editing.id &&
+              u.ativo &&
+              (u.perfil === "admin" ||
+                u.perfil === "gerente" ||
+                (u.perfil === "consultor" && u.moduloParceiros)),
+          )}
           onSaved={() => {
             setEditing(null);
             refresh();

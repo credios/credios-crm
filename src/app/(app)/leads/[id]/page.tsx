@@ -411,10 +411,11 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
               id: parceirosTable.id,
               nome: parceirosTable.nome,
               empresa: parceirosTable.empresa,
+              responsavelId: parceirosTable.consultorId,
             })
             .from(parceirosTable)
             .where(
-              sql`(${parceirosTable.status} <> 'perdido' AND ${parceirosTable.produtosHabilitados} @> ARRAY[${row.produto}]::text[]) OR ${parceirosTable.id} = ${row.parceiroId}`,
+              sql`(${parceirosTable.status} NOT IN ('perdido', 'encerrado') AND ${parceirosTable.produtosHabilitados} @> ARRAY[${row.produto}]::text[]) OR ${parceirosTable.id} = ${row.parceiroId}`,
             )
             .orderBy(parceirosTable.nome)
             .catch(() => [])
@@ -483,7 +484,12 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
               lista: parceirosLista.map((p) => ({
                 id: p.id,
                 nome: p.empresa ? `${p.nome} (${p.empresa})` : p.nome,
+                responsavelId: p.responsavelId,
+                responsavelNome: p.responsavelId
+                  ? (consultores.find((c) => c.id === p.responsavelId)?.nome ?? null)
+                  : null,
               })),
+              consultorAtualId: row.consultorId,
             }
           : null
       }

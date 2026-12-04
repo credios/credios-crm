@@ -18,6 +18,8 @@ export type AppUser = {
   perfil: Perfil;
   ativo: boolean;
   whatsapp: string | null;
+  /** Chave do módulo de parceiros (0062). Use `temModuloParceiros(user)`. */
+  moduloParceiros: boolean;
   /** Dados do JWT da sessão (não é o objeto completo do Supabase Auth). */
   authUser: {
     id: string;
@@ -56,6 +58,7 @@ export const getAppUser = cache(async (): Promise<AppUser | null> => {
     perfil: row.perfil,
     ativo: row.ativo,
     whatsapp: row.whatsapp,
+    moduloParceiros: row.moduloParceiros,
     authUser: {
       id: claims.sub,
       email: typeof claims.email === "string" ? claims.email : null,

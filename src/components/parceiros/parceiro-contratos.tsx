@@ -10,8 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mensagemDeErro } from "@/lib/mensagens-erro";
 
-// Contratos de parceria do parceiro na ficha do CRM. Admin only: baixa o PDF
-// e contra-assina quando o parceiro já assinou.
+// Contratos de parceria do parceiro na ficha do CRM. Quem gere o parceiro vê
+// e baixa; contra-assinar e cancelar são só do admin.
 
 const STATUS: Record<string, string> = {
   enviado: "Aguardando o parceiro",
@@ -28,14 +28,23 @@ export type ContratoRow = {
   codigoVerificacao: string;
   assinadoEm: string | null;
   crediosAssinadoEm: string | null;
+  /** Produtos cobertos (texto pronto: "CGI e condomínio"). */
+  cobre?: string;
+  emitidoPor?: string | null;
 };
 
 export function ParceiroContratos({
   parceiroId,
   contratos,
+  admin = true,
+  acao,
 }: {
   parceiroId: string;
   contratos: ContratoRow[];
+  /** Contra-assinar e cancelar. */
+  admin?: boolean;
+  /** Botão "Emitir contrato" no topo da seção. */
+  acao?: React.ReactNode;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -65,12 +74,12 @@ export function ParceiroContratos({
   }
 
   return (
-    <Section title="Contrato de parceria">
+    <Section title="Contrato de parceria" action={acao}>
       <div>
         {contratos.length === 0 ? (
           <p className="text-sm text-fg-secondary">
-            Nenhum contrato ainda. Ele é gerado quando o parceiro entra no portal pela
-            primeira vez.
+            Nenhum contrato ainda. Use “Emitir contrato”: o parceiro recebe o convite do portal
+            com o contrato para assinar.
           </p>
         ) : (
           <ul className="divide-y divide-line-subtle">
@@ -84,7 +93,9 @@ export function ParceiroContratos({
                     </Badge>
                   </p>
                   <p className="text-xs text-fg-secondary">
+                    {c.cobre ? `${c.cobre} · ` : ""}
                     {c.codigoVerificacao}
+                    {c.emitidoPor ? ` · emitido por ${c.emitidoPor}` : ""}
                     {c.assinadoEm ? ` · parceiro em ${c.assinadoEm}` : ""}
                     {c.crediosAssinadoEm ? ` · Credios em ${c.crediosAssinadoEm}` : ""}
                   </p>
@@ -97,7 +108,7 @@ export function ParceiroContratos({
                     Baixar PDF
                   </a>
                 )}
-                {c.status === "assinado_parceiro" && (
+                {admin && c.status === "assinado_parceiro" && (
                   <Confirmar
                     titulo="Assinar pela Credios?"
                     descricao="Confirme que você leu este contrato (baixe o PDF se ainda não leu). Ao assinar, o sistema gera a via final com as duas assinaturas e a envia por e-mail ao parceiro e a você."
@@ -111,10 +122,10 @@ export function ParceiroContratos({
                     )}
                   </Confirmar>
                 )}
-                {["enviado", "visualizado", "assinado_parceiro"].includes(c.status) && (
+                {admin && ["enviado", "visualizado", "assinado_parceiro"].includes(c.status) && (
                   <Confirmar
                     titulo="Cancelar este contrato?"
-                    descricao="Use quando houver dado errado no cadastro. O parceiro precisará ler e assinar um novo contrato antes de voltar a indicar clientes."
+                    descricao="Use quando houver dado errado. Se este contrato já foi assinado pelo parceiro, volta a valer o anterior (se houver); sem nenhum, ele precisará assinar de novo antes de indicar."
                     rotulo="Cancelar contrato"
                     destrutivo
                     onConfirmar={() => chamar(c, "cancelar")}

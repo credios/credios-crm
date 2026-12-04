@@ -1,6 +1,11 @@
+import Link from "next/link";
+
 import { CabecalhoPortal } from "@/components/portal-parceiro/cabecalho";
+import { whatsappUrl } from "@/lib/formatters/phone";
+import { contatoDoParceiro } from "@/lib/portal-parceiro/contato";
 import { CREDIOS } from "@/lib/portal-parceiro/contrato/modelo";
-import { precisaAssinarContrato } from "@/lib/portal-parceiro/contrato/servico";
+import { situacaoContratual } from "@/lib/portal-parceiro/contrato/servico";
+import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 import { exigirParceiro } from "@/lib/portal-parceiro/sessao";
 import { podeSimularCondominio } from "@/lib/portal-parceiro/simulacoes";
 
@@ -10,10 +15,16 @@ export default async function AreaLayout({ children }: { children: React.ReactNo
   const sessao = await exigirParceiro();
   // Sem contrato assinado, o menu mostra só Contrato e Perfil: as outras abas
   // apenas redirecionavam pro contrato, sem dizer por quê.
-  const contratoPendente = await precisaAssinarContrato(
-    sessao.parceiroId,
-    sessao.produtosHabilitados,
-  );
+  const [situacao, contato] = await Promise.all([
+    situacaoContratual(sessao.parceiroId, sessao.produtosHabilitados),
+    contatoDoParceiro(sessao.parceiroId).catch(() => null),
+  ]);
+  const wa = whatsappUrl(contato?.whatsapp);
+  const contratoPendente = situacao.liberados.length === 0;
+  // Nova versão a assinar que NÃO bloqueia (produto incluído ou reemissão):
+  // aviso no topo de toda página, com o que continua liberado.
+  const novaVersao =
+    !contratoPendente && (situacao.faltando.length > 0 || situacao.pendente !== null);
   return (
     <>
       <CabecalhoPortal
@@ -21,13 +32,54 @@ export default async function AreaLayout({ children }: { children: React.ReactNo
         simular={podeSimularCondominio(sessao)}
         contratoPendente={contratoPendente}
       />
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:py-8">{children}</main>
-      <footer className="mx-auto max-w-5xl px-4 pb-8 text-xs text-muted-foreground">
-        Dúvidas sobre o portal, uma indicação ou uma comissão? Escreva para{" "}
-        <a href={`mailto:${CREDIOS.emailParcerias}`} className="text-primary hover:underline">
-          {CREDIOS.emailParcerias}
-        </a>
-        .
+      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:py-8">
+        {novaVersao && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-sm"
+          >
+            <p className="min-w-0 flex-1">
+              {situacao.faltando.length > 0
+                ? `Há uma nova versão do contrato que inclui ${listaDeProdutos(situacao.faltando)}. Assine para indicar ${situacao.faltando.length > 1 ? "esses produtos" : "esse produto"} — o resto continua liberado.`
+                : "Há uma nova versão do seu contrato para assinar. Até lá, o contrato atual continua valendo."}
+            </p>
+            <Link
+              href="/portal-parceiro/contrato"
+              className="inline-flex min-h-11 items-center font-medium text-primary hover:underline sm:min-h-0"
+            >
+              Ver e assinar
+            </Link>
+          </div>
+        )}
+        {children}
+      </main>
+      <footer className="mx-auto max-w-5xl space-y-1 px-4 pb-8 text-xs text-muted-foreground">
+        {contato && (
+          <p>
+            Seu contato na Credios: <strong className="text-foreground">{contato.nome}</strong>
+            {wa && (
+              <>
+                {" "}
+                ·{" "}
+                <a
+                  href={wa}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  chamar no WhatsApp
+                </a>
+              </>
+            )}
+          </p>
+        )}
+        <p>
+          Dúvidas sobre o portal, uma indicação ou uma comissão? Escreva para{" "}
+          <a href={`mailto:${CREDIOS.emailParcerias}`} className="text-primary hover:underline">
+            {CREDIOS.emailParcerias}
+          </a>
+          .
+        </p>
       </footer>
     </>
   );

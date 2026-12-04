@@ -19,6 +19,10 @@ export type DadosParceiroContrato = {
   email: string;
   whatsapp: string | null;
   comissaoPadraoBps: number | null;
+  /** Crédito para condomínio (0062). Ausente/null = padrão (3%). */
+  comissaoCondominioBps?: number | null;
+  /** Produtos que o contrato cobre (v6). Ausente = contratos até a v5. */
+  produtos?: string[];
   /** PJ: quem assina pela empresa. Ausente = a pessoa do cadastro (`nome`). */
   representanteNome?: string | null;
   representanteCpf?: string | null;
@@ -86,7 +90,7 @@ export function mesclarContrato(
         }`
       : "";
   const cgi = percentual(p.comissaoPadraoBps ?? COMISSAO_CGI_PADRAO_BPS);
-  const cond = percentual(COMISSAO_CONDOMINIO_BPS);
+  const cond = percentual(p.comissaoCondominioBps ?? COMISSAO_CONDOMINIO_BPS);
 
   const campos: Record<string, string> = {
     "credios.razaoSocial": CREDIOS.razaoSocial,

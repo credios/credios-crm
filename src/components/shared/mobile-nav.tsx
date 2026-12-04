@@ -13,9 +13,11 @@ import { Sidebar } from "./sidebar";
 
 export function MobileNav({
   perfil,
+  moduloParceiros,
   contadores,
 }: {
   perfil: Perfil;
+  moduloParceiros?: boolean;
   contadores?: ContadoresNav;
 }) {
   const [open, setOpen] = useState(false);
@@ -52,6 +54,7 @@ export function MobileNav({
         </SheetHeader>
         <Sidebar
           perfil={perfil}
+          moduloParceiros={moduloParceiros}
           contadores={contadores}
           onNavigate={() => setOpen(false)}
         />

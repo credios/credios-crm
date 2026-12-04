@@ -124,8 +124,8 @@ describe("mescla do contrato vigente", () => {
 });
 
 describe("versões do modelo", () => {
-  it("a vigente é a 5; a 3 e a 4 continuam intactas (contrato assinado não muda)", () => {
-    expect(VERSAO_MODELO).toBe(5);
+  it("a vigente é a 6 (montada por produto); a 3, a 4 e a 5 continuam intactas", () => {
+    expect(VERSAO_MODELO).toBe(6);
     expect(CONTRATO_MODELO_VIGENTE).toBe(CONTRATO_MODELO_V5);
     expect(CONTRATO_MODELO_V3).toContain("sobre o valor líquido do crédito liberado ao condomínio");
     expect(CONTRATO_MODELO_V3).not.toContain("paga de uma única vez");

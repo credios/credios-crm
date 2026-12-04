@@ -1,5 +1,9 @@
-// Vocabulário do módulo de Parceiros. Pipeline deliberadamente enxuto
-// (lista, sem kanban): B2B não precisa dos 10 status de cliente.
+// Vocabulário do módulo de Parceiros. Pipeline deliberadamente enxuto: B2B
+// não precisa dos 10 status de cliente. A lista é a tela principal; o quadro
+// existe só para os prospects (plano de 04/12/2026, 5.1).
+//
+// Emitir o contrato pelo CRM manda convite + contrato juntos, então
+// "convidado_portal" passou a ser "Contrato enviado"; assinar → "ativo".
 
 export const PARCEIRO_STATUS = [
   "novo",
@@ -9,6 +13,7 @@ export const PARCEIRO_STATUS = [
   "convidado_portal",
   "ativo",
   "perdido",
+  "encerrado",
 ] as const;
 
 export type ParceiroStatus = (typeof PARCEIRO_STATUS)[number];
@@ -18,9 +23,36 @@ export const PARCEIRO_STATUS_LABEL: Record<ParceiroStatus, string> = {
   em_contato: "Em contato",
   reuniao: "Reunião",
   proposta_enviada: "Proposta enviada",
-  convidado_portal: "Convidado no portal",
+  convidado_portal: "Contrato enviado",
   ativo: "Ativo",
   perdido: "Perdido",
+  encerrado: "Encerrado",
+};
+
+/** Estágios de prospect (antes de virar parceiro ativo) — o quadro. */
+export const PARCEIRO_STATUS_PROSPECT = [
+  "novo",
+  "em_contato",
+  "reuniao",
+  "proposta_enviada",
+  "convidado_portal",
+] as const satisfies readonly ParceiroStatus[];
+
+export const PARCEIRO_MOTIVOS_ENCERRAMENTO = [
+  "pedido_parceiro",
+  "inatividade",
+  "descumprimento",
+  "outro",
+] as const;
+
+export const PARCEIRO_MOTIVO_ENCERRAMENTO_LABEL: Record<
+  (typeof PARCEIRO_MOTIVOS_ENCERRAMENTO)[number],
+  string
+> = {
+  pedido_parceiro: "A pedido do parceiro",
+  inatividade: "Sem indicações",
+  descumprimento: "Descumprimento do contrato",
+  outro: "Outro",
 };
 
 // Os mesmos 6 perfis da página /parceiros do site (+ outro).
@@ -31,6 +63,8 @@ export const PARCEIRO_SEGMENTOS = [
   "advogado",
   "assessor",
   "correspondente",
+  "administradora",
+  "sindico",
   "outro",
 ] as const;
 
@@ -43,6 +77,8 @@ export const PARCEIRO_SEGMENTO_LABEL: Record<ParceiroSegmento, string> = {
   advogado: "Advogado",
   assessor: "Assessor de investimentos",
   correspondente: "Correspondente bancário",
+  administradora: "Administradora de condomínios",
+  sindico: "Síndico profissional",
   outro: "Outro",
 };
 

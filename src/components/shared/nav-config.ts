@@ -34,8 +34,10 @@ export type NavItem = {
    * `/admin/leads-novos`, `/negociacoes` etc., que são suas seções.
    */
   matches?: string[];
+  /** Só aparece para quem tem o módulo de parceiros (admin e gerente sempre). */
+  requerModuloParceiros?: boolean;
   /** Contador à direita do rótulo (vem de `getContadoresNav`). */
-  contador?: "semDono";
+  contador?: "semDono" | "parceiros";
 };
 
 export type NavEntry = NavItem | { divider: true };
@@ -66,6 +68,8 @@ export const NAV_ENTRIES: NavEntry[] = [
     label: "Parceiros",
     icon: UserPlus,
     hideForMarketing: true,
+    requerModuloParceiros: true,
+    contador: "parceiros",
   },
   // Marketing não tem carteira própria: a tela é de quem atende leads.
   {
@@ -97,12 +101,17 @@ export const NAV_ENTRIES: NavEntry[] = [
 ];
 
 /** Filtra o menu pelo perfil. Divisor só fica entre dois blocos com itens. */
-export function entradasDoMenu(perfil: Perfil): NavEntry[] {
+export function entradasDoMenu(
+  perfil: Perfil,
+  opcoes: { moduloParceiros?: boolean } = {},
+): NavEntry[] {
   const isAdmin = perfil === "admin";
+  const comModulo = isAdmin || perfil === "gerente" || opcoes.moduloParceiros === true;
   const visiveis = NAV_ENTRIES.filter((e) => {
     if ("divider" in e) return true;
     return (
       (!e.adminOnly || isAdmin) &&
+      (!e.requerModuloParceiros || comModulo) &&
       !(perfil === "consultor" && e.hideForConsultor) &&
       !(perfil === "marketing" && e.hideForMarketing)
     );

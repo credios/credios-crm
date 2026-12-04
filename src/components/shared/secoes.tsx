@@ -49,7 +49,7 @@ export async function RelatoriosSections() {
   const itens = montar(
     SECOES_RELATORIOS,
     user.perfil,
-    { semDono: 0, emNegociacao: 0, duplicidades: 0 },
+    { semDono: 0, emNegociacao: 0, duplicidades: 0, parceiros: 0 },
   );
   if (itens.length <= 1) return null;
   return <SectionTabs itens={itens} />;

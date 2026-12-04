@@ -11,6 +11,8 @@ export const FILTROS_PARCEIROS = [
   "triagem",
   "andamento",
   "ativos",
+  "esfriando",
+  "inativos",
   "perdidos",
 ] as const;
 export type FiltroParceiros = (typeof FILTROS_PARCEIROS)[number];
@@ -18,9 +20,11 @@ export type FiltroParceiros = (typeof FILTROS_PARCEIROS)[number];
 export const FILTRO_PARCEIROS_ROTULO: Record<FiltroParceiros, string> = {
   todos: "Todos",
   triagem: "Triagem",
-  andamento: "Em andamento",
+  andamento: "Prospects",
   ativos: "Ativos",
-  perdidos: "Perdidos",
+  esfriando: "Esfriando",
+  inativos: "Inativos",
+  perdidos: "Encerrados",
 };
 
 /** Estados que contam como "em andamento" (do candidato novo ao convidado). */
@@ -34,6 +38,8 @@ export const STATUS_EM_ANDAMENTO = [
 
 /** Valor de `responsavel` na URL para "sem dono". */
 export const RESPONSAVEL_SEM_DONO = "sem";
+/** Valor de `responsavel` na URL para "minha carteira". */
+export const RESPONSAVEL_EU = "eu";
 
 export function lerFiltroParceiros(valor: string | null | undefined): FiltroParceiros {
   return (FILTROS_PARCEIROS as readonly string[]).includes(valor ?? "")
@@ -47,7 +53,12 @@ export function lerSegmentoParceiro(valor: string | null | undefined): ParceiroS
     : null;
 }
 
-type ParceiroBasico = { status: string; consultorId: string | null };
+type ParceiroBasico = {
+  status: string;
+  consultorId: string | null;
+  /** Saúde calculada (só para ativos) — src/lib/parceiros/saude.ts. */
+  saude?: string | null;
+};
 
 /** Candidato novo, sem responsável: a fila que o admin tria. */
 export function emTriagem(p: ParceiroBasico): boolean {
@@ -65,8 +76,12 @@ export function pertenceAoFiltro(p: ParceiroBasico, filtro: FiltroParceiros): bo
       return (STATUS_EM_ANDAMENTO as readonly string[]).includes(p.status);
     case "ativos":
       return p.status === "ativo";
+    case "esfriando":
+      return p.status === "ativo" && p.saude === "esfriando";
+    case "inativos":
+      return p.status === "ativo" && p.saude === "inativo";
     case "perdidos":
-      return p.status === "perdido";
+      return p.status === "perdido" || p.status === "encerrado";
   }
 }
 
@@ -74,7 +89,15 @@ export function pertenceAoFiltro(p: ParceiroBasico, filtro: FiltroParceiros): bo
 export function contarPorFiltro<T extends ParceiroBasico>(
   parceiros: readonly T[],
 ): Record<FiltroParceiros, number> {
-  const contagem = { todos: 0, triagem: 0, andamento: 0, ativos: 0, perdidos: 0 };
+  const contagem = {
+    todos: 0,
+    triagem: 0,
+    andamento: 0,
+    ativos: 0,
+    esfriando: 0,
+    inativos: 0,
+    perdidos: 0,
+  };
   for (const p of parceiros) {
     for (const f of FILTROS_PARCEIROS) {
       if (pertenceAoFiltro(p, f)) contagem[f]++;
@@ -102,16 +125,22 @@ export function padraoDeBusca(termo: string): string {
   return `%${escaparLike(termo)}%`;
 }
 
-/** Versão em memória da busca: o parceiro bate com o termo (nome ou empresa)? */
+/**
+ * Versão em memória da busca: nome, empresa, e-mail ou documento (CPF/CNPJ
+ * com ou sem pontuação) batem com o termo?
+ */
 export function bateComBusca(
-  p: { nome: string; empresa: string | null },
+  p: { nome: string; empresa: string | null; email?: string | null; cpfCnpj?: string | null },
   termo: string | null,
 ): boolean {
   if (!termo) return true;
   const alvo = termo.toLocaleLowerCase("pt-BR");
+  const doc = termo.replace(/[^0-9A-Za-z]/g, "").toUpperCase();
   return (
     p.nome.toLocaleLowerCase("pt-BR").includes(alvo) ||
-    (p.empresa ?? "").toLocaleLowerCase("pt-BR").includes(alvo)
+    (p.empresa ?? "").toLocaleLowerCase("pt-BR").includes(alvo) ||
+    (p.email ?? "").toLowerCase().includes(alvo) ||
+    (doc.length >= 4 && (p.cpfCnpj ?? "").toUpperCase().includes(doc))
   );
 }
 
@@ -125,6 +154,6 @@ export type SignificadoStatusParceiro = "info" | "neutral" | "success" | "danger
 export function significadoDoStatusParceiro(status: string): SignificadoStatusParceiro {
   if (status === "novo") return "info";
   if (status === "ativo") return "success";
-  if (status === "perdido") return "danger";
+  if (status === "perdido" || status === "encerrado") return "danger";
   return "neutral";
 }

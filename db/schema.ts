@@ -10,6 +10,7 @@ import {
   pgEnum,
   pgSchema,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -109,6 +110,8 @@ export const users = pgTable("users", {
   perfil: perfilEnum("perfil").notNull(),
   ativo: boolean("ativo").notNull().default(true),
   whatsapp: text("whatsapp"),
+  /** Módulo de parceiros (0062): carteira própria. Admin e gerente têm sempre. */
+  moduloParceiros: boolean("modulo_parceiros").notNull().default(false),
   // Última vez que o user marcou notificações como lido. NULL = nunca marcou
   // (todos leads recentes contam). Updated por POST /api/notifications/seen.
   notificationsSeenAt: timestamp("notifications_seen_at", { withTimezone: true }),
@@ -1121,6 +1124,9 @@ export const parceiros = pgTable(
       onDelete: "set null",
     }),
     atribuidoEm: timestamp("atribuido_em", { withTimezone: true }),
+    atribuidoPor: uuid("atribuido_por").references(() => users.id, {
+      onDelete: "set null",
+    }),
 
     // Origem do candidato
     /** site | indicacao | prospeccao | evento | outro */
@@ -1145,6 +1151,19 @@ export const parceiros = pgTable(
     pixChave: text("pix_chave"),
     /** Pontos-base (300 = 3%). NULL = sem regra padrão: comissão caso a caso. */
     comissaoPadraoBps: integer("comissao_padrao_bps"),
+    /** Pontos-base do crédito para condomínio (0062). NULL = 3%. */
+    comissaoCondominioBps: integer("comissao_condominio_bps"),
+    /**
+     * Produtos cobertos pelo contrato vigente (0062). Derivado: só
+     * `recalcularProdutosContratados` escreve. Liberado = habilitado ∩ contratado.
+     */
+    produtosContratados: text("produtos_contratados")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** Parceria encerrada (estágio "encerrado", 0062). */
+    encerradoEm: timestamp("encerrado_em", { withTimezone: true }),
+    motivoEncerramento: text("motivo_encerramento"),
 
     /** Representante legal quando o parceiro é PJ (0055) — vai pro contrato. */
     representanteNome: text("representante_nome"),
@@ -1373,6 +1392,10 @@ export const parceiroContratos = pgTable(
     hashOriginal: text("hash_original"),
     otpVerificadoEm: timestamp("otp_verificado_em", { withTimezone: true }),
     signatario: jsonb("signatario"),
+    // 0062 — contrato por produto: o que cobre, com que percentual, quem emitiu.
+    produtos: text("produtos").array(),
+    comissoesBps: jsonb("comissoes_bps"),
+    emitidoPor: uuid("emitido_por").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1440,3 +1463,37 @@ export const parceiroSimulacoes = pgTable(
   },
   (table) => [index("idx_parceiro_simulacoes").on(table.parceiroId, sql`${table.criadoEm} DESC`)],
 );
+
+// ============================================================================
+// Carteira de parceiros (0062) — quem foi responsável por cada parceiro.
+// ============================================================================
+
+export const parceiroCarteiraHistorico = pgTable(
+  "parceiro_carteira_historico",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    parceiroId: uuid("parceiro_id")
+      .notNull()
+      .references(() => parceiros.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    inicio: timestamp("inicio", { withTimezone: true }).notNull().defaultNow(),
+    fim: timestamp("fim", { withTimezone: true }),
+    motivo: text("motivo"),
+    feitoPor: uuid("feito_por").references(() => users.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("idx_carteira_historico_parceiro").on(table.parceiroId, sql`${table.inicio} DESC`),
+    uniqueIndex("uq_carteira_historico_aberto")
+      .on(table.parceiroId)
+      .where(sql`fim IS NULL`),
+  ],
+);
+
+/** Configuração do módulo de parceiros — linha única (id = 1). */
+export const parceirosConfig = pgTable("parceiros_config", {
+  id: smallint("id").primaryKey().default(1),
+  condominioParaResponsavel: boolean("condominio_para_responsavel").notNull().default(true),
+  distribuirTriagem: boolean("distribuir_triagem").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+});

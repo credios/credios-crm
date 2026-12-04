@@ -30,8 +30,8 @@ type Parametros = Pick<
   "prazos" | "validadeDias" | "iofAdicionalPct" | "iofDiarioPct"
 >;
 
-export function podeSimularCondominio(sessao: Pick<ParceiroSessao, "produtosHabilitados">): boolean {
-  return sessao.produtosHabilitados.includes("CONDOMINIO");
+export function podeSimularCondominio(sessao: Pick<ParceiroSessao, "produtosLiberados">): boolean {
+  return sessao.produtosLiberados.includes("CONDOMINIO");
 }
 
 /** Resumo público da config pro parceiro (sem nada além do que sai no PDF). */

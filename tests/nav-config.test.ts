@@ -38,13 +38,24 @@ describe("menu por perfil (plano de design, 6.1)", () => {
     ]);
   });
 
-  it("consultor: 4 itens, sem Relatórios nem Configurações", () => {
-    expect(rotulos("consultor")).toEqual([
-      "Minha mesa",
-      "Leads",
-      "Parceiros",
-      "Meu desempenho",
-    ]);
+  it("consultor sem o módulo de parceiros: 3 itens, sem Parceiros", () => {
+    expect(rotulos("consultor")).toEqual(["Minha mesa", "Leads", "Meu desempenho"]);
+  });
+
+  it("consultor com o módulo de parceiros: 4 itens", () => {
+    expect(
+      entradasDoMenu("consultor", { moduloParceiros: true })
+        .filter((e): e is NavItem => !("divider" in e))
+        .map((e) => e.label),
+    ).toEqual(["Minha mesa", "Leads", "Parceiros", "Meu desempenho"]);
+  });
+
+  it("marketing nunca vê Parceiros, nem com a chave ligada", () => {
+    expect(
+      entradasDoMenu("marketing", { moduloParceiros: true }).some(
+        (e) => !("divider" in e) && e.label === "Parceiros",
+      ),
+    ).toBe(false);
   });
 
   it("marketing: 2 itens (Leads e Relatórios)", () => {

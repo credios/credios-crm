@@ -15,6 +15,8 @@ import { entradasDoMenu, itemAtivo } from "./nav-config";
 
 type Props = {
   perfil: Perfil;
+  /** Chave do módulo de parceiros do usuário (admin e gerente têm sempre). */
+  moduloParceiros?: boolean;
   contadores?: ContadoresNav;
   /** Quando renderizada dentro do Sheet mobile, callback para fechar ao clicar. */
   onNavigate?: () => void;
@@ -29,7 +31,7 @@ const CHAVE_VISAO = "crm:leads-visao";
  * ícone na cor da marca). "Leads" abre na última visão que a pessoa usou
  * (lista ou kanban), lembrada só neste navegador.
  */
-export function Sidebar({ perfil, contadores, onNavigate, className }: Props) {
+export function Sidebar({ perfil, moduloParceiros, contadores, onNavigate, className }: Props) {
   const pathname = usePathname();
   const [visaoLeads, setVisaoLeads] = useState<"lista" | "kanban">("lista");
 
@@ -43,7 +45,7 @@ export function Sidebar({ perfil, contadores, onNavigate, className }: Props) {
     }
   }, [pathname]);
 
-  const entradas = entradasDoMenu(perfil);
+  const entradas = entradasDoMenu(perfil, { moduloParceiros });
 
   return (
     <nav

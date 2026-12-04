@@ -215,6 +215,22 @@ async function main() {
         );
       }
       console.log(`\nGravado e conferido: ${inserir.length} contratos, hashes íntegros (${conferencia.length} no total).`);
+
+      // Contrato por produto (0062): os migrados (v1/v2) cobrem só CGI. A
+      // coluna derivada `produtos_contratados` acompanha o contrato vigente.
+      await tx`
+        update parceiro_contratos
+        set produtos = array['CGI'], comissoes_bps = jsonb_build_object('CGI', 300)
+        where legado_id is not null and produtos is null`;
+      await tx`
+        update parceiros p set produtos_contratados = v.produtos
+        from (
+          select distinct on (parceiro_id) parceiro_id, produtos
+          from parceiro_contratos
+          where status in ('assinado_parceiro', 'concluido') and produtos is not null
+          order by parceiro_id, versao_modelo desc, assinado_em desc nulls last
+        ) v
+        where v.parceiro_id = p.id`;
     });
   } finally {
     await legado.end();

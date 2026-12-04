@@ -13,6 +13,7 @@ import {
   COMISSAO_CONDOMINIO_BPS,
   PRAZO_CONDOMINIO_DIAS_CORRIDOS,
 } from "@/lib/portal-parceiro/contrato/modelo";
+import { comissaoContratadaBps } from "@/lib/portal-parceiro/contrato/servico";
 import { calcularComissao } from "@/lib/validators/comissao";
 
 import { ARQUIVO_MAX_BYTES, somarDias, tipoDoArquivo } from "./arquivo";
@@ -46,7 +47,19 @@ export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string 
     .limit(1);
   if (ja) return;
 
-  const valor = calcularComissao(lead.valorLiberadoCentavos, COMISSAO_CONDOMINIO_BPS);
+  // Percentual do contrato em vigor na data da indicação (cláusula 2.7); sem
+  // contrato que cubra, o do cadastro; sem nada, o padrão de 3%.
+  const [info] = await db
+    .select({ criadoEm: leads.createdAt, cadastroBps: parceiros.comissaoCondominioBps })
+    .from(leads)
+    .innerJoin(parceiros, eq(parceiros.id, lead.parceiroId))
+    .where(eq(leads.id, lead.id))
+    .limit(1);
+  const contratado = info
+    ? await comissaoContratadaBps(lead.parceiroId, "CONDOMINIO", info.criadoEm).catch(() => null)
+    : null;
+  const bps = contratado ?? info?.cadastroBps ?? COMISSAO_CONDOMINIO_BPS;
+  const valor = calcularComissao(lead.valorLiberadoCentavos, bps);
   const vencimento = lead.dataFechamento
     ? somarDias(lead.dataFechamento, PRAZO_CONDOMINIO_DIAS_CORRIDOS)
     : null;
@@ -55,11 +68,11 @@ export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string 
       parceiroId: lead.parceiroId,
       leadId: lead.id,
       baseCentavos: lead.valorLiberadoCentavos,
-      percentualBps: COMISSAO_CONDOMINIO_BPS,
+      percentualBps: bps,
       valorCentavos: valor,
       status: "a_pagar",
       vencimento,
-      observacao: "Gerada automaticamente no fechamento (condomínio: 3% fixo do contrato).",
+      observacao: `Gerada automaticamente no fechamento (condomínio: ${(bps / 100).toLocaleString("pt-BR")}% do contrato).`,
       createdBy: autorId,
     });
   } catch (e) {
