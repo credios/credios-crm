@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { ehHostDoPortal, rotaNoHostDoPortal } from "@/lib/portal-parceiro/host";
+import { ehHostDoPortal, loginSemCookie, rotaNoHostDoPortal } from "@/lib/portal-parceiro/host";
 import { updateSession } from "@/lib/supabase/middleware";
 
 export async function proxy(request: NextRequest) {
@@ -14,6 +14,11 @@ export async function proxy(request: NextRequest) {
       );
     }
   }
+  // Área logada do portal sem cookie de sessão: 307 para o login já aqui, com
+  // o caminho de volta (sem isso a página respondia 200 e redirecionava pelo
+  // navegador). O gate de verdade continua em cada página.
+  const login = loginSemCookie(request.nextUrl.pathname, request.cookies.has("cp_sessao"));
+  if (login) return NextResponse.redirect(new URL(login, request.url));
   return await updateSession(request);
 }
 

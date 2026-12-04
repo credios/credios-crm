@@ -70,3 +70,21 @@ export function rotaNoHostDoPortal(pathname: string): Decisao {
   // Qualquer outra coisa (inclusive rotas do CRM interno) não existe aqui.
   return { tipo: "redirecionar", destino: BASE };
 }
+
+// Páginas do portal que NÃO exigem sessão.
+const PUBLICAS = ["entrar", "convite", "recuperar-senha", "redefinir-senha", "verificar", "termos", "privacidade"];
+
+/**
+ * Página da área logada do portal pedida sem o cookie de sessão: o proxy manda
+ * direto para o login (307), levando o caminho de volta. Com cookie (mesmo
+ * vencido), quem decide é a página (exigirParceiro). Null = seguir.
+ */
+export function loginSemCookie(pathname: string, temCookie: boolean): string | null {
+  if (temCookie) return null;
+  if (pathname !== BASE && !pathname.startsWith(`${BASE}/`)) return null;
+  const resto = pathname.slice(BASE.length).replace(/^\//, "");
+  const primeiro = resto.split("/")[0] ?? "";
+  if (PUBLICAS.includes(primeiro)) return null;
+  if (!resto) return `${BASE}/entrar`;
+  return `${BASE}/entrar?voltar=${encodeURIComponent(pathname.slice(0, 300))}`;
+}
