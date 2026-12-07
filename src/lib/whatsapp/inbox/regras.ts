@@ -168,3 +168,64 @@ export function lerCursor(cursor: string | null | undefined): { em: string; id: 
   if (!/^[0-9a-f-]{8,36}$/.test(id) || !TIMESTAMP_PG.test(em)) return null;
   return { em, id };
 }
+
+// ---------------------------------------------------------------------------
+// Registro diário na ficha do lead (números acompanhados, owner 07/12/2026):
+// o que o consultor manda pelo celular vira UM registro por lead e por dia na
+// Atividade da ficha ("3 mensagens enviadas…"), não um por mensagem.
+
+const FUSO = "America/Sao_Paulo";
+
+/** Dia (AAAA-MM-DD) no horário de Brasília. */
+export function diaEmBrasilia(em: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: FUSO,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(em);
+}
+
+function horaEmBrasilia(em: Date): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: FUSO,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(em);
+}
+
+/** Texto do registro do dia (a ficha já mostra "WhatsApp · <consultor>"). */
+export function textoEnviosDoDia(mensagens: number, primeira: Date, ultima: Date): string {
+  const n = Math.max(1, Math.floor(mensagens));
+  const ate = horaEmBrasilia(ultima);
+  if (n === 1) return `1 mensagem enviada pelo número corporativo, às ${ate}.`;
+  const de = horaEmBrasilia(primeira);
+  return de === ate
+    ? `${n} mensagens enviadas pelo número corporativo, às ${ate}.`
+    : `${n} mensagens enviadas pelo número corporativo, das ${de} às ${ate}.`;
+}
+
+/**
+ * Identificador único do registro do dia (lead + número + dia), gravado em
+ * `interacoes.metadata.client_id` — o índice único `uq_interacoes_client_id`
+ * (migration 0063) garante um registro só, mesmo com mensagens simultâneas.
+ */
+export function chaveRegistroDoDia(numero: string, leadId: string, dia: string): string {
+  return `wa-dia:${numero}:${leadId}:${dia}`;
+}
+
+/**
+ * Lead da conversa entre os que têm o mesmo número (últimos 8 dígitos):
+ * primeiro os em andamento; entre eles, o do próprio consultor; depois o mais
+ * novo. `leads` vem do mais novo para o mais antigo.
+ */
+export function escolherLeadDaConversa<T extends { ativo: boolean; consultorId: string | null }>(
+  leads: T[],
+  autorId: string,
+): T | null {
+  if (leads.length === 0) return null;
+  const ativos = leads.filter((l) => l.ativo);
+  const pool = ativos.length > 0 ? ativos : leads;
+  return pool.find((l) => l.consultorId === autorId) ?? pool[0]!;
+}

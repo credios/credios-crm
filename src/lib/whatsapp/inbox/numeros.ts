@@ -5,8 +5,10 @@
 // admin só ACOMPANHA (somente leitura): o consultor responde pelo celular e o
 // Meta manda ao CRM uma cópia do que chega e do que ele envia (coexistência,
 // webhook `smb_message_echoes`). Configuração na Vercel:
-//   WHATSAPP_NUMEROS_MONITORADOS="<phone_number_id>:<Nome>,<phone_number_id>:<Nome>"
-// (owner, 04/12/2026: o do Rodrigo, para desligar o Kommo).
+//   WHATSAPP_NUMEROS_MONITORADOS="<phone_number_id>:<Nome>[:<e-mail>],..."
+// (owner, 04/12/2026: o do Rodrigo, para desligar o Kommo). O e-mail (opcional)
+// diz qual usuário do CRM é o dono do número; sem ele, vale o usuário ativo
+// cujo primeiro nome é o <Nome> — se houver um só (ver usuarioDoNumero).
 
 export const NUMERO_PRINCIPAL = "principal";
 
@@ -22,9 +24,9 @@ export function lerNumerosMonitorados(valor: string | undefined | null): NumeroI
   const vistos = new Set<string>();
   const saida: NumeroInbox[] = [];
   for (const parte of (valor ?? "").split(",")) {
-    const i = parte.indexOf(":");
-    const id = (i >= 0 ? parte.slice(0, i) : parte).trim();
-    const rotulo = (i >= 0 ? parte.slice(i + 1) : "").trim();
+    const [bruto = "", nome = ""] = parte.split(":");
+    const id = bruto.trim();
+    const rotulo = nome.trim();
     if (!/^[0-9]{5,30}$/.test(id) || vistos.has(id)) continue;
     vistos.add(id);
     saida.push({ id, rotulo: rotulo.slice(0, 40) || `Número ${id.slice(-4)}`, somenteLeitura: true });
@@ -58,4 +60,37 @@ export function papelDoNumero(
   if (!phoneNumberId || !principal || phoneNumberId === principal) return { tipo: "principal" };
   const numero = numerosMonitorados().find((n) => n.id === phoneNumberId);
   return numero ? { tipo: "monitorado", numero } : { tipo: "desconhecido" };
+}
+
+/** E-mail do dono do número acompanhado (3º campo da configuração), se houver. */
+export function emailDoNumero(valor: string | undefined | null, id: string): string | null {
+  for (const parte of (valor ?? "").split(",")) {
+    const [bruto = "", , email = ""] = parte.split(":");
+    if (bruto.trim() !== id) continue;
+    const e = email.trim().toLowerCase();
+    return /^[^@\s]+@[^@\s]+$/.test(e) ? e : null;
+  }
+  return null;
+}
+
+function semAcento(texto: string): string {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+/**
+ * Usuário dono do número acompanhado: pelo e-mail configurado ou, sem ele,
+ * o único usuário ativo cujo primeiro nome é o rótulo do número. Ambíguo ou
+ * ninguém → null (o envio fica só na caixa de entrada, sem ir para a ficha).
+ */
+export function usuarioDoNumero<T extends { id: string; nome: string; email: string; ativo: boolean }>(
+  numero: { rotulo: string },
+  email: string | null,
+  usuarios: T[],
+): T | null {
+  const ativos = usuarios.filter((u) => u.ativo);
+  if (email) return ativos.find((u) => u.email.toLowerCase() === email) ?? null;
+  const alvo = semAcento(numero.rotulo);
+  if (!alvo) return null;
+  const achados = ativos.filter((u) => semAcento(u.nome.split(/\s+/)[0] ?? "") === alvo);
+  return achados.length === 1 ? achados[0]! : null;
 }

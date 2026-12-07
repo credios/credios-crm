@@ -8,6 +8,7 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { midiaGuardavel, removerMidiaAvulsa, salvarMidiaAvulsa } from "@/lib/whatsapp/midia";
 import type { MidiaRecebida } from "@/lib/whatsapp/responder";
 
+import { registrarEnvioNaFicha } from "./ficha";
 import { NUMERO_PRINCIPAL } from "./numeros";
 import { AUTO_RESPOSTA_INTERVALO_MS, chaveWhatsapp, podeResponderAutomatico } from "./regras";
 
@@ -134,6 +135,7 @@ export type AcompanhadaWebhook = {
 /**
  * Número acompanhado (somente leitura): grava a mensagem recebida ou a cópia do
  * que o consultor mandou pelo celular; aplica edição e "apagada para todos".
+ * O que ele manda também soma no registro do dia na ficha do lead (ficha.ts).
  */
 export async function registrarAcompanhada(
   m: AcompanhadaWebhook & { texto: string; eraAudio: boolean },
@@ -149,10 +151,12 @@ export async function registrarAcompanhada(
       .where(and(eq(whatsappAvulsas.numero, m.numero), eq(whatsappAvulsas.wamid, m.wamid)));
     return;
   }
-  await gravar(
+  const r = await gravar(
     { telefone: m.telefone, wamid: m.wamid, texto: m.texto, eraAudio: m.eraAudio, midia: m.midia, nomePerfil: m.nomePerfil },
     { numero: m.numero, direcao: m.direcao, ecoada: m.direcao === "enviada" },
   );
+  // Reentrega do Meta (mesmo wamid) não soma de novo.
+  if (m.direcao === "enviada" && r?.nova) await registrarEnvioNaFicha(m.numero, r.chave);
 }
 
 /**

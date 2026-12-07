@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  chaveRegistroDoDia,
   chaveWhatsapp,
   destinoMeta,
+  diaEmBrasilia,
   ehChaveValida,
+  escolherLeadDaConversa,
   estaArquivada,
   estaEsperando,
   janelaAberta,
@@ -14,9 +17,10 @@ import {
   normalizarTexto,
   podeResponderAutomatico,
   previaMensagem,
+  textoEnviosDoDia,
 } from "@/lib/whatsapp/inbox/regras";
 import { iniciais, quandoCurto, rotuloDia, telefoneLegivel } from "@/components/whatsapp-inbox/formatos";
-import { lerNumerosMonitorados } from "@/lib/whatsapp/inbox/numeros";
+import { emailDoNumero, lerNumerosMonitorados, usuarioDoNumero } from "@/lib/whatsapp/inbox/numeros";
 
 const H = 60 * 60 * 1000;
 const D = 24 * H;
@@ -227,5 +231,55 @@ describe("arquivar", () => {
     expect(estaArquivada({ arquivadaEm: ha(1), ultimaEntradaEm: ha(3) })).toBe(true);
     expect(estaArquivada({ arquivadaEm: ha(1), ultimaEntradaEm: null })).toBe(true);
     expect(estaArquivada({ arquivadaEm: null, ultimaEntradaEm: ha(3) })).toBe(false);
+  });
+});
+
+describe("registro diário na ficha (número acompanhado)", () => {
+  it("o dia é o de Brasília, não o do servidor", () => {
+    expect(diaEmBrasilia(new Date("2026-12-08T02:30:00Z"))).toBe("2026-12-07"); // 23:30 de 07/12
+    expect(diaEmBrasilia(new Date("2026-12-08T03:00:00Z"))).toBe("2026-12-08"); // meia-noite
+  });
+  it("texto: uma mensagem, várias, e várias no mesmo minuto", () => {
+    const a = new Date("2026-12-07T11:09:00Z"); // 08:09
+    const b = new Date("2026-12-07T18:30:00Z"); // 15:30
+    expect(textoEnviosDoDia(1, a, a)).toBe("1 mensagem enviada pelo número corporativo, às 08:09.");
+    expect(textoEnviosDoDia(3, a, b)).toBe("3 mensagens enviadas pelo número corporativo, das 08:09 às 15:30.");
+    expect(textoEnviosDoDia(2, b, b)).toBe("2 mensagens enviadas pelo número corporativo, às 15:30.");
+  });
+  it("uma chave por lead, número e dia", () => {
+    expect(chaveRegistroDoDia("1011191852087636", "lead-1", "2026-12-07")).toBe(
+      "wa-dia:1011191852087636:lead-1:2026-12-07",
+    );
+  });
+  it("lead da conversa: em andamento antes de encerrado; do consultor antes de outro", () => {
+    const leads = [
+      { id: "novo-encerrado", ativo: false, consultorId: "rodrigo" },
+      { id: "ativo-gabriel", ativo: true, consultorId: "gabriel" },
+      { id: "ativo-rodrigo", ativo: true, consultorId: "rodrigo" },
+    ];
+    expect(escolherLeadDaConversa(leads, "rodrigo")?.id).toBe("ativo-rodrigo");
+    expect(escolherLeadDaConversa(leads, "outro")?.id).toBe("ativo-gabriel");
+    expect(escolherLeadDaConversa([leads[0]!], "outro")?.id).toBe("novo-encerrado");
+    expect(escolherLeadDaConversa([], "rodrigo")).toBeNull();
+  });
+  it("dono do número: e-mail configurado ou o único usuário ativo com esse primeiro nome", () => {
+    const usuarios = [
+      { id: "g", nome: "Gabriel Marinho Meirelles", email: "gabriel@credios.com.br", ativo: true },
+      { id: "r", nome: "Rodrigo Audi", email: "rodrigo@credios.com.br", ativo: true },
+      { id: "x", nome: "Rodrigo Antigo", email: "antigo@credios.com.br", ativo: false },
+    ];
+    expect(usuarioDoNumero({ rotulo: "Rodrigo" }, null, usuarios)?.id).toBe("r");
+    expect(usuarioDoNumero({ rotulo: "rodrigo" }, null, usuarios)?.id).toBe("r");
+    expect(usuarioDoNumero({ rotulo: "Número 2630" }, null, usuarios)).toBeNull();
+    expect(usuarioDoNumero({ rotulo: "Rodrigo" }, "gabriel@credios.com.br", usuarios)?.id).toBe("g");
+    const doisRodrigos = [...usuarios, { id: "r2", nome: "Rodrigo Souza", email: "r2@credios.com.br", ativo: true }];
+    expect(usuarioDoNumero({ rotulo: "Rodrigo" }, null, doisRodrigos)).toBeNull();
+  });
+  it("e-mail opcional na configuração, sem mudar o nome da aba", () => {
+    const valor = "1011191852087636:Rodrigo:Rodrigo@Credios.com.br,998877665544332:Ana";
+    expect(lerNumerosMonitorados(valor)[0]).toEqual({ id: "1011191852087636", rotulo: "Rodrigo", somenteLeitura: true });
+    expect(emailDoNumero(valor, "1011191852087636")).toBe("rodrigo@credios.com.br");
+    expect(emailDoNumero(valor, "998877665544332")).toBeNull();
+    expect(emailDoNumero("1011191852087636:Rodrigo:nao-e-email", "1011191852087636")).toBeNull();
   });
 });
