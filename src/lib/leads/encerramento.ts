@@ -5,6 +5,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { interacoes, leads as leadsTable, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { sendNaoSeguiremosEmail } from "@/lib/notifications/email";
+import { ehMotivoAdministrativo } from "@/lib/portal-parceiro/status";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
 import { cancelarReuniao } from "@/lib/sdr/agendar";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
@@ -22,6 +23,9 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 //     O texto fala de garantia de imóvel e vem da Heloísa: vale só pra lead
 //     que aceita contato automatizado (CGI sem parceiro). Condomínio e
 //     cliente de parceiro são avisados pelo consultor.
+//   - motivo ADMINISTRATIVO (lead duplicado, teste): nenhum aviso. O crédito
+//     não foi recusado — no duplicado, o lead original segue em atendimento e
+//     o "não seguiremos" chegava a quem estava negociando (caso de 16/12/2026).
 
 function primeiroNome(nome: string | null): string {
   return (nome ?? "").trim().split(/\s+/)[0] ?? "";
@@ -76,6 +80,20 @@ export async function aoEncerrarLead(
 
   if (novoStatus !== "desqualificado") return;
   if (!aceitaContatoAutomatizado(lead)) return;
+  if (ehMotivoAdministrativo(lead.motivoDesqualificacao)) {
+    try {
+      await db.insert(interacoes).values({
+        leadId: lead.id,
+        autorId: null,
+        tipo: "evento_sistema",
+        conteudo: `Aviso de recusa não enviado ao cliente: encerramento administrativo (${lead.motivoDesqualificacao}).`,
+        metadata: { encerramento: "desqualificado", aviso_suprimido: true } as never,
+      });
+    } catch (e) {
+      console.error("[encerramento] registro do aviso suprimido falhou:", e);
+    }
+    return;
+  }
 
   // 2) WhatsApp educado pela Heloísa — só com a janela de 24h aberta (texto
   //    livre fora da janela é rejeitado pela Meta). Marcado como aviso de

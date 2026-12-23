@@ -24,6 +24,7 @@ import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
 import { dentroHorarioComercial } from "@/lib/horario-comercial";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
+import { ehMotivoAdministrativo } from "@/lib/portal-parceiro/status";
 import { ultimaConsultaScore } from "@/lib/score/directd";
 import { registrarSupressaoPorScore, scoreBloqueiaReuniao } from "@/lib/score/gate";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
@@ -1344,6 +1345,24 @@ async function decidirResposta(
       texto:
         "Oi! Aqui é a Credios 👋 Recebemos a sua mensagem — o consultor responsável pelo seu atendimento já vai falar com você.",
       tag: { outro_produto_aviso: true },
+    };
+  }
+
+  if (lead.status === "desqualificado" && ehMotivoAdministrativo(lead.motivoDesqualificacao)) {
+    // Cadastro encerrado como duplicado/teste: o crédito não foi recusado, então
+    // nada de "não conseguimos seguir". Só chega aqui sem outro lead em andamento
+    // no mesmo número (acharLead) ou se encerraram no meio da rodada. O consultor
+    // é avisado e o cliente ouve isso UMA vez.
+    await alertarEquipe(
+      lead,
+      "precisa_consultor",
+      textoCliente,
+      `O cliente escreveu num cadastro encerrado como "${lead.motivoDesqualificacao}".`,
+    );
+    if (await jaEnviouComTag(lead.id, "encerrado_administrativo_aviso")) return { texto: null };
+    return {
+      texto: msgFallbackAtivo(lead),
+      tag: { encerrado_administrativo_aviso: true, fallback: true },
     };
   }
 

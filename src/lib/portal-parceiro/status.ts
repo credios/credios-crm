@@ -85,12 +85,17 @@ const MAPA: Record<string, Etapa> = {
  */
 const MOTIVO_ADMINISTRATIVO = /duplicad|\bteste\b/i;
 
+/** Definição única de motivo administrativo — também vale pro aviso ao cliente. */
+export function ehMotivoAdministrativo(motivo: string | null | undefined): boolean {
+  return !!motivo && MOTIVO_ADMINISTRATIVO.test(motivo);
+}
+
 /**
  * Status interno do lead → etapa pública. Status custom criado pelo admin
  * (o campo é livre) cai em "em análise": nunca vaza nome interno pro parceiro.
  */
 export function etapaDoStatus(status: string, motivoDesqualificacao?: string | null): Etapa {
-  if (status === "desqualificado" && motivoDesqualificacao && MOTIVO_ADMINISTRATIVO.test(motivoDesqualificacao)) {
+  if (status === "desqualificado" && ehMotivoAdministrativo(motivoDesqualificacao)) {
     return "cancelada";
   }
   return MAPA[status] ?? "em_analise";
