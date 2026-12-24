@@ -57,6 +57,7 @@ import {
   salvarCondominio,
 } from "@/lib/condominio/persist";
 import { normalizarFinalidadeCondominio } from "@/lib/condominio/constants";
+import { decidirEnvio, leadDoEnvio } from "@/lib/leads/envio-site";
 import { condominioDoWebhook } from "@/lib/validators/condominio";
 import { isSystemTerminal } from "@/lib/status/canonical";
 import { resolveSource } from "@/lib/tracking/resolver";
@@ -353,11 +354,22 @@ export async function POST(request: NextRequest) {
   //     mantém o que a 1ª etapa já gravou se a 2ª não trouxer o campo.
   //   - lead_id inexistente (sessão antiga, lead apagado) → cai no fluxo
   //     normal de criação abaixo, defensivamente.
-  if (payload.lead_id) {
+  //   - Reenvio do site (`envio_id`): a 1ª resposta pode ter se perdido e o
+  //     site não saber o lead_id. O número da simulação acha o lead.
+  const envioId = payload.envio_id ?? null;
+  const decisao = decidirEnvio(
+    { leadId: payload.lead_id, etapa: payload.envio_etapa },
+    envioId ? await leadDoEnvio(envioId) : null,
+  );
+  if (decisao.acao === "repetido") {
+    return NextResponse.json({ duplicate: true, leadId: decisao.leadId }, { status: 200 });
+  }
+
+  if (decisao.acao === "atualizar") {
     const [existing] = await db
       .select()
       .from(leads)
-      .where(eq(leads.id, payload.lead_id))
+      .where(eq(leads.id, decisao.leadId))
       .limit(1);
 
     if (existing) {
@@ -691,7 +703,9 @@ export async function POST(request: NextRequest) {
   //   c) Try criar lead. Em caso de erro, DELETA o claim no catch — assim
   //      um retry imediato pelo caller pode tentar de novo (não fica travado
   //      sem lead_id por 60s).
-  const hash = hashPayload(body);
+  //   d) Com `envio_id`, a trava é o número da simulação: a 1ª etapa e o
+  //      cadastro final têm conteúdos diferentes e não podem criar dois leads.
+  const hash = envioId ? `envio:${envioId}` : hashPayload(body);
 
   await db.execute(
     sql`DELETE FROM public.webhook_idempotency WHERE created_at < NOW() - INTERVAL '60 seconds'`,
@@ -710,6 +724,12 @@ export async function POST(request: NextRequest) {
       .from(webhookIdempotency)
       .where(eq(webhookIdempotency.payloadHash, hash))
       .limit(1);
+    // Outra requisição da mesma simulação está criando o lead agora. "Repetido"
+    // aqui faria o site desistir, e o lead se perderia se ela falhar: pede nova
+    // tentativa, que já encontra o lead pelo `envio_id`.
+    if (envioId && (!existing?.leadId || payload.envio_etapa === "completo")) {
+      return NextResponse.json({ error: "envio em andamento", retryable: true }, { status: 409 });
+    }
     return NextResponse.json(
       { duplicate: true, leadId: existing?.leadId ?? null },
       { status: 200 },

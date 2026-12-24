@@ -26,6 +26,12 @@ export const webhookLeadPayloadSchema = z
     // (id antigo/inválido) cai no fluxo normal de criação (defensivo).
     lead_id: z.string().uuid().optional(),
 
+    // Número da simulação no site, igual em toda nova tentativa de envio (ver
+    // src/lib/leads/envio-site.ts). Valor inválido é ignorado: não vale perder
+    // o lead por causa dele.
+    envio_id: z.string().uuid().optional().catch(undefined),
+    envio_etapa: z.enum(["criacao", "completo"]).optional().catch(undefined),
+
     // Dados pessoais
     nome: z.string().trim().min(2, "Nome muito curto").max(200),
     cpf: z.string().trim().optional().or(z.literal("")),
