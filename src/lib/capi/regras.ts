@@ -10,6 +10,7 @@
 //   ≥ R$ 4 mi ........... 1.500 (teto)
 
 import { SCORE_MINIMO_REUNIAO, scoreLiberaConversao } from "@/lib/politica-credito";
+import { dividaLoteadoraConfirmada } from "@/lib/sdr/qualificacao";
 import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
 
 /** Nomes dos eventos enviados à Meta. Neutros de propósito: nada de indicador
@@ -65,13 +66,14 @@ export function valorDoEvento(
 const semAcento = (s: string) =>
   s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-/** Tipo de imóvel fora da política: rural, ou terreno fora de condomínio. */
+/** Imóvel fora da política: rural, terreno fora de condomínio, ou lote com dívida na loteadora. */
 export function imovelForaDaPolitica(
   tipoImovel: string | null | undefined,
   detalhes?: string | null,
 ): boolean {
   const tipo = semAcento(tipoImovel ?? "");
   if (/rural|sitio|fazenda|chacara/.test(tipo)) return true;
+  if (/terreno|lote/.test(tipo) && dividaLoteadoraConfirmada(detalhes) === "sim") return true;
   if (/terreno|lote/.test(tipo)) return !/condominio/.test(`${tipo} ${semAcento(detalhes ?? "")}`);
   return false;
 }

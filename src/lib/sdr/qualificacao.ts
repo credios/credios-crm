@@ -7,8 +7,9 @@
 //  - reprovados:  critério(s) que FALHARAM → vai pra fila MANUAL (não agenda).
 //  - faltando:    dado(s) ainda não confirmados → a IA precisa perguntar antes.
 //  - recusaDefinitiva: imóvel que a Credios NÃO aceita como garantia (rural;
-//    terreno fora de condomínio — decisão do owner, 26/11/2026). Só esse caso
-//    vira "desqualificado"; o resto que reprova continua indo pra fila manual.
+//    terreno fora de condomínio — decisão do owner, 26/11/2026; lote com dívida
+//    na loteadora — 24/12/2026). Só esses casos viram "desqualificado"; o resto
+//    que reprova continua indo pra fila manual.
 //
 // Limiares vêm da política central (src/lib/politica-credito.ts).
 
@@ -33,7 +34,10 @@ export type ClasseImovel =
   | "rural"
   | "outro";
 
-export type RecusaImovel = "rural" | "terreno_fora_condominio";
+export type RecusaImovel = "rural" | "terreno_fora_condominio" | "lote_divida_loteadora";
+
+/** O lote ainda tem dívida com a loteadora (quem vendeu o lote)? */
+export type DividaLoteadora = "sim" | "nao" | "nao_sei";
 
 const ROTULO_CLASSE: Record<ClasseImovel, string> = {
   residencial: "residencial (casa ou apartamento)",
@@ -68,6 +72,28 @@ export function classeConfirmada(detalhes: string | null | undefined): ClasseImo
   return achada;
 }
 
+const PREFIXO_DIVIDA = "[WhatsApp] Lote com dívida na loteadora: ";
+const ROTULO_DIVIDA: Record<DividaLoteadora, string> = {
+  sim: "sim",
+  nao: "não",
+  nao_sei: "cliente não sabe",
+};
+
+/** Mesma ideia da marca do tipo de imóvel: guarda a resposta entre os turnos. */
+export function marcaDividaLoteadora(d: DividaLoteadora): string {
+  return `${PREFIXO_DIVIDA}${ROTULO_DIVIDA[d]}`;
+}
+
+/** Última resposta gravada sobre a dívida com a loteadora, ou null. */
+export function dividaLoteadoraConfirmada(
+  detalhes: string | null | undefined,
+): DividaLoteadora | null {
+  const linha = (detalhes ?? "").split("\n").findLast((l) => l.startsWith(PREFIXO_DIVIDA));
+  if (!linha) return null;
+  const rotulo = linha.slice(PREFIXO_DIVIDA.length).trim();
+  return (Object.keys(ROTULO_DIVIDA) as DividaLoteadora[]).find((k) => ROTULO_DIVIDA[k] === rotulo) ?? null;
+}
+
 // Tipo do cadastro: só o próprio campo decide "rural" (o simulador não tem essa
 // opção hoje; o consultor pode marcar). No texto livre, só termos inequívocos —
 // e mesmo assim viram pergunta, não recusa: bairro "Chácara Klabin" ou "Sítio
@@ -96,6 +122,8 @@ export type FatosQualificacao = {
   imovelRegularizado: "sim" | "nao" | "nao_sei" | null;
   pendenciaBloqueante: boolean | null; // inventário/penhora/disputa/bloqueio?
   classeImovel?: ClasseImovel | null;
+  /** Só para lote/terreno. Sem valor = vale a marca gravada em `detalhesImovel`. */
+  dividaLoteadora?: DividaLoteadora | null;
   /** O cliente disse se o imóvel é financiado (vale mais que o simulador). */
   imovelFinanciado?: boolean | null;
 };
@@ -152,6 +180,24 @@ export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao
     faltando.push("se o terreno fica dentro de um condomínio");
   } else if (classe === "rural_provavel") {
     faltando.push("se o imóvel fica em área urbana ou rural");
+  }
+
+  // 0b. Lote com dívida na loteadora não é aceito, nem em condomínio (owner,
+  //     24/12/2026). Pergunta sempre: o simulador não tem essa opção e quem
+  //     deve à loteadora costuma marcar "Quitado".
+  const divida = f.dividaLoteadora ?? dividaLoteadoraConfirmada(f.detalhesImovel);
+  if (classe === "terreno" || classe === "terreno_em_condominio") {
+    if (divida === "sim") {
+      recusaDefinitiva = "lote_divida_loteadora";
+      reprovados.push("lote com dívida na loteadora (fora da política)");
+    } else if (divida === "nao_sei") {
+      reprovados.push("cliente não sabe se o lote tem dívida na loteadora (conferir)");
+    } else if (divida == null) {
+      faltando.push("se o lote já está quitado com a loteadora");
+    }
+  } else if (divida === "sim" && recusaDefinitiva == null) {
+    // O imóvel não é (ou não sabemos se é) um lote: o consultor decide.
+    reprovados.push("dívida com a loteadora (conferir)");
   }
 
   // 1. Tem imóvel pra dar em garantia (não só "quer comprar")

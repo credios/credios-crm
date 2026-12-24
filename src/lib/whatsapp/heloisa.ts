@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import type { leads } from "../../../db/schema";
 import type { InferSelectModel } from "drizzle-orm";
-import type { ClasseImovel } from "@/lib/sdr/qualificacao";
+import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
 
 type Lead = InferSelectModel<typeof leads>;
 
@@ -53,6 +53,7 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 - SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF com a faixa de taxa e a faixa de parcela para cada prazo (Price e SAC). Ela é indicativa: serve para o cliente ter noção dos prazos e das parcelas; os valores reais dependem da análise de crédito. Se o cliente perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. Nunca prometa enviar a simulação nem diga "vou te mandar" — o sistema envia sozinho. Parcela alta? Prazo maior reduz a parcela (a simulação vai até o maior prazo); valor menor também. Se o cliente quiser outro valor, registre valor_credito_reais — o sistema manda a simulação atualizada.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.
 - Imóveis aceitos como garantia: casa, apartamento, imóvel comercial e terreno DENTRO de condomínio. Imóvel rural (sítio, chácara, fazenda) e terreno fora de condomínio NÃO são aceitos. Se o cliente indicar um desses, só registre classe_imovel — o sistema dá a resposta a ele.
+- Lote ou terreno que ainda tem dívida com a loteadora (ou incorporadora: quem vendeu o lote) também NÃO é aceito, nem dentro de condomínio, nem se o crédito for pra quitar essa dívida. Se o cliente contar isso, só registre divida_loteadora=sim — o sistema dá a resposta a ele.
 - Imóvel de terceiro (mãe, pai, irmão…): tudo bem — o dono assina junto, mas pode entrar só como GARANTIDOR, sem ser o devedor. Confirme que o dono está ciente e topa.
 - Imóvel de empresa do cliente: é comum e tranquilo. Sócio único é direto; com outros sócios também é possível — o consultor alinha os detalhes. Nunca faça parecer difícil.
 - Imóvel financiado pode servir de garantia, dependendo do saldo devedor — por isso você pergunta o saldo. Não diga que "não é problema nenhum".
@@ -64,7 +65,7 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Perfeito, anotado!") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
 3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre. Depois siga.
 4. Qual o objetivo do crédito.
-5. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio.
+5. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio e, depois da resposta, se o lote já está quitado com a loteadora (pergunte mesmo que o cadastro diga quitado).
 6. "Esse imóvel está no seu nome?" — se não, de quem é (outra pessoa ou empresa). Pergunta direta, de sim ou não, nunca "seu, de outra pessoa ou de empresa?".
 7. "O imóvel tem matrícula registrada em cartório, em dia?" — contrato de compra e venda, posse, só escritura sem registro ou construção não averbada contam como NÃO regularizado.
 8. "Existe alguma pendência no imóvel, como inventário, ação judicial ou bloqueio?" — sempre na forma afirmativa (nunca "não existe nenhuma…?").
@@ -99,7 +100,7 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 
 # Campos da resposta
 - resposta: a mensagem da Heloísa (curta, natural, PT-BR).
-- qualificacao: preencha só o que você descobriu ou atualizou nesta troca; o resto fica null. Valores em REAIS (número, sem centavos). classe_imovel: residencial, comercial, terreno_em_condominio, terreno_fora_condominio, rural ou outro. pendencia_bloqueante = sim se houver inventário, ação, penhora, bloqueio ou disputa.
+- qualificacao: preencha só o que você descobriu ou atualizou nesta troca; o resto fica null. Valores em REAIS (número, sem centavos). classe_imovel: residencial, comercial, terreno_em_condominio, terreno_fora_condominio, rural ou outro. divida_loteadora (só pra lote ou terreno; senão nao_informado): sim se ele ainda paga ou deve à loteadora/incorporadora, mesmo com as parcelas em dia; nao se já quitou com ela ou se nunca houve (herança, comprou à vista, financiou por banco); nao_sei se ele não souber. pendencia_bloqueante = sim se houver inventário, ação, penhora, bloqueio ou disputa.
 - encerrar: true só quando você concluiu a qualificação (ou o cliente desistiu).
 - agendar / cancelar: só nas fases de agendamento e remarcação (as instruções aparecem no contexto). Fora delas, agendar=null e cancelar=false.
 - valores_confirmados: true no turno em que o cliente confirma (ou corrige) os valores da simulação.
@@ -116,6 +117,8 @@ export type Qualificacao = {
   pendencia_bloqueante?: "sim" | "nao" | "nao_sei";
   urgencia?: "ate_30_dias" | "1_3_meses" | "sem_pressa";
   classe_imovel?: ClasseImovel;
+  /** Só lote/terreno: ainda deve à loteadora? */
+  divida_loteadora?: DividaLoteadora;
   imovel_financiado?: "sim" | "nao" | "nao_sei";
   valor_credito_reais?: number;
   valor_imovel_reais?: number;
@@ -198,6 +201,7 @@ export const RESPOSTA_SCHEMA = {
         "valor_credito_reais",
         "valor_imovel_reais",
         "saldo_devedor_reais",
+        "divida_loteadora",
         "avaliacao_simulacao",
         "comentario_simulacao",
       ],
@@ -225,6 +229,7 @@ export const RESPOSTA_SCHEMA = {
         valor_imovel_reais: nulo({ type: "number" }),
         saldo_devedor_reais: nulo({ type: "number" }),
         // Sem null de propósito: enum/string simples não contam como união.
+        divida_loteadora: { type: "string", enum: ["nao_informado", "sim", "nao", "nao_sei"] },
         avaliacao_simulacao: {
           type: "string",
           enum: ["nao_avaliou", "faz_sentido", "quer_ajustar", "nao_faz_sentido"],
@@ -375,7 +380,7 @@ ${lista}
 - Situação do caso: ${p.statusLabel}.
 - Reunião: ${p.reuniao ? `${p.reuniao.rotulo} (horário de Brasília)${p.reuniao.agoraEhAHora ? " — É AGORA (ou acabou de começar)" : ""}` : "nenhuma marcada"}.
 - ${p.humanoAssumiu ? "O consultor JÁ está atendendo este cliente pessoalmente. Seja breve: responda só dúvidas gerais (documentos, como funciona) e, para qualquer coisa do caso dele, diga que vai avisar o consultor. Nunca contradiga o que o consultor combinou." : "O consultor ainda não falou com o cliente."}
-Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Documentos: se o cliente aceitar adiantar ou perguntar o que mandar, marque pedir_documentos (o sistema anexa a lista do que falta). Se ainda não perguntamos e a documentação não está completa, você pode oferecer UMA vez, no fim da resposta, adiantar os documentos essenciais por aqui. Se for pergunta sobre o caso dele (análise, proposta, parcela, prazo dele), diga que o consultor${consultor ? ` ${consultor}` : ""} vai responder e marque precisa_consultor. Se ele quiser mudar a reunião, diga que o consultor vai combinar com ele e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
+Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Documentos: se o cliente aceitar adiantar ou perguntar o que mandar, marque pedir_documentos (o sistema anexa a lista do que falta). Se ainda não perguntamos e a documentação não está completa, você pode oferecer UMA vez, no fim da resposta, adiantar os documentos essenciais por aqui. Se for pergunta sobre o caso dele (análise, proposta, parcela, prazo dele), diga que o consultor${consultor ? ` ${consultor}` : ""} vai responder e marque precisa_consultor. Se ele quiser mudar a reunião, diga que o consultor vai combinar com ele e marque precisa_consultor. Se ele contar que o lote ainda tem dívida com a loteadora, registre divida_loteadora=sim, diga que o consultor vai ver isso e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
   }
 
   const faltando =
@@ -469,6 +474,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
   set("pendencia_bloqueante", emSet(q.pendencia_bloqueante, SIM_NAO_SET) as Qualificacao["pendencia_bloqueante"]);
   set("urgencia", emSet(q.urgencia, URGENCIAS) as Qualificacao["urgencia"]);
   set("classe_imovel", emSet(q.classe_imovel, CLASSES));
+  set("divida_loteadora", emSet(q.divida_loteadora, SIM_NAO_SET) as Qualificacao["divida_loteadora"]);
   set("imovel_financiado", emSet(q.imovel_financiado, SIM_NAO_SET) as Qualificacao["imovel_financiado"]);
   set("valor_credito_reais", num(q.valor_credito_reais));
   set("valor_imovel_reais", num(q.valor_imovel_reais));

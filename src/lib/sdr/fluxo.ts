@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { ehPerfilA } from "@/lib/leads/perfil";
 import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import type { Slot } from "@/lib/calendar/disponibilidade";
-import type { FatosQualificacao } from "@/lib/sdr/qualificacao";
+import type { FatosQualificacao, RecusaImovel } from "@/lib/sdr/qualificacao";
 import { perguntaAdiantarDocumentos } from "@/lib/documentos/essenciais";
 import type { Qualificacao } from "@/lib/whatsapp/heloisa";
 
@@ -60,6 +60,7 @@ export function montarFatos(lead: Lead, q: Qualificacao): FatosQualificacao {
     imovelRegularizado: reg,
     pendenciaBloqueante: simNao(q.pendencia_bloqueante ?? lead.qualifPendenciaBloqueante),
     classeImovel: q.classe_imovel ?? null,
+    dividaLoteadora: q.divida_loteadora ?? null,
     imovelFinanciado: simNao(q.imovel_financiado),
   };
 }
@@ -159,18 +160,24 @@ export function reprovacaoDispensaDocumentos(reprovados: string[]): boolean {
   );
 }
 
-/** Recusa educada pra imóvel fora da política (rural / terreno fora de condomínio). */
-export function msgRecusaImovel(
-  primeiroNome: string,
-  recusa: "rural" | "terreno_fora_condominio",
-): string {
-  const motivo =
-    recusa === "rural"
-      ? "hoje a Credios não trabalha com imóvel rural (sítio, chácara ou fazenda) como garantia"
-      : "hoje a Credios só aceita terreno como garantia quando ele fica dentro de um condomínio";
+const MOTIVO_RECUSA: Record<RecusaImovel, string> = {
+  rural: "hoje a Credios não trabalha com imóvel rural (sítio, chácara ou fazenda) como garantia",
+  terreno_fora_condominio:
+    "hoje a Credios só aceita terreno como garantia quando ele fica dentro de um condomínio",
+  lote_divida_loteadora:
+    "hoje a Credios não trabalha com lote que ainda tem dívida com a loteadora",
+};
+
+/** Recusa educada pra imóvel fora da política (ver RecusaImovel). */
+export function msgRecusaImovel(primeiroNome: string, recusa: RecusaImovel): string {
+  const motivo = MOTIVO_RECUSA[recusa];
+  const volta =
+    recusa === "lote_divida_loteadora"
+      ? "Quando o lote estiver quitado, ou se você tiver outro imóvel"
+      : "Se você tiver outro imóvel";
   return [
     `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente ${motivo}, então neste momento não vamos conseguir seguir com a sua solicitação.`,
-    "Se você tiver outro imóvel — casa, apartamento ou imóvel comercial — pra usar como garantia, é só me falar aqui que um consultor avalia. Obrigada pela confiança! 🙏",
+    `${volta} — casa, apartamento ou imóvel comercial — pra usar como garantia, é só me falar aqui que um consultor avalia. Obrigada pela confiança! 🙏`,
   ].join("\n\n");
 }
 
@@ -195,6 +202,7 @@ const PERGUNTA_POR_FALTANTE: [RegExp, string][] = [
   [/possui imóvel/, "Você tem um imóvel (seu, de familiar ou de empresa) pra dar em garantia?"],
   [/condomínio/, "Esse terreno fica dentro de um condomínio?"],
   [/urbana ou rural/, "O imóvel fica em área urbana ou rural?"],
+  [/loteadora/, "O lote já está quitado com a loteadora?"],
   [/valor do imóvel/, "Qual o valor aproximado do imóvel?"],
   [/regularizado/, "O imóvel tem matrícula registrada em cartório, em dia?"],
   [/pendência/, "Existe alguma pendência no imóvel, como inventário, ação judicial ou bloqueio?"],

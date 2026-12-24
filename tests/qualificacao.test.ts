@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   avaliarQualificacao,
   classeConfirmada,
+  dividaLoteadoraConfirmada,
   marcaClasseImovel,
+  marcaDividaLoteadora,
   type FatosQualificacao,
 } from "@/lib/sdr/qualificacao";
 
@@ -167,14 +169,18 @@ describe("avaliarQualificacao — tipo de imóvel", () => {
 
   it("terreno em condomínio passa (pela conversa ou pela marca persistida)", () => {
     expect(
-      avaliarQualificacao({ ...base, tipoImovel: "Terreno", classeImovel: "terreno_em_condominio" })
-        .qualificado,
+      avaliarQualificacao({
+        ...base,
+        tipoImovel: "Terreno",
+        classeImovel: "terreno_em_condominio",
+        dividaLoteadora: "nao",
+      }).qualificado,
     ).toBe(true);
     expect(
       avaliarQualificacao({
         ...base,
         tipoImovel: "Terreno",
-        detalhesImovel: marcaClasseImovel("terreno_em_condominio"),
+        detalhesImovel: `${marcaClasseImovel("terreno_em_condominio")}\n${marcaDividaLoteadora("nao")}`,
       }).qualificado,
     ).toBe(true);
   });
@@ -214,5 +220,75 @@ describe("avaliarQualificacao — renda e financiamento", () => {
   it("cliente diz que é financiado (cadastro 'Quitado') → precisa do saldo", () => {
     const r = avaliarQualificacao({ ...base, imovelFinanciado: true });
     expect(r.faltando).toContain("saldo devedor do financiamento");
+  });
+});
+
+describe("avaliarQualificacao — lote com dívida na loteadora", () => {
+  const lote: FatosQualificacao = {
+    ...base,
+    tipoImovel: "Terreno",
+    classeImovel: "terreno_em_condominio",
+  };
+
+  it("com dívida é recusa definitiva, mesmo em condomínio e com cadastro 'Quitado'", () => {
+    const r = avaliarQualificacao({ ...lote, dividaLoteadora: "sim" });
+    expect(r.recusaDefinitiva).toBe("lote_divida_loteadora");
+    expect(r.qualificado).toBe(false);
+  });
+
+  it("recusa antes de saber se o terreno fica em condomínio", () => {
+    const r = avaliarQualificacao({ ...lote, classeImovel: null, dividaLoteadora: "sim" });
+    expect(r.recusaDefinitiva).toBe("lote_divida_loteadora");
+  });
+
+  it("sem resposta, a Heloísa precisa perguntar", () => {
+    const r = avaliarQualificacao(lote);
+    expect(r.recusaDefinitiva).toBeNull();
+    expect(r.faltando).toContain("se o lote já está quitado com a loteadora");
+  });
+
+  it("cliente não sabe → consultor confere, sem recusa", () => {
+    const r = avaliarQualificacao({ ...lote, dividaLoteadora: "nao_sei" });
+    expect(r.recusaDefinitiva).toBeNull();
+    expect(r.faltando).toEqual([]);
+    expect(r.qualificado).toBe(false);
+  });
+
+  it("terreno financiado por banco segue a régua do saldo, sem recusa", () => {
+    const r = avaliarQualificacao({
+      ...lote,
+      dividaLoteadora: "nao",
+      imovelFinanciado: true,
+      saldoDevedorCentavos: 20_000_000,
+    });
+    expect(r.recusaDefinitiva).toBeNull();
+    expect(r.qualificado).toBe(true);
+  });
+
+  it("a resposta vale nos turnos seguintes; a última marca ganha", () => {
+    const det = [
+      "Condomínio fechado, lote plano",
+      marcaClasseImovel("terreno_em_condominio"),
+      marcaDividaLoteadora("sim"),
+    ].join("\n");
+    expect(avaliarQualificacao({ ...lote, detalhesImovel: det }).recusaDefinitiva).toBe(
+      "lote_divida_loteadora",
+    );
+    expect(classeConfirmada(det)).toBe("terreno_em_condominio");
+    expect(dividaLoteadoraConfirmada(`${det}\n${marcaDividaLoteadora("nao")}`)).toBe("nao");
+    expect(dividaLoteadoraConfirmada("Ainda pago a loteadora")).toBeNull();
+  });
+
+  it("casa ou apartamento: não pergunta nem recusa; dívida citada vai pro consultor", () => {
+    expect(avaliarQualificacao(base).faltando).toEqual([]);
+    const r = avaliarQualificacao({ ...base, dividaLoteadora: "sim" });
+    expect(r.recusaDefinitiva).toBeNull();
+    expect(r.qualificado).toBe(false);
+  });
+
+  it("rural e terreno fora de condomínio continuam com o próprio motivo", () => {
+    expect(
+      avaliarQualificacao({ ...lote, classeImovel: "rural", dividaLoteadora: "sim" }).recusaDefinitiva,
+    ).toBe("rural");
   });
 });

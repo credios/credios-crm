@@ -124,6 +124,9 @@ describe("mensagens do fluxo", () => {
   it("recusa de imóvel explica o motivo e não promete nada", () => {
     expect(msgRecusaImovel("Ana", "rural")).toMatch(/rural/);
     expect(msgRecusaImovel("Ana", "terreno_fora_condominio")).toMatch(/condomínio/);
+    const lote = msgRecusaImovel("Ana", "lote_divida_loteadora");
+    expect(lote).toMatch(/dívida com a loteadora/);
+    expect(lote).toMatch(/Quando o lote estiver quitado, ou se você tiver outro imóvel/);
   });
 });
 
@@ -133,6 +136,7 @@ describe("proximaPerguntaRoteiro (quando o PDF previsto não sai)", () => {
     expect(proximaPerguntaRoteiro(true, ["se o terreno fica dentro de um condomínio", "se o imóvel está regularizado"])).toMatch(
       /condomínio/,
     );
+    expect(proximaPerguntaRoteiro(true, ["se o lote já está quitado com a loteadora"])).toMatch(/loteadora/);
     expect(proximaPerguntaRoteiro(true, ["se há pendência jurídica no imóvel"])).toMatch(/pendência/);
   });
   it("nada faltando no motor → urgência (último passo do roteiro)", () => {

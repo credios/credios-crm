@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
+import { marcaDividaLoteadora } from "@/lib/sdr/qualificacao";
 import { decidirMidia, imovelForaDaPolitica, valorDoEvento, valorFaixaReais } from "@/lib/capi/regras";
 import { minutosUteisEntre, primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 import { calcularPerfil } from "@/lib/leads/perfil";
@@ -50,6 +51,8 @@ describe("faixa de valor e decisão de mídia", () => {
     expect(imovelForaDaPolitica("Terreno")).toBe(true);
     expect(imovelForaDaPolitica("Terreno em condomínio")).toBe(false);
     expect(imovelForaDaPolitica("Sala comercial")).toBe(false);
+    expect(imovelForaDaPolitica("Terreno em condomínio", marcaDividaLoteadora("sim"))).toBe(true);
+    expect(imovelForaDaPolitica("Terreno em condomínio", marcaDividaLoteadora("nao"))).toBe(false);
   });
 });
 

@@ -50,7 +50,9 @@ import {
 import {
   avaliarQualificacao,
   classeConfirmada,
+  dividaLoteadoraConfirmada,
   marcaClasseImovel,
+  marcaDividaLoteadora,
 } from "@/lib/sdr/qualificacao";
 import {
   consultorDaAgenda,
@@ -552,10 +554,17 @@ async function persistirQualificacao(
   }
   // Tipo de imóvel dito na conversa: persiste (sem coluna nova) no detalhe do
   // imóvel, que o consultor também lê. A IA só devolve o campo no turno em que
-  // descobre — sem isso o motor voltava ao cadastro no turno seguinte.
+  // descobre — sem isso o motor voltava ao cadastro no turno seguinte. O mesmo
+  // vale para a dívida do lote com a loteadora.
+  const marcas: string[] = [];
   if (q.classe_imovel && classeConfirmada(lead.tipoImovelDetalhes) !== q.classe_imovel) {
-    const marca = marcaClasseImovel(q.classe_imovel);
-    set.tipoImovelDetalhes = lead.tipoImovelDetalhes ? `${lead.tipoImovelDetalhes}\n${marca}` : marca;
+    marcas.push(marcaClasseImovel(q.classe_imovel));
+  }
+  if (q.divida_loteadora && dividaLoteadoraConfirmada(lead.tipoImovelDetalhes) !== q.divida_loteadora) {
+    marcas.push(marcaDividaLoteadora(q.divida_loteadora));
+  }
+  if (marcas.length) {
+    set.tipoImovelDetalhes = [lead.tipoImovelDetalhes, ...marcas].filter(Boolean).join("\n");
   }
 
   if (gerirStatus) {
@@ -740,9 +749,9 @@ async function tratarSinais(lead: Lead, turn: HeloisaTurn, mensagemCliente: stri
 // ── Desqualificação por imóvel fora da política ──────────────────────────────
 
 /**
- * Rural ou terreno fora de condomínio (owner, 26/11/2026): a Heloísa recusa e o
- * lead vira desqualificado — mesmos efeitos colaterais da mudança de status
- * (SLA, cadência, Google Ads, portal de parceiros). A mensagem ao cliente é a
+ * Rural, terreno fora de condomínio (owner, 26/11/2026) ou lote com dívida na
+ * loteadora (24/12/2026): a Heloísa recusa e o lead vira desqualificado —
+ * mesmos efeitos colaterais da mudança de status (SLA, cadência, Google Ads, portal de parceiros). A mensagem ao cliente é a
  * própria resposta da Heloísa (marcada como aviso, o que silencia o bot depois).
  */
 async function desqualificarPorImovel(lead: Lead, motivoInterno: string): Promise<void> {
@@ -879,7 +888,8 @@ type ContextoExtra = Pick<OpcoesTurno, "simulacao" | "avaliacaoSimulacao" | "doc
 /**
  * Máquina de estados do SDR (só roda atrás do flag `sdrAtivo`). A cada turno:
  *  - fase "agendando" + cliente escolheu um horário → cria a reunião + link docs;
- *  - imóvel fora da política (rural / terreno fora de condomínio) → recusa;
+ *  - imóvel fora da política (rural, terreno fora de condomínio, lote com
+ *    dívida na loteadora) → recusa;
  *  - qualificação completa + QUALIFICADO → atribui consultor por valor e oferta horários;
  *  - qualificação completa + reprovado (ou qualificado sem agenda) → fila MANUAL;
  *  - a IA encerrou mas ainda falta dado → fila MANUAL (antes a conversa travava

@@ -44,6 +44,16 @@ describe("normalizarTurno", () => {
     expect(t.anexarLinkDocumentos).toBe(true);
   });
 
+  it("dívida com a loteadora: só entra quando o cliente respondeu", () => {
+    const com = (divida_loteadora: string) =>
+      normalizarTurno(
+        JSON.stringify({ ...completo, qualificacao: { ...completo.qualificacao, divida_loteadora } }),
+      ).qualificacao.divida_loteadora;
+    expect(com("sim")).toBe("sim");
+    expect(com("nao_sei")).toBe("nao_sei");
+    expect(com("nao_informado")).toBeUndefined();
+  });
+
   it("valor inválido não entra na qualificação", () => {
     const t = normalizarTurno(
       JSON.stringify({ ...completo, qualificacao: { ...completo.qualificacao, urgencia: "ontem", valor_credito_reais: -5 } }),
