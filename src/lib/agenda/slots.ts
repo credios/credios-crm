@@ -1,11 +1,13 @@
+import { diaDeReuniao } from "@/lib/calendar/disponibilidade";
 import { freeBusy } from "@/lib/calendar/google";
-import { isBusinessDayBrt, startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
+import { startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
 import { primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 
 // Grade da AGENDA PÚBLICA (tela de sucesso do simulador) — parâmetros do owner
 // (2026-07-06): blocos de 15 min, inícios de 08:00 a 19:30 (inclusive), sempre
 // 2 dias (dia atual — ou próximo útil — e o dia útil seguinte), fuso de
-// Brasília. Reunião rápida e assertiva de ~15 min. Antecedência mínima de 2
+// Brasília. Feriado nacional e dia sem expediente não entram (diaDeReuniao).
+// Reunião rápida e assertiva de ~15 min. Antecedência mínima de 2
 // horas ÚTEIS (owner, 29/11/2026: reunião em cima da hora passava sem ninguém
 // ver) — ver primeiroInicioComAntecedencia.
 
@@ -50,12 +52,12 @@ function proximoDiaUtil(aPartirDe: string): string {
   let d = startOfDayBrt(aPartirDe);
   do {
     d = new Date(d.getTime() + 864e5);
-  } while (!isBusinessDayBrt(toYmdInBrt(d)));
+  } while (!diaDeReuniao(toYmdInBrt(d)));
   return toYmdInBrt(d);
 }
 
 function diaUtilOuProximo(ymd: string): string {
-  return isBusinessDayBrt(ymd) ? ymd : proximoDiaUtil(ymd);
+  return diaDeReuniao(ymd) ? ymd : proximoDiaUtil(ymd);
 }
 
 /** Inícios candidatos do dia (ms UTC), já cortados pela antecedência mínima.

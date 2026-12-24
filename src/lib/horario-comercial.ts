@@ -1,6 +1,7 @@
 /**
  * Horário comercial conforme CLAUDE.md §6.8:
- * 08:00–18:00 horário de Brasília, segunda a sexta, exceto feriados nacionais.
+ * 08:00–18:00 horário de Brasília, segunda a sexta, exceto feriados nacionais
+ * e os dias em que a Credios não abre (DIAS_SEM_EXPEDIENTE).
  * Feriados: fixos + móveis (Carnaval, Sexta-feira Santa, Corpus Christi),
  * calculados pela Páscoa (Meeus) — sem dependência externa.
  */
@@ -100,11 +101,26 @@ export function ehFeriadoNacional(date: Date = new Date()): boolean {
   return feriadosNacionais(Number(ymd.slice(0, 4))).has(ymd);
 }
 
+/**
+ * Dias úteis em que a Credios NÃO abre (recesso, ponte), YYYY-MM-DD. Não aceitam
+ * reunião nem contam como horário comercial. Feriado nacional não precisa entrar
+ * aqui. Definidos pelo owner em 24/12/2026.
+ */
+export const DIAS_SEM_EXPEDIENTE: ReadonlySet<string> = new Set([
+  "2026-12-24", // véspera de Natal
+  "2026-12-31", // véspera de Ano-Novo
+]);
+
+/** A Credios não abre neste dia: feriado nacional ou recesso. */
+export function semExpediente(date: Date = new Date()): boolean {
+  return ehFeriadoNacional(date) || DIAS_SEM_EXPEDIENTE.has(ymdBrt(date));
+}
+
 export function dentroHorarioComercial(date: Date = new Date()): boolean {
   const { diaSemana, hora } = obterHoraBrt(date);
   if (diaSemana === 0 || diaSemana === 6) return false;
   if (hora < ABRE_HORA || hora >= FECHA_HORA) return false;
-  if (ehFeriadoNacional(date)) return false;
+  if (semExpediente(date)) return false;
   return true;
 }
 

@@ -4,7 +4,7 @@
 // ser testada (tests/mesa-grupos.test.ts) e importada por componentes de cliente.
 
 import { toYmdInBrt } from "@/lib/datetime/brt";
-import { feriadosNacionais } from "@/lib/horario-comercial";
+import { DIAS_SEM_EXPEDIENTE, feriadosNacionais } from "@/lib/horario-comercial";
 
 // ============================================================================
 // Constantes de negócio
@@ -149,11 +149,11 @@ function ymdMaisUmDia(ymd: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Segunda a sexta, fora dos feriados nacionais. `ymd` = YYYY-MM-DD no BRT. */
+/** Segunda a sexta, fora dos feriados nacionais e dos dias sem expediente. `ymd` = YYYY-MM-DD no BRT. */
 export function ehDiaUtil(ymd: string): boolean {
   const dow = new Date(`${ymd}T12:00:00Z`).getUTCDay();
   if (dow === 0 || dow === 6) return false;
-  return !feriadosNacionais(Number(ymd.slice(0, 4))).has(ymd);
+  return !feriadosNacionais(Number(ymd.slice(0, 4))).has(ymd) && !DIAS_SEM_EXPEDIENTE.has(ymd);
 }
 
 /**

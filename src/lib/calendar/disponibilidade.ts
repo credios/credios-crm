@@ -1,12 +1,12 @@
 import { freeBusy, type BusyInterval } from "@/lib/calendar/google";
 import { isBusinessDayBrt, startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
-import { ehFeriadoNacional, primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
+import { primeiroInicioComAntecedencia, semExpediente } from "@/lib/horario-comercial";
 
-/** Dia útil de verdade: seg–sex e não é feriado nacional (já ofertou Finados). */
+/** Dia em que a Credios atende: seg–sex, sem feriado nacional nem recesso (já ofertou Finados). */
 export function diaDeReuniao(ymd: string): boolean {
   if (!isBusinessDayBrt(ymd)) return false;
   // Meio-dia BRT: longe da virada de dia em qualquer fuso de execução.
-  return !ehFeriadoNacional(new Date(startOfDayBrt(ymd).getTime() + 12 * 3_600_000));
+  return !semExpediente(new Date(startOfDayBrt(ymd).getTime() + 12 * 3_600_000));
 }
 
 // Parâmetros de oferta de horários (ajustáveis aqui; viram tela configurável na
