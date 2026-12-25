@@ -1,133 +1,320 @@
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import fs from "fs";
+import path from "path";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, type PDFFont, PDFName, type PDFPage, PDFString, StandardFonts } from "pdf-lib";
 
-import type { PropostaFaixaResult, Range } from "./faixa";
+import type { PropostaFaixaResult } from "./faixa";
+import { pctTaxa, taxaAPartirDe } from "./faixa-config";
+import {
+  dataBr,
+  entreReais,
+  faixaPct,
+  faixaReais,
+  linhaDestaque,
+  maisIpca,
+  oQueAParcelaInclui,
+  prazoEmAnos,
+  reais,
+  rotuloParcela,
+} from "./faixa-texto";
 import {
   ansi,
-  brl,
   C,
-  cabecalhoCredios,
   caixa,
-  caixaAviso,
   carregarLogo,
-  CW,
   type Ctx,
-  dataBr,
-  gradeFatos,
   hex,
-  itemInfo,
   largura,
   linha,
-  MX,
-  PAGE_H,
-  PAGE_W,
   paragrafo,
-  pct,
   quebra,
-  rotulo,
   text,
 } from "./pdf-credios";
 
 // ═══════════════════════════════════════════════════════════
-// SIMULAÇÃO INDICATIVA (CGI) em PDF, gerada no servidor — a mesma peça da
-// proposta em faixa do consultor (src/components/leads/proposta-faixa-pdf.tsx),
-// mas pronta como arquivo pra Heloísa enviar pelo WhatsApp. Números do mesmo
-// motor (faixa.ts) e das faixas do admin (/configuracoes/simulacao).
+// SIMULAÇÃO INDICATIVA (CGI) em PDF, gerada no servidor para a Heloísa
+// enviar pelo WhatsApp. Números do mesmo motor (faixa.ts) e das faixas do
+// admin (/configuracoes/simulacao): os mesmos da proposta do consultor.
 //
-// Decisão do owner (26/11/2026): vai pra todo cliente que responde a
-// Heloísa, apresentada como INDICATIVA — serve pra noção de prazos e
-// parcelas; valores reais dependem da análise de crédito.
+// Uma página só, feita para o celular (decisão do owner, 25/12/2026): quase
+// todo cliente abre pelo WhatsApp do telefone, onde o PDF é encaixado na
+// largura da tela. A página tem 480 pt de largura (o A4 tem 595), então o
+// mesmo corpo de letra aparece 24% maior; a altura acompanha o conteúdo e
+// nunca fica abaixo da proporção do A4, para também imprimir bem.
+//
+// A ordem é a das perguntas do cliente: quanto pedi, quanto fica por mês, a
+// que taxa, e se eu mudar o prazo. Nenhum texto abaixo de 10,5 pt.
 // ═══════════════════════════════════════════════════════════
 
-const faixaPct = (r: Range, dec = 2) => `${pct(r.min, dec)} a ${pct(r.max, dec)}`;
-const faixaBrl = (r: Range) => `${brl(r.min)} a ${brl(r.max)}`;
+const W = 480;
+const M = 34;
+const LARGURA = W - M * 2;
+const ALTURA_MINIMA = Math.round(W * Math.SQRT2);
+/** Altura da folha de rascunho: o conteúdo é desenhado e depois a sobra sai. */
+const ALTURA_RASCUNHO = 1600;
 
-function maskCpf(cpf: string): string | null {
-  const d = (cpf ?? "").replace(/\D/g, "");
-  return d.length === 11 ? `${d.slice(0, 3)}.***.***-${d.slice(9)}` : null;
+const TINTA = C.black;
+const APOIO = hex("#374151");
+const SOBRE_AZUL = hex("#E3EBFD");
+
+/** Contato público da Credios: o número da conversa e o site. */
+const CONTATO = {
+  whatsapp: { texto: "(47) 2017-1026", url: "https://wa.me/554720171026" },
+  site: { texto: "credios.com.br", url: "https://credios.com.br" },
+};
+
+type Link = { x: number; yTop: number; w: number; h: number; url: string };
+
+/** Maior corpo (até `max`) em que o texto cabe na largura. */
+function corpoQueCabe(ctx: Ctx, s: string, max: number, min: number, w: number, bold = true): number {
+  let size = max;
+  while (size > min && largura(ctx, s, size, bold) > w) size -= 0.5;
+  return size;
 }
 
-function rodape(ctx: Ctx, pagina: string) {
-  const y = PAGE_H - 50;
-  linha(ctx, MX, MX + CW, y, C.grayBorder);
-  paragrafo(
-    ctx,
-    "Simulação indicativa, sujeita à análise de crédito. Taxa, prazo e valor final dependem da avaliação da instituição e do perfil do cliente. Não constitui proposta formal nem aprovação de crédito.",
-    MX,
-    y + 7,
-    CW * 0.66,
-    { size: 6.4, color: C.graySoft, lh: 9 },
-  );
-  text(ctx, `Credios · crédito com garantia de imóvel · ${pagina}`, MX, y + 7, {
-    size: 6.6,
-    color: C.grayMid,
-    align: "right",
-    width: CW,
-  });
+/** Nome do cliente em até 2 linhas; nome muito longo encolhe e, no limite, é cortado. */
+function nomeCliente(ctx: Ctx, nome: string, yTop: number): number {
+  let size = 24;
+  let linhas = quebra(ctx, nome, size, LARGURA, true);
+  const estoura = () => linhas.length > 2 || linhas.some((l) => largura(ctx, l, size, true) > LARGURA);
+  while (size > 15 && estoura()) {
+    size -= 0.5;
+    linhas = quebra(ctx, nome, size, LARGURA, true);
+  }
+  if (estoura()) {
+    linhas = linhas.slice(0, 2).map((l, i, todas) => {
+      let t = l;
+      const cortou = i === todas.length - 1 && todas.length === 2;
+      while (t.length > 1 && largura(ctx, `${t}…`, size, true) > LARGURA) t = t.slice(0, -1);
+      return cortou || t !== l ? `${t.trimEnd()}…` : t;
+    });
+  }
+  linhas.forEach((l, i) => text(ctx, l, M, yTop + i * size * 1.2, { size, bold: true, color: TINTA }));
+  return yTop + linhas.length * size * 1.2;
 }
 
-/** Faixa azul com a faixa de parcela do prazo sugerido. */
-function destaqueParcela(ctx: Ctx, sim: PropostaFaixaResult, yTop: number): number {
-  const h = 46;
-  caixa(ctx, MX, yTop, CW, h, { r: 8, fill: C.primary });
-  rotulo(ctx, "Faixa estimada de parcela", MX + 16, yTop + 13, { color: C.white, size: 6.8 });
-  text(ctx, `${sim.prazoDestaque} meses · Tabela Price`, MX + 16, yTop + 25, {
-    size: 8,
-    color: hex("#D6E0FA"),
+/** Dois fatos lado a lado: rótulo pequeno em cima, valor embaixo. */
+function doisFatos(
+  ctx: Ctx,
+  itens: { rotulo: string; valor: string; apoio?: string }[],
+  corpo: number,
+  yTop: number,
+): number {
+  const vao = 20;
+  const col = (LARGURA - vao) / 2;
+  const size = Math.min(...itens.map((f) => corpoQueCabe(ctx, f.valor, corpo, 10.5, col)));
+  itens.forEach((f, i) => {
+    const x = M + i * (col + vao);
+    text(ctx, f.rotulo, x, yTop, { size: 11, color: APOIO });
+    text(ctx, f.valor, x, yTop + 17, { size, bold: true, color: TINTA });
+    if (f.apoio) text(ctx, f.apoio, x, yTop + 17 + size * 1.3 + 2, { size: 11, color: APOIO });
   });
-  const a = brl(sim.parcelaDestaque.min);
-  const meio = "  a  ";
-  const b = brl(sim.parcelaDestaque.max);
-  const wa = largura(ctx, a, 15, true);
-  const wm = largura(ctx, meio, 9.5);
-  const wb = largura(ctx, b, 15, true);
-  let x = MX + CW - 16 - wa - wm - wb;
-  text(ctx, a, x, yTop + 15, { size: 15, bold: true, color: C.white });
-  x += wa;
-  text(ctx, meio, x, yTop + 19, { size: 9.5, color: hex("#D6E0FA") });
-  x += wm;
-  text(ctx, b, x, yTop + 15, { size: 15, bold: true, color: C.white });
+  return yTop + 17 + size * 1.3 + (itens.some((f) => f.apoio) ? 16 : 0);
+}
+
+/** O número principal: a faixa da 1ª parcela no prazo em destaque. */
+function parcelaPrincipal(ctx: Ctx, sim: PropostaFaixaResult, yTop: number): number {
+  const pad = 20;
+  const h = 112;
+  const anos = prazoEmAnos(sim.prazoDestaque);
+  const valor = faixaReais(sim.parcelaDestaque);
+  const size = corpoQueCabe(ctx, valor, 33, 16, LARGURA - pad * 2);
+  caixa(ctx, M, yTop, LARGURA, h, { r: 12, fill: C.primary });
+  text(ctx, rotuloParcela(sim), M + pad, yTop + 19, { size: 12.5, color: SOBRE_AZUL });
+  text(ctx, valor, M + pad, yTop + 41 + (33 - size) / 2, { size, bold: true, color: C.white });
+  text(ctx, `para pagar em ${sim.prazoDestaque} meses${anos ? ` (${anos})` : ""}`, M + pad, yTop + 83, {
+    size: 12.5,
+    color: SOBRE_AZUL,
+  });
   return yTop + h;
 }
 
-/** Tabela Prazo × faixa de parcela (meia largura). Devolve o y final. */
-function tabelaFaixa(
-  ctx: Ctx,
-  titulo: string,
-  coluna: string,
-  sim: PropostaFaixaResult,
-  extrai: (l: PropostaFaixaResult["linhas"][number]) => Range,
-  x0: number,
-  w: number,
-  yTop: number,
-): number {
-  rotulo(ctx, titulo, x0, yTop, { color: C.darkBlue, size: 7.4 });
-  let y = yTop + 15;
-  const pad = 7;
-  const wPrazo = w * 0.36;
-  rotulo(ctx, "Prazo", x0 + pad, y);
-  rotulo(ctx, coluna, x0 + wPrazo, y, { align: "right", width: w - wPrazo - pad });
-  y += 12;
-  linha(ctx, x0, x0 + w, y, C.grayBorder, 0.9);
-  const rowH = 19;
+/** Uma linha por prazo, com o prazo em destaque marcado. */
+function tabelaPrazos(ctx: Ctx, sim: PropostaFaixaResult, yTop: number): number {
+  text(ctx, "Se você mudar o prazo", M, yTop, { size: 14, bold: true, color: TINTA });
+  text(ctx, "1ª parcela estimada", M, yTop + 2.5, { size: 11, color: APOIO, align: "right", width: LARGURA - 10 });
+  let y = yTop + 25;
+  linha(ctx, M, M + LARGURA, y, hex("#D1D5DB"), 0.8);
+  // Com mais de 5 prazos configurados as linhas ficam um pouco mais juntas.
+  const alturaLinha = sim.linhas.length > 5 ? 25 : 30;
   for (const l of sim.linhas) {
-    if (l.destaque) {
-      ctx.page.drawRectangle({ x: x0, y: PAGE_H - y - rowH, width: w, height: rowH, color: C.lightBlue });
-    }
-    const wp = text(ctx, `${l.prazo} meses`, x0 + pad, y + 6, { size: 8.6, bold: l.destaque });
-    if (l.destaque) {
-      rotulo(ctx, "sugerido", x0 + pad + wp + 5, y + 7.5, { color: C.primary, size: 5.6 });
-    }
-    text(ctx, faixaBrl(extrai(l)), x0 + wPrazo, y + 6, {
-      size: 8.4,
+    if (l.destaque) caixa(ctx, M, y, LARGURA, alturaLinha, { fill: C.lightBlue });
+    const yTexto = y + (alturaLinha - 13) / 2 + 1.5;
+    const w = text(ctx, `${l.prazo} meses`, M + 10, yTexto, { size: 13, bold: l.destaque, color: TINTA });
+    const anos = prazoEmAnos(l.prazo);
+    if (anos) text(ctx, anos, M + 10 + w + 8, yTexto + 1.6, { size: 11, color: APOIO });
+    text(ctx, faixaReais(l.price), M, yTexto, {
+      size: 13,
       bold: l.destaque,
-      color: l.destaque ? C.black : C.grayDark,
+      color: TINTA,
       align: "right",
-      width: w - wPrazo - pad,
+      width: LARGURA - 10,
     });
-    y += rowH;
-    linha(ctx, x0, x0 + w, y, C.grayBorder, 0.4);
+    y += alturaLinha;
+    linha(ctx, M, M + LARGURA, y, C.grayBorder, 0.6);
   }
   return y;
+}
+
+/** Como falar com a Credios. Telefone e site abrem com um toque. */
+function contato(ctx: Ctx, yTop: number, links: Link[]): number {
+  const pad = 18;
+  const h = 65;
+  caixa(ctx, M, yTop, LARGURA, h, { r: 10, fill: C.lightBlue });
+  text(ctx, "Ficou com alguma dúvida? É só responder no WhatsApp.", M + pad, yTop + 16, {
+    size: 12,
+    bold: true,
+    color: TINTA,
+  });
+  let x = M + pad;
+  const y = yTop + 38;
+  const item = (rotulo: string, alvo: { texto: string; url: string }) => {
+    x += text(ctx, rotulo, x, y, { size: 12, color: APOIO });
+    const w = text(ctx, alvo.texto, x, y, { size: 12, bold: true, color: C.primary });
+    links.push({ x, yTop: y - 6, w, h: 24, url: alvo.url });
+    x += w;
+  };
+  item("Credios: ", CONTATO.whatsapp);
+  item("  ·  ", CONTATO.site);
+  return yTop + h;
+}
+
+function conteudo(ctx: Ctx, fontesTabela: Fontes, sim: PropostaFaixaResult, links: Link[]): number {
+  const idx = maisIpca(sim.indexation);
+  const destaque = linhaDestaque(sim);
+  let y = 30;
+
+  if (ctx.logo) {
+    const h = 23;
+    const w = (ctx.logo.width / ctx.logo.height) * h;
+    ctx.page.drawImage(ctx.logo, { x: M, y: ctx.page.getHeight() - y - h, width: w, height: h });
+  } else {
+    text(ctx, "Credios", M, y, { size: 19, bold: true, color: C.primary });
+  }
+  text(ctx, dataBr(sim.generatedAt), M, y + 6.5, { size: 11, color: APOIO, align: "right", width: LARGURA });
+  y += 23 + 30;
+
+  text(ctx, "Simulação de crédito com garantia de imóvel", M, y, { size: 12, color: APOIO });
+  y = nomeCliente(ctx, sim.clientName, y + 19) + 5;
+  y += paragrafo(
+    ctx,
+    "Valores indicativos, para você ter uma noção e ver se faz sentido.",
+    M,
+    y,
+    LARGURA,
+    { size: 12.5, color: APOIO, lh: 18 },
+  );
+  y += 20;
+
+  y = doisFatos(
+    ctx,
+    [
+      { rotulo: "Valor do crédito", valor: reais(sim.creditAmount) },
+      { rotulo: "Valor do imóvel", valor: sim.propertyValue > 0 ? reais(sim.propertyValue) : "Não informado" },
+    ],
+    21,
+    y,
+  );
+  y = parcelaPrincipal(ctx, sim, y + 16) + 22;
+  y = doisFatos(
+    ctx,
+    [
+      {
+        rotulo: "Taxa de juros",
+        valor: taxaAPartirDe(sim.taxaAm.min, sim.indexation),
+        apoio:
+          sim.taxaAm.max > sim.taxaAm.min
+            ? `até ${pctTaxa(sim.taxaAm.max)}, conforme a análise`
+            : "conforme a análise",
+      },
+      {
+        rotulo: `CET estimado em ${sim.prazoDestaque} meses`,
+        valor: `${faixaPct(sim.cetAm)} a.m.${idx}`,
+        apoio: `${faixaPct(sim.cetAa)} a.a.${idx}`,
+      },
+    ],
+    13,
+    y,
+  );
+
+  y = tabelaPrazos({ ...ctx, ...fontesTabela }, sim, y + 26) + 14;
+  const p = { size: 11, color: APOIO, lh: 16.5 };
+  y += paragrafo(
+    ctx,
+    `As faixas vão da menor à maior taxa. As parcelas já contam ${oQueAParcelaInclui(sim)}${sim.indexation === "pos" ? ", e são corrigidas pelo IPCA" : ""}.`,
+    M,
+    y,
+    LARGURA,
+    p,
+  );
+  y += 8;
+  y += paragrafo(
+    ctx,
+    `Prefere parcelas que diminuem com o tempo? Na tabela SAC, em ${sim.prazoDestaque} meses, a 1ª parcela fica ${entreReais(destaque.sacPrimeira)}.`,
+    M,
+    y,
+    LARGURA,
+    p,
+  );
+
+  y = contato(ctx, y + 22, links) + 18;
+
+  y += paragrafo(
+    ctx,
+    `Os valores finais dependem da análise de crédito e da avaliação do imóvel. Custos de avaliação e de cartório não estão incluídos. Simulação ${sim.simulationId}, válida até ${dataBr(sim.validUntil)}.`,
+    M,
+    y,
+    LARGURA,
+    { size: 10.5, color: C.grayDark, lh: 15.5 },
+  );
+  return y + 26;
+}
+
+/** Área clicável (telefone e site) por cima do texto já desenhado. */
+function adicionarLinks(doc: PDFDocument, page: PDFPage, links: Link[]) {
+  const altura = page.getHeight();
+  const refs = links.map((l) =>
+    doc.context.register(
+      doc.context.obj({
+        Type: "Annot",
+        Subtype: "Link",
+        Rect: [l.x, altura - l.yTop - l.h, l.x + l.w, altura - l.yTop],
+        Border: [0, 0, 0],
+        A: { Type: "Action", S: "URI", URI: PDFString.of(l.url) },
+      }),
+    ),
+  );
+  page.node.set(PDFName.of("Annots"), doc.context.obj(refs));
+}
+
+type Fontes = { font: PDFFont; bold: PDFFont };
+
+/** Inter; sem os arquivos, cai na Helvetica (o cliente recebe o PDF de todo jeito). */
+async function carregarFontes(doc: PDFDocument): Promise<{ texto: Fontes; tabela: Fontes }> {
+  try {
+    doc.registerFontkit(fontkit);
+    const embutir = async (tnum: boolean): Promise<Fontes> => {
+      const [font, bold] = await Promise.all(
+        ["Inter-Regular.ttf", "Inter-SemiBold.ttf"].map((nome) =>
+          doc.embedFont(fs.readFileSync(path.join(process.cwd(), "assets", "fundo", nome)), {
+            subset: true,
+            features: { tnum },
+          }),
+        ),
+      );
+      return { font: font!, bold: bold! };
+    };
+    // Algarismos de largura igual só na tabela: no texto eles abrem o hífen
+    // do telefone e do número da simulação.
+    return { texto: await embutir(false), tabela: await embutir(true) };
+  } catch (e) {
+    console.error("[simulacao] fonte Inter indisponível, usando Helvetica:", e);
+    const helvetica = {
+      font: await doc.embedFont(StandardFonts.Helvetica),
+      bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    };
+    return { texto: helvetica, tabela: helvetica };
+  }
 }
 
 export function nomeArquivoSimulacaoIndicativa(sim: Pick<PropostaFaixaResult, "simulationId" | "clientName">): string {
@@ -147,140 +334,24 @@ export async function renderSimulacaoIndicativaPdf(sim: PropostaFaixaResult): Pr
   doc.setCreator("Credios");
   doc.setProducer("Credios");
   doc.setCreationDate(new Date());
+  doc.setLanguage("pt-BR");
 
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const { texto, tabela } = await carregarFontes(doc);
   const logoBytes = carregarLogo();
   const logo = logoBytes ? await doc.embedPng(logoBytes) : null;
 
-  const primeiro = sim.clientName.trim().split(/\s+/)[0] ?? sim.clientName;
-  const idx = sim.indexation === "pos" ? " + IPCA" : "";
-  const cpf = maskCpf(sim.clientCPF);
-
-  // ═════════════ PÁGINA 1 — a simulação ═════════════
+  // Desenha numa folha alta e corta a sobra: uma página sempre, qualquer que
+  // seja o tamanho do nome ou o número de prazos configurados.
+  const page = doc.addPage([W, ALTURA_RASCUNHO]);
   // Fundo branco explícito: sem ele, alguns visualizadores (prévia de
   // anexo, conversores) mostram a página transparente como preta.
-  const novaPagina = () => {
-    const pg = doc.addPage([PAGE_W, PAGE_H]);
-    pg.drawRectangle({ x: 0, y: 0, width: PAGE_W, height: PAGE_H, color: C.white });
-    return pg;
-  };
-  const ctx: Ctx = { doc, page: novaPagina(), font, bold, logo };
-  let y = cabecalhoCredios(ctx, [
-    `Data da simulação: ${dataBr(sim.generatedAt)}`,
-    `Simulação ${sim.simulationId} · válida até ${dataBr(sim.validUntil)}`,
-  ]);
+  page.drawRectangle({ x: 0, y: 0, width: W, height: ALTURA_RASCUNHO, color: C.white });
+  const links: Link[] = [];
+  const fim = conteudo({ doc, page, ...texto, logo }, tabela, sim, links);
 
-  text(ctx, `Olá, ${primeiro}!`, MX, y, { size: 16, bold: true });
-  y += 23;
-  rotulo(ctx, "Simulação indicativa", MX, y, { color: C.primary, size: 7 });
-  y += 12;
-  y +=
-    paragrafo(
-      ctx,
-      "Esta é a sua simulação indicativa de crédito com garantia de imóvel. Ela serve para você ter uma noção dos prazos e das parcelas. Os valores reais — taxa, parcela, CET, seguros e impostos — dependem da análise de crédito e da avaliação do imóvel e podem mudar. Gratuita e sem compromisso.",
-      MX,
-      y,
-      CW,
-      { size: 8.4, color: C.grayDark, lh: 12.6 },
-    ) + 10;
-
-  y = gradeFatos(ctx, [
-    { label: "Nome", valor: sim.clientName, span: 2 },
-    { label: "Tipo", valor: sim.tipoPessoa },
-    { label: "Modalidade", valor: sim.modalidadeLabel },
-  ], y) + 7;
-  y = gradeFatos(ctx, [
-    { label: "Valor líquido", valor: brl(sim.creditAmount), forte: true },
-    { label: "IOF estimado", valor: brl(sim.iof) },
-    { label: "Total financiado", valor: brl(sim.totalTomado) },
-    { label: "Prazo máximo", valor: `${sim.prazoMaximo} meses` },
-  ], y) + 7;
-  y = gradeFatos(ctx, [
-    { label: `Taxa estimada a.m.${idx}`, valor: faixaPct(sim.taxaAm), forte: true },
-    { label: "Taxa estimada a.a.", valor: faixaPct(sim.taxaAa) },
-    { label: "CET estimado a.m.", valor: faixaPct(sim.cetAm) },
-    { label: "CET estimado a.a.", valor: faixaPct(sim.cetAa) },
-  ], y) + 7;
-  y = gradeFatos(ctx, [
-    { label: "Sistemas", valor: "Price / SAC" },
-    { label: "Renda mín. sugerida", valor: brl(sim.rendaMinimaSugerida) },
-    { label: "Comprometimento base", valor: `${sim.comprometimentoRendaPct}% da renda` },
-    { label: "LTV", valor: pct(sim.ltv, 1) },
-  ], y) + 12;
-
-  y = destaqueParcela(ctx, sim, y) + 16;
-
-  const gap = 18;
-  const wTab = (CW - gap) / 2;
-  const yPrice = tabelaFaixa(ctx, "Tabela Price", "Parcela mensal", sim, (l) => l.price, MX, wTab, y);
-  const ySac = tabelaFaixa(ctx, "Tabela SAC", "1ª parcela", sim, (l) => l.sacPrimeira, MX + wTab + gap, wTab, y);
-  y = Math.max(yPrice, ySac) + 10;
-
-  y +=
-    paragrafo(
-      ctx,
-      `Os valores em faixa (R$ X a R$ Y) mostram a variação conforme a taxa estimada (${faixaPct(sim.taxaAm)} a.m.${idx}), e não a evolução da parcela no tempo. Na Price a parcela é a mesma do início ao fim; na SAC a primeira parcela é a maior e elas diminuem ao longo do contrato. A linha de ${sim.prazoDestaque} meses é o cenário sugerido.${cpf ? ` CPF do titular: ${cpf}.` : ""}`,
-      MX,
-      y,
-      CW,
-      { size: 7.4, color: C.grayMid, lh: 11 },
-    ) + 10;
-
-  caixaAviso(
-    ctx,
-    "Aviso. Simulação indicativa, sujeita à análise de crédito. As condições podem mudar sem aviso prévio. Não contempla custos operacionais, de avaliação do imóvel e de cartório, informados na proposta formal após a análise.",
-    y,
-  );
-  rodape(ctx, "1/2");
-
-  // ═════════════ PÁGINA 2 — entenda a simulação ═════════════
-  ctx.page = novaPagina();
-  y = cabecalhoCredios(ctx, [
-    `Data da simulação: ${dataBr(sim.generatedAt)}`,
-    `Simulação ${sim.simulationId} · informações complementares`,
-  ]);
-  text(ctx, "Entenda a sua simulação", MX, y, { size: 13, bold: true });
-  y += 19;
-  text(ctx, "Os principais conceitos para você comparar propostas com segurança.", MX, y, {
-    size: 8.4,
-    color: C.grayDark,
-  });
-  y += 22;
-
-  y = itemInfo(ctx, 1, "Parcela", "É o valor pago todo mês para reduzir o saldo devedor: amortização + juros. A amortização abate a dívida; os juros remuneram a operação e variam por instituição, produto, perfil e prazo.", y);
-  y = itemInfo(ctx, 2, "Prestação", "É o valor total do boleto mensal: a parcela somada aos seguros obrigatórios (MIP e DFI) e à tarifa mensal de administração da instituição.", y);
-  y = itemInfo(ctx, 3, "Tabela Price x Tabela SAC", "Na Price as parcelas são iguais do início ao fim. Na SAC a primeira parcela é maior e elas diminuem ao longo do contrato — exige mais renda no começo, mas o custo total tende a ser menor.", y);
-  y = itemInfo(ctx, 4, "Seguros MIP e DFI", "São obrigatórios em operações com garantia de imóvel. O MIP (Morte e Invalidez Permanente) quita o saldo devedor em caso de falecimento ou invalidez. O DFI (Danos Físicos ao Imóvel) protege contra incêndio, alagamento, desmoronamento e eventos parecidos.", y);
-  y = itemInfo(ctx, 5, "CET — Custo Efetivo Total", "Reúne em uma única taxa todos os custos da operação: juros, IOF, seguros e tarifas. É o número certo para comparar propostas de instituições diferentes.", y);
-  y = itemInfo(ctx, 6, "IOF e demais custos", "O IOF é um imposto federal sobre operações de crédito (estimado nesta simulação). Custos de cartório, avaliação do imóvel e despesas operacionais não estão incluídos e entram na proposta formal após a análise.", y);
-  y = itemInfo(ctx, 7, "Por que a taxa aparece como faixa?", `A taxa final é definida pela instituição depois da análise do seu perfil, da renda comprovada e da avaliação do imóvel. Esta simulação usa a modalidade ${sim.indexation === "pos" ? "pós-fixada (IPCA + taxa)" : "pré-fixada"}, com taxa estimada de ${faixaPct(sim.taxaAm)} a.m.${idx} — a posição exata dentro da faixa depende da operação aprovada.`, y);
-
-  // Bloco institucional
-  y += 4;
-  const instTxt =
-    "Há mais de 7 anos a Credios estrutura operações de crédito com garantia de imóvel: já são mais de R$ 100 milhões originados para mais de 500 clientes, com 90% de taxa de aprovação. Levamos o seu caso a mais de 30 instituições parceiras, colocamos as propostas para competir, negociamos taxas e condições e acompanhamos cada etapa — análise, avaliação do imóvel, cartório — até o recurso cair na sua conta. Simular, comparar e negociar não custa nada para você.";
-  const instLinhas = quebra(ctx, instTxt, 8.3, CW - 32);
-  const instH = 16 + 14 + instLinhas.length * 12.4 + 12 + 30 + 12;
-  caixa(ctx, MX, y, CW, instH, { r: 8, fill: C.lightBlue });
-  text(ctx, "Assessoria Credios — do primeiro contato ao crédito na conta", MX + 16, y + 14, {
-    size: 10,
-    bold: true,
-    color: C.darkBlue,
-  });
-  instLinhas.forEach((l, i) => text(ctx, l, MX + 16, y + 30 + i * 12.4, { size: 8.3, color: C.grayDark }));
-  const yStats = y + 30 + instLinhas.length * 12.4 + 10;
-  [
-    ["R$ 100M+", "originados"],
-    ["500+", "clientes atendidos"],
-    ["90%", "de aprovação"],
-    ["30+", "instituições parceiras"],
-  ].forEach(([n, l], i) => {
-    const sx = MX + 16 + i * ((CW - 32) / 4);
-    text(ctx, n!, sx, yStats, { size: 12, bold: true, color: C.primary });
-    rotulo(ctx, l!, sx, yStats + 17, { size: 6.3 });
-  });
-
-  rodape(ctx, "2/2");
+  const altura = Math.max(ALTURA_MINIMA, Math.ceil(fim));
+  page.translateContent(0, altura - ALTURA_RASCUNHO);
+  page.setSize(W, altura);
+  adicionarLinks(doc, page, links);
   return doc.save();
 }

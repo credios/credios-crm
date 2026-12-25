@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SIMULACAO_FAIXA_DEFAULTS } from "@/lib/simulador/faixa-config";
+import { SIMULACAO_FAIXA_DEFAULTS, type SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { buildProposta } from "@/lib/simulador/faixa";
 
 // Valida o motor de faixa contra a proposta de referência do mercado
@@ -8,6 +8,19 @@ import { buildProposta } from "@/lib/simulador/faixa";
 // IOF 15.210 · total 465.210 · PRICE 240m 5.122,36–7.568,54 · SAC 240m 1ª
 // 6.590,48–9.335,21 · taxa a.a. 12,68–20,84 · CET 1,05–1,64% a.m. ·
 // renda mínima (30%) 17.074,54.
+//
+// A referência não tinha seguros: aqui eles vão zerados, e o resultado tem
+// que ser exatamente o de antes de 25/12/2026. A conta com seguros está em
+// tests/simulacao-seguros.test.ts.
+
+const CONFIG: SimulacaoFaixaConfig = {
+  ...SIMULACAO_FAIXA_DEFAULTS,
+  pos: { taxaMinAm: 1.0, taxaMaxAm: 1.59 },
+  pre: { taxaMinAm: 1.39, taxaMaxAm: 1.99 },
+  prazos: [60, 120, 180, 240],
+  prazoDestaque: 240,
+  seguros: { mipPctMes: 0, dfiPctMes: 0 },
+};
 
 const INPUT = {
   clientName: "Gabriel",
@@ -18,7 +31,7 @@ const INPUT = {
 };
 
 describe("buildProposta (faixa)", () => {
-  const r = buildProposta(INPUT, SIMULACAO_FAIXA_DEFAULTS, {
+  const r = buildProposta(INPUT, CONFIG, {
     simulationId: "HE-2026-0001",
     generatedAt: new Date("2026-06-23T12:00:00Z"),
   });
@@ -29,7 +42,7 @@ describe("buildProposta (faixa)", () => {
   });
 
   it("pessoa jurídica: IOF no teto de PJ (3,95%, Decreto 12.499/2025)", () => {
-    const pj = buildProposta({ ...INPUT, tipoPessoa: "Pessoa Jurídica" }, SIMULACAO_FAIXA_DEFAULTS, {
+    const pj = buildProposta({ ...INPUT, tipoPessoa: "Pessoa Jurídica" }, CONFIG, {
       simulationId: "HE-2026-0002",
       generatedAt: new Date("2026-06-23T12:00:00Z"),
     });
@@ -74,7 +87,7 @@ describe("buildProposta (faixa)", () => {
   it("pré-fixado usa a faixa pré da config", () => {
     const pre = buildProposta(
       { ...INPUT, indexation: "pre" },
-      SIMULACAO_FAIXA_DEFAULTS,
+      CONFIG,
       { simulationId: "HE-2026-0002" },
     );
     expect(pre.taxaAm).toEqual({ min: 1.39, max: 1.99 });
