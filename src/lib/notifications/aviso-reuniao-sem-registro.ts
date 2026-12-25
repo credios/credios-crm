@@ -1,6 +1,6 @@
 import "server-only";
 
-// Reunião que terminou e ninguém registrou (owner, 25/12/2026): com 15 minutos de
+// Reunião que terminou e ninguém registrou (owner, 25/12/2026): com 30 minutos de
 // expediente o consultor recebe um WhatsApp (ou e-mail, se não sair) com o link do
 // registro; quando o CRM entra em pausa, os outros admins recebem um e-mail. Um de
 // cada por reunião. Varredura do cron de SLA (5 em 5 min).

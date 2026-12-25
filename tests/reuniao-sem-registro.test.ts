@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Aviso de reunião sem registro: WhatsApp ao consultor com 15 minutos de
+// Aviso de reunião sem registro: WhatsApp ao consultor com 30 minutos de
 // expediente, e-mail aos outros admins quando o CRM entra em pausa. Um de cada.
 
 const selects: unknown[][] = [];
@@ -61,9 +61,9 @@ beforeEach(() => {
 });
 
 describe("varrerReunioesSemRegistro", () => {
-  it("não incomoda nos primeiros 15 minutos nem fora do expediente", async () => {
+  it("não incomoda nos primeiros 30 minutos nem fora do expediente", async () => {
     selects.push([reuniao]);
-    expect(await varrerReunioesSemRegistro(brt("2026-12-28T10:25"))).toBe(0);
+    expect(await varrerReunioesSemRegistro(brt("2026-12-28T10:44"))).toBe(0);
     expect(await varrerReunioesSemRegistro(brt("2026-12-28T19:00"))).toBe(0);
     expect(await varrerReunioesSemRegistro(brt("2026-12-31T10:00"))).toBe(0);
     expect(enviarTemplateWhatsApp).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ describe("varrerReunioesSemRegistro", () => {
 
   it("manda o modelo aprovado ao consultor, com o link do cliente, e registra", async () => {
     selects.push([reuniao], []);
-    expect(await varrerReunioesSemRegistro(brt("2026-12-28T10:35"))).toBe(1);
+    expect(await varrerReunioesSemRegistro(brt("2026-12-28T10:45"))).toBe(1);
     expect(enviarTemplateWhatsApp).toHaveBeenCalledWith(
       "5547900000000",
       "reuniao_sem_registro_consultor",
@@ -86,7 +86,7 @@ describe("varrerReunioesSemRegistro", () => {
   it("se o WhatsApp não sai, vai por e-mail", async () => {
     selects.push([reuniao], []);
     enviarTemplateWhatsApp.mockResolvedValueOnce({ ok: false, status: 400, id: "" });
-    expect(await varrerReunioesSemRegistro(brt("2026-12-28T10:35"))).toBe(1);
+    expect(await varrerReunioesSemRegistro(brt("2026-12-28T10:45"))).toBe(1);
     expect(enviarEmail.mock.calls[0]?.[0]).toMatchObject({ to: ["ana@exemplo.com"] });
   });
 

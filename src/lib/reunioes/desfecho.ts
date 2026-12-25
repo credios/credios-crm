@@ -12,11 +12,11 @@ export const INICIO_OBRIGATORIO = new Date("2026-12-28T00:00:00-03:00");
 export const RESULTADOS = ["realizada", "no_show", "consultor_ausente", "remarcada"] as const;
 export type ResultadoReuniao = (typeof RESULTADOS)[number];
 
-/** aviso → atencao (âmbar) → urgente (vermelho) → travado (só o registro na tela). */
+/** aviso (ainda sem cobrança) → atencao (âmbar) → urgente (vermelho) → travado (só o registro na tela). */
 export type NivelPendencia = "aviso" | "atencao" | "urgente" | "travado";
 
 /** Minutos de expediente desde o fim da reunião em que cada nível começa. */
-export const ATENCAO_MIN = 15;
+export const ATENCAO_MIN = 30;
 export const URGENTE_MIN = 60;
 export const TRAVA_MIN = 240;
 /** Reunião em curso ou começando em menos disso: nada cobre a tela. */

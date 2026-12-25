@@ -22,8 +22,9 @@ import { cn } from "@/lib/utils";
 
 import { lerRascunho, RegistroReuniaoForm } from "./registro-form";
 
-// Reunião que terminou sem registro (owner, 25/12/2026): a faixa no topo vai de
-// cinza a âmbar e a vermelho; com 1 hora de expediente a janela abre a cada
+// Reunião que terminou sem registro (owner, 25/12/2026): na primeira meia hora
+// nada cobra (só a ficha do cliente oferece o registro); depois a faixa no topo
+// vai de âmbar a vermelho; com 1 hora de expediente a janela abre a cada
 // tela; com 4 horas o CRM pausa até registrar. Só as próprias reuniões cobram;
 // admin e gerente veem as da equipe em vermelho no kanban.
 //
@@ -109,9 +110,13 @@ export function PendenciasReuniao({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Uma por vez, a mais antiga primeiro.
-  const alvo = dados?.itens.find((i) => i.minha) ?? null;
-  const outras = (dados?.itens.filter((i) => i.minha).length ?? 0) - 1;
-  const naFicha = alvo ? pathname === `/leads/${alvo.leadId}` : false;
+  const minhas = dados?.itens.filter((i) => i.minha) ?? [];
+  const cobradas = minhas.filter((i) => i.nivel !== "aviso");
+  const alvo = cobradas[0] ?? null;
+  // Na ficha do cliente a faixa é dele, a menos que o botão de registrar já esteja à vista.
+  const daFicha = minhas.find((i) => pathname === `/leads/${i.leadId}`) ?? null;
+  const naFaixa = daFicha && !registroNaTela ? daFicha : alvo !== daFicha ? alvo : null;
+  const outras = cobradas.filter((i) => i !== naFaixa).length;
 
   useEffect(() => {
     if (!dados) return;
@@ -179,7 +184,7 @@ export function PendenciasReuniao({ children }: { children: React.ReactNode }) {
   return (
     <MostraRegistro.Provider value={setRegistroNaTela}>
       <Contexto.Provider value={porLead}>
-        {alvo && !(naFicha && registroNaTela) && !janela && <Faixa pendencia={alvo} outras={outras} trava={dados?.trava ?? false} />}
+        {naFaixa && !janela && <Faixa pendencia={naFaixa} outras={outras} trava={dados?.trava ?? false} />}
         {children}
         <Dialog
           open={janela !== null}

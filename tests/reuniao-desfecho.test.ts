@@ -20,8 +20,8 @@ describe("nível da reunião sem registro (minutos de expediente desde o fim)", 
   const fim = brt("2026-12-28T10:00");
   it.each([
     ["10:00", "aviso"],
-    ["10:14", "aviso"],
-    ["10:15", "atencao"],
+    ["10:29", "aviso"],
+    ["10:30", "atencao"],
     ["10:59", "atencao"],
     ["11:00", "urgente"],
     ["13:59", "urgente"],
