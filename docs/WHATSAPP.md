@@ -110,9 +110,9 @@ Campos `leads.qualif_*` (migration 0033) + `qualif_whatsapp_status`
 
 ## 4. Proativo (template + timing)
 
-- **Template aprovado (WABA):** `novo_modelo_do_whatsapp_22_06_2026_14_55_ja7gtf`
+- **Template aprovado (WABA):** `abertura_heloisa_2026_12`
   (categoria **Marketing**, `pt_BR`, 1 variável `{{1}}` = primeiro nome, botões
-  **Confirmar** / **Agora não**).
+  **Pode sim** / **Agora não**).
 - **Quando dispara — "simulação completa OU 15 min após a 1ª etapa, o que vier antes":**
   - **Imediato** (webhook de lead) quando a simulação está **completa** — sinal =
     `objetivoCredito` presente (o mini-form da 1ª etapa **não** tem). Cobre o fluxo

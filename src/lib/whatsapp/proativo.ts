@@ -8,13 +8,13 @@ import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
 // Template aprovado (WABA) que abre a conversa proativa da Heloísa.
-// Variável {{1}} = primeiro nome. Botões: "Confirmar" / "Agora não".
-const TEMPLATE_PROATIVO = "novo_modelo_do_whatsapp_22_06_2026_14_55_ja7gtf";
+// Variável {{1}} = primeiro nome. Botões: "Pode sim" / "Agora não".
+const TEMPLATE_PROATIVO = "abertura_heloisa_2026_12";
 const TEMPLATE_PROATIVO_LANG = "pt_BR";
 
 /** Texto da abertura proativa — espelha o corpo do template aprovado. */
 export function aberturaProativa(primeiroNome: string): string {
-  return `Oi${primeiroNome ? `, ${primeiroNome}` : ""}! Aqui é a Credios 👋 Recebemos o seu pedido de simulação de crédito com garantia de imóvel. Posso confirmar alguns dados rapidinho pra agilizar a sua proposta? É gratuito e sem compromisso.`;
+  return `Oi${primeiroNome ? `, ${primeiroNome}` : ""}! Aqui é a Heloísa, assistente virtual da Credios 👋 Recebemos o seu pedido de simulação de crédito com garantia de imóvel. Posso te fazer umas perguntas rápidas para preparar a sua proposta? É gratuito e sem compromisso.`;
 }
 
 /**
