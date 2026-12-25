@@ -37,6 +37,7 @@ import { sendPortalEmail } from "@/lib/portal/email";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
 import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
 import { gerarAgendaToken } from "@/lib/agenda/token";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { enviarProativoWhatsapp } from "@/lib/whatsapp/proativo";
 import {
   sendLeadAssignedEmail,
@@ -106,6 +107,7 @@ async function invitePortal(opts: {
   leadId: string;
   nome: string;
   email: string | null;
+  whatsapp: string | null;
   notify: boolean | undefined;
 }): Promise<string | null> {
   if (opts.notify === false || !opts.email) return null;
@@ -117,7 +119,8 @@ async function invitePortal(opts: {
       .limit(1);
     const { token } = await generatePortalToken(opts.leadId);
     const url = portalUrl(token);
-    if (prior.length === 0) {
+    // Quem pediu para não receber mensagens continua com o link na tela.
+    if (prior.length === 0 && !(await contatoBloqueado(opts.whatsapp))) {
       const email = opts.email;
       after(() => sendPortalEmail({ nome: opts.nome, email, url }));
     }
@@ -602,6 +605,7 @@ export async function POST(request: NextRequest) {
             leadId: existing.id,
             nome: enrichedLead.nome,
             email: enrichedLead.email,
+            whatsapp: enrichedLead.whatsapp,
             notify: payload.notify,
           })
         : null;
@@ -1139,6 +1143,7 @@ export async function POST(request: NextRequest) {
         leadId: newLead.id,
         nome: newLead.nome,
         email: newLead.email,
+        whatsapp: newLead.whatsapp,
         notify: payload.notify,
       })
     : null;

@@ -6,8 +6,14 @@ import { interacoes, leads as leadsTable, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { sendNaoSeguiremosEmail } from "@/lib/notifications/email";
 import { ehMotivoAdministrativo } from "@/lib/portal-parceiro/status";
+import { clienteEsperaResposta } from "@/lib/leads/espera-resposta";
+import { fraseRecusa, msgRecusa } from "@/lib/leads/recusa";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
+import { condicaoCumpre } from "@/lib/promessas/registrar";
 import { cancelarReuniao } from "@/lib/sdr/agendar";
+import { alertarEquipe } from "@/lib/whatsapp/alertas";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
+import { prometerContato } from "@/lib/whatsapp/contato-prometido";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 
@@ -26,18 +32,29 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 //   - motivo ADMINISTRATIVO (lead duplicado, teste): nenhum aviso. O crédito
 //     não foi recusado — no duplicado, o lead original segue em atendimento e
 //     o "não seguiremos" chegava a quem estava negociando (caso de 16/12/2026).
+//   - quem FEZ REUNIÃO ou MANDOU DOCUMENTOS não recebe recusa automática
+//     (owner, 24/12/2026): a resposta é de uma pessoa. O consultor recebe um
+//     lembrete com hora — a não ser que já tenha falado com o cliente agora.
+//   - quem escreveu "pare" não recebe nada.
 
 function primeiroNome(nome: string | null): string {
   return (nome ?? "").trim().split(/\s+/)[0] ?? "";
 }
 
-function msgNaoSeguiremos(nome: string | null, tinhaReuniao: boolean): string {
-  const p = primeiroNome(nome);
-  return [
-    `Oi${p ? `, ${p}` : ""}! Aqui é a Heloísa, da Credios 🙂`,
-    `Nossa equipe analisou o seu caso com carinho e, neste momento, não vamos conseguir avançar com a sua operação de crédito com garantia de imóvel.${tinhaReuniao ? " A conversa que estava marcada já foi cancelada — você não precisa fazer nada." : ""}`,
-    "Sabemos que isso pode mudar com o tempo. Se a sua situação se transformar lá na frente, vai ser um prazer olhar o seu caso de novo. Obrigada pela confiança! 🙏",
-  ].join("\n\n");
+/** Contato do consultor nesse intervalo antes de encerrar: ele já deu a resposta. */
+const CONTATO_RECENTE_MS = 48 * 60 * 60 * 1000;
+
+async function semAviso(leadId: string, conteudo: string): Promise<void> {
+  await db
+    .insert(interacoes)
+    .values({
+      leadId,
+      autorId: null,
+      tipo: "evento_sistema",
+      conteudo,
+      metadata: { encerramento: "desqualificado", aviso_suprimido: true } as never,
+    })
+    .catch((e) => console.error("[encerramento] registro do aviso suprimido falhou:", e));
 }
 
 type LeadRow = typeof leadsTable.$inferSelect;
@@ -81,17 +98,51 @@ export async function aoEncerrarLead(
   if (novoStatus !== "desqualificado") return;
   if (!aceitaContatoAutomatizado(lead)) return;
   if (ehMotivoAdministrativo(lead.motivoDesqualificacao)) {
-    try {
-      await db.insert(interacoes).values({
-        leadId: lead.id,
-        autorId: null,
-        tipo: "evento_sistema",
-        conteudo: `Aviso de recusa não enviado ao cliente: encerramento administrativo (${lead.motivoDesqualificacao}).`,
-        metadata: { encerramento: "desqualificado", aviso_suprimido: true } as never,
+    await semAviso(
+      lead.id,
+      `Aviso de recusa não enviado ao cliente: encerramento administrativo (${lead.motivoDesqualificacao}).`,
+    );
+    return;
+  }
+
+  if (await contatoBloqueado(lead.whatsapp)) {
+    await semAviso(lead.id, "Aviso de recusa não enviado: o cliente pediu para não receber mensagens automáticas.");
+    return;
+  }
+
+  // Fez reunião ou mandou documentos: a resposta é de uma pessoa.
+  try {
+    if (await clienteEsperaResposta(lead.id)) {
+      const [falou] = await db
+        .select({ id: interacoes.id })
+        .from(interacoes)
+        .where(and(condicaoCumpre(lead.id), gt(interacoes.criadoEm, new Date(Date.now() - CONTATO_RECENTE_MS))))
+        .limit(1);
+      if (falou) {
+        await semAviso(lead.id, "Aviso automático de recusa não enviado: o consultor falou com o cliente há pouco.");
+        return;
+      }
+      const c = await prometerContato(lead, {
+        motivo: "resposta_pendente",
+        assunto: "Fez reunião ou mandou documentos e o pedido foi encerrado. Falta dar a resposta a ele",
+        silenciosa: true,
       });
-    } catch (e) {
-      console.error("[encerramento] registro do aviso suprimido falhou:", e);
+      await alertarEquipe(
+        c.lead,
+        "resposta_pendente",
+        "",
+        "",
+        {
+          ouviu:
+            "O cliente fez reunião ou mandou documentos, então a recusa não saiu no automático. Fale com ele pessoalmente.",
+          consultor: c.consultor,
+        },
+      );
+      return;
     }
+  } catch (e) {
+    // Na dúvida, não mandar uma recusa automática a quem pode ter feito reunião.
+    console.error("[encerramento] checagem de resposta pessoal falhou — aviso não enviado:", e);
     return;
   }
 
@@ -100,7 +151,7 @@ export async function aoEncerrarLead(
   //    desqualificação → o bot silencia depois disso.
   try {
     if (lead.whatsapp && (await janela24hAberta(lead.id))) {
-      const texto = msgNaoSeguiremos(lead.nome, tinhaReuniao);
+      const texto = msgRecusa(primeiroNome(lead.nome), lead, { tinhaReuniao });
       const envio = await enviarTextoWhatsApp(lead.whatsapp.replace(/\D/g, ""), texto);
       if (envio.ok) {
         await db.insert(interacoes).values({
@@ -129,6 +180,7 @@ export async function aoEncerrarLead(
         to: lead.email,
         primeiroNome: primeiroNome(lead.nome),
         tinhaReuniao,
+        recusa: fraseRecusa(lead),
       });
       await db.insert(interacoes).values({
         leadId: lead.id,

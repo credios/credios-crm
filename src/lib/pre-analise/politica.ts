@@ -132,6 +132,8 @@ export function rendaIrregular(ocupacao: string | null, tipoPessoa: string | nul
 
 /** Compra do imóvel há menos que isto vira observação (não é impeditivo). */
 const COMPRA_RECENTE_MESES = 12;
+/** Certidão emitida há mais que isto: o banco pede outra na contratação. */
+const CERTIDAO_ATUAL_DIAS = 30;
 /** IR anual abaixo disto = "sem renda declarada". */
 const IR_SEM_RENDA_ANUAL = 12_000;
 
@@ -244,7 +246,9 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
   }
   if (!d.matricula.lida) {
     indicadores.push({ chave: "onus", rotulo: "Ônus na matrícula", valor: "matrícula não lida", nivel: "sem_dado" });
-    conferir.push("Matrícula não foi lida — conferir ônus manualmente.");
+    // Sem a matrícula não há sinal verde: penhora e indisponibilidade só
+    // aparecem nela.
+    alertas.push("Matrícula não foi lida pela IA — confira os ônus antes de seguir.");
   } else {
     const ativos = d.matricula.onus.filter((o) => o.ativo);
     const imped = ativos.filter((o) => ONUS_IMPEDITIVO.has(o.tipo));
@@ -267,6 +271,15 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
           : "nenhum ativo",
       nivel: imped.length ? "impeditivo" : outros.length ? "alerta" : incompleta ? "sem_dado" : "ok",
     });
+    // Matrícula antiga ou de simples conferência serve para começar (owner,
+    // 24/12/2026): só lembra que o banco pede a atualizada depois.
+    const certidao = parseData(d.matricula.data_certidao);
+    const dias = certidao ? Math.floor((hoje.getTime() - certidao.getTime()) / 86_400_000) : null;
+    if (dias == null || dias > CERTIDAO_ATUAL_DIAS) {
+      observacoes.push(
+        `Matrícula ${certidao ? `emitida em ${certidao.toLocaleDateString("pt-BR")}` : "sem data de emissão"}: serve para a análise; o banco vai pedir a certidão atualizada antes da contratação.`,
+      );
+    }
     // Compra recente: não é impeditivo (owner) — só informa.
     const aquisicao = parseData(d.matricula.data_aquisicao);
     if (aquisicao) {

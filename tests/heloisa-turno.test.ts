@@ -26,7 +26,8 @@ describe("normalizarTurno", () => {
     cancelar: false,
     sinais: ["precisa_consultor", "sinal_inventado"],
     nota_consultor: "Quer saber da parcela.",
-    anexar_link_documentos: true,
+    pedir_documentos: "link",
+    ofereceu_documentos: true,
     anexar_link_reuniao: false,
   };
 
@@ -41,7 +42,8 @@ describe("normalizarTurno", () => {
     });
     expect(t.sinais).toEqual(["precisa_consultor"]); // sinal fora da lista é descartado
     expect(t.notaConsultor).toBe("Quer saber da parcela.");
-    expect(t.anexarLinkDocumentos).toBe(true);
+    expect(t.pedirDocumentos).toBe("link");
+    expect(t.ofereceuDocumentos).toBe(true);
   });
 
   it("dívida com a loteadora: só entra quando o cliente respondeu", () => {
@@ -63,7 +65,7 @@ describe("normalizarTurno", () => {
   });
 
   it("resposta vazia sem sinal = silêncio", () => {
-    const t = normalizarTurno(JSON.stringify({ ...completo, resposta: "", sinais: [] }));
+    const t = normalizarTurno(JSON.stringify({ ...completo, resposta: "", sinais: [], pedir_documentos: "nao" }));
     expect(t.silenciar).toBe(true);
   });
 

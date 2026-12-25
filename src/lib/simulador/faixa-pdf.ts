@@ -16,6 +16,7 @@ import {
   prazoEmAnos,
   reais,
   rotuloParcela,
+  segurosAParte,
 } from "./faixa-texto";
 import {
   ansi,
@@ -259,9 +260,11 @@ function conteudo(ctx: Ctx, fontesTabela: Fontes, sim: PropostaFaixaResult, link
 
   y = contato(ctx, y + 22, links) + 18;
 
+  const fora = segurosAParte(sim)?.replace(/ \(.*\)$/, "").toLowerCase();
+
   y += paragrafo(
     ctx,
-    `Os valores finais dependem da análise de crédito e da avaliação do imóvel. Custos de avaliação e de cartório não estão incluídos. Simulação ${sim.simulationId}, válida até ${dataBr(sim.validUntil)}.`,
+    `Os valores finais dependem da análise de crédito e da avaliação do imóvel. Custos de avaliação e de cartório${fora ? `, além de ${fora},` : ""} não estão incluídos. Simulação ${sim.simulationId}, válida até ${dataBr(sim.validUntil)}.`,
     M,
     y,
     LARGURA,

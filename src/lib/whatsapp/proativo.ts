@@ -3,6 +3,7 @@ import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
@@ -52,6 +53,27 @@ export async function enviarProativoWhatsapp(opts: {
     .where(eq(leads.id, opts.leadId))
     .limit(1);
   if (!alvo || !aceitaContatoAutomatizado(alvo)) return { sent: false };
+
+  // Escreveu "pare": a Heloísa não procura mais este número. O consultor
+  // recebe o lead normalmente e fala com ele.
+  if (await contatoBloqueado(to)) {
+    const selado = await db
+      .update(leads)
+      .set({ qualifWhatsappStatus: "concluida", qualifWhatsappEm: new Date() })
+      .where(and(eq(leads.id, opts.leadId), isNull(leads.qualifWhatsappStatus)))
+      .returning({ id: leads.id });
+    if (selado.length) {
+      await db.insert(interacoes).values({
+        leadId: opts.leadId,
+        autorId: null,
+        tipo: "evento_sistema",
+        conteudo:
+          "Abertura automática da Heloísa não enviada: este número pediu para não receber mensagens. Fale com o cliente pessoalmente.",
+        metadata: { kind: "proativo_suprimido_parada" } as never,
+      });
+    }
+    return { sent: false };
+  }
 
   // GUARD DE ATENDIMENTO HUMANO (regra do owner, 17/07/2026 — caso Adriano):
   // contato do consultor (condicaoHumanoNoLead) = alguém JÁ está atendendo →

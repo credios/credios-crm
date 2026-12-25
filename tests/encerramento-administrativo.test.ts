@@ -65,6 +65,20 @@ vi.mock("@/lib/sdr/agendar", () => ({
   reuniaoAtivaDoLead: vi.fn(async () => null),
   concluirReunioesImplicitas: vi.fn(async () => {}),
 }));
+const contatoBloqueado = vi.fn(async () => false);
+vi.mock("@/lib/whatsapp/bloqueio", () => ({ contatoBloqueado, bloquearContato: vi.fn(async () => true) }));
+const clienteEsperaResposta = vi.fn(async () => false);
+vi.mock("@/lib/leads/espera-resposta", () => ({ clienteEsperaResposta }));
+const FRASE = "O Rodrigo fala com você hoje, até as 15h.";
+const prometerContato = vi.fn(async (l: unknown, p: { motivo: string; silenciosa?: boolean }) => ({
+  lead: l,
+  consultor: null,
+  situacao: "nova",
+  frase: FRASE,
+  ouviu: "ouviu",
+  motivo: p.motivo,
+}));
+vi.mock("@/lib/whatsapp/contato-prometido", () => ({ prometerContato, contatoCombinado: vi.fn(async () => null) }));
 const conversarComHeloisa = vi.fn();
 vi.mock("@/lib/whatsapp/heloisa", () => ({ conversarComHeloisa }));
 
@@ -164,6 +178,34 @@ describe("aoEncerrarLead: os demais motivos continuam avisando", () => {
     expect(sendNaoSeguiremosEmail).toHaveBeenCalledTimes(1);
   });
 
+  it("quem escreveu \"pare\" não recebe aviso", async () => {
+    contatoBloqueado.mockResolvedValueOnce(true);
+    selects.push([], janelaAberta());
+    await aoEncerrarLead(lead("Renda insuficiente"), "desqualificado");
+    expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
+    expect(sendNaoSeguiremosEmail).not.toHaveBeenCalled();
+  });
+
+  it("fez reunião ou mandou documento: a resposta é do consultor, com lembrete interno", async () => {
+    clienteEsperaResposta.mockResolvedValueOnce(true);
+    selects.push([], []); // sem reunião futura; consultor não falou há pouco
+    await aoEncerrarLead(lead("Renda insuficiente"), "desqualificado");
+    expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
+    expect(sendNaoSeguiremosEmail).not.toHaveBeenCalled();
+    expect(prometerContato).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ motivo: "resposta_pendente", silenciosa: true }),
+    );
+  });
+
+  it("fez reunião e o consultor acabou de falar: nem aviso, nem lembrete", async () => {
+    clienteEsperaResposta.mockResolvedValueOnce(true);
+    selects.push([], [{ id: "i9" }]);
+    await aoEncerrarLead(lead("Renda insuficiente"), "desqualificado");
+    expect(sendNaoSeguiremosEmail).not.toHaveBeenCalled();
+    expect(prometerContato).not.toHaveBeenCalled();
+  });
+
   it("perdido nunca avisa o cliente nem registra supressão", async () => {
     selects.push([]);
     await aoEncerrarLead(lead("Cliente desistiu"), "perdido");
@@ -225,23 +267,50 @@ describe("Heloísa: cliente escreve num cadastro encerrado", () => {
   };
   const enviado = () => enviarTextoWhatsApp.mock.calls[0]?.[1] ?? "";
 
-  it("duplicado: não recusa — avisa o consultor e diz ao cliente que ele vai falar", async () => {
-    await conversar("Lead duplicado", [], []); // sem alerta recente; ainda não avisou
+  it("duplicado: não recusa — avisa o consultor e diz ao cliente quem fala e quando", async () => {
+    await conversar("Lead duplicado", [], []); // recusa não dita; sem alerta recente
     expect(conversarComHeloisa).not.toHaveBeenCalled();
     expect(enviarTextoWhatsApp).toHaveBeenCalledTimes(1);
-    expect(enviado()).toContain("Já avisei o consultor");
-    expect(enviado()).not.toContain("não conseguimos seguir");
+    expect(enviado()).toContain(FRASE);
+    expect(enviado()).not.toMatch(/não vamos conseguir seguir/);
     expect(sendAlertaHeloisaEmail).toHaveBeenCalledTimes(1);
   });
 
   it("duplicado, segunda mensagem: não repete o texto, mas o alerta fica na timeline", async () => {
-    await conversar("Lead duplicado", [{ id: "a1" }], [{ id: "i0" }]);
+    prometerContato.mockResolvedValueOnce({
+      lead: lead("Lead duplicado"), consultor: null, situacao: "mantida", frase: FRASE, ouviu: "ouviu", motivo: "voltou_a_escrever",
+    });
+    await conversar("Lead duplicado", [], [{ id: "a1" }], [{ id: "i0" }]);
     expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
     expect(eventos()).toHaveLength(1);
   });
 
-  it("motivo de crédito: a recusa educada segue como antes", async () => {
+  it("motivo de crédito: recusa cordial, sem dizer o motivo", async () => {
     await conversar("Renda insuficiente", []);
-    expect(enviado()).toContain("não conseguimos seguir");
+    expect(enviado()).toContain("não vamos conseguir seguir");
+    expect(enviado()).not.toMatch(/renda/i);
+  });
+
+  it("motivo de crédito, mas fez reunião: quem responde é o consultor", async () => {
+    clienteEsperaResposta.mockResolvedValueOnce(true);
+    await conversar("Renda insuficiente", []);
+    expect(enviado()).toContain(FRASE);
+    expect(enviado()).not.toContain("não vamos conseguir seguir");
+  });
+
+  it("depois da recusa, um \"obrigado\" não puxa resposta", async () => {
+    selects.push([{ ...mensagem, conteudo: "Ok, obrigado!" }], [lead("Renda insuficiente")], [{ id: "r0" }]);
+    retornos.push([{ id: "i1" }]);
+    await processarConversa("5547999990000", { leadId: "l2", interacaoId: "i1" });
+    expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
+    expect(prometerContato).not.toHaveBeenCalled();
+  });
+
+  it("\"pare\": confirma uma vez e avisa a equipe", async () => {
+    selects.push([{ ...mensagem, conteudo: "Pare de me mandar mensagem" }], [lead("Renda insuficiente")]);
+    retornos.push([{ id: "i1" }]);
+    await processarConversa("5547999990000", { leadId: "l2", interacaoId: "i1" });
+    expect(enviado()).toMatch(/Não vou mais te mandar mensagens/);
+    expect(sendAlertaHeloisaEmail).toHaveBeenCalledTimes(1);
   });
 });

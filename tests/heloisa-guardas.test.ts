@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   afirmaAgendamento,
   ehOptOut,
+  querConferirContato,
   querMexerNaReuniao,
   querMexerNaReuniaoNoRoteiro,
 } from "@/lib/whatsapp/guardas";
@@ -78,6 +79,21 @@ describe("querMexerNaReuniaoNoRoteiro (questionário antes da reunião)", () => 
       "Vou atrasar um pouco para a reunião",
     ]) {
       expect(querMexerNaReuniaoNoRoteiro(t)).toBe(true);
+    }
+  });
+});
+
+describe("querConferirContato (página É a Credios mesmo?)", () => {
+  it("reconhece quem veio conferir e não confunde com pedido de crédito", () => {
+    for (const t of [
+      "Olá! Recebi um contato em nome da Credios e quero confirmar se é de vocês.",
+      "isso é golpe?",
+      "é a credios mesmo?",
+    ]) {
+      expect(querConferirContato(t)).toBe(true);
+    }
+    for (const t of ["Quero uma simulação", "Tenho uma dívida em nome da empresa", "Oi, sou cliente da Credios"]) {
+      expect(querConferirContato(t)).toBe(false);
     }
   });
 });

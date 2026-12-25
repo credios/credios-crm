@@ -5,6 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { slaAlertas } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { conferirPromessa } from "@/lib/promessas/registrar";
 import { dentroHorarioComercial, minutosUteisEntre } from "@/lib/horario-comercial";
 import { ehPerfilA, SLA_PERFIL_A_MINUTOS_UTEIS } from "@/lib/leads/perfil";
 
@@ -172,5 +173,8 @@ export async function resolveSlaAlertsForLead(leadId: string): Promise<number> {
       and(eq(slaAlertas.leadId, leadId), isNull(slaAlertas.resolvidoEm)),
     )
     .returning({ id: slaAlertas.id });
+  // Mesmo gatilho: o consultor registrou algo → a promessa de contato (hora
+  // dita ao cliente) pode ter sido cumprida. Nunca lança.
+  await conferirPromessa(leadId);
   return updated.length;
 }

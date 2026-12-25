@@ -222,6 +222,24 @@ describe("revisão de 29/11/2026 (caso real)", () => {
     expect(r.observacoes?.join(" ")).toMatch(/2026/);
   });
 
+  it("matrícula antiga ou sem data serve: vira observação e não muda o semáforo", () => {
+    for (const data of ["2024-03-10", ""]) {
+      const d = dados();
+      d.matricula.data_certidao = data;
+      const r = avaliarPreAnalise(entrada({}, d));
+      expect(r.semaforo).toBe("verde");
+      expect(r.observacoes?.join(" ")).toMatch(/certidão atualizada antes da contratação/);
+    }
+  });
+
+  it("sem a matrícula lida nunca sai verde: é nela que aparece a penhora", () => {
+    const d = dados();
+    d.matricula.lida = false;
+    const r = avaliarPreAnalise(entrada({}, d));
+    expect(r.semaforo).toBe("amarelo");
+    expect(r.alertas.join(" ")).toMatch(/matrícula não foi lida/i);
+  });
+
   it("matrícula sem todas as páginas nunca sai verde", () => {
     const d = dados();
     d.matricula.completa = false;

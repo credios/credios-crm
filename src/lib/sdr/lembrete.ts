@@ -10,6 +10,7 @@ import {
   sendReuniaoLembreteEmail,
 } from "@/lib/notifications/email";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 
 // Lembrete de reunião ~30 min antes. Disparado pelo cron a cada 10 min: pega
@@ -81,7 +82,8 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
     // Lembrete ao cliente sai pelo WhatsApp da Credios/e-mail automático:
     // mesma régua do resto do contato automatizado (CGI sem parceiro). Para
     // os demais, quem lembra é o consultor (o lembrete DELE segue abaixo).
-    if (!aceitaContatoAutomatizado(r)) {
+    // Escreveu "pare": idem.
+    if (!aceitaContatoAutomatizado(r) || (await contatoBloqueado(r.whatsapp))) {
       await db
         .update(reunioes)
         .set({ lembreteEnviado: true, updatedAt: new Date() })

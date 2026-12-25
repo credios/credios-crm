@@ -27,6 +27,8 @@ export type DadosSituacao = {
     /** "dd/mm" de quando o consultor recebeu o lead. */
     desde: string | null;
   };
+  /** O cliente pediu para não receber mensagens automáticas. */
+  mensagensParadas?: boolean;
   /** `qualif_whatsapp_status` do lead (null = a Heloísa ainda não abordou). */
   qualificacao: string | null;
   /** "terça, 10:00" da reunião marcada (ou "… · sem desfecho"). */
@@ -91,6 +93,15 @@ export function montarSituacao(d: DadosSituacao): LinhaSituacao[] {
     } else if (!d.encerrado) {
       linhas.push({ chave: "atendimento", rotulo: "Atendimento", valor: "Sem dono", tom: "atencao" });
     }
+  }
+
+  if (!d.isMarketing && d.mensagensParadas) {
+    linhas.push({
+      chave: "mensagens",
+      rotulo: "Mensagens automáticas",
+      valor: "Paradas a pedido do cliente",
+      tom: "atencao",
+    });
   }
 
   if (d.cgi && !d.isMarketing && d.qualificacao) {

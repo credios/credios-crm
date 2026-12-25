@@ -29,6 +29,7 @@ import {
   prazoEmAnos,
   reais,
   rotuloParcela,
+  segurosAParte,
 } from "@/lib/simulador/faixa-texto";
 
 /** Quem atende o lead: é com essa pessoa que o cliente fala. */
@@ -232,13 +233,7 @@ export function PropostaFaixaPDF({
   const cpf = mascaraCpf(data.clientCPF);
   const temSeguros = data.seguros.total > 0;
   // Seguro zerado na configuração (ou imóvel sem valor) não está na conta: avisa.
-  const foraDaConta = !temSeguros
-    ? "Seguros obrigatórios"
-    : data.seguros.dfi === 0
-      ? "Seguro do imóvel (DFI)"
-      : data.seguros.mip === 0
-        ? "Seguro de morte e invalidez (MIP)"
-        : null;
+  const foraDaConta = segurosAParte(data);
   const naConta =
     data.seguros.dfi === 0
       ? "Seguro de morte e invalidez"

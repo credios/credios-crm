@@ -49,6 +49,9 @@ vi.mock("@/lib/notifications/email", () => ({
 vi.mock("next/cache", () => ({ unstable_cache: () => () => Promise.reject(new Error("fora do Next")) }));
 vi.mock("@/lib/sdr/agendar", () => ({ cancelarReuniao: vi.fn(async () => {}) }));
 
+vi.mock("@/lib/whatsapp/bloqueio", () => ({ contatoBloqueado: vi.fn(async () => false) }));
+vi.mock("@/lib/leads/espera-resposta", () => ({ clienteEsperaResposta: vi.fn(async () => false) }));
+
 const gerarAgendaToken = vi.fn(() => "tok");
 vi.mock("@/lib/agenda/token", () => ({ gerarAgendaToken }));
 const generatePortalToken = vi.fn(async () => ({ token: "docs" }));

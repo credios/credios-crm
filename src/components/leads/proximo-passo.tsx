@@ -176,6 +176,19 @@ export function ProximoPasso({
     }
   }
 
+  /** Registro simples de contato (ou de tentativa) com o cliente que espera. */
+  async function registrar(corpo: Record<string, unknown>, sucesso: string, chave: string) {
+    setPending(chave);
+    const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, corpo);
+    setPending(null);
+    if (!ok) {
+      erro(json);
+      return;
+    }
+    toast.success(sucesso);
+    router.refresh();
+  }
+
   async function assumir() {
     setPending("assumir");
     const { ok, json } = await post(`/api/leads/${leadId}/perfil-acoes`, { acao: "assumir" });
@@ -238,7 +251,17 @@ export function ProximoPasso({
       case "ligacao_atendeu":
         return void ligacao(true);
       case "ligacao_nao_atendeu":
+        // Fora da cadência (cliente esperando): só registra a tentativa.
+        if (!cad) {
+          return void registrar(
+            { tipo: "ligacao", conteudo: "Não atendeu", metadata: { atendida: false } },
+            "Tentativa registrada.",
+            "nao_atendeu",
+          );
+        }
         return void ligacao(false);
+      case "ja_falei":
+        return void registrar({ tipo: "contato", metadata: { promessa: true } }, "Contato registrado.", "ja_falei");
       case "assumir":
         return void assumir();
       case "adiar":
@@ -257,7 +280,9 @@ export function ProximoPasso({
         if (meetLink) window.open(meetLink, "_blank", "noopener,noreferrer");
         return;
       case "reabrir":
-        // Abre o menu de status: o usuário escolhe para onde o lead volta.
+      case "nao_vamos_seguir":
+        // Abre o menu de status: quem decide para onde o lead vai (e o motivo,
+        // se for encerrar) é o usuário.
         return void document.querySelector<HTMLElement>('[data-atalho="status"]')?.click();
       case "atribuir":
         return void window.dispatchEvent(new CustomEvent(EVENTO_TROCAR_CONSULTOR));
@@ -285,6 +310,8 @@ export function ProximoPasso({
       (a.id === "whatsapp_registrar" && (pending === "whatsapp")) ||
       (a.id === "ligacao_atendeu" && pending === "atendeu") ||
       (a.id === "ligacao_nao_atendeu" && pending === "nao_atendeu") ||
+      (a.id === "whatsapp_sem_mensagem" && pending === "whatsapp_livre") ||
+      (a.id === "ja_falei" && pending === "ja_falei") ||
       (a.id === "assumir" && pending === "assumir") ||
       (a.id === "revisei" && pending === "revisei");
     const variante =
@@ -376,6 +403,8 @@ export function ProximoPasso({
           )}
         </div>
       </div>
+
+      {passo.detalhe && <p className="mt-0.5 pl-3.5 text-sm text-fg-secondary">{passo.detalhe}</p>}
 
       {mantendo && (
         <form

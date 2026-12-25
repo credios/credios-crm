@@ -356,3 +356,35 @@ describe("cadenciaParada — passo vencido há uma semana vira decisão", () => 
     expect(cadenciaParada({ ...base, passoTipo: "decisao", atrasoDias: 30 })).toBe(false);
   });
 });
+
+describe("cliente esperando o contato combinado", () => {
+  const base = { tipo: "promessa" as const, pedida: false, dita: true, motivo: "pediu_pessoa", assunto: null };
+
+  it("fica em Agora, na frente de tudo", () => {
+    const c = classificar({ ...base, para: brt("2026-11-30T15:00:00") }, brt("2026-11-30T11:00:00"));
+    expect(c).toMatchObject({
+      grupo: "agora",
+      tom: "atencao",
+      motivo: "Cliente espera o seu contato hoje até as 15h",
+      instrucao: "Pediu para falar com uma pessoa.",
+    });
+    const reuniao = classificar({ tipo: "reuniao_sem_desfecho", inicio: brt("2026-11-30T09:00:00") }, brt("2026-11-30T11:00:00"));
+    expect(c.score).toBeGreaterThan(reuniao.score);
+  });
+
+  it("passou da hora, inclusive de outro dia", () => {
+    expect(classificar({ ...base, para: brt("2026-11-30T15:00:00") }, brt("2026-11-30T15:20:00"))).toMatchObject({
+      tom: "atrasado",
+      motivo: "Cliente esperando desde as 15h",
+    });
+    expect(classificar({ ...base, para: brt("2026-11-27T10:15:00") }, brt("2026-11-30T09:00:00")).motivo).toBe(
+      "Cliente esperando desde 27/11, 10h15",
+    );
+  });
+
+  it("hora que o cliente não ouviu é só para a equipe", () => {
+    expect(classificar({ ...base, dita: false, para: brt("2026-11-30T15:00:00") }, brt("2026-11-30T11:00:00")).motivo).toBe(
+      "Falar com o cliente hoje até as 15h",
+    );
+  });
+});

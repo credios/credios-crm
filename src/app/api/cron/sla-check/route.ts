@@ -3,6 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { logAction } from "@/lib/audit";
 import { varrerAvisosDeLeadA } from "@/lib/notifications/aviso-lead-consultor";
 import { varrerAvisosDeReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
+import { varrerPromessas } from "@/lib/promessas/varrer";
 import { checkSlaPrimeiroContato } from "@/lib/sla/check";
 import { sendSlaAlertEmail } from "@/lib/sla/notify";
 
@@ -34,6 +35,9 @@ export async function GET(request: NextRequest) {
     return 0;
   });
 
+  // Horas combinadas com o cliente: lembra antes, cobra quando vence.
+  const promessas = await varrerPromessas();
+
   if (result.newAlerts.length > 0) {
     after(() => sendSlaAlertEmail(result.newAlerts));
     after(() =>
@@ -60,6 +64,7 @@ export async function GET(request: NextRequest) {
     newAlerts: result.newAlerts.length,
     avisosEnviados,
     avisosDeReuniao,
+    promessas,
     alerts: result.newAlerts.map((a) => ({
       alertaId: a.alertaId,
       leadId: a.leadId,

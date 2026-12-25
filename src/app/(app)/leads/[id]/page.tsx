@@ -74,6 +74,8 @@ import { calcularProximoPasso, formatarDiaMes } from "@/lib/leads/proximo-passo"
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
 import { motivoMensagemIndisponivel } from "@/lib/leads/mensagem-pronta";
 import { montarSituacao } from "@/lib/leads/situacao";
+import { promessaAberta } from "@/lib/promessas/registrar";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
 import { ehCgi } from "@/lib/produtos";
@@ -359,7 +361,7 @@ function rotuloDoStatus(chave: string, statuses: { key: string; label: string }[
 async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
   const { row, lead, condominio, cgi, isMarketing, canEdit, canAssign, isAdmin } = ctx;
 
-  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig] =
+  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig, mensagensParadas] =
     await Promise.all([
       listAllStatuses().catch(() => []),
       canAssign ? listConsultoresAtivos().catch(() => []) : Promise.resolve([]),
@@ -404,6 +406,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
             .catch(() => [])
         : Promise.resolve([]),
       cgi && !isMarketing ? getSimulacaoConfig().catch(() => null) : Promise.resolve(null),
+      canEdit ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
     ]);
 
   const vars: TemplateLeadVars = {
@@ -477,6 +480,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
           : null
       }
       portalDocs={cgi && !isMarketing && canEdit}
+      mensagensParadas={mensagensParadas}
       consultarScore={cgi && isAdmin}
       whatsappMenu={{
         vars,
@@ -526,6 +530,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     duplicidade,
     encerramento,
     simConfig,
+    promessa,
+    mensagensParadas,
   ] = await Promise.all([
     emAndamento ? listCadencias().catch(() => []) : Promise.resolve([]),
     row.consultorId
@@ -704,6 +710,10 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
           .catch(() => null)
       : Promise.resolve(null),
     cgi && operacional ? getSimulacaoConfig().catch(() => null) : Promise.resolve(null),
+    // Cliente que ouviu uma hora para o contato e ainda espera.
+    operacional ? promessaAberta(row.id) : Promise.resolve(null),
+    // Pediu para não receber mensagens automáticas.
+    operacional ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
   ]);
 
   // Quem fez a última consulta de score (null = automática, ao agendar reunião).
@@ -778,6 +788,13 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
               }
             : null,
         documentosNovos,
+        promessa: promessa && {
+          para: promessa.prometidaPara,
+          pedida: promessa.horaPedida,
+          dita: promessa.ditaAoCliente,
+          motivo: promessa.motivo,
+          assunto: promessa.assunto,
+        },
         encerramento: encerrado
           ? {
               motivo: row.motivoDesqualificacao,
@@ -849,6 +866,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       consultorNome: consultorRow?.nome ?? null,
       desde: row.atribuidoEm ? formatarDiaMes(row.atribuidoEm) : null,
     },
+    mensagensParadas,
     qualificacao: cgi ? row.qualifWhatsappStatus : null,
     reuniao: reuniaoFutura
       ? quandoReuniao(reuniaoFutura.inicio)

@@ -28,10 +28,14 @@ async function fetchConfig(): Promise<SimulacaoFaixaConfig> {
  *  fetch direto quando fora do runtime Next (scripts/testes). */
 export async function getSimulacaoConfig(): Promise<SimulacaoFaixaConfig> {
   try {
-    return await unstable_cache(fetchConfig, ["simulacao:config"], {
-      revalidate: 300,
-      tags: [SIMULACAO_CONFIG_CACHE_TAG],
-    })();
+    // Sanear de novo na saída: o cache atravessa deploys e pode devolver uma
+    // configuração gravada antes de um campo novo existir.
+    return saneSimulacaoConfig(
+      await unstable_cache(fetchConfig, ["simulacao:config:v2"], {
+        revalidate: 300,
+        tags: [SIMULACAO_CONFIG_CACHE_TAG],
+      })(),
+    );
   } catch {
     return fetchConfig();
   }

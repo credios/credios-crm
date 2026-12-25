@@ -6,6 +6,7 @@ import { PropostaRenderer } from "@/components/leads/proposta-renderer";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { checkPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import { quemFala } from "@/lib/leads/numero-consultor";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
 import { buildProposta } from "@/lib/simulador/faixa";
 import {
@@ -90,14 +91,17 @@ export default async function PropostaPage({ params, searchParams }: Props) {
     getSimulacaoConfig(),
     row.consultorId && row.consultorId !== user.id
       ? db
-          .select({ nome: usersTable.nome, whatsapp: usersTable.whatsapp, email: usersTable.email })
+          .select({ nome: usersTable.nome, email: usersTable.email })
           .from(usersTable)
           .where(and(eq(usersTable.id, row.consultorId), eq(usersTable.ativo, true)))
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
   ]);
-  const contato = consultor ?? { nome: user.nome, whatsapp: user.whatsapp, email: user.email };
+  // Só o número de trabalho: o do cadastro (`users.whatsapp`) pode ser pessoal.
+  const quem = consultor ?? { nome: user.nome, email: user.email };
+  const numero = quemFala(quem).numero;
+  const contato = { ...quem, whatsapp: numero ? `+${numero}` : null };
   const result = buildProposta(
     {
       clientName: asString(sp.nome) || row.nome,

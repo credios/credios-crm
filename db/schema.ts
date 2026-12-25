@@ -754,6 +754,62 @@ export const slaAlertas = pgTable("sla_alertas", {
 });
 
 // ============================================================================
+// promessas_contato (0066) — "quem vai falar com você é o Rodrigo, hoje até as
+// 15h": a hora dita ao cliente, para lembrar e cobrar o consultor.
+// Lógica em src/lib/promessas/.
+// ============================================================================
+
+export const promessasContato = pgTable(
+  "promessas_contato",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    consultorId: uuid("consultor_id").references(() => users.id, { onDelete: "set null" }),
+    motivo: text("motivo").notNull(),
+    assunto: text("assunto"),
+    criadaEm: timestamp("criada_em", { withTimezone: true }).notNull().defaultNow(),
+    prometidaPara: timestamp("prometida_para", { withTimezone: true }).notNull(),
+    horaPedida: boolean("hora_pedida").notNull().default(false),
+    // false = lembrete interno: o cliente não ouviu hora nenhuma.
+    ditaAoCliente: boolean("dita_ao_cliente").notNull().default(true),
+    // "aberta" | "cumprida" | "cancelada" (CHECK na 0066)
+    status: text("status").notNull().default("aberta"),
+    encerradaEm: timestamp("encerrada_em", { withTimezone: true }),
+    encerradaPor: text("encerrada_por"),
+    adiadaEm: timestamp("adiada_em", { withTimezone: true }),
+    lembreteEm: timestamp("lembrete_em", { withTimezone: true }),
+    alertaEm: timestamp("alerta_em", { withTimezone: true }),
+    escaladaEm: timestamp("escalada_em", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("uq_promessas_contato_aberta")
+      .on(table.leadId)
+      .where(sql`${table.status} = 'aberta'`),
+    index("idx_promessas_contato_prazo")
+      .on(table.prometidaPara)
+      .where(sql`${table.status} = 'aberta'`),
+    index("idx_promessas_contato_consultor")
+      .on(table.consultorId, table.prometidaPara)
+      .where(sql`${table.status} = 'aberta'`),
+  ],
+);
+
+/**
+ * Quem pediu para não receber mensagens automáticas ("pare", 0066). A chave são
+ * os últimos 8 dígitos (a mesma régua de `wa_chave`): vale para todo lead deste
+ * telefone. Pessoas da equipe continuam podendo falar.
+ */
+export const contatosBloqueados = pgTable("contatos_bloqueados", {
+  chave: text("chave").primaryKey(),
+  telefone: text("telefone").notNull(),
+  leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+  mensagem: text("mensagem"),
+  criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ============================================================================
 // lead_bancos — propostas/documentação enviada para bancos parceiros
 // ============================================================================
 

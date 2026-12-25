@@ -7,6 +7,7 @@ import { interacoes, leads as leadsTable, users as usersTable } from "../../../d
 import { logAction } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { sendLeadAssignedEmail, sendReuniaoConsultorEmail } from "@/lib/notifications/email";
+import { transferirPromessa } from "@/lib/promessas/registrar";
 import { transferirReunioesDoLead } from "@/lib/sdr/agendar";
 
 type Lead = typeof leadsTable.$inferSelect;
@@ -93,6 +94,8 @@ export async function reatribuirLead(input: {
       input.meta ?? {},
     ),
   );
+
+  if (alvo && alvo.id !== existing.consultorId) await transferirPromessa(leadId, alvo.id);
 
   if (alvo && alvo.email && alvo.id !== existing.consultorId) {
     // As reuniões ABERTAS do lead vão junto (o card de desfecho cai na Mesa do

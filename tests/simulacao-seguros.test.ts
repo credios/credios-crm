@@ -10,6 +10,7 @@ import {
   type SimulacaoFaixaConfig,
   textoTaxaAPartirDe,
 } from "@/lib/simulador/faixa-config";
+import { oQueAParcelaInclui, rotuloParcela, segurosAParte } from "@/lib/simulador/faixa-texto";
 import { calculatePricePMT } from "@/lib/simulador/financial";
 import { resumoSimulacao } from "@/lib/simulador/indicativa";
 
@@ -205,5 +206,16 @@ describe("proposta do consultor", () => {
     const t = html(buildProposta(INPUT, SEM_SEGUROS, opts));
     expect(t).not.toContain("já com seguros");
     expect(t).toContain("O que fica à parte Avaliação do imóvel e cartório Tarifa mensal, quando houver Seguros obrigatórios");
+  });
+
+  it("um seguro só: diz qual entrou e qual ficou fora", () => {
+    const soVida = { seguros: { mip: 60, dfi: 0 } };
+    expect(rotuloParcela(soVida)).toBe("1ª parcela estimada, já com o seguro de vida");
+    expect(oQueAParcelaInclui(soVida)).toContain("morte e invalidez");
+    expect(segurosAParte(soVida)).toBe("Seguro do imóvel (DFI)");
+    const soImovel = { seguros: { mip: 0, dfi: 90 } };
+    expect(rotuloParcela(soImovel)).toBe("1ª parcela estimada, já com o seguro do imóvel");
+    expect(segurosAParte(soImovel)).toBe("Seguro de morte e invalidez (MIP)");
+    expect(segurosAParte({ seguros: { mip: 60, dfi: 90 } })).toBeNull();
   });
 });

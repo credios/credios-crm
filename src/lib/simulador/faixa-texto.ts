@@ -66,16 +66,40 @@ export function linhaDestaque(sim: PropostaFaixaResult) {
   return sim.linhas.find((l) => l.destaque) ?? sim.linhas[sim.linhas.length - 1]!;
 }
 
-/** "juros, IOF e a estimativa dos seguros obrigatórios" (sem seguros quando zerados). */
-export function oQueAParcelaInclui(sim: Pick<PropostaFaixaResult, "seguros">): string {
-  return sim.seguros.total > 0
-    ? "juros, IOF e a estimativa dos seguros obrigatórios"
-    : "juros e IOF";
+type Seguros = { mip: number; dfi: number };
+
+/** O que entrou na conta e o que ficou fora: o admin pode zerar cada seguro. */
+function segurosNaConta(s: Seguros): "todos" | "vida" | "imovel" | "nenhum" {
+  if (s.mip > 0 && s.dfi > 0) return "todos";
+  return s.mip > 0 ? "vida" : s.dfi > 0 ? "imovel" : "nenhum";
 }
 
-/** Rótulo da parcela: só diz "já com seguros" quando eles entraram na conta. */
-export function rotuloParcela(sim: Pick<PropostaFaixaResult, "seguros">): string {
-  return sim.seguros.total > 0
-    ? "1ª parcela estimada, já com seguros"
-    : "1ª parcela estimada";
+/** "juros, IOF e a estimativa dos seguros obrigatórios" (só o que entrou na conta). */
+export function oQueAParcelaInclui(sim: { seguros: Seguros }): string {
+  return {
+    todos: "juros, IOF e a estimativa dos seguros obrigatórios",
+    vida: "juros, IOF e a estimativa do seguro de morte e invalidez",
+    imovel: "juros, IOF e a estimativa do seguro do imóvel",
+    nenhum: "juros e IOF",
+  }[segurosNaConta(sim.seguros)];
+}
+
+/** Seguro que ficou fora da conta, para listar entre os custos à parte. */
+export function segurosAParte(sim: { seguros: Seguros }): string | null {
+  return {
+    todos: null,
+    vida: "Seguro do imóvel (DFI)",
+    imovel: "Seguro de morte e invalidez (MIP)",
+    nenhum: "Seguros obrigatórios",
+  }[segurosNaConta(sim.seguros)];
+}
+
+/** Rótulo da parcela: só diz "já com seguros" quando os dois entraram na conta. */
+export function rotuloParcela(sim: { seguros: Seguros }): string {
+  return {
+    todos: "1ª parcela estimada, já com seguros",
+    vida: "1ª parcela estimada, já com o seguro de vida",
+    imovel: "1ª parcela estimada, já com o seguro do imóvel",
+    nenhum: "1ª parcela estimada",
+  }[segurosNaConta(sim.seguros)];
 }

@@ -94,7 +94,7 @@ export async function PUT(request: NextRequest) {
   } else {
     await db.insert(simulacaoConfig).values({ config: config as never });
   }
-  revalidateTag(SIMULACAO_CONFIG_CACHE_TAG, "max");
+  revalidateTag(SIMULACAO_CONFIG_CACHE_TAG, { expire: 0 });
 
   after(() =>
     logAction(

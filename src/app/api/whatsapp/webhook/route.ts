@@ -23,6 +23,8 @@ import {
   type EntradaWhatsApp,
   type MidiaRecebida,
 } from "@/lib/whatsapp/responder";
+import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
+import { ehPedidoDeParada } from "@/lib/whatsapp/guardas";
 import { transcreverAudioWhatsapp } from "@/lib/whatsapp/transcrever";
 
 // Espera antes de responder, pra juntar mensagens seguidas do cliente numa
@@ -301,8 +303,11 @@ export async function POST(request: NextRequest) {
               midia: msg.midia,
               nomePerfil: msg.nomePerfil,
             });
-            if (av?.nova) {
-              await responderNaoIdentificadoSePreciso(msg.from, av.chave, msgNaoIdentificado());
+            // "Pare" de quem não tem cadastro: grava e não responde mais.
+            const parou = ehPedidoDeParada(texto);
+            if (parou) await bloquearContato({ telefone: msg.from, mensagem: texto });
+            if (av?.nova && !parou && !(await contatoBloqueado(msg.from))) {
+              await responderNaoIdentificadoSePreciso(msg.from, av.chave, msgNaoIdentificado(texto));
             }
           }
         } else if (r.tipo === "registrada") {

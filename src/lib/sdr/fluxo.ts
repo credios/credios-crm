@@ -145,10 +145,9 @@ export function msgConsultorAssumiu(
 export function msgOfertaHorarios(primeiroNome: string, slots: Slot[]): string {
   const lista = slots.map((s) => `• ${s.label}`).join("\n");
   return [
-    `Perfeito, ${primeiroNome}! Já tenho o que preciso 🙂`,
-    "Pra adiantar, o nosso consultor pode falar com você numa conversa rápida por vídeo (10–15 min): entender o seu caso, explicar como a Credios trabalha e já iniciar a busca pelo seu crédito.",
+    `Obrigada, ${primeiroNome}! Já tenho o que preciso 🙂 O próximo passo é uma conversa por vídeo com o nosso consultor, de 10 a 15 minutos, para ele entender o seu caso e começar a busca pelo crédito.`,
     `Tenho estes horários:\n${lista}`,
-    "Qual fica melhor? Se nenhum servir, me diz um horário que você prefira.",
+    "Qual fica melhor para você? Se preferir outro horário, é só me dizer.",
   ].join("\n\n");
 }
 
@@ -160,13 +159,14 @@ export function msgConfirmacao(rotulo: string, meetLink: string | null, pergunta
 }
 
 /**
- * Fecho da fila manual. Com `ofertarDocs`, pergunta se o cliente quer adiantar
+ * Fecho da fila manual. `contato` = quem fala com ele e quando
+ * (contato-prometido.ts). Com `ofertarDocs`, pergunta se o cliente quer adiantar
  * os documentos essenciais. Sem: é o caso que já sabemos que dificilmente
  * avança (valor, LTV, renda) — pedir documento e recusar depois irritava o
  * cliente (auditoria 26/11/2026).
  */
-export function msgManual(primeiroNome: string, ofertarDocs: boolean): string {
-  const saud = `Obrigada${primeiroNome ? `, ${primeiroNome}` : ""}! Já tenho os seus dados — um consultor vai analisar o seu caso e falar com você por aqui.`;
+export function msgManual(primeiroNome: string, ofertarDocs: boolean, contato: string): string {
+  const saud = `Obrigada${primeiroNome ? `, ${primeiroNome}` : ""}! Já tenho os seus dados. ${contato}`;
   return ofertarDocs ? [saud, perguntaAdiantarDocumentos(false)].join("\n\n") : saud;
 }
 
@@ -193,8 +193,8 @@ export function msgRecusaImovel(primeiroNome: string, recusa: RecusaImovel): str
       ? "Quando o lote estiver quitado, ou se você tiver outro imóvel"
       : "Se você tiver outro imóvel";
   return [
-    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente ${motivo}, então neste momento não vamos conseguir seguir com a sua solicitação.`,
-    `${volta} — casa, apartamento ou imóvel comercial — pra usar como garantia, é só me falar aqui que um consultor avalia. Obrigada pela confiança! 🙏`,
+    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente ${motivo}, então neste momento não vamos conseguir seguir com o seu pedido.`,
+    `${volta}, como casa, apartamento ou imóvel comercial, é só me escrever por aqui que uma pessoa da equipe avalia. Obrigada pela confiança!`,
   ].join("\n\n");
 }
 
@@ -233,7 +233,7 @@ const PERGUNTA_POR_FALTANTE: [RegExp, string][] = [
  * "Perfeito, anotado!" sem pergunta.
  */
 export function proximaPerguntaRoteiro(objetivoSabido: boolean, faltando: string[]): string {
-  if (!objetivoSabido) return "Me conta: qual é o objetivo desse crédito?";
+  if (!objetivoSabido) return "Me conta: para que você precisa do crédito?";
   for (const f of faltando) {
     const achada = PERGUNTA_POR_FALTANTE.find(([re]) => re.test(f));
     if (achada) return achada[1];

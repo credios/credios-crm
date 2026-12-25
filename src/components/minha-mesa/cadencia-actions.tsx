@@ -131,7 +131,7 @@ export function useAcoesFila({
 
   /** Registra uma interação (ligação ou WhatsApp) em um toque. */
   async function registrar(
-    tipo: "whatsapp_enviado" | "ligacao",
+    tipo: "whatsapp_enviado" | "ligacao" | "contato",
     conteudo: string | null,
     sucesso: string,
     chave: string,
@@ -252,6 +252,48 @@ export function useAcoesFila({
         onClick: () => void desfecho("no_show"),
         desativada: !!pending,
       }),
+    };
+  }
+
+  /* ── Cliente esperando o contato combinado ── */
+  if (acao.tipo === "promessa") {
+    const abrirWhats = async () => {
+      const ok = await registrar(
+        "whatsapp_enviado",
+        "Contato por WhatsApp (cliente esperando retorno).",
+        "Contato registrado: abra e escreva ao cliente.",
+        "whats_promessa",
+        { mesa: true, promessa: true },
+      );
+      if (ok && fone) window.open(`https://wa.me/${fone}`, "_blank", "noopener,noreferrer");
+    };
+    return {
+      ...vazio,
+      principal: acaoUI("whats_promessa", {
+        rotulo: "Falar no WhatsApp",
+        icone: MessageSquare,
+        titulo: "Registra o contato e abre a conversa",
+        onClick: () => void abrirWhats(),
+        desativada: !!pending || !fone,
+      }),
+      secundaria: acaoUI("ja_falei", {
+        rotulo: "Já falei",
+        icone: Check,
+        titulo: "Você já falou com o cliente por outro canal",
+        onClick: () => void registrar("contato", null, "Contato registrado.", "ja_falei", { promessa: true }),
+        desativada: !!pending,
+      }),
+      demais: [
+        acaoUI("nao_atendeu", {
+          rotulo: "Liguei e não atendeu",
+          icone: PhoneMissed,
+          titulo: "Registra a tentativa e dá mais um prazo",
+          onClick: () =>
+            void registrar("ligacao", "Não atendeu", "Tentativa registrada.", "nao_atendeu", { atendida: false }),
+          desativada: !!pending,
+        }),
+        abrirFicha,
+      ],
     };
   }
 

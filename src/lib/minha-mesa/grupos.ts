@@ -5,6 +5,8 @@
 
 import { toYmdInBrt } from "@/lib/datetime/brt";
 import { DIAS_SEM_EXPEDIENTE, feriadosNacionais } from "@/lib/horario-comercial";
+import { tituloPromessa } from "@/lib/promessas/hora";
+import { rotuloMotivo } from "@/lib/promessas/regras";
 
 // ============================================================================
 // Constantes de negócio
@@ -59,6 +61,7 @@ const DIA_MS = MIN_DIA * 60_000;
 // ============================================================================
 
 export type FilaItemTipo =
+  | "promessa"
   | "reuniao_sem_desfecho"
   | "sla_estourado"
   | "docs_novos"
@@ -85,6 +88,8 @@ export type FilaAcao =
     }
   | { tipo: "desfecho_reuniao"; reuniaoId: string; quando: string }
   | { tipo: "revisar_docs"; quantidade: number }
+  /** O cliente ouviu que alguém falaria com ele até uma hora. */
+  | { tipo: "promessa" }
   | {
       /** Contato de 1 toque fora da cadência: toda linha da fila tem uma ação
        *  concreta — nunca só um aviso. */
@@ -297,6 +302,7 @@ export function textoUltimoRegistro(tipo: string, conteudo: string | null): stri
 
 /** Notas de prioridade dentro do grupo (a ordem dá a prioridade, não a cor). */
 export const SCORE: Record<FilaItemTipo, number> = {
+  promessa: 110, // a Credios deu uma hora ao cliente
   reuniao_sem_desfecho: 100,
   sla_estourado: 98,
   docs_novos: 95, // cliente enviou docs e ninguém olhou
@@ -309,6 +315,15 @@ export const SCORE: Record<FilaItemTipo, number> = {
 
 /** O que a consulta sabe sobre o item — só fatos; a classificação sai daqui. */
 export type Fato =
+  | {
+      tipo: "promessa";
+      para: Date;
+      pedida: boolean;
+      /** false: só a equipe sabe da hora. */
+      dita: boolean;
+      motivo: string;
+      assunto: string | null;
+    }
   | { tipo: "reuniao_sem_desfecho"; inicio: Date }
   | {
       tipo: "primeiro_contato";
@@ -371,6 +386,18 @@ function prazoPrimeiroContato(perfil: string | null): number {
  */
 export function classificar(fato: Fato, agora: Date = new Date()): Classificacao {
   switch (fato.tipo) {
+    case "promessa": {
+      const { titulo, vencida } = tituloPromessa(fato, agora);
+      return {
+        grupo: "agora",
+        motivo: titulo,
+        motivoTipo: "promessa",
+        tom: vencida ? "atrasado" : "atencao",
+        score: SCORE.promessa + (vencida ? 5 : 0),
+        instrucao: fato.assunto ?? `${rotuloMotivo(fato.motivo)}.`,
+      };
+    }
+
     case "reuniao_sem_desfecho": {
       const quando = quandoReuniao(fato.inicio, agora);
       const velha =
