@@ -1,3 +1,4 @@
+import { ehMensagemDeQuemConversou } from "@/lib/leads/conversou";
 import type { TemplateLeadVars } from "@/lib/templates";
 
 /**
@@ -6,9 +7,13 @@ import type { TemplateLeadVars } from "@/lib/templates";
  */
 export function motivoMensagemBloqueada(
   conteudo: string,
-  opcoes: { podeGerarLinkDocs: boolean },
+  opcoes: { podeGerarLinkDocs: boolean; conversouComHeloisa?: boolean },
 ): string | null {
   const tem = (variavel: string) => conteudo.includes(`{{${variavel}}}`);
+
+  if (ehMensagemDeQuemConversou(conteudo) && !opcoes.conversouComHeloisa) {
+    return "só para o primeiro contato com quem já conversou com a Heloísa";
+  }
 
   if (tem("link_agenda")) {
     return "leva o link da agenda; use o passo da cadência";
@@ -35,6 +40,18 @@ export function dadosQueFaltam(conteudo: string, lead: TemplateLeadVars): string
   return faltam;
 }
 
+/**
+ * Ordem do menu: quem já conversou com a Heloísa vê primeiro a mensagem que
+ * retoma a conversa; para os demais ela vai para o fim da lista.
+ */
+export function ordenarMensagens<T extends { ordem: number; conteudo: string }>(
+  mensagens: T[],
+  jaConversou: boolean,
+): T[] {
+  const peso = (m: T) => (ehMensagemDeQuemConversou(m.conteudo) ? (jaConversou ? -1 : 1) : 0);
+  return [...mensagens].sort((a, b) => peso(a) - peso(b) || a.ordem - b.ordem);
+}
+
 /** "o valor buscado e a cidade" / "o valor buscado, a cidade e o estado". */
 export function listarDados(itens: string[]): string {
   if (itens.length <= 1) return itens[0] ?? "";
@@ -53,7 +70,10 @@ export function motivoMensagemIndisponivel(
   lead: TemplateLeadVars,
   opcoes: { podeGerarLinkDocs: boolean },
 ): string | null {
-  const bloqueio = motivoMensagemBloqueada(conteudo, opcoes);
+  const bloqueio = motivoMensagemBloqueada(conteudo, {
+    ...opcoes,
+    conversouComHeloisa: !!lead.resumoConversa,
+  });
   if (bloqueio) return bloqueio;
   const faltam = dadosQueFaltam(conteudo, lead);
   return faltam[0] ? `falta ${faltam[0]}` : null;

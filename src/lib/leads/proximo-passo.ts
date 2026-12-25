@@ -114,6 +114,8 @@ export type EntradaProximoPasso = {
   heloisa: { conduzindo: boolean; mensagens: number };
   /** Regra em `lib/leads/contato-consultor.ts` (ter dono não conta). */
   consultorFezContato: boolean;
+  /** Já conversou com a Heloísa e ninguém falou com ele: há mensagem pronta que retoma. */
+  retomaConversa?: boolean;
   minutosUteisDesdeAtribuicao: number | null;
   minutosDesdeAtribuicao: number | null;
   reuniaoSemDesfecho: { quando: string } | null;
@@ -229,11 +231,19 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
         prazo: null,
         detalhe: [rotuloMotivo(e.promessa.motivo), e.promessa.assunto].filter(Boolean).join(" · "),
         quemAtende: atendimento,
-        acaoPrincipal: lead.temWhatsapp
-          ? { id: "whatsapp_sem_mensagem", rotulo: "Falar no WhatsApp" }
-          : null,
+        acaoPrincipal: !lead.temWhatsapp
+          ? null
+          : e.retomaConversa
+            ? { id: "whatsapp_registrar", rotulo: "Abrir WhatsApp com a mensagem" }
+            : { id: "whatsapp_sem_mensagem", rotulo: "Falar no WhatsApp" },
         secundarias: [{ id: "ja_falei", rotulo: "Já falei" }],
         menu: [
+          ...(lead.temWhatsapp && e.retomaConversa
+            ? ([
+                { id: "whatsapp_sem_mensagem", rotulo: "Abrir sem a mensagem" },
+                { id: "ver_mensagem", rotulo: "Ver mensagem" },
+              ] as AcaoPasso[])
+            : []),
           { id: "ligacao_nao_atendeu", rotulo: "Liguei e não atendeu" },
           ...(lead.encerrado ? [] : ([{ id: "nao_vamos_seguir", rotulo: "Não vamos seguir" }] as AcaoPasso[])),
         ],

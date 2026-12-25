@@ -9,16 +9,15 @@ import {
 } from "@/lib/leads/contato-consultor";
 
 /**
- * Condição SQL de "o consultor já fez contato com este cliente". Espelha
+ * Condição SQL de "esta interação é contato do consultor com o cliente". Espelha
  * `ehContatoDoConsultor` (src/lib/leads/contato-consultor.ts).
  */
-export function condicaoHumanoNoLead(leadId: string) {
+export function condicaoContatoHumano() {
   const tipos = sql.join(
     TIPOS_CONTATO_DIRETO.map((t) => sql`${t}`),
     sql`, `,
   );
   return and(
-    eq(interacoes.leadId, leadId),
     isNotNull(interacoes.autorId),
     sql`(coalesce(${interacoes.metadata} ->> 'assumiu', '') = 'true'
       OR ${interacoes.tipo}::text IN (${tipos})
@@ -28,6 +27,11 @@ export function condicaoHumanoNoLead(leadId: string) {
         AND (coalesce(${interacoes.metadata} ->> 'contato', '') = 'true' OR ${interacoes.conteudo} = ${ANOTACAO_ULTIMO_CONTATO}))
       OR (${interacoes.tipo}::text = 'evento_sistema' AND ${interacoes.conteudo} LIKE ${PREFIXO_CRIACAO_MANUAL + "%"}))`,
   );
+}
+
+/** O consultor já fez contato com este cliente. */
+export function condicaoHumanoNoLead(leadId: string) {
+  return and(eq(interacoes.leadId, leadId), condicaoContatoHumano());
 }
 
 /** O consultor já fez contato? A partir daí a Heloísa não atende mais. */

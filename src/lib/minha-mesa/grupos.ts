@@ -89,7 +89,7 @@ export type FilaAcao =
   | { tipo: "desfecho_reuniao"; reuniaoId: string; quando: string }
   | { tipo: "revisar_docs"; quantidade: number }
   /** O cliente ouviu que alguém falaria com ele até uma hora. */
-  | { tipo: "promessa" }
+  | { tipo: "promessa"; mensagem?: string | null }
   | {
       /** Contato de 1 toque fora da cadência: toda linha da fila tem uma ação
        *  concreta — nunca só um aviso. */

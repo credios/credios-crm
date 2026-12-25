@@ -22,7 +22,7 @@ const fmtData = new Intl.DateTimeFormat("pt-BR", {
   minute: "2-digit",
   hour12: false,
 });
-function rotulo(d: Date): string {
+export function rotuloReuniao(d: Date): string {
   const p = fmtData.formatToParts(d);
   const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
   return `${g("weekday")}, ${g("day")}/${g("month")} às ${g("hour")}:${g("minute")}`;
@@ -66,7 +66,7 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
     convidados: d.clienteEmail ? [d.clienteEmail] : [],
   });
 
-  const rot = rotulo(new Date(d.inicioISO));
+  const rot = rotuloReuniao(new Date(d.inicioISO));
   const [r] = await db
     .insert(reunioes)
     .values({
@@ -138,7 +138,7 @@ export async function reuniaoAtivaDoLead(leadId: string): Promise<ReuniaoAtiva |
     consultorEmail: r.email,
     consultorNome: r.nome,
     inicio: r.inicio,
-    rotulo: rotulo(r.inicio),
+    rotulo: rotuloReuniao(r.inicio),
   };
 }
 
@@ -177,7 +177,7 @@ export async function remarcarReuniao(
     await atualizarHorarioEvento(u.email, r.eventId, inicioISO, fimISO);
   }
 
-  const rot = rotulo(new Date(inicioISO));
+  const rot = rotuloReuniao(new Date(inicioISO));
   await db
     .update(reunioes)
     .set({
@@ -263,7 +263,7 @@ export async function transferirReunioesDoLead(
       leadId,
       autorId: null,
       tipo: "evento_sistema",
-      conteudo: `Reunião (${rotulo(r.inicio)}) transferida de ${anterior?.nome ?? "?"} para ${novoConsultor.nome} junto com o lead.`,
+      conteudo: `Reunião (${rotuloReuniao(r.inicio)}) transferida de ${anterior?.nome ?? "?"} para ${novoConsultor.nome} junto com o lead.`,
       metadata: {
         reuniaoId: r.id,
         transferencia: true,
@@ -274,7 +274,7 @@ export async function transferirReunioesDoLead(
 
     transferidas.push({
       reuniaoId: r.id,
-      rotulo: rotulo(r.inicio),
+      rotulo: rotuloReuniao(r.inicio),
       meetLink: r.meetLink,
       futura,
     });
@@ -337,7 +337,7 @@ export async function concluirReunioesImplicitas(leadId: string): Promise<number
       leadId,
       autorId: null,
       tipo: "evento_sistema",
-      conteudo: `Reunião de ${rotulo(r.inicio)} considerada realizada — o lead avançou de status após o horário.`,
+      conteudo: `Reunião de ${rotuloReuniao(r.inicio)} considerada realizada — o lead avançou de status após o horário.`,
       metadata: { reuniaoId: r.id, desfecho: "realizada", implicito: true } as never,
     });
   }

@@ -170,7 +170,10 @@ function TemplateForm({
           <code className="text-xs">{"{{valor_credito}}"}</code>,{" "}
           <code className="text-xs">{"{{valor_imovel}}"}</code>,{" "}
           <code className="text-xs">{"{{cidade}}"}</code>,{" "}
-          <code className="text-xs">{"{{estado}}"}</code>. Em condomínio,{" "}
+          <code className="text-xs">{"{{estado}}"}</code>. A mensagem com{" "}
+          <code className="text-xs">{"{{resumo_conversa}}"}</code> é a primeira do consultor para quem já conversou com a
+          Heloísa: retoma o que o cliente contou, e <code className="text-xs">{"{{proximo_passo}}"}</code> fala da
+          reunião marcada ou oferece ligação. Em condomínio,{" "}
           <code className="text-xs">{"{{nome}}"}</code> é o nome do condomínio e{" "}
           <code className="text-xs">{"{{sindico}}"}</code> o primeiro nome do síndico.
         </DialogDescription>

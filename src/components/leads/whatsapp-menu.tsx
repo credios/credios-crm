@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -15,11 +16,13 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { whatsappUrl } from "@/lib/formatters/phone";
+import { ehMensagemDeQuemConversou } from "@/lib/leads/conversou";
 import { abrirWhatsAposAcao, urlWhatsapp } from "@/lib/leads/abrir-whatsapp";
 import {
   dadosQueFaltam,
   listarDados,
   motivoMensagemBloqueada,
+  ordenarMensagens,
   variaveisSemValor,
 } from "@/lib/leads/mensagem-pronta";
 import { renderTemplate, type TemplateLeadVars } from "@/lib/templates";
@@ -68,7 +71,8 @@ function ConteudoWhatsapp({
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
 
-  const ordenados = [...templates].sort((a, b) => a.ordem - b.ordem);
+  const jaConversou = !!lead.resumoConversa;
+  const ordenados = ordenarMensagens(templates, jaConversou);
 
   /** Texto final da mensagem, com o link do portal gerado na hora quando houver. */
   async function montarTexto(t: TemplateMenu): Promise<string | null> {
@@ -184,7 +188,11 @@ function ConteudoWhatsapp({
         ) : (
           <ul className="px-1 pb-1">
             {ordenados.map((t) => {
-              const bloqueio = motivoMensagemBloqueada(t.conteudo, { podeGerarLinkDocs: podeRegistrar });
+              const bloqueio = motivoMensagemBloqueada(t.conteudo, {
+                podeGerarLinkDocs: podeRegistrar,
+                conversouComHeloisa: jaConversou,
+              });
+              const sugerida = !bloqueio && jaConversou && ehMensagemDeQuemConversou(t.conteudo);
               const faltam = dadosQueFaltam(t.conteudo, lead);
               const texto = renderTemplate(t.conteudo, lead);
               const expandido = aberto === t.id && !bloqueio;
@@ -205,6 +213,11 @@ function ConteudoWhatsapp({
                     >
                       <span className={cn("text-sm font-medium", bloqueio ? "text-fg-tertiary" : "text-fg-primary")}>
                         {nomeLimpo(t)}
+                        {sugerida && (
+                          <Badge variant="outline" className="ml-2">
+                            Sugerida
+                          </Badge>
+                        )}
                       </span>
                       {bloqueio ? (
                         <span className="text-xs text-fg-tertiary">Indisponível: {bloqueio}.</span>

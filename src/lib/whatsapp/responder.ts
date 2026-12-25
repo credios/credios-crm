@@ -2001,6 +2001,11 @@ async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn): Promise<vo
       { kind: "avaliacao_simulacao", avaliacao: q.avaliacao_simulacao, comentario: q.comentario_simulacao ?? null },
     );
   }
+  if (turn.valoresConfirmados && !(await ultimoDoTipo("cliente_confirmou_valores"))) {
+    await registrarEvento(lead.id, "O cliente confirmou os valores da simulação no WhatsApp.", {
+      kind: "cliente_confirmou_valores",
+    });
+  }
   if (turn.estadoCivilInformado) {
     const estadoCivil = ESTADO_CIVIL_CADASTRO[turn.estadoCivilInformado];
     const anterior = await ultimoDoTipo("estado_civil_informado");

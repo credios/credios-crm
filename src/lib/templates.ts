@@ -11,6 +11,10 @@ export type TemplateLeadVars = {
   consultor?: string | null;
   /** Condomínio: nome do síndico. Resolve {{sindico}} (primeiro nome). */
   sindico?: string | null;
+  /** O que o cliente já contou à Heloísa. Resolve {{resumo_conversa}}. */
+  resumoConversa?: string | null;
+  /** Convite conforme haja reunião marcada ou não. Resolve {{proximo_passo}}. */
+  proximoPasso?: string | null;
 };
 
 /**
@@ -63,7 +67,7 @@ export function valorCreditoRedondo(valorCentavos: number | null): string {
  * Substitui variáveis {{saudacao}}, {{nome}}, {{primeiro_nome}},
  * {{primeiro_nome_consultor}}, {{consultor}}, {{valor_credito}},
  * {{valor_credito_redondo}}, {{valor_imovel}}, {{cidade}}, {{estado}},
- * {{sindico}} no conteúdo do template.
+ * {{sindico}}, {{resumo_conversa}}, {{proximo_passo}} no conteúdo do template.
  *
  * Nomes (lead e consultor) passam por `formatProperName` antes da substituição
  * — o cliente preenche o form em qualquer caixa ("FABIANA", "fabiana") mas a
@@ -107,6 +111,8 @@ export function renderTemplate(
         ? formatBrlFromCents(lead.valorImovelCentavos)
         : "—",
     )
+    .replace(/\{\{resumo_conversa\}\}/g, lead.resumoConversa ?? "—")
+    .replace(/\{\{proximo_passo\}\}/g, lead.proximoPasso ?? "")
     .replace(/\{\{cidade\}\}/g, lead.cidade ?? "—")
     .replace(/\{\{estado\}\}/g, lead.estado ?? "—");
 }
@@ -131,4 +137,8 @@ export const SAMPLE_LEAD: TemplateLeadVars = {
   valorCreditoCentavos: 35_000_000,
   valorImovelCentavos: 80_000_000,
   consultor: "Gabriel Marinho",
+  resumoConversa:
+    "crédito de R$ 350.000 para capital de giro, com um apartamento quitado em Blumenau como garantia",
+  proximoPasso:
+    "Ficou alguma dúvida que eu já possa responder? Se preferir falar por telefone, me diga o melhor horário e eu te ligo.",
 };

@@ -15,6 +15,7 @@ import {
   reagendarPorInteracao,
 } from "@/lib/cadencia/engine";
 import { prepararMensagemPasso } from "@/lib/cadencia/render";
+import { primeiraMensagemDoConsultor } from "@/lib/leads/conversa-heloisa";
 import { motivoPerdidoPadrao } from "@/lib/cadencia/tipos";
 import { db } from "@/lib/db";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
@@ -78,7 +79,12 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       // escrever do jeito dele). Conta como a execução do passo do mesmo
       // jeito — só registra contato genérico e abre a conversa sem texto.
       const livre = body.livre === true;
-      const mensagem = livre ? null : await prepararMensagemPasso(lead, passo, user.nome);
+      // Primeira vez que o consultor fala com quem já conversou com a Heloísa: a
+      // mensagem retoma a conversa, em vez do texto do passo.
+      const mensagem = livre
+        ? null
+        : ((await primeiraMensagemDoConsultor(lead, user.nome)) ??
+          (await prepararMensagemPasso(lead, passo, user.nome)));
       if (!livre && !mensagem) {
         return NextResponse.json({ error: "template do passo indisponível" }, { status: 500 });
       }

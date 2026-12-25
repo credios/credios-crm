@@ -72,6 +72,7 @@ import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { minutosUteisEntre } from "@/lib/horario-comercial";
 import { calcularProximoPasso, formatarDiaMes } from "@/lib/leads/proximo-passo";
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
+import { conversasComHeloisa, primeiraMensagemDoConsultor } from "@/lib/leads/conversa-heloisa";
 import { motivoMensagemIndisponivel } from "@/lib/leads/mensagem-pronta";
 import { montarSituacao } from "@/lib/leads/situacao";
 import { promessaAberta } from "@/lib/promessas/registrar";
@@ -361,7 +362,7 @@ function rotuloDoStatus(chave: string, statuses: { key: string; label: string }[
 async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
   const { row, lead, condominio, cgi, isMarketing, canEdit, canAssign, isAdmin } = ctx;
 
-  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig, mensagensParadas] =
+  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig, mensagensParadas, conversas] =
     await Promise.all([
       listAllStatuses().catch(() => []),
       canAssign ? listConsultoresAtivos().catch(() => []) : Promise.resolve([]),
@@ -407,6 +408,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
         : Promise.resolve([]),
       cgi && !isMarketing ? getSimulacaoConfig().catch(() => null) : Promise.resolve(null),
       canEdit ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
+      cgi && !isMarketing ? conversasComHeloisa([row.id]) : Promise.resolve(null),
     ]);
 
   const vars: TemplateLeadVars = {
@@ -417,6 +419,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
     valorImovelCentavos: lead.valorImovelCentavos,
     consultor: consultorRow?.nome ?? ctx.usuario.nome,
     sindico: condominio?.sindicoNome ?? null,
+    ...conversas?.get(row.id),
   };
 
   // Simulação do fundo: CGI e condomínio, quem opera o lead (não marketing).
@@ -743,6 +746,16 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       ? minutosUteisEntre(row.atribuidoEm, agora)
       : null;
 
+  // Já contou tudo à Heloísa e nenhum consultor falou com ele: a primeira
+  // mensagem retoma a conversa, em qualquer passo que abra o WhatsApp.
+  const primeiraMensagem =
+    cgi && emAndamento && ctx.ehDono && lead.whatsapp
+      ? await primeiraMensagemDoConsultor(
+          { ...lead, id: row.id },
+          consultorRow?.nome ?? ctx.usuario.nome,
+        )
+      : null;
+
   const passo = operacional
     ? calcularProximoPasso({
         agora,
@@ -768,6 +781,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         },
         heloisa: { conduzindo: heloisaConduzindo, mensagens: contagens?.conversaTotal ?? 0 },
         consultorFezContato: fezContato,
+        retomaConversa: Boolean(primeiraMensagem),
         minutosUteisDesdeAtribuicao: minutosUteis,
         minutosDesdeAtribuicao: minutosDesde,
         reuniaoSemDesfecho: reuniaoSemDesfecho
@@ -817,7 +831,9 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       consultor: consultorRow?.nome ?? ctx.usuario.nome,
       sindico: condominio?.sindicoNome ?? null,
     };
-    if (passo.cadencia?.tipo === "mensagem" && passoCad?.templateId) {
+    if (primeiraMensagem && ["primeiro_contato", "promessa", "cadencia"].includes(passo.tipo)) {
+      if (passo.cadencia?.tipo !== "ligacao") previa = primeiraMensagem;
+    } else if (passo.cadencia?.tipo === "mensagem" && passoCad?.templateId) {
       const [t] = await db
         .select({ conteudo: mensagensTemplate.conteudo })
         .from(mensagensTemplate)

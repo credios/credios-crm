@@ -32,6 +32,7 @@ import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
 import { prepararMensagemPasso } from "@/lib/cadencia/render";
 import type { CadenciaStatus } from "@/lib/cadencia/tipos";
 import { condicoesAtalhoSaude } from "@/lib/leads/busca";
+import { conversasComHeloisa, modeloDeQuemConversou } from "@/lib/leads/conversa-heloisa";
 import { NAO_CONTATO_TIPOS } from "@/lib/leads/interacao-tipos";
 import {
   ALTO_VALOR_CENTAVOS,
@@ -51,6 +52,7 @@ import {
 } from "@/lib/minha-mesa/grupos";
 import type { Produto } from "@/lib/produtos";
 import { seguro } from "@/lib/promessas/registrar";
+import { renderTemplate } from "@/lib/templates";
 
 export type {
   FilaAcao,
@@ -224,6 +226,8 @@ export async function getFilaMesa(
     qFaxina(consultorId, produto, agora, cadencias),
   ]);
 
+  await retomarConversas([...promessas, ...primeiroContato, ...cadencia], consultorNome);
+
   const candidatos: FilaItem[] = [
     ...promessas,
     ...reunioesSemDesfecho,
@@ -250,6 +254,37 @@ export async function getFilaMesa(
       aguardando: Math.max(0, faxina.restantes - faxina.itens.length),
     },
   };
+}
+
+/**
+ * Quem já contou tudo à Heloísa e ainda não falou com o consultor recebe a
+ * mensagem que retoma a conversa, em vez de "posso te ligar pra entender o seu
+ * caso?". No passo da cadência, o servidor manda o mesmo texto (rota cadencia).
+ */
+async function retomarConversas(itens: FilaItem[], consultorNome: string | null): Promise<void> {
+  const alvo = itens.filter(
+    (i) => i.acao.tipo === "promessa" || i.acao.tipo === "contato_direto" || i.acao.tipo === "mensagem",
+  );
+  const conversas = await conversasComHeloisa(alvo.map((i) => i.leadId));
+  if (conversas.size === 0) return;
+  const modelo = await modeloDeQuemConversou();
+  for (const item of alvo) {
+    const conversa = conversas.get(item.leadId);
+    if (!conversa) continue;
+    const mensagem = renderTemplate(modelo, {
+      nome: item.leadNome,
+      cidade: item.cidade,
+      estado: item.estado,
+      valorCreditoCentavos: item.valorCreditoCentavos,
+      valorImovelCentavos: null,
+      consultor: consultorNome,
+      ...conversa,
+    });
+    item.previa = mensagem;
+    if (item.acao.tipo === "promessa" || item.acao.tipo === "contato_direto") {
+      item.acao = { ...item.acao, mensagem };
+    }
+  }
 }
 
 /** Selo A1/A2 (e a prioridade do Perfil A no "Agora"). */

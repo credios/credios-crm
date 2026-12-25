@@ -263,9 +263,12 @@ export function useAcoesFila({
         "Contato por WhatsApp (cliente esperando retorno).",
         "Contato registrado: abra e escreva ao cliente.",
         "whats_promessa",
-        { mesa: true, promessa: true },
+        { mesa: true, promessa: true, ...(acao.mensagem ? { mensagem: acao.mensagem } : {}) },
       );
-      if (ok && fone) window.open(`https://wa.me/${fone}`, "_blank", "noopener,noreferrer");
+      if (ok && fone) {
+        const texto = acao.mensagem ? `?text=${encodeURIComponent(acao.mensagem)}` : "";
+        window.open(`https://wa.me/${fone}${texto}`, "_blank", "noopener,noreferrer");
+      }
     };
     return {
       ...vazio,
