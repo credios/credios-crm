@@ -8,6 +8,7 @@ import { checkPermission } from "@/lib/auth/permissions";
 import { buscarCondominio } from "@/lib/condominio/persist";
 import { todayYmdBrt } from "@/lib/datetime/brt";
 import { db } from "@/lib/db";
+import { quemFala } from "@/lib/leads/numero-consultor";
 import { ehCgi } from "@/lib/produtos";
 import { buildSimulacaoFundo, gerarCodigoSimulacaoFundo, marcaSimulacaoFundo } from "@/lib/simulador/fundo";
 import { nomeArquivoSimulacaoFundo, renderSimulacaoFundoPdf } from "@/lib/simulador/fundo-pdf";
@@ -72,6 +73,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   const geradaEm = todayYmdBrt();
   const codigo = gerarCodigoSimulacaoFundo(Number(geradaEm.slice(0, 4)), marcaSimulacaoFundo(produto));
 
+  // Só o número de trabalho: o do cadastro (`users.whatsapp`) pode ser pessoal.
+  const { numero } = quemFala(user);
+
   const sim = buildSimulacaoFundo(
     {
       valorCredito: data.valorCredito,
@@ -80,7 +84,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       iof: data.iof,
       produto,
       cliente: { nome: lead.nome, cnpj },
-      contato: { nome: user.nome, email: user.email, whatsapp: user.whatsapp },
+      contato: { nome: user.nome, email: user.email, whatsapp: numero ? `+${numero}` : null },
     },
     { codigo, geradaEm },
   );
