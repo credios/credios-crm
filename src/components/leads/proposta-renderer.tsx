@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { PropostaFaixaResult } from "@/lib/simulador/faixa";
 
-import { PropostaFaixaPDF } from "./proposta-faixa-pdf";
+import { type ContatoProposta, PropostaFaixaPDF } from "./proposta-faixa-pdf";
 import { VoltarProLeadButton } from "./voltar-pro-lead-button";
 
 // Wrapper client da página standalone da PROPOSTA EM FAIXA: renderiza o PDF,
@@ -16,10 +16,12 @@ import { VoltarProLeadButton } from "./voltar-pro-lead-button";
 
 type Props = {
   result: PropostaFaixaResult;
+  /** Consultor do lead (ou quem gerou, se o lead ainda não tem dono). */
+  contato: ContatoProposta;
   leadId: string;
 };
 
-export function PropostaRenderer({ result, leadId }: Props) {
+export function PropostaRenderer({ result, contato, leadId }: Props) {
   const [copied, setCopied] = useState(false);
   const printedOnce = useRef(false);
 
@@ -44,9 +46,19 @@ export function PropostaRenderer({ result, leadId }: Props) {
 
   useEffect(() => {
     if (printedOnce.current) return;
-    printedOnce.current = true;
-    const t = window.setTimeout(() => triggerPrint(), 700);
-    return () => window.clearTimeout(t);
+    // Só imprime com a fonte carregada: antes disso o PDF saía com a reserva.
+    let cancelado = false;
+    const t = window.setTimeout(() => {
+      void document.fonts.ready.then(() => {
+        if (cancelado) return;
+        printedOnce.current = true;
+        triggerPrint();
+      });
+    }, 700);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -95,7 +107,7 @@ export function PropostaRenderer({ result, leadId }: Props) {
         </Button>
       </div>
 
-      <PropostaFaixaPDF data={result} />
+      <PropostaFaixaPDF data={result} contato={contato} />
     </div>
   );
 }

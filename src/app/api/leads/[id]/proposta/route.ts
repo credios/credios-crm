@@ -115,6 +115,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       taxa_min_am: faixa.taxaMinAm,
       taxa_max_am: faixa.taxaMaxAm,
       prazos: config.prazos,
+      seguros: config.seguros,
     } as never,
   });
 

@@ -1,570 +1,564 @@
 /* eslint-disable @next/next/no-img-element */
 //
-// PROPOSTA EM FAIXA — peça de 2 páginas (A4) no padrão de mercado:
-// faixa de taxas (min–max), tabelas PRICE/SAC por prazo, CET, IOF,
-// renda mínima sugerida e página educativa. Design Credios: paleta
-// restrita (azul + grafite + branco), Inter, números tabulares,
-// bordas finas, muito respiro. Auto-contido (CSS próprio via <style>),
-// impresso com window.print().
+// PROPOSTA DO CONSULTOR (CGI) — A4, impressa pelo navegador (window.print()).
+//
+// Página 1 se sustenta sozinha e segue a ordem das perguntas do cliente:
+// quanto recebo, quanto pago por mês, por quanto tempo; depois taxa e CET, a
+// comparação dos prazos, o que está na conta e com quem falar. Página 2 traz
+// os próximos passos, a conta linha a linha e os termos explicados.
+//
+// Os números vêm do mesmo motor e da mesma configuração da simulação que a
+// Heloísa envia, com o mesmo arredondamento (src/lib/simulador/faixa-texto.ts):
+// o cliente não pode ver dois valores para o mesmo caso.
+//
+// CSS próprio, sem os tokens do CRM: a peça é do cliente, não da tela interna.
 //
 import React from "react";
 
+import { formatPhoneNacional, whatsappUrl } from "@/lib/formatters/phone";
 import type { PropostaFaixaResult, Range } from "@/lib/simulador/faixa";
+import { pctTaxa, taxaAPartirDe } from "@/lib/simulador/faixa-config";
+import {
+  dataBr,
+  faixaPct,
+  faixaReais,
+  faixaTaxa,
+  linhaDestaque,
+  maisIpca,
+  pct,
+  prazoEmAnos,
+  reais,
+  rotuloParcela,
+} from "@/lib/simulador/faixa-texto";
 
-const COLOR = {
-  primary: "#1E4FD6",
-  darkBlue: "#0C2D7A",
-  lightBlue: "#EEF3FD",
-  black: "#111827",
-  grayDark: "#4B5563",
-  grayMid: "#6B7280",
-  graySoft: "#9CA3AF",
-  grayBorder: "#E5E7EB",
-  grayZebra: "#F9FAFB",
-  white: "#FFFFFF",
+/** Quem atende o lead: é com essa pessoa que o cliente fala. */
+export type ContatoProposta = { nome: string; whatsapp: string | null; email: string | null };
+
+const reaisCentavos = (v: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v);
+
+const mascaraCpf = (cpf: string) => {
+  const d = (cpf ?? "").replace(/\D/g, "");
+  return d.length === 11 ? `${d.slice(0, 3)}.***.***-${d.slice(9, 11)}` : null;
 };
 
-const fmtCurrency = (v: number) =>
-  new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(v);
-
-const fmtPct = (v: number, dec = 2) => v.toFixed(dec).replace(".", ",") + "%";
-
-const fmtRangePct = (r: Range, dec = 2) =>
-  `${fmtPct(r.min, dec)} – ${fmtPct(r.max, dec)}`;
-
-const fmtDateBr = (iso: string) => {
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y}`;
-};
-
-const maskCPF = (cpf: string) => {
-  const digits = (cpf ?? "").replace(/\D/g, "");
-  if (digits.length !== 11) return null;
-  return `${digits.slice(0, 3)}.***.***-${digits.slice(9, 11)}`;
-};
-
-const PRINT_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
-
-.faixa-pdf, .faixa-pdf * {
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-variant-numeric: tabular-nums;
+const CSS = `
+.proposta {
+  --azul: #1E4FD6;
+  --azul-claro: #EEF3FD;
+  --sobre-azul: #E3EBFD;
+  --tinta: #111827;
+  --apoio: #374151;
+  --linha: #E5E7EB;
+  --linha-forte: #D1D5DB;
+}
+.proposta, .proposta * {
   box-sizing: border-box;
+  font-family: var(--font-inter), 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-print-color-adjust: exact !important;
   print-color-adjust: exact !important;
 }
-
-.faixa-pdf .pdf-page {
-  background: ${COLOR.white};
-  color: ${COLOR.black};
-  font-size: 9.5pt;
-  line-height: 1.5;
+.proposta .folha {
   display: flex;
   flex-direction: column;
+  background: #fff;
+  color: var(--tinta);
+  font-size: 10.5pt;
+  line-height: 1.45;
 }
+.proposta p, .proposta h1, .proposta h2, .proposta h3, .proposta ol, .proposta ul, .proposta dl, .proposta dd { margin: 0; padding: 0; }
+.proposta ol, .proposta ul { list-style: none; }
+.proposta a { color: var(--azul); text-decoration: none; font-weight: 600; }
+.proposta strong { font-weight: 600; }
+.proposta .apoio { color: var(--apoio); }
 
-@page { size: A4; margin: 14mm 16mm; }
+.proposta .topo { display: flex; align-items: center; justify-content: space-between; gap: 16pt; margin-bottom: 20pt; }
+.proposta .topo img { height: 22pt; width: auto; }
+.proposta .topo p { text-align: right; color: var(--apoio); line-height: 1.4; }
+
+.proposta h1 { font-size: 19pt; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
+.proposta h2 { font-size: 13pt; font-weight: 600; letter-spacing: -0.005em; line-height: 1.3; }
+.proposta h3 { font-size: 10.5pt; font-weight: 600; line-height: 1.4; }
+.proposta .intro { margin-top: 5pt; color: var(--apoio); overflow-wrap: anywhere; }
+.proposta section { break-inside: avoid; margin-top: 20pt; }
+
+.proposta .resposta {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  margin-top: 15pt;
+  padding: 15pt 0;
+  border-radius: 9pt;
+  background: var(--azul);
+  color: #fff;
+  break-inside: avoid;
+}
+.proposta .resposta > div { padding: 0 17pt; }
+.proposta .resposta > div + div { border-left: 0.75pt solid rgba(255, 255, 255, 0.28); }
+.proposta .resposta .rotulo, .proposta .resposta .nota { color: var(--sobre-azul); font-size: 10.5pt; white-space: nowrap; }
+.proposta .resposta .numero { margin: 3pt 0 2pt; font-size: 19pt; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; white-space: nowrap; }
+.proposta .resposta .numero span { font-size: 13pt; font-weight: 400; color: var(--sobre-azul); }
+
+.proposta .fatos { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 14pt; margin-top: 15pt; break-inside: avoid; }
+.proposta .fatos dt { color: var(--apoio); }
+.proposta .fatos dd.valor { font-size: 11.5pt; font-weight: 600; white-space: nowrap; }
+.proposta .fatos dd.nota { color: var(--apoio); }
+
+.proposta table { width: 100%; border-collapse: collapse; margin-top: 7pt; font-variant-numeric: tabular-nums; }
+.proposta th { padding: 0 8pt 6pt; border-bottom: 0.75pt solid var(--linha-forte); font-weight: 600; text-align: right; vertical-align: bottom; line-height: 1.35; }
+.proposta th small { display: block; font-size: 10.5pt; font-weight: 400; color: var(--apoio); }
+.proposta td { padding: 6.5pt 8pt; border-bottom: 0.5pt solid var(--linha); text-align: right; white-space: nowrap; }
+.proposta th:first-child, .proposta td:first-child { text-align: left; }
+.proposta td small { margin-left: 5pt; font-size: 10.5pt; font-weight: 400; color: var(--apoio); }
+.proposta tr.marcada td { background: var(--azul-claro); font-weight: 600; }
+.proposta .legenda { margin-top: 7pt; color: var(--apoio); }
+
+.proposta .colunas { display: grid; grid-template-columns: 1.5fr 1fr; gap: 22pt; }
+.proposta .lista { margin-top: 6pt; }
+.proposta .lista li { position: relative; padding-left: 15pt; color: var(--apoio); }
+.proposta .lista li + li { margin-top: 4pt; }
+.proposta .lista li strong { color: var(--tinta); }
+.proposta .lista svg { position: absolute; left: 0; top: 3.2pt; width: 9pt; height: 9pt; }
+
+.proposta .passos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14pt; margin-top: 8pt; }
+.proposta .passos li { color: var(--apoio); }
+.proposta .passos h3 { color: var(--tinta); }
+.proposta .passos .n { color: var(--azul); }
+
+.proposta .contato { display: flex; align-items: center; justify-content: space-between; gap: 18pt; margin-top: 22pt; padding: 14pt 17pt; border-radius: 9pt; background: var(--azul-claro); break-inside: avoid; }
+.proposta .contato .meios { flex-shrink: 0; text-align: right; }
+
+.proposta .rodape { margin-top: auto; padding-top: 14pt; color: var(--apoio); font-size: 9pt; line-height: 1.45; }
+
+/* Página 2 e página 1 com muitos prazos: linhas mais juntas, para caber. */
+.proposta .densa td { padding-top: 3.5pt; padding-bottom: 3.5pt; }
+.proposta .densa section, .proposta .densa .contato { margin-top: 14pt; }
+.proposta .densa .topo { margin-bottom: 14pt; }
+.proposta .densa .resposta { margin-top: 12pt; padding: 11pt 0; }
+.proposta .densa .fatos { margin-top: 12pt; }
+.proposta .densa .contato { padding-top: 10pt; padding-bottom: 10pt; }
+.proposta .conta td:not(:first-child) { width: 27%; }
+.proposta .termos { columns: 2; column-gap: 22pt; margin-top: 6pt; }
+.proposta .termos > div { break-inside: avoid; padding-bottom: 10pt; }
+.proposta .termos dt { font-weight: 600; }
+.proposta .termos dd { color: var(--apoio); }
+
+@page { size: A4; margin: 12mm 14mm; }
 
 @media print {
-  html, body { background: ${COLOR.white} !important; }
+  html, body { background: #fff !important; }
   body * { visibility: hidden; }
-  .faixa-pdf, .faixa-pdf * { visibility: visible; }
-  .faixa-pdf { position: absolute; left: 0; top: 0; width: 100%; }
-  .faixa-pdf .pdf-page { page-break-after: always; }
-  .faixa-pdf .pdf-page:last-child { page-break-after: auto; }
-  .faixa-pdf .avoid-break { page-break-inside: avoid; break-inside: avoid; }
+  .proposta, .proposta * { visibility: visible; }
+  .proposta { position: absolute; left: 0; top: 0; width: 100%; }
+  /* Folga em relação aos 273 mm úteis: outro navegador ou papel não gera folha extra. */
+  .proposta .folha { min-height: 262mm; break-after: page; }
+  .proposta .folha:last-child { break-after: auto; }
 }
 
 @media screen {
-  .faixa-pdf { background: #f3f4f6; padding: 24px 0; }
-  .faixa-pdf .pdf-page {
-    width: 210mm;
-    min-height: 297mm;
-    padding: 14mm 16mm;
-    margin: 0 auto 24px;
-    box-shadow: 0 4px 24px rgba(0,0,0,0.08);
-  }
+  .proposta { background: #f3f4f6; padding: 24px 0; overflow-x: auto; }
+  .proposta .folha { width: 210mm; min-height: 297mm; padding: 12mm 14mm; margin: 0 auto 24px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 }
 `;
 
-// ───────────────────────── subcomponentes ─────────────────────────
-
-function Header({ data, right }: { data: string; right?: React.ReactNode }) {
+function Certo() {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "space-between",
-        paddingBottom: 10,
-        borderBottom: `2px solid ${COLOR.primary}`,
-        marginBottom: 16,
-      }}
+    <svg
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="#1E4FD6"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
     >
-      <img src="/credios-logo.png" alt="Credios" style={{ height: 26 }} />
-      <div style={{ textAlign: "right", fontSize: "8pt", color: COLOR.grayMid, lineHeight: 1.45 }}>
-        <div>Data da simulação: {data}</div>
-        {right}
-      </div>
-    </div>
+      <path d="M1.5 6.5 4.5 9.5 10.5 2.5" />
+    </svg>
   );
 }
 
-function Footer({ pagina }: { pagina: string }) {
+function AParte() {
   return (
-    <div style={{ marginTop: "auto", paddingTop: 12 }}>
-      <div
-        style={{
-          borderTop: `0.5px solid ${COLOR.grayBorder}`,
-          paddingTop: 8,
-          fontSize: "7pt",
-          color: COLOR.graySoft,
-          lineHeight: 1.5,
-        }}
-      >
-        Simulação preliminar, sujeita à análise de crédito. Taxa, prazo e valor final
-        dependem da avaliação da instituição parceira e do perfil do cliente. Esta peça
-        não constitui proposta formal nem aprovação de crédito.
-        <span style={{ float: "right", color: COLOR.grayMid }}>
-          Credios · crédito com garantia de imóvel · {pagina}
-        </span>
-      </div>
-    </div>
+    <svg viewBox="0 0 12 12" stroke="#6B7280" strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <path d="M2 6h8" />
+    </svg>
   );
 }
 
-/** Célula do grid de fatos: micro-label + valor. */
-function Fact({
-  label,
-  value,
-  strong,
-}: {
-  label: string;
-  value: React.ReactNode;
-  strong?: boolean;
-}) {
+function Topo({ data }: { data: PropostaFaixaResult }) {
   return (
-    <div style={{ padding: "7px 10px" }}>
-      <div
-        style={{
-          fontSize: "6.5pt",
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: COLOR.grayMid,
-          marginBottom: 2,
-          whiteSpace: "nowrap",
-        }}
-      >
-        {label}
-      </div>
-      <div
-        style={{
-          fontSize: "10pt",
-          fontWeight: strong ? 600 : 500,
-          color: strong ? COLOR.primary : COLOR.black,
-          lineHeight: 1.3,
-        }}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function FactGrid({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      className="avoid-break"
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(4, 1fr)",
-        border: `0.5px solid ${COLOR.grayBorder}`,
-        borderRadius: 8,
-        overflow: "hidden",
-        marginBottom: 10,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function TabelaFaixa({
-  titulo,
-  colunaParcela,
-  linhas,
-  extrai,
-}: {
-  titulo: string;
-  colunaParcela: string;
-  linhas: PropostaFaixaResult["linhas"];
-  extrai: (l: PropostaFaixaResult["linhas"][number]) => Range;
-}) {
-  return (
-    <div className="avoid-break" style={{ flex: 1, minWidth: 0 }}>
-      <div
-        style={{
-          fontSize: "8pt",
-          fontWeight: 600,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: COLOR.darkBlue,
-          marginBottom: 6,
-        }}
-      >
-        {titulo}
-      </div>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "9pt" }}>
-        <thead>
-          <tr>
-            <th style={thStyle}>Prazo</th>
-            <th style={{ ...thStyle, textAlign: "right" }}>{colunaParcela}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {linhas.map((l) => {
-            const r = extrai(l);
-            return (
-              <tr
-                key={l.prazo}
-                style={l.destaque ? { background: COLOR.lightBlue } : undefined}
-              >
-                <td style={{ ...tdStyle, fontWeight: l.destaque ? 600 : 400 }}>
-                  {l.prazo} meses
-                  {l.destaque && (
-                    <span
-                      style={{
-                        marginLeft: 6,
-                        fontSize: "6.5pt",
-                        letterSpacing: "0.06em",
-                        textTransform: "uppercase",
-                        color: COLOR.primary,
-                        fontWeight: 600,
-                      }}
-                    >
-                      sugerido
-                    </span>
-                  )}
-                </td>
-                <td
-                  style={{
-                    ...tdStyle,
-                    textAlign: "right",
-                    fontWeight: l.destaque ? 600 : 500,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {fmtCurrency(r.min)}
-                  <span style={{ color: COLOR.graySoft, fontWeight: 400 }}> a </span>
-                  {fmtCurrency(r.max)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-const thStyle: React.CSSProperties = {
-  textAlign: "left",
-  fontSize: "6.5pt",
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: COLOR.grayMid,
-  fontWeight: 500,
-  padding: "4px 8px",
-  borderBottom: `1px solid ${COLOR.grayBorder}`,
-};
-
-const tdStyle: React.CSSProperties = {
-  padding: "6px 8px",
-  borderBottom: `0.5px solid ${COLOR.grayBorder}`,
-};
-
-function InfoItem({
-  numero,
-  titulo,
-  children,
-}: {
-  numero: number;
-  titulo: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="avoid-break" style={{ marginBottom: 11 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 7, marginBottom: 2 }}>
-        <span
-          style={{
-            fontSize: "8.5pt",
-            fontWeight: 600,
-            color: COLOR.primary,
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          {numero}.
-        </span>
-        <span style={{ fontSize: "9.5pt", fontWeight: 600, color: COLOR.black }}>
-          {titulo}
-        </span>
-      </div>
-      <p style={{ margin: 0, fontSize: "8.5pt", color: COLOR.grayDark, lineHeight: 1.55 }}>
-        {children}
+    <header className="topo">
+      <img src="/credios-logo.png" alt="Credios" />
+      <p>
+        Proposta {data.simulationId}, de {dataBr(data.generatedAt)}
+        <br />
+        Válida até <strong>{dataBr(data.validUntil)}</strong>
       </p>
-    </div>
+    </header>
   );
 }
 
-// ───────────────────────── componente principal ─────────────────────────
+/** "R$ 3.803 a R$ 5.198" com o "a" mais leve, para os valores saltarem. */
+function FaixaGrande({ r }: { r: Range }) {
+  const [de, ate] = [reais(r.min), reais(r.max)];
+  if (de === ate) return <>{de}</>;
+  return (
+    <>
+      {de}
+      <span> a </span>
+      {ate}
+    </>
+  );
+}
 
-export function PropostaFaixaPDF({ data }: { data: PropostaFaixaResult }) {
-  const primeiro = data.clientName.trim().split(/\s+/)[0] ?? data.clientName;
-  const dataBr = fmtDateBr(data.generatedAt);
-  const cpfMask = maskCPF(data.clientCPF);
-  const idxSufixo = data.indexation === "pos" ? " + IPCA" : "";
+function Prazo({ meses }: { meses: number }) {
+  const anos = prazoEmAnos(meses);
+  return (
+    <>
+      {meses} meses{anos && <small>{anos}</small>}
+    </>
+  );
+}
+
+export function PropostaFaixaPDF({
+  data,
+  contato,
+}: {
+  data: PropostaFaixaResult;
+  contato: ContatoProposta;
+}) {
+  const idx = maisIpca(data.indexation);
+  const pos = data.indexation === "pos";
+  const destaque = linhaDestaque(data);
+  const cpf = mascaraCpf(data.clientCPF);
+  const temSeguros = data.seguros.total > 0;
+  // Seguro zerado na configuração (ou imóvel sem valor) não está na conta: avisa.
+  const foraDaConta = !temSeguros
+    ? "Seguros obrigatórios"
+    : data.seguros.dfi === 0
+      ? "Seguro do imóvel (DFI)"
+      : data.seguros.mip === 0
+        ? "Seguro de morte e invalidez (MIP)"
+        : null;
+  const naConta =
+    data.seguros.dfi === 0
+      ? "Seguro de morte e invalidez"
+      : data.seguros.mip === 0
+        ? "Seguro do imóvel"
+        : "Seguros obrigatórios";
+  const taxaUnica = data.taxaAm.min === data.taxaAm.max;
+  const zap = whatsappUrl(contato.whatsapp);
 
   return (
-    <div className="faixa-pdf">
-      <style dangerouslySetInnerHTML={{ __html: PRINT_CSS }} />
+    <div className="proposta">
+      <style dangerouslySetInnerHTML={{ __html: CSS }} />
 
-      {/* ═════════════ PÁGINA 1 — a proposta ═════════════ */}
-      <div className="pdf-page">
-        <Header
-          data={dataBr}
-          right={
-            <div>
-              Proposta {data.simulationId} · válida até {fmtDateBr(data.validUntil)}
-            </div>
-          }
-        />
+      {/* ═════════════ PÁGINA 1 ═════════════ */}
+      <div className={data.linhas.length > 5 ? "folha densa" : "folha"}>
+        <Topo data={data} />
 
-        <div style={{ marginBottom: 14 }}>
-          <h1 style={{ margin: 0, fontSize: "16pt", fontWeight: 600, letterSpacing: "-0.01em" }}>
-            Olá, {primeiro}!
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: "8.5pt", color: COLOR.grayDark, lineHeight: 1.55 }}>
-            Aqui está o resultado da sua simulação de crédito com garantia de imóvel.
-            Os valores de crédito, Custo Efetivo Total (CET), taxas, seguros e impostos
-            estão sujeitos à análise de crédito e podem variar conforme a avaliação do
-            imóvel e do seu perfil. Esta é uma estimativa preliminar, gratuita e sem
-            compromisso.
-          </p>
-        </div>
-
-        {/* Grid de fatos */}
-        <FactGrid>
-          <Fact label="Nome" value={data.clientName} />
-          <Fact label="Tipo" value={data.tipoPessoa} />
-          <Fact label="Modalidade" value={data.modalidadeLabel} />
-          <Fact label="Garantia" value="Imóvel próprio" />
-        </FactGrid>
-        <FactGrid>
-          <Fact label="Valor líquido" value={fmtCurrency(data.creditAmount)} strong />
-          <Fact label="IOF" value={fmtCurrency(data.iof)} />
-          <Fact label="Total tomado" value={fmtCurrency(data.totalTomado)} />
-          <Fact label="Prazo máximo" value={`${data.prazoMaximo} meses`} />
-        </FactGrid>
-        <FactGrid>
-          <Fact label={`Taxa estimada (a.m.)${idxSufixo}`} value={fmtRangePct(data.taxaAm)} strong />
-          <Fact label="Taxa estimada (a.a.)" value={fmtRangePct(data.taxaAa)} />
-          <Fact label="CET estimado (a.m.)" value={fmtRangePct(data.cetAm)} />
-          <Fact label="CET estimado (a.a.)" value={fmtRangePct(data.cetAa)} />
-        </FactGrid>
-        <FactGrid>
-          <Fact label="Sistemas" value="PRICE / SAC" />
-          <Fact
-            label="Renda mín. sugerida"
-            value={fmtCurrency(data.rendaMinimaSugerida)}
-          />
-          <Fact
-            label="Comprometimento base"
-            value={`${data.comprometimentoRendaPct}% da renda`}
-          />
-          <Fact label="LTV" value={fmtPct(data.ltv, 1)} />
-        </FactGrid>
-
-        {/* Destaque — faixa de parcela do cenário sugerido */}
-        <div
-          className="avoid-break"
-          style={{
-            background: COLOR.primary,
-            color: COLOR.white,
-            borderRadius: 8,
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 12,
-            margin: "6px 0 14px",
-          }}
-        >
-          <div
-            style={{
-              fontSize: "7pt",
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              opacity: 0.85,
-              maxWidth: "38%",
-              lineHeight: 1.5,
-            }}
-          >
-            Faixa estimada de parcela
-            <br />
-            {data.prazoDestaque} meses · Price
-          </div>
-          <div style={{ fontSize: "15pt", fontWeight: 600, whiteSpace: "nowrap" }}>
-            {fmtCurrency(data.parcelaDestaque.min)}
-            <span style={{ opacity: 0.6, fontWeight: 400, fontSize: "10pt" }}> a </span>
-            {fmtCurrency(data.parcelaDestaque.max)}
-          </div>
-        </div>
-
-        {/* Tabelas PRICE / SAC lado a lado */}
-        <div style={{ display: "flex", gap: 20, marginBottom: 12 }}>
-          <TabelaFaixa
-            titulo="Tabela Price"
-            colunaParcela="Parcela mensal"
-            linhas={data.linhas}
-            extrai={(l) => l.price}
-          />
-          <TabelaFaixa
-            titulo="Tabela SAC"
-            colunaParcela="1ª parcela"
-            linhas={data.linhas}
-            extrai={(l) => l.sacPrimeira}
-          />
-        </div>
-
-        <p style={{ margin: "0 0 10px", fontSize: "7.5pt", color: COLOR.grayMid, lineHeight: 1.55 }}>
-          Os valores em faixa (R$ X a R$ Y) representam a variação conforme a faixa de
-          taxa estimada ({fmtRangePct(data.taxaAm)} a.m.{idxSufixo}), e não a evolução
-          temporal da parcela. Na PRICE, a parcela é constante do início ao fim. Na SAC,
-          a parcela decresce ao longo do contrato (1ª maior, última menor). A linha de{" "}
-          {data.prazoDestaque} meses está destacada como cenário sugerido.
-          {cpfMask ? ` CPF do titular: ${cpfMask}.` : ""}
+        <h1>Proposta inicial de crédito com garantia de imóvel</h1>
+        <p className="intro">
+          Preparada para <strong style={{ color: "var(--tinta)" }}>{data.clientName}</strong>. São
+          valores estimados: a taxa e a parcela finais saem depois da análise de crédito e da
+          avaliação do imóvel.
         </p>
 
-        <div
-          className="avoid-break"
-          style={{
-            border: `0.5px solid ${COLOR.grayBorder}`,
-            borderLeft: `3px solid ${COLOR.primary}`,
-            borderRadius: 6,
-            padding: "8px 12px",
-            fontSize: "7.5pt",
-            color: COLOR.grayDark,
-            lineHeight: 1.55,
-          }}
-        >
-          <strong style={{ color: COLOR.black }}>Aviso.</strong> Trata-se de simulação
-          preliminar, sujeita à análise de crédito. As condições podem ser alteradas a
-          qualquer tempo, sem aviso prévio. Não contempla custos operacionais, impostos
-          e cartório, informados na proposta formal após a análise.
+        <div className="resposta">
+          <div>
+            <p className="rotulo">Você recebe</p>
+            <p className="numero">{reais(data.creditAmount)}</p>
+            <p className="nota">valor do crédito</p>
+          </div>
+          <div>
+            <p className="rotulo">{rotuloParcela(data)}</p>
+            <p className="numero">
+              <FaixaGrande r={data.parcelaDestaque} />
+            </p>
+            <p className="nota">pela tabela Price</p>
+          </div>
+          <div>
+            <p className="rotulo">Prazo</p>
+            <p className="numero">{data.prazoDestaque} meses</p>
+            <p className="nota">{prazoEmAnos(data.prazoDestaque) ?? "para pagar"}</p>
+          </div>
         </div>
 
-        <Footer pagina="1/2" />
+        <dl className="fatos">
+          <div>
+            <dt>Taxa de juros</dt>
+            <dd className="valor">{taxaAPartirDe(data.taxaAm.min, data.indexation)}</dd>
+            <dd className="nota">
+              {taxaUnica ? "" : `até ${pctTaxa(data.taxaAm.max)}, `}conforme a análise
+            </dd>
+          </div>
+          <div>
+            <dt>CET estimado em {data.prazoDestaque} meses</dt>
+            <dd className="valor">
+              {faixaPct(data.cetAm)} a.m.{idx}
+            </dd>
+            <dd className="nota">
+              {faixaPct(data.cetAa)} a.a.{idx}
+            </dd>
+          </div>
+          <div>
+            <dt>Renda mínima sugerida</dt>
+            <dd className="valor">{reais(data.rendaMinimaSugerida)} por mês</dd>
+            <dd className="nota">{data.comprometimentoRendaPct}% da renda, na menor taxa</dd>
+          </div>
+        </dl>
+
+        <section>
+          <h2>Compare os prazos</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Prazo</th>
+                <th>
+                  Tabela Price
+                  <small>1ª parcela</small>
+                </th>
+                <th>
+                  Tabela SAC
+                  <small>1ª parcela</small>
+                </th>
+                <th>
+                  CET a.a.{idx}
+                  <small>pela Price</small>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.linhas.map((l) => (
+                <tr key={l.prazo} className={l.destaque ? "marcada" : undefined}>
+                  <td>
+                    <Prazo meses={l.prazo} />
+                  </td>
+                  <td>{faixaReais(l.price)}</td>
+                  <td>{faixaReais(l.sacPrimeira)}</td>
+                  <td>{faixaPct(l.cetAa, 1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="legenda">
+            As faixas vão da menor à maior taxa. Na SAC a parcela começa maior e diminui ao longo do
+            contrato.{pos ? " Nas duas tabelas, as parcelas são corrigidas pelo IPCA." : ""}
+          </p>
+        </section>
+
+        <section className="colunas">
+          <div>
+            <h2>O que já está na conta</h2>
+            <ul className="lista">
+              <li>
+                <Certo />
+                <strong>Juros</strong> de {faixaTaxa(data.taxaAm)} ao mês{idx}
+              </li>
+              <li>
+                <Certo />
+                <strong>IOF</strong> de {reais(data.iof)}, somado ao financiamento
+              </li>
+              {temSeguros && (
+                <li>
+                  <Certo />
+                  <strong>{naConta}</strong>, cerca de {reais(data.seguros.total)} por mês
+                </li>
+              )}
+            </ul>
+          </div>
+          <div>
+            <h2>O que fica à parte</h2>
+            <ul className="lista">
+              <li>
+                <AParte />
+                Avaliação do imóvel e cartório
+              </li>
+              <li>
+                <AParte />
+                Tarifa mensal, quando houver
+              </li>
+              {foraDaConta && (
+                <li>
+                  <AParte />
+                  {foraDaConta}
+                </li>
+              )}
+            </ul>
+          </div>
+        </section>
+
+        <div className="contato">
+          <div>
+            <h2>Próximo passo: uma conversa</h2>
+            <p className="apoio">
+              Tire suas dúvidas e ajuste valor e prazo com {contato.nome}, da Credios.
+            </p>
+          </div>
+          <div className="meios">
+            {zap && (
+              <p>
+                WhatsApp <a href={zap}>{formatPhoneNacional(contato.whatsapp)}</a>
+              </p>
+            )}
+            {contato.email && (
+              <p>
+                <a href={`mailto:${contato.email}`}>{contato.email}</a>
+              </p>
+            )}
+          </div>
+        </div>
+
+        <footer className="rodape">
+          Estimativa sujeita à análise de crédito e à avaliação do imóvel. Não é aprovação de
+          crédito nem proposta formal, e as condições podem mudar até a contratação.
+        </footer>
       </div>
 
-      {/* ═════════════ PÁGINA 2 — informações ═════════════ */}
-      <div className="pdf-page">
-        <Header data={dataBr} right={<div>Informações complementares</div>} />
+      {/* ═════════════ PÁGINA 2 ═════════════ */}
+      <div className="folha densa">
+        <Topo data={data} />
 
-        <div style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: "13pt", fontWeight: 600, letterSpacing: "-0.01em" }}>
-            Entenda a sua simulação
-          </h2>
-          <p style={{ margin: "3px 0 0", fontSize: "8.5pt", color: COLOR.grayDark }}>
-            Os principais conceitos para você comparar propostas com segurança.
+        <h1>Próximos passos</h1>
+        <ol className="passos">
+          <li>
+            <h3>
+              <span className="n">1.</span> Conversa
+            </h3>
+            Ajustamos o valor e o prazo ao que você precisa.
+          </li>
+          <li>
+            <h3>
+              <span className="n">2.</span> Documentos
+            </h3>
+            Matrícula do imóvel, IPTU, documentos pessoais e de renda.
+          </li>
+          <li>
+            <h3>
+              <span className="n">3.</span> Análise
+            </h3>
+            As instituições parceiras definem as condições finais.
+          </li>
+          <li>
+            <h3>
+              <span className="n">4.</span> Contrato
+            </h3>
+            Se aprovado, você assina e o valor sai após o registro.
+          </li>
+        </ol>
+
+        <section>
+          <h2>A conta, linha a linha</h2>
+          <p className="apoio">
+            Exemplo em {data.prazoDestaque} meses, pela tabela Price. Você recebe{" "}
+            {reais(data.creditAmount)}; com o IOF de {reais(data.iof)}, o total financiado é de{" "}
+            {reais(data.totalTomado)}
+            {data.propertyValue > 0 &&
+              `. O crédito equivale a ${pct(data.ltv, 1)} do valor do imóvel (${reais(data.propertyValue)})`}
+            .
           </p>
-        </div>
 
-        <InfoItem numero={1} titulo="Parcela">
-          É o valor pago mensalmente que reduz o seu saldo devedor, composta por
-          amortização + juros. A amortização abate a dívida; os juros remuneram a
-          operação e variam por instituição, produto, perfil e prazo.
-        </InfoItem>
-        <InfoItem numero={2} titulo="Prestação">
-          É o valor total do boleto mensal: a parcela (amortização + juros) somada aos
-          seguros obrigatórios (MIP e DFI) e à tarifa mensal de administração da
-          instituição.
-        </InfoItem>
-        <InfoItem numero={3} titulo="Tabela Price vs. Tabela SAC">
-          Na PRICE as parcelas são constantes do início ao fim. Na SAC a primeira
-          parcela é maior e diminui ao longo do contrato — exige mais renda no começo,
-          mas o custo total tende a ser menor. A escolha depende do seu fluxo de caixa.
-        </InfoItem>
-        <InfoItem numero={4} titulo="Seguros MIP e DFI">
-          São obrigatórios em operações com garantia de imóvel. O MIP (Morte e Invalidez
-          Permanente) quita o saldo devedor em caso de falecimento ou invalidez do
-          contratante. O DFI (Danos Físicos ao Imóvel) protege contra incêndio,
-          alagamento, desmoronamento e eventos similares.
-        </InfoItem>
-        <InfoItem numero={5} titulo="CET — Custo Efetivo Total">
-          O CET reúne em uma única taxa todos os custos da operação: juros, IOF, seguros
-          e tarifas. É o número correto para comparar propostas de instituições
-          diferentes — taxas isoladas podem enganar quando há tarifas ou seguros
-          embutidos.
-        </InfoItem>
-        <InfoItem numero={6} titulo="IOF e demais custos">
-          O IOF é um imposto federal sobre operações de crédito (estimado nesta
-          simulação). Custos de cartório, avaliação do imóvel e despesas operacionais
-          não estão incluídos e serão informados na proposta formal após a análise.
-        </InfoItem>
-        <InfoItem numero={7} titulo="Por que a taxa é apresentada como faixa?">
-          A taxa final é definida pela instituição após a análise do seu perfil, da
-          renda comprovada e da avaliação do imóvel. Nesta simulação trabalhamos com a
-          modalidade {data.modalidadeLabel.toLowerCase()}, com faixa estimada de{" "}
-          {fmtRangePct(data.taxaAm)} a.m.{idxSufixo} — a posição exata dentro dessa
-          faixa depende da operação aprovada.
-        </InfoItem>
+          <table className="conta">
+            <thead>
+              <tr>
+                <th />
+                <th>{taxaUnica ? "Taxa estimada" : "Na menor taxa"}</th>
+                {!taxaUnica && <th>Na maior taxa</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  [`Juros ao mês${idx}`, (k) => pctTaxa(data.taxaAm[k])],
+                  [
+                    "Parcela com juros e IOF",
+                    (k) => reaisCentavos(destaque.price[k] - data.seguros.total),
+                  ],
+                  ...(data.seguros.mip > 0
+                    ? ([
+                        [
+                          "Seguro de morte e invalidez (MIP)",
+                          () => reaisCentavos(data.seguros.mip),
+                        ],
+                      ] satisfies LinhaConta[])
+                    : []),
+                  ...(data.seguros.dfi > 0
+                    ? ([
+                        ["Seguro do imóvel (DFI)", () => reaisCentavos(data.seguros.dfi)],
+                      ] satisfies LinhaConta[])
+                    : []),
+                  ["1ª parcela", (k) => reaisCentavos(destaque.price[k]), "marcada"],
+                  [
+                    pos ? "Última parcela, sem contar o IPCA" : "Última parcela",
+                    (k) => reaisCentavos(destaque.priceUltima[k]),
+                  ],
+                  [`CET ao mês${idx}`, (k) => pct(data.cetAm[k])],
+                  [`CET ao ano${idx}`, (k) => pct(data.cetAa[k])],
+                ] satisfies LinhaConta[]
+              ).map(([rotulo, valor, classe]) => (
+                <tr key={rotulo} className={classe}>
+                  <td>{rotulo}</td>
+                  <td>{valor("min")}</td>
+                  {!taxaUnica && <td>{valor("max")}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
 
-        {/* Bloco institucional Credios */}
-        <div
-          className="avoid-break"
-          style={{
-            background: COLOR.lightBlue,
-            borderRadius: 8,
-            padding: "14px 16px",
-            marginTop: 6,
-          }}
-        >
-          <div style={{ fontSize: "10pt", fontWeight: 600, color: COLOR.darkBlue, marginBottom: 4 }}>
-            Assessoria Credios — do primeiro contato ao crédito na conta
-          </div>
-          <p style={{ margin: 0, fontSize: "8.5pt", color: COLOR.grayDark, lineHeight: 1.6 }}>
-            Há mais de 7 anos a Credios estrutura operações de crédito com garantia de
-            imóvel: já foram mais de R$ 100 milhões originados para centenas de famílias
-            e empresas, com 90% de taxa de aprovação. Nosso time leva o seu caso a mais
-            de 15 instituições parceiras, coloca as propostas para competir, negocia
-            taxas e condições e acompanha cada etapa — análise, avaliação do imóvel,
-            cartório — até o recurso cair na sua conta. Simular, comparar e negociar
-            não custa nada para você.
-          </p>
-          <div style={{ display: "flex", gap: 24, marginTop: 10 }}>
-            {[
-              ["R$ 100M+", "originados"],
-              ["500+", "clientes atendidos"],
-              ["90%", "de aprovação"],
-              ["30+", "bancos parceiros"],
-            ].map(([n, l]) => (
-              <div key={l}>
-                <div style={{ fontSize: "12pt", fontWeight: 600, color: COLOR.primary }}>{n}</div>
-                <div style={{ fontSize: "7pt", letterSpacing: "0.06em", textTransform: "uppercase", color: COLOR.grayMid }}>
-                  {l}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <section>
+          <h2>Para entender os termos</h2>
+          <dl className="termos">
+            <div>
+              <dt>Price ou SAC</dt>
+              <dd>
+                São duas formas de pagar a mesma dívida. A Price começa com parcela menor. A SAC
+                começa com parcela maior, que diminui ao longo do contrato: pede mais renda no
+                início, mas o custo total tende a ser menor.
+              </dd>
+            </div>
+            <div>
+              <dt>{pos ? "Taxa + IPCA" : "Taxa pré-fixada"}</dt>
+              <dd>
+                {pos
+                  ? "O IPCA é o índice oficial de inflação. O saldo e as parcelas são corrigidos por ele ao longo do contrato. Como ninguém sabe a inflação futura, os valores aqui estão em reais de hoje."
+                  : "Os juros são definidos na contratação e valem até o fim do contrato, sem correção pela inflação."}
+              </dd>
+            </div>
+            <div>
+              <dt>Por que a taxa aparece em faixa</dt>
+              <dd>
+                A taxa final depende do seu perfil, da renda comprovada e da avaliação do imóvel. A
+                faixa mostra a menor e a maior estimadas hoje.
+              </dd>
+            </div>
+            <div>
+              <dt>Seguros MIP e DFI</dt>
+              <dd>
+                São obrigatórios em crédito com garantia de imóvel. O MIP quita o saldo devedor em
+                caso de morte ou invalidez permanente. O DFI cobre danos ao imóvel, como incêndio e
+                alagamento. O valor exato depende da idade e da seguradora.
+              </dd>
+            </div>
+            <div>
+              <dt>CET, Custo Efetivo Total</dt>
+              <dd>
+                O CET reúne em uma única taxa todos os custos da operação: juros, IOF, seguros e
+                tarifas. É o número correto para comparar propostas de instituições diferentes —
+                taxas isoladas podem enganar quando há tarifas ou seguros embutidos.
+              </dd>
+            </div>
+          </dl>
+        </section>
 
-        <Footer pagina="2/2" />
+        <footer className="rodape">
+          {cpf ? `CPF do titular: ${cpf}. ` : ""}
+          Estimativa sujeita à análise de crédito e à avaliação do imóvel. Não é aprovação de
+          crédito nem proposta formal, e as condições podem mudar até a contratação.
+        </footer>
       </div>
     </div>
   );
 }
+
+/** Rótulo, valor em cada ponta da faixa e, opcional, a classe da linha. */
+type LinhaConta = [string, (ponta: keyof Range) => string, string?];
