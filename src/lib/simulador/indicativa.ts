@@ -74,7 +74,8 @@ export const MAX_SIMULACOES_POR_LEAD = 3;
 /**
  * Resumo gravado na timeline junto da legenda. É também o que a Heloísa lê
  * no histórico: por isso traz os MESMOS números do PDF, prazo a prazo, para
- * ela responder "e em 120 meses?" sem inventar.
+ * ela responder "e em 120 meses?" sem inventar. O PDF mostra as duas pontas em
+ * colunas ("na menor taxa" e "na maior taxa"); aqui viram "de X a Y".
  */
 export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): string {
   const idx = maisIpca(sim.indexation);
@@ -86,8 +87,8 @@ export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): 
     `${rotuloParcela(sim)}, pela Price: ${sim.linhas
       .map((l) => `${faixaReais(l.price)} em ${l.prazo} meses`)
       .join(", ")}`,
-    `pela SAC, em ${d.prazo} meses, a 1ª parcela fica ${entreReais(d.sacPrimeira)} e diminui com o tempo`,
     `CET estimado em ${d.prazo} meses: ${faixaPct(d.cetAm)} a.m.${idx} (${faixaPct(d.cetAa)} a.a.)`,
+    `fora do PDF, só se o cliente perguntar: pela SAC, em ${d.prazo} meses, a 1ª parcela fica ${entreReais(d.sacPrimeira)} e diminui com o tempo`,
   ];
   return `[PDF anexado: ${nomeArquivo} — ${partes.join("; ")}]`;
 }

@@ -1,8 +1,5 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { PropostaFaixaPDF } from "@/components/leads/proposta-faixa-pdf";
 import { buildProposta, parcelasComSeguros } from "@/lib/simulador/faixa";
 import {
   saneSimulacaoConfig,
@@ -167,47 +164,7 @@ describe("configuração", () => {
   });
 });
 
-describe("proposta do consultor", () => {
-  const html = (r: ReturnType<typeof buildProposta>) =>
-    renderToStaticMarkup(
-      createElement(PropostaFaixaPDF, {
-        data: r,
-        contato: { nome: "Consultor Exemplo", whatsapp: "+5547999990000", email: "c@exemplo.com" },
-      }),
-    )
-      .replace(/<style>[\s\S]*?<\/style>/, "")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ");
-
-  it("mostra os mesmos números da simulação da Heloísa", () => {
-    const r = buildProposta(INPUT, CONFIG, opts);
-    const t = html(r);
-    const resumo = resumoSimulacao(r, "x.pdf");
-    for (const faixa of ["R$ 3.803 a R$ 5.198", "R$ 7.221 a R$ 8.211"]) {
-      expect(t).toContain(faixa);
-      expect(resumo).toContain(faixa);
-    }
-    expect(t).toContain("1ª parcela estimada, já com seguros");
-    expect(t).toContain("a partir de 1,09% a.m. + IPCA");
-    expect(t).toContain("R$ 12.677");
-    expect(t).toContain("Consultor Exemplo");
-    expect(t).toContain("(47) 99999-0000");
-  });
-
-  it("sem frase errada, promessa nem assunto interno", () => {
-    for (const indexation of ["pos", "pre"] as const) {
-      const t = html(buildProposta({ ...INPUT, indexation }, CONFIG, opts));
-      expect(t).not.toMatch(/início ao fim|parcelas? (são )?constantes?|FIDC|fundo|comiss|100M|500\+|90%/i);
-      if (indexation === "pre") expect(t).not.toContain("+ IPCA");
-    }
-  });
-
-  it("seguros zerados: não diz que estão na conta", () => {
-    const t = html(buildProposta(INPUT, SEM_SEGUROS, opts));
-    expect(t).not.toContain("já com seguros");
-    expect(t).toContain("O que fica à parte Avaliação do imóvel e cartório Tarifa mensal, quando houver Seguros obrigatórios");
-  });
-
+describe("seguro que o admin desligou", () => {
   it("um seguro só: diz qual entrou e qual ficou fora", () => {
     const soVida = { seguros: { mip: 60, dfi: 0 } };
     expect(rotuloParcela(soVida)).toBe("1ª parcela estimada, já com o seguro de vida");

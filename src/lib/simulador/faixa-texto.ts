@@ -103,3 +103,13 @@ export function rotuloParcela(sim: { seguros: Seguros }): string {
     nenhum: "1ª parcela estimada",
   }[segurosNaConta(sim.seguros)];
 }
+
+/** O que o CET soma, em poucas palavras, para ficar ao lado do número. */
+export function oQueOCetInclui(sim: { seguros: Seguros }): string {
+  return {
+    todos: "juros, IOF e seguros",
+    vida: "juros, IOF e seguro",
+    imovel: "juros, IOF e seguro",
+    nenhum: "juros e IOF",
+  }[segurosNaConta(sim.seguros)];
+}

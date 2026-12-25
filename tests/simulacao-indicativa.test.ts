@@ -1,12 +1,16 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildProposta } from "@/lib/simulador/faixa";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import {
+  type ContatoProposta,
+  nomeArquivoProposta,
   nomeArquivoSimulacaoIndicativa,
+  renderPropostaPdf,
   renderSimulacaoIndicativaPdf,
 } from "@/lib/simulador/faixa-pdf";
+import { reais } from "@/lib/simulador/faixa-texto";
 import {
   elegivelSimulacaoIndicativa,
   legendaSimulacao,
@@ -116,58 +120,228 @@ describe("textos da simulação", () => {
     expect(r).toContain("R$ 3.803 a R$ 5.198 em 240 meses");
     for (const prazo of CONFIG.prazos) expect(r).toContain(`em ${prazo} meses`);
     expect(r).toContain("CET estimado em 240 meses: 1,19% a 1,70% a.m. + IPCA");
+    // A SAC saiu do PDF da Heloísa: ela sabe o número, e sabe que o cliente não o viu.
+    expect(r).toContain("fora do PDF, só se o cliente perguntar: pela SAC, em 240 meses");
     expect(r.endsWith("]")).toBe(true);
   });
 });
 
-describe("PDF da simulação indicativa", () => {
-  const variantes: [string, Parameters<typeof buildProposta>[0], SimulacaoFaixaConfig][] = [
-    ["caso comum", { clientName: "Marina Teste", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, CONFIG],
-    ["valores altos", { clientName: "Marina Teste", clientCPF: "", creditAmount: 4_500_000, propertyValue: 12_000_000, indexation: "pos" }, CONFIG],
-    ["nome muito longo", { clientName: "Maria Fernanda Aparecida Nascimento de Albuquerque Vasconcellos Cavalcanti Montenegro de Oliveira Teste", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, CONFIG],
-    ["nome sem espaço", { clientName: "A".repeat(90), clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, CONFIG],
-    ["8 prazos, pré-fixada", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pre" }, { ...CONFIG, prazos: [36, 60, 84, 120, 150, 180, 200, 240] }],
-    ["imóvel sem valor", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: null, indexation: "pos" }, CONFIG],
-  ];
+const CONTATO: ContatoProposta = {
+  nome: "Consultor Exemplo",
+  whatsapp: "+5547999990000",
+  email: "consultor@exemplo.com",
+};
 
-  it.each(variantes)("uma página só: %s", async (_nome, input, config) => {
+const VARIANTES: [string, Parameters<typeof buildProposta>[0], SimulacaoFaixaConfig][] = [
+  ["caso comum", { clientName: "Marina Teste", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, CONFIG],
+  ["valores altos", { clientName: "Marina Teste", clientCPF: "", creditAmount: 4_500_000, propertyValue: 12_000_000, indexation: "pos" }, CONFIG],
+  ["nome muito longo", { clientName: "Maria Fernanda Aparecida Nascimento de Albuquerque Vasconcellos Cavalcanti Montenegro de Oliveira Teste", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, CONFIG],
+  ["nome sem espaço", { clientName: "A".repeat(90), clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, CONFIG],
+  ["8 prazos, pré-fixada", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pre" }, { ...CONFIG, prazos: [36, 60, 84, 120, 150, 180, 200, 240] }],
+  ["imóvel sem valor", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: null, indexation: "pos" }, CONFIG],
+  ["sem seguros", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, { ...CONFIG, seguros: { mipPctMes: 0, dfiPctMes: 0 } }],
+  ["taxa única", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, { ...CONFIG, pos: { taxaMinAm: 1.29, taxaMaxAm: 1.29 } }],
+  ["um prazo só", { clientName: "João", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" }, { ...CONFIG, prazos: [180], prazoDestaque: 180 }],
+];
+
+/** Tudo o que foi escrito, na ordem ("R$" e o número grande são dois textos). */
+async function textoDe(gerar: () => Promise<Uint8Array>): Promise<string> {
+  escrito.length = 0;
+  await gerar();
+  return escrito.map((e) => e.t.trim()).join(" ").replace(/\s+/g, " ");
+}
+
+/** Links tocáveis de uma página: endereço e área. */
+function linksDe(doc: PDFDocument, pagina: number) {
+  const annots = doc.getPage(pagina).node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+  return (annots?.asArray() ?? []).map((ref) => {
+    const a = doc.context.lookup(ref, PDFDict);
+    return {
+      url: a.lookup(PDFName.of("A"), PDFDict).lookup(PDFName.of("URI"), PDFString).asString(),
+      area: a.lookup(PDFName.of("Rect"), PDFArray).asRectangle(),
+    };
+  });
+}
+
+function confereFormato(doc: PDFDocument) {
+  for (const pagina of doc.getPages()) {
+    const { width, height } = pagina.getSize();
+    expect(height / width).toBeGreaterThanOrEqual(1.41);
+    expect(height / width).toBeLessThan(2.2);
+  }
+}
+
+describe("PDF da simulação indicativa", () => {
+  it.each(VARIANTES)("uma página só, em letra legível: %s", async (_nome, input, config) => {
+    escrito.length = 0;
     const bytes = await renderSimulacaoIndicativaPdf(
       buildProposta(input, config, { simulationId: "HE-2026-0427" }),
     );
     expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe("%PDF-");
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(1);
-    const { width, height } = doc.getPage(0).getSize();
-    expect(height / width).toBeGreaterThanOrEqual(1.41);
-    expect(height / width).toBeLessThan(2.2);
-  });
-
-  it("mostra o que o cliente precisa, em letra legível, sem frase errada", async () => {
-    escrito.length = 0;
-    const doc = await PDFDocument.load(await renderSimulacaoIndicativaPdf(sim));
-    expect(doc.getTitle()).toContain("HE-2026-0427");
-    const tudo = escrito.map((e) => e.t).join("\n");
-    for (const t of [
-      "Mariana Albuquerque",
-      "R$ 300.000",
-      "R$ 900.000",
-      "a partir de 1,09% a.m. + IPCA",
-      "1ª parcela estimada, já com seguros",
-      "R$ 3.803 a R$ 5.198",
-      "CET estimado",
-      "1,19% a 1,70% a.m. + IPCA",
-      "Valores indicativos, para você ter uma noção e ver se faz sentido.",
-      "válida até 26/12/2026",
-    ]) {
-      expect(tudo).toContain(t);
-    }
-    expect(tudo).not.toMatch(/início ao fim|100M|500\+|90%/);
+    confereFormato(doc);
     expect(Math.min(...escrito.map((e) => e.size))).toBeGreaterThanOrEqual(10.5);
   });
 
+  it("mostra o que o cliente precisa, sem frase errada", async () => {
+    const doc = await PDFDocument.load(await renderSimulacaoIndicativaPdf(sim));
+    expect(doc.getTitle()).toContain("HE-2026-0427");
+    const tudo = await textoDe(() => renderSimulacaoIndicativaPdf(sim));
+    for (const t of [
+      "Simulação indicativa de crédito com garantia de imóvel",
+      "Mariana Albuquerque",
+      "Você recebe R$ 300.000",
+      "R$ 900.000",
+      "1ª parcela estimada, já com seguros",
+      "R$ 3.803 R$ 5.198 na menor taxa na maior taxa",
+      "As taxas em 20 anos Juros a partir de 1,09% a.m. + IPCA até 1,59% a.m. + IPCA",
+      "Custo total (CET)",
+      "1,19% ao mês + IPCA",
+      "1,70% ao mês + IPCA",
+      "15,27% ao ano + IPCA",
+      "22,44% ao ano + IPCA",
+      "Valores estimados: a aprovação e a taxa final dependem da análise de crédito e da avaliação do imóvel.",
+      "corrigidas pelo IPCA",
+      "São pagos à parte: avaliação do imóvel e cartório.",
+      "Válida até 26/12/2026",
+      "Simulação HE-2026-0427, de 26/11/2026",
+    ]) {
+      expect(tudo).toContain(t);
+    }
+    expect(tudo).not.toMatch(/início ao fim|100M|500\+|90%|FIDC|fundo|comiss|—/i);
+  });
+
+  it("todo prazo aparece com as duas pontas, iguais às do resumo que a Heloísa lê", async () => {
+    const tudo = await textoDe(() => renderSimulacaoIndicativaPdf(sim));
+    const resumo = resumoSimulacao(sim, "x.pdf");
+    for (const l of sim.linhas) {
+      const [min, max] = [reais(l.price.min), reais(l.price.max)];
+      expect(tudo).toContain(`${min} ${max}`);
+      expect(resumo).toContain(`${min} a ${max} em ${l.prazo} meses`);
+    }
+  });
+
+  it("taxa única: um valor só, sem falar em menor e maior taxa", async () => {
+    const unica = buildProposta(VARIANTES[7]![1], VARIANTES[7]![2], { simulationId: "HE-2026-0427" });
+    const tudo = await textoDe(() => renderSimulacaoIndicativaPdf(unica));
+    expect(tudo).not.toMatch(/menor taxa|maior taxa|até 1,29%/);
+    expect(tudo.split(reais(unica.parcelaDestaque.min)).length - 1).toBe(1);
+    expect(tudo).toContain("a partir de 1,29% a.m. + IPCA");
+  });
+
+  it("telefone e site abrem com um toque", async () => {
+    const doc = await PDFDocument.load(await renderSimulacaoIndicativaPdf(sim));
+    expect(linksDe(doc, 0).map((l) => l.url)).toEqual(["https://wa.me/554720171026", "https://credios.com.br"]);
+  });
+
   it("nome do arquivo sem acento nem espaço", () => {
-    expect(nomeArquivoSimulacaoIndicativa({ simulationId: "HE-2026-0427", clientName: "Ângela Souza" })).toBe(
-      "Simulacao_Credios_Angela_HE-2026-0427.pdf",
+    const quem = { simulationId: "HE-2026-0427", clientName: "Ângela Souza" };
+    expect(nomeArquivoSimulacaoIndicativa(quem)).toBe("Simulacao_Credios_Angela_HE-2026-0427.pdf");
+    expect(nomeArquivoProposta(quem)).toBe("Proposta_Credios_Angela_HE-2026-0427.pdf");
+    expect(nomeArquivoProposta({ ...quem, clientName: " " })).toBe("Proposta_Credios_Cliente_HE-2026-0427.pdf");
+  });
+});
+
+describe("PDF da proposta do consultor", () => {
+  it.each(VARIANTES)("duas páginas, em letra legível: %s", async (_nome, input, config) => {
+    escrito.length = 0;
+    const doc = await PDFDocument.load(
+      await renderPropostaPdf(buildProposta(input, config, { simulationId: "HE-2026-0427" }), CONTATO),
     );
+    expect(doc.getPageCount()).toBe(2);
+    confereFormato(doc);
+    expect(Math.min(...escrito.map((e) => e.size))).toBeGreaterThanOrEqual(10.5);
+  });
+
+  it("mesmos números da simulação da Heloísa, mais a conta aberta e a SAC", async () => {
+    const heloisa = await textoDe(() => renderSimulacaoIndicativaPdf(sim));
+    const tudo = await textoDe(() => renderPropostaPdf(sim, CONTATO));
+    for (const l of sim.linhas) {
+      const price = `${reais(l.price.min)} ${reais(l.price.max)}`;
+      expect(heloisa).toContain(price);
+      expect(tudo).toContain(price);
+      expect(tudo).toContain(`${reais(l.sacPrimeira.min)} ${reais(l.sacPrimeira.max)}`);
+    }
+    for (const t of [
+      "Proposta inicial de crédito com garantia de imóvel",
+      "a partir de 1,09% a.m. + IPCA até 1,59% a.m. + IPCA",
+      "R$ 300.000 você recebe + R$ 10.140 IOF, o imposto = R$ 310.140 total financiado",
+      "Crédito com juros R$ 3.651 R$ 5.046",
+      "Seguros de vida e do imóvel R$ 152 R$ 152",
+      "1ª parcela R$ 3.803 R$ 5.198",
+      "Renda sugerida R$ 12.677 R$ 17.326",
+      "tabela SAC",
+      "Próximos passos",
+      "cartório e tarifa mensal, quando houver.",
+    ]) {
+      expect(tudo).toContain(t);
+    }
+  });
+
+  it("a soma da parcela fecha no papel em qualquer caso", async () => {
+    const num = (s: string) => Number(s.replace(/\D/g, ""));
+    for (const [, input, config] of VARIANTES) {
+      const tudo = await textoDe(() =>
+        renderPropostaPdf(buildProposta(input, config, { simulationId: "HE-2026-0427" }), CONTATO),
+      );
+      const conta = tudo.match(/Crédito com juros (R\$ [\d.]+).*?Seguros?.*?(R\$ [\d.]+).*?1ª parcela (R\$ [\d.]+)/);
+      if (!conta) {
+        expect(config.seguros.mipPctMes + config.seguros.dfiPctMes).toBe(0);
+        continue;
+      }
+      expect(num(conta[1]!) + num(conta[2]!)).toBe(num(conta[3]!));
+    }
+  });
+
+  it("não é aprovação de crédito, não promete e não traz assunto interno", async () => {
+    for (const indexation of ["pos", "pre"] as const) {
+      const r = buildProposta(
+        { clientName: "João Teste", clientCPF: "12345678909", creditAmount: 300_000, propertyValue: 900_000, indexation },
+        CONFIG,
+        { simulationId: "HE-2026-0427" },
+      );
+      const tudo = await textoDe(() => renderPropostaPdf(r, CONTATO));
+      expect(tudo).toContain("a aprovação e a taxa final dependem da análise de crédito");
+      expect(tudo).not.toMatch(
+        /FIDC|fundo|comiss|100M|500\+|90%|garantid[oa]|12345678909|123\.|início ao fim|parcelas? (são )?constantes?|—/i,
+      );
+      if (indexation === "pre") expect(tudo).not.toContain("IPCA");
+    }
+  });
+
+  it("seguro que ficou fora da conta aparece entre os custos à parte", async () => {
+    const sem = buildProposta(VARIANTES[6]![1], VARIANTES[6]![2], { simulationId: "HE-2026-0427" });
+    const tudo = await textoDe(() => renderPropostaPdf(sem, CONTATO));
+    expect(tudo).not.toMatch(/já com|Crédito com juros|IOF e seguro/);
+    expect(tudo).toContain("São pagos à parte: seguros obrigatórios, avaliação do imóvel, cartório");
+  });
+
+  it("contato: o que existir, tocável e dentro da página", async () => {
+    const casos: [ContatoProposta, string[]][] = [
+      [CONTATO, ["https://wa.me/5547999990000", "mailto:consultor@exemplo.com"]],
+      [{ ...CONTATO, whatsapp: null }, ["mailto:consultor@exemplo.com"]],
+      [{ ...CONTATO, email: null }, ["https://wa.me/5547999990000"]],
+      [{ ...CONTATO, whatsapp: null, email: null }, ["https://wa.me/554720171026", "https://credios.com.br"]],
+      [
+        { ...CONTATO, nome: "Maria Fernanda Aparecida de Albuquerque Vasconcellos", email: "maria.fernanda.vasconcellos@exemplo.com.br" },
+        ["https://wa.me/5547999990000", "mailto:maria.fernanda.vasconcellos@exemplo.com.br"],
+      ],
+    ];
+    for (const [contato, urls] of casos) {
+      const doc = await PDFDocument.load(await renderPropostaPdf(sim, contato));
+      const links = linksDe(doc, 0);
+      expect(links.map((l) => l.url)).toEqual(urls);
+      const { width, height } = doc.getPage(0).getSize();
+      for (const { area } of links) {
+        expect(area.x).toBeGreaterThan(0);
+        expect(area.x + area.width).toBeLessThan(width);
+        expect(area.y).toBeGreaterThan(0);
+        expect(area.y + area.height).toBeLessThan(height);
+      }
+    }
+    const tudo = await textoDe(() => renderPropostaPdf(sim, CONTATO));
+    expect(tudo).toContain("Próximo passo: uma conversa com Consultor Exemplo");
+    expect(tudo).toContain("WhatsApp (47) 99999-0000");
   });
 });

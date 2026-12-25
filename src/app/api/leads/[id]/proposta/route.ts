@@ -9,6 +9,8 @@ import { checkPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { ehCgi } from "@/lib/produtos";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
+import { nomeArquivoProposta, renderPropostaPdf } from "@/lib/simulador/faixa-pdf";
+import { propostaDoLead } from "@/lib/simulador/proposta-do-lead";
 import { generateSimulationId } from "@/lib/simulador/simulation-id";
 import { LTV_MAX } from "@/lib/simulador/validator";
 
@@ -19,6 +21,30 @@ const bodySchema = z.object({
   propertyValue: z.number().positive(),
   indexation: z.enum(["pre", "pos"]),
 });
+
+/**
+ * GET /api/leads/[id]/proposta?numero=HE-2026-0427[&baixar=1] — o PDF de uma
+ * proposta já registrada. O número é o mesmo, o arquivo também.
+ */
+export async function GET(request: NextRequest, { params }: Ctx) {
+  const user = await getAppUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const { id } = await params;
+  const { searchParams } = request.nextUrl;
+  const p = await propostaDoLead(user, id, searchParams.get("numero") ?? "");
+  if (!p.ok) {
+    return NextResponse.json({ error: p.status === 403 ? "forbidden" : "not found" }, { status: p.status });
+  }
+  const pdf = await renderPropostaPdf(p.sim, p.contato);
+  const modo = searchParams.has("baixar") ? "attachment" : "inline";
+  return new Response(new Uint8Array(pdf), {
+    headers: {
+      "content-type": "application/pdf",
+      "content-disposition": `${modo}; filename="${nomeArquivoProposta(p.sim)}"`,
+      "cache-control": "private, no-store",
+    },
+  });
+}
 
 /**
  * POST /api/leads/[id]/proposta — registra uma PROPOSTA EM FAIXA gerada
@@ -115,6 +141,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       taxa_min_am: faixa.taxaMinAm,
       taxa_max_am: faixa.taxaMaxAm,
       prazos: config.prazos,
+      prazo_destaque: config.prazoDestaque,
+      validade_dias: config.validadeDias,
+      renda_pct: config.comprometimentoRendaPct,
       seguros: config.seguros,
     } as never,
   });

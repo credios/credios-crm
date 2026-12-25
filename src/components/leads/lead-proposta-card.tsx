@@ -154,18 +154,10 @@ export function PropostaDialog({
     router.refresh();
     onOpenChange(false);
 
-    const params = new URLSearchParams({
-      sid: simulationId,
-      credito: String(creditAmount),
-      imovel: String(propertyValue),
-      idx: indexation,
-    });
-    const url = `/leads/${leadId}/proposta?${params.toString()}`;
-    if (isStandalonePwa()) {
-      window.location.href = url;
-    } else {
-      window.open(url, "_blank");
-    }
+    const url = `/leads/${leadId}/proposta?numero=${simulationId}`;
+    // App instalado não tem abas; e há navegador que bloqueia a aba nova aberta
+    // depois da resposta do servidor. Nos dois casos abre aqui mesmo.
+    if (isStandalonePwa() || !window.open(url, "_blank")) window.location.href = url;
   }
 
   return (
@@ -174,8 +166,8 @@ export function PropostaDialog({
         <DialogHeader>
           <DialogTitle>Gerar proposta</DialogTitle>
           <DialogDescription>
-            PDF com a faixa de taxas e as parcelas por prazo (Price e SAC), pronto para enviar ao
-            cliente. Os valores do lead já vêm preenchidos.
+            PDF pronto para enviar ao cliente, com as parcelas em cada prazo. Os valores do lead já
+            vêm preenchidos.
           </DialogDescription>
         </DialogHeader>
 

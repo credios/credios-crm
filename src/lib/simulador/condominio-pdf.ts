@@ -32,8 +32,7 @@ import {
 // ═══════════════════════════════════════════════════════════
 // PDF da simulação de crédito para condomínio (portal do parceiro).
 //
-// Mesma linguagem visual da proposta em faixa do CGI
-// (src/components/leads/proposta-faixa-pdf.tsx): azul + grafite, filete azul
+// Azul + grafite da Credios, na composição original em A4: filete azul
 // sob o cabeçalho, grade de fatos em caixas finas, faixa azul de destaque,
 // tabela zebrada, página 2 educativa. Aqui o PDF sai pronto do servidor
 // (pdf-lib) — o parceiro baixa o arquivo, sem depender do "imprimir" do

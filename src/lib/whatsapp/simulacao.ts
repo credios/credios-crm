@@ -207,7 +207,7 @@ export async function talvezEnviarSimulacao(
       tipo: "evento_sistema",
       conteudo: [
         `Simulação indicativa ${sim.simulationId} enviada pela Heloísa no WhatsApp (faixa de taxas)`,
-        `${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 }).format(sim.creditAmount)} · ${faixa.taxaMinAm.toFixed(2).replace(".", ",")}–${faixa.taxaMaxAm.toFixed(2).replace(".", ",")}% a.m. + IPCA · prazos até ${config.prazos[config.prazos.length - 1]} meses · Price/SAC`,
+        `${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 }).format(sim.creditAmount)} · ${faixa.taxaMinAm.toFixed(2).replace(".", ",")}–${faixa.taxaMaxAm.toFixed(2).replace(".", ",")}% a.m. + IPCA · prazos até ${config.prazos[config.prazos.length - 1]} meses`,
       ].join("\n"),
       metadata: {
         kind: "proposta_faixa_gerada",
@@ -221,6 +221,10 @@ export async function talvezEnviarSimulacao(
         taxa_min_am: faixa.taxaMinAm,
         taxa_max_am: faixa.taxaMaxAm,
         prazos: config.prazos,
+        prazo_destaque: config.prazoDestaque,
+        validade_dias: config.validadeDias,
+        renda_pct: config.comprometimentoRendaPct,
+        seguros: config.seguros,
       } as never,
     });
     console.log(`[simulacao] ${sim.simulationId} enviada ao lead ${lead.id}`);

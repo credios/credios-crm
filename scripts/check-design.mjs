@@ -10,8 +10,8 @@
  *   node scripts/check-design.mjs --verbose  # lista arquivo:linha de cada ocorrência
  *   node scripts/check-design.mjs --strict   # sai com código 1 se houver qualquer ocorrência
  *
- * Fica fora do escopo: portais (parceiro, cliente), agenda pública, login,
- * rota de impressão e o PDF da proposta — têm fase própria (F10 do plano).
+ * Fica fora do escopo: portais (parceiro, cliente), agenda pública e login,
+ * que têm fase própria (F10 do plano).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -37,11 +37,8 @@ const INCLUDE = [
   "src/components/ui",
 ];
 
-/** Arquivos que não entram (PDF/impressão ou fora do CRM interno). */
-const EXCLUDE = [
-  "src/components/leads/proposta-faixa-pdf.tsx",
-  "src/components/leads/proposta-renderer.tsx",
-];
+/** Arquivos que não entram (fora do CRM interno). */
+const EXCLUDE = [];
 
 const COR_CRUA =
   /\b(?:bg|text|border|ring|from|to|via|fill|stroke|outline|divide|decoration|accent|shadow)-(?:red|rose|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|indigo|violet|purple|fuchsia|pink|slate|gray|zinc|neutral|stone)-\d{2,3}\b/g;
