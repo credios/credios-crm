@@ -8,7 +8,7 @@ import {
 export const dynamic = "force-dynamic";
 
 /**
- * Cron (Vercel, a cada 10 min — vercel.json): envia o lembrete de ~30 min antes
+ * Cron (Vercel, a cada 10 min — vercel.json): envia o lembrete de ~1 hora antes
  * pro CLIENTE (WhatsApp+email, flag `lembrete_enviado`) e o de ~15 min antes pro
  * CONSULTOR (e-mail, flag `lembrete_consultor_enviado`).
  */

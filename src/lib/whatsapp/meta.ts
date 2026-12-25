@@ -84,7 +84,7 @@ export async function enviarTemplateWhatsApp(
   templateName: string,
   languageCode: string,
   variaveis: string[] = [],
-  opts: { botaoUrlSufixo?: string } = {},
+  opts: { botaoUrlSufixo?: string; botoesUrlSufixo?: string[] } = {},
 ): Promise<{ ok: boolean; status: number; error?: string; id?: string }> {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -100,15 +100,17 @@ export async function enviarTemplateWhatsApp(
     variaveis.length > 0
       ? [{ type: "body", parameters: variaveis.map((v) => ({ type: "text", text: v })) }]
       : [];
-  // Botão de link dinâmico: o Meta completa a URL do modelo com este sufixo.
-  if (opts.botaoUrlSufixo) {
+  // Botões de link dinâmico: o Meta completa a URL de cada um com o sufixo, na
+  // ordem em que aparecem no modelo.
+  const sufixos = opts.botoesUrlSufixo ?? (opts.botaoUrlSufixo ? [opts.botaoUrlSufixo] : []);
+  sufixos.forEach((sufixo, i) =>
     components.push({
       type: "button",
       sub_type: "url",
-      index: "0",
-      parameters: [{ type: "text", text: opts.botaoUrlSufixo }],
-    });
-  }
+      index: String(i),
+      parameters: [{ type: "text", text: sufixo }],
+    }),
+  );
   try {
     const resp = await fetch(`${GRAPH}/${phoneId}/messages`, {
       method: "POST",

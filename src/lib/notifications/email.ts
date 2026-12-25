@@ -497,7 +497,7 @@ export async function sendAutoPerdidoEmail(params: {
 }
 
 /**
- * LEMBRETE de reunião pro CLIENTE (~30 min antes) — complementa o lembrete por
+ * LEMBRETE de reunião pro CLIENTE (~1 hora antes) — complementa o lembrete por
  * WhatsApp (que fora da janela de 24h depende de template aprovado). Client-
  * facing: rodapé próprio, tom leve, CTA direto pro Meet.
  */
@@ -506,15 +506,20 @@ export async function sendReuniaoLembreteEmail(params: {
   primeiroNome: string;
   quando: string; // "hoje às 15:00"
   meetLink: string | null;
+  /** "o Rodrigo". */
+  consultor: string;
+  /** Atalho que abre a conversa de WhatsApp com o consultor. */
+  falarLink: string;
 }): Promise<{ ok: boolean; reason?: string }> {
   if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
   if (!params.to) return { ok: false, reason: "destinatário vazio" };
   const F = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+  const P = `margin:0;color:#475467;font-size:16px;line-height:1.65;font-family:${F}`;
   const html = renderClientEmail({
     preheader: `Sua conversa com a Credios é ${params.quando}`,
-    title: `É já já, ${params.primeiroNome}!`,
-    intro: `Passando pra lembrar da sua conversa por vídeo com a Credios <strong style="color:#0f1b3d">${params.quando}</strong> (horário de Brasília).`,
-    bodyHtml: `<p style="margin:0;color:#475467;font-size:16px;line-height:1.65;font-family:${F}">É rapidinho — de 10 a 15 minutos, direto ao ponto — e o link é o mesmo do convite no seu calendário.</p>`,
+    title: `Até daqui a pouco, ${escaparHtml(params.primeiroNome)}!`,
+    intro: `Passando para lembrar da sua conversa por vídeo com ${escaparHtml(params.consultor)}, da Credios, <strong style="color:#0f1b3d">${params.quando}</strong> (horário de Brasília).`,
+    bodyHtml: `<p style="${P}">O link é o mesmo do convite no seu calendário.</p><p style="${P};margin-top:12px">Quer tirar alguma dúvida antes? <a href="${params.falarLink}" style="color:#2563eb;font-weight:600">Chame ${escaparHtml(params.consultor)} no WhatsApp</a>: a conversa já começa por lá e a reunião rende mais.</p>`,
     cta: params.meetLink
       ? { href: params.meetLink, label: "Entrar na videochamada" }
       : undefined,

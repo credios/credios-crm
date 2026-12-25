@@ -10,18 +10,28 @@ import {
   sendReuniaoLembreteEmail,
 } from "@/lib/notifications/email";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
+import { quemFala } from "@/lib/leads/numero-consultor";
+import { appUrl } from "@/lib/notifications/email-layout";
+import { comArtigo, type QuemFala } from "@/lib/promessas/texto";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
-import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { enviarTemplateWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 
-// Lembrete de reunião ~30 min antes. Disparado pelo cron a cada 10 min: pega
-// reuniões 'agendada' começando na janela [now+25min, now+35min] que ainda não
-// receberam lembrete. WhatsApp SÓ dentro da janela de 24h (texto livre); fora
-// dela vai só o e-mail. Decisão do owner (26/11/2026): não há template de
-// lembrete aprovado no Meta — antes o código tentava um template inexistente e
-// 50 lembretes saíram só por e-mail sem ninguém saber.
+import {
+  codigoDaSala,
+  LEMBRETE_ATE_MIN,
+  LEMBRETE_DESDE_MIN,
+  textoLembrete,
+  textoLembreteLivre,
+  variaveisLembrete,
+} from "./lembrete-texto";
 
-const JANELA_MIN_MIN = 25;
-const JANELA_MAX_MIN = 35;
+// Lembrete da reunião ao cliente: UM só, ~1 hora antes (owner, 25/12/2026). O
+// cron passa a cada 10 min e pega as que começam em até 65 min. Sai pelo modelo
+// aprovado no Meta, com dois botões: falar com o consultor (WhatsApp de
+// trabalho) e entrar na sala. Modelo recusado ou ainda em análise: texto livre,
+// se a janela de 24h estiver aberta. O e-mail vai junto, com os mesmos links.
+
+const MODELO = "lembrete_reuniao_1h";
 const LOTE = 50;
 
 const fmtHora = new Intl.DateTimeFormat("pt-BR", {
@@ -31,15 +41,9 @@ const fmtHora = new Intl.DateTimeFormat("pt-BR", {
   hour12: false,
 });
 
-/** Reuniões 08–18h BRT → o lembrete (25–35 min antes) cai sempre no mesmo dia. */
+/** Reuniões 08–18h BRT → o lembrete cai sempre no mesmo dia. */
 function quandoLabel(inicio: Date): string {
   return `hoje às ${fmtHora.format(inicio)}`;
-}
-
-function msgTextoLivre(nome: string, quando: string, meetLink: string | null): string {
-  const saud = nome ? `Oi, ${nome}!` : "Oi!";
-  const link = meetLink ? `\n\nÉ só entrar por aqui na hora: ${meetLink}` : "";
-  return `${saud} 👋 Passando pra lembrar da sua conversa por vídeo com a Credios ${quando} — é rapidinho, de 10 a 15 minutos.${link}\n\nAté já! 🙂`;
 }
 
 export type ResultadoLembretes = { candidatos: number; enviados: number };
@@ -47,8 +51,8 @@ export type ResultadoLembretes = { candidatos: number; enviados: number };
 /** Envia os lembretes pendentes. Idempotente via flag `lembrete_enviado`. */
 export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
   const agora = Date.now();
-  const min = new Date(agora + JANELA_MIN_MIN * 60_000);
-  const max = new Date(agora + JANELA_MAX_MIN * 60_000);
+  const min = new Date(agora + LEMBRETE_DESDE_MIN * 60_000);
+  const max = new Date(agora + LEMBRETE_ATE_MIN * 60_000);
 
   const pendentes = await db
     .select({
@@ -63,9 +67,12 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
       parceiroId: leads.parceiroId,
       parceiroPortalId: leads.parceiroPortalId,
       source: leads.source,
+      consultorNome: usersTable.nome,
+      consultorEmail: usersTable.email,
     })
     .from(reunioes)
     .innerJoin(leads, eq(leads.id, reunioes.leadId))
+    .leftJoin(usersTable, eq(usersTable.id, reunioes.consultorId))
     .where(
       and(
         eq(reunioes.status, "agendada"),
@@ -90,30 +97,49 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
         .where(eq(reunioes.id, r.reuniaoId));
       continue;
     }
-    const nome = r.nome ? r.nome.split(/\s+/)[0] : "";
     const quando = quandoLabel(r.inicio);
+    const quem: QuemFala =
+      r.consultorNome && r.consultorEmail
+        ? quemFala({ nome: r.consultorNome, email: r.consultorEmail })
+        : { nome: "nossa equipe", numero: null, artigo: "a" };
+    const vars = variaveisLembrete({ leadNome: r.nome ?? "", inicio: r.inicio, quem });
+    const falar = appUrl(`/falar/${r.reuniaoId}`);
+    const sala = codigoDaSala(r.meetLink);
 
-    // WhatsApp só com a janela de 24h aberta (texto livre). Fechada → só e-mail.
-    const texto = msgTextoLivre(nome, quando, r.meetLink);
+    let texto = textoLembrete(vars);
     let waOk = false;
     let waTentou = false;
     let wamid: string | null = null;
-    if (r.whatsapp && (await janela24hAberta(r.leadId))) {
-      waTentou = true;
-      const res = await enviarTextoWhatsApp(r.whatsapp.replace(/\D/g, ""), texto);
-      waOk = res.ok;
-      wamid = res.id ?? null;
-      if (!res.ok) console.error(`[lembrete] falha WhatsApp reunião ${r.reuniaoId}:`, res.status);
+    const fone = r.whatsapp?.replace(/\D/g, "") ?? "";
+    if (fone.length >= 10) {
+      // Os dois botões são obrigatórios no modelo: sem o link da sala, texto livre.
+      if (sala) {
+        waTentou = true;
+        const res = await enviarTemplateWhatsApp(fone, MODELO, "pt_BR", vars, {
+          botoesUrlSufixo: [r.reuniaoId, sala],
+        });
+        waOk = res.ok;
+        wamid = res.id ?? null;
+      }
+      if (!waOk && (await janela24hAberta(r.leadId))) {
+        waTentou = true;
+        texto = textoLembreteLivre(vars, { falar, sala: r.meetLink });
+        const res = await enviarTextoWhatsApp(fone, texto);
+        waOk = res.ok;
+        wamid = res.id ?? null;
+      }
+      if (waTentou && !waOk) console.error(`[lembrete] falha WhatsApp reunião ${r.reuniaoId}`);
     }
 
-    // E-mail sempre que houver — é o único canal quando a janela está fechada.
     let emailOk = false;
     if (r.email) {
       const em = await sendReuniaoLembreteEmail({
         to: r.email,
-        primeiroNome: nome,
+        primeiroNome: vars[0]!,
         quando,
         meetLink: r.meetLink,
+        consultor: comArtigo(quem),
+        falarLink: falar,
       }).catch(() => ({ ok: false as const }));
       emailOk = em.ok;
     }
@@ -152,8 +178,8 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
         autorId: null,
         tipo: "evento_sistema",
         conteudo: emailOk
-          ? `⏰ Lembrete de reunião enviado por e-mail — ${quando} (sem janela de 24h aberta no WhatsApp)`
-          : `⏰ Lembrete de reunião NÃO enviado — ${quando}: sem janela de 24h no WhatsApp e sem e-mail cadastrado`,
+          ? `⏰ Lembrete de reunião enviado só por e-mail — ${quando} (o WhatsApp não aceitou o envio)`
+          : `⏰ Lembrete de reunião NÃO enviado — ${quando}: sem WhatsApp e sem e-mail válidos`,
         metadata: { canal: "whatsapp_ia", automatico: true, lembrete: true } as never,
       });
     }
@@ -166,7 +192,7 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
 // ── Lembrete pro CONSULTOR: e-mail 15 min antes de TODA reunião ─────────────
 // Cron a cada 10 min + janela [agora, agora+15min] → chega 5–15 min antes.
 // Flag própria (lembrete_consultor_enviado) — independente do lembrete do
-// cliente (~30 min, WhatsApp+email).
+// cliente (~1 h, WhatsApp+email).
 
 const CONSULTOR_ANTECEDENCIA_MIN = 15;
 

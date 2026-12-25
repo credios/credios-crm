@@ -8,6 +8,7 @@ import {
   moverEvento,
 } from "@/lib/calendar/google";
 import { db } from "@/lib/db";
+import { marcadaEmCimaDaHora } from "./lembrete-texto";
 import { avisarConsultorReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
 import { consultarScoreLead } from "@/lib/score/directd";
 
@@ -76,6 +77,8 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
       inicio: new Date(d.inicioISO),
       fim: new Date(d.fimISO),
       status: "agendada",
+      // Marcada para daqui a pouco: o convite acabou de sair, sem lembrete.
+      lembreteEnviado: marcadaEmCimaDaHora(new Date(), new Date(d.inicioISO)),
     })
     .returning({ id: reunioes.id });
 
@@ -177,7 +180,16 @@ export async function remarcarReuniao(
   const rot = rotulo(new Date(inicioISO));
   await db
     .update(reunioes)
-    .set({ inicio: new Date(inicioISO), fim: new Date(fimISO), status: "agendada", updatedAt: new Date() })
+    .set({
+      inicio: new Date(inicioISO),
+      fim: new Date(fimISO),
+      status: "agendada",
+      // Horário novo, lembretes novos (o do cliente convida a remarcar, então
+      // quase toda remarcação acontece depois de ele já ter saído).
+      lembreteEnviado: marcadaEmCimaDaHora(new Date(), new Date(inicioISO)),
+      lembreteConsultorEnviado: false,
+      updatedAt: new Date(),
+    })
     .where(eq(reunioes.id, reuniaoId));
 
   await db.insert(interacoes).values({

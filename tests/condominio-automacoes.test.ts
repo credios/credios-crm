@@ -137,20 +137,45 @@ describe("lembrete de reunião ao cliente", () => {
     expect(r.enviados).toBe(0);
   });
 
-  it("CGI direto, janela de 24h fechada: só e-mail (sem template — decisão de 26/11/2026)", async () => {
-    selects.push([{ ...reuniao, produto: "CGI", nome: "Fabiana Souza" }], []);
+  const cgi = {
+    ...reuniao,
+    produto: "CGI",
+    nome: "Fabiana Souza",
+    meetLink: "https://meet.google.com/abc-defg-hij",
+    consultorNome: "Rodrigo Audi",
+    consultorEmail: "rodrigo@credios.com.br",
+  };
+
+  it("CGI direto: modelo com os dois botões (consultor e sala) + e-mail", async () => {
+    selects.push([cgi]);
     const r = await processarLembretesReuniao();
-    expect(enviarTemplateWhatsApp).not.toHaveBeenCalled();
+    expect(enviarTemplateWhatsApp).toHaveBeenCalledTimes(1);
+    const [fone, modelo, , vars, opts] = enviarTemplateWhatsApp.mock.calls[0] as unknown as [
+      string, string, string, string[], { botoesUrlSufixo: string[] },
+    ];
+    expect([fone, modelo]).toEqual(["5547999990000", "lembrete_reuniao_1h"]);
+    expect([vars[0], vars[2], vars[3]]).toEqual(["Fabiana", "o Rodrigo", "o Rodrigo"]);
+    expect(opts.botoesUrlSufixo).toEqual(["r1", "abc-defg-hij"]);
     expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
     expect(sendReuniaoLembreteEmail).toHaveBeenCalledTimes(1);
     expect(r.enviados).toBe(1);
   });
 
-  it("CGI direto, janela de 24h aberta: WhatsApp em texto + e-mail", async () => {
-    selects.push([{ ...reuniao, produto: "CGI", nome: "Fabiana Souza" }], [{ criadoEm: new Date() }]);
-    const r = await processarLembretesReuniao();
+  it("modelo recusado e janela aberta: texto livre com os links escritos", async () => {
+    enviarTemplateWhatsApp.mockResolvedValueOnce({ ok: false } as never);
+    selects.push([cgi], [{ criadoEm: new Date() }]);
+    await processarLembretesReuniao();
     expect(enviarTextoWhatsApp).toHaveBeenCalledTimes(1);
-    expect(enviarTemplateWhatsApp).not.toHaveBeenCalled();
+    const [, texto] = enviarTextoWhatsApp.mock.calls[0] as unknown as [string, string];
+    expect(texto).toContain("/falar/r1");
+    expect(texto).toContain("https://meet.google.com/abc-defg-hij");
+  });
+
+  it("modelo recusado e janela fechada: fica o e-mail", async () => {
+    enviarTemplateWhatsApp.mockResolvedValueOnce({ ok: false } as never);
+    selects.push([cgi], []);
+    const r = await processarLembretesReuniao();
+    expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
     expect(sendReuniaoLembreteEmail).toHaveBeenCalledTimes(1);
     expect(r.enviados).toBe(1);
   });
