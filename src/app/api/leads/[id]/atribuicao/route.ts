@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { extractRequestMeta } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
+import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
 import { reatribuirLead } from "@/lib/leads/atribuicao";
 import { reassignSchema } from "@/lib/validators/lead";
@@ -40,5 +41,5 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     meta: extractRequestMeta(request),
   });
   if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.status });
-  return NextResponse.json({ data: r.lead });
+  return NextResponse.json({ data: maskLeadForPerfil(r.lead, user.perfil) });
 }

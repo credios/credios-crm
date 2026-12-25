@@ -42,6 +42,9 @@ export const getAppUser = cache(async (): Promise<AppUser | null> => {
   const { data, error } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (error || !claims?.sub) return null;
+  // Token emitido para o conector do Claude (tem `client_id`) só vale em
+  // /api/mcp: colado num cookie, não vira sessão do CRM.
+  if (claims.client_id) return null;
 
   const [row] = await db
     .select()

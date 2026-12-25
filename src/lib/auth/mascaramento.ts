@@ -66,3 +66,24 @@ export function maskLeadForPerfil<T extends LeadLikeForMasking>(
 
   return out;
 }
+
+/** Chaves de fechamento que a troca de status já gravou nos detalhes do evento. */
+const CHAVES_FECHAMENTO = ["banco", "valor_liberado_centavos"] as const;
+
+/**
+ * Mesma política de `maskLeadForPerfil`, para o `metadata` de uma interação.
+ * Até 2026-12-25 o evento "Status alterado … para fechado" guardava banco,
+ * valor liberado e comissão, e o histórico ia inteiro para o navegador do
+ * consultor. `banco` também existe em eventos de envio a banco, que o consultor
+ * pode ver: por isso só sai quando o evento é de fechamento.
+ */
+export function maskMetadataInteracao(metadata: unknown, perfil: Perfil): unknown {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return metadata;
+  const out = { ...(metadata as Record<string, unknown>) };
+  const ehFechamento = out.para === "fechado" || "comissao_centavos" in out;
+  if (!canSeeComissao(perfil)) delete out.comissao_centavos;
+  if (ehFechamento && !canSeeFechamento(perfil)) {
+    for (const chave of CHAVES_FECHAMENTO) delete out[chave];
+  }
+  return out;
+}

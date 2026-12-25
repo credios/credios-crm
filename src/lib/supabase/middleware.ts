@@ -22,6 +22,8 @@ const PUBLIC_PATH_PREFIXES = [
   // pra ninguém "arrumar" o prefixo e trancar o portal sem perceber.
   "/portal-parceiro", // gate: exigirParceiro() em cada página da área logada
   "/api/portal-parceiro", // gate: getParceiroSessao() em cada handler
+  "/api/mcp", // conector do Claude — gate: Bearer do OAuth do Supabase (lib/mcp/acesso)
+  "/.well-known/oauth-protected-resource", // descoberta do login do conector (sem dado)
   "/api/whatsapp", // gate: verify token (GET) + assinatura X-Hub-Signature-256 do Meta
   "/privacidade", // página legal pública (Meta/LGPD) — sem dados sensíveis
   "/termos", // página legal pública
@@ -71,7 +73,9 @@ export async function updateSession(request: NextRequest) {
   // Supabase Auth, valida o JWT localmente — zero ida ao servidor do Auth por
   // navegação. Sem elas, cai sozinha no getUser (mesmo custo de antes).
   const { data: claimsData } = await supabase.auth.getClaims();
-  const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null;
+  // `client_id` = token do conector do Claude, que não vale como sessão do CRM.
+  const claims = claimsData?.claims;
+  const user = claims?.sub && !claims.client_id ? { id: claims.sub } : null;
 
   const path = request.nextUrl.pathname;
 

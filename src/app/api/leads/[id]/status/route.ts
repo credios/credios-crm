@@ -8,6 +8,7 @@ import {
 } from "../../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
+import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
@@ -130,7 +131,13 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     autorId: user.id,
     tipo: "mudanca_status",
     conteudo: `Status alterado de ${existing.status} para ${data.status}`,
-    metadata: { de: existing.status, para: data.status, ...extraMeta } as never,
+    // Banco, valor liberado e comissão ficam no lead e na auditoria (só admin):
+    // o histórico é lido pelo consultor e vai inteiro no tempo real.
+    metadata: {
+      de: existing.status,
+      para: data.status,
+      ...("motivo" in extraMeta ? { motivo: extraMeta.motivo } : {}),
+    } as never,
   });
 
   // Mudança manual de status = consultor assumiu o lead → o bot cede a vez.
@@ -213,5 +220,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     after(() => onLeadStageChange(updated, data.status));
   }
 
-  return NextResponse.json({ data: updated });
+  return NextResponse.json({
+    data: updated ? maskLeadForPerfil(updated, user.perfil) : updated,
+  });
 }

@@ -60,8 +60,9 @@ import { ValoresSuspeitosBanner } from "@/components/leads/valores-suspeitos-ban
 import { Section } from "@/components/shared/section";
 import { SkeletonTimeline } from "@/components/shared/skeletons";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
+import { maskLeadForPerfil, maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
+import type { Perfil } from "@/lib/auth/types";
 import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
 import { buscarCondominio } from "@/lib/condominio/persist";
@@ -96,7 +97,7 @@ type Contexto = {
   lead: LeadDetailData;
   condominio: CondominioDetailData | null;
   cgi: boolean;
-  usuario: { id: string; nome: string };
+  usuario: { id: string; nome: string; perfil: Perfil };
   isAdmin: boolean;
   isGerente: boolean;
   isMarketing: boolean;
@@ -272,7 +273,7 @@ export default async function LeadDetailPage({ params }: Props) {
     lead,
     condominio,
     cgi,
-    usuario: { id: user.id, nome: user.nome },
+    usuario: { id: user.id, nome: user.nome, perfil: user.perfil },
     isAdmin: user.perfil === "admin",
     isGerente: user.perfil === "gerente",
     isMarketing,
@@ -1261,7 +1262,7 @@ async function TimelineBlock({
     id: i.id,
     tipo: i.tipo,
     conteudo: i.conteudo,
-    metadata: i.metadata,
+    metadata: maskMetadataInteracao(i.metadata, ctx.usuario.perfil),
     criadoEm: i.criadoEm.toISOString(),
     autorId: i.autorId,
     autorNome: i.autorNome,

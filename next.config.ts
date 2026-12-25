@@ -8,8 +8,16 @@ const nextConfig: NextConfig = {
   // (src/lib/simulador/fundo-pdf.ts, lidos de assets/fundo).
   // O portal do parceiro (login, senha, assinatura) nunca é exibido dentro de
   // página de outro site — evita clickjacking na assinatura e no login.
+  // Idem para a tela que autoriza o conector do Claude (/oauth/consent).
   async headers() {
     return [
+      {
+        source: "/oauth/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        ],
+      },
       {
         source: "/portal-parceiro/:path*",
         headers: [
