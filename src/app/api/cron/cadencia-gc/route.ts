@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
 import { sendAutoPerdidoEmail } from "@/lib/notifications/email";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
+import { leadsComReuniaoSemRegistro } from "@/lib/reunioes/pendentes";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 
 export const dynamic = "force-dynamic";
@@ -44,8 +45,10 @@ export async function GET(request: NextRequest) {
     )
     .limit(LOTE);
 
+  const esperandoRegistro = await leadsComReuniaoSemRegistro(candidatos.map((l) => l.id));
   let encerrados = 0;
   for (const lead of candidatos) {
+    if (esperandoRegistro.has(lead.id)) continue;
     // Só coleta quem parou no passo de DECISÃO (o resto é atraso de execução —
     // aparece na Mesa como atrasado, mas não é encerrado à revelia).
     const cad = cadenciaDoLead(cadencias, lead);

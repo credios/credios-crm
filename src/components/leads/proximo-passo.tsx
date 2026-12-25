@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { useFichaAbas } from "./lead-ficha-abas";
 import { StatusBadge } from "./status-badge";
+import { useRegistroNaTela } from "@/components/reunioes/pendencias";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -85,6 +86,7 @@ export function ProximoPasso({
   documentosNovos,
 }: Props) {
   const router = useRouter();
+  useRegistroNaTela(passo.acaoPrincipal?.id === "registrar_reuniao" && reuniao !== null);
   const { irPara } = useFichaAbas();
   const [pending, setPending] = useState<string | null>(null);
   const [previa, setPrevia] = useState(false);
@@ -204,7 +206,7 @@ export function ProximoPasso({
   async function revisei() {
     setPending("revisei");
     const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, {
-      tipo: "anotacao",
+      tipo: "contato",
       conteudo: `Documentos do portal revisados (${documentosNovos} ${documentosNovos === 1 ? "novo" : "novos"}).`,
     });
     setPending(null);

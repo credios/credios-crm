@@ -62,7 +62,7 @@ export async function POST(_request: NextRequest, { params }: Ctx) {
           .where(eq(reunioes.id, meta.novaReuniaoId))
           .limit(1)
       : [];
-    const oferece = resultado !== "remarcada" && ehCgi(lead) && andamento && base;
+    const oferece = resultado !== "remarcada" && !nova && ehCgi(lead) && andamento && base;
     return NextResponse.json({
       texto: mensagemSemReuniao(resultado, {
         primeiroNome,

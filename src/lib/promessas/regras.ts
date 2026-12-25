@@ -19,6 +19,14 @@ export const MOTIVOS_PROMESSA = [
 ] as const;
 export type MotivoPromessa = (typeof MOTIVOS_PROMESSA)[number];
 
+/**
+ * O cliente espera o primeiro contato depois de contar o caso à Heloísa: cabe a
+ * mensagem que retoma a conversa. Nos outros motivos ele espera algo específico
+ * (está na sala, fez uma pergunta, ficou sem a reunião) e o texto pronto erraria.
+ */
+const RETOMA: readonly string[] = ["pediu_pessoa", "recusou_reuniao", "falta_dado", "analise_consultor"];
+export const cabeRetomarConversa = (motivo: string): boolean => RETOMA.includes(motivo);
+
 /** Como o motivo aparece para a equipe (Minha mesa, ficha, avisos). */
 export const ROTULO_MOTIVO: Record<MotivoPromessa, string> = {
   pediu_pessoa: "Pediu para falar com uma pessoa",

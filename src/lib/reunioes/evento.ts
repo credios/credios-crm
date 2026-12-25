@@ -10,6 +10,8 @@ export type ReuniaoParaRegistrar = {
   leadWhatsapp: string | null;
   /** "hoje às 10h". */
   quando: string;
+  /** Quem registra pode abrir a ficha deste cliente. */
+  abreFicha?: boolean;
 };
 
 export function abrirRegistroDaReuniao(r: ReuniaoParaRegistrar): void {

@@ -100,6 +100,11 @@ describe("mensagem quando a reunião não aconteceu", () => {
     expect(mensagemSemReuniao("consultor_ausente", p)).toContain("Te peço desculpas");
     expect(mensagemSemReuniao("no_show", { ...p, linkAgenda: null })).toContain("Me diga um dia");
   });
+  it.each(["no_show", "consultor_ausente"] as const)("%s com outro horário já marcado: confirma, não oferece a agenda", (r) => {
+    const t = mensagemSemReuniao(r, { ...p, novaData: "hoje às 15h" });
+    expect(t).toContain("Vi que já temos um novo horário: hoje às 15h.");
+    expect(t).not.toContain("escolha o melhor horário");
+  });
   it("remarcada: diz a data nova e o link da sala", () => {
     const t = mensagemSemReuniao("remarcada", { ...p, novaData: "amanhã às 15h", meetLink: "https://meet.google.com/a" });
     expect(t).toContain("nossa conversa ficou para amanhã às 15h.");

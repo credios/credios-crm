@@ -15,6 +15,7 @@ import { ehCgi } from "@/lib/produtos";
 import { abrirPromessa } from "@/lib/promessas/registrar";
 import { carregarReuniao } from "@/lib/reunioes/acesso";
 import {
+  etapaDepoisDoRegistro,
   faltaNoResumo,
   quandoFalado,
   RESULTADOS,
@@ -34,15 +35,11 @@ export const maxDuration = 60;
 //  - no_show (o cliente não veio): volta pra conversa_inicial e o resgate começa.
 //  - consultor_ausente (a falta foi nossa): não conta como contato nem como
 //    falta do cliente; abre um "chame o cliente" com hora na Minha mesa.
-//  - remarcada: fecha esta e cria a nova na agenda, com convite ao cliente.
+//  - remarcada: cria a nova na agenda, com convite ao cliente, e fecha esta.
+// Se o cliente já marcou outro horário sozinho, vale a reunião que ele marcou.
 // Lead que JÁ avançou além da reunião (docs, negociação…) mantém a etapa.
 
-const ETAPA: Record<ResultadoReuniao, string> = {
-  realizada: "aguardando_documentacao",
-  no_show: "conversa_inicial",
-  consultor_ausente: "conversa_inicial",
-  remarcada: "reuniao_agendada",
-};
+const JA_REGISTRADA = { error: "Esta reunião já foi registrada.", code: "ja_registrada" } as const;
 
 export async function POST(request: NextRequest, { params }: Ctx) {
   const user = await getAppUser();
@@ -63,7 +60,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   if (!resultado) return NextResponse.json({ error: "Diga se a reunião aconteceu." }, { status: 400 });
 
   const agora = new Date();
-  if (reuniao.inicio > agora && resultado !== "remarcada") {
+  if (reuniao.status !== "agendada") return NextResponse.json(JA_REGISTRADA, { status: 409 });
+  if (reuniao.inicio > agora) {
     return NextResponse.json({ error: "Esta reunião ainda não começou." }, { status: 400 });
   }
 
@@ -82,24 +80,16 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     }
   }
 
-  // Só um registro vale: dois cliques, duas abas ou duas pessoas.
-  const [fechada] = await db
-    .update(reunioes)
-    .set({ status: resultado, updatedAt: agora })
-    .where(and(eq(reunioes.id, id), eq(reunioes.status, "agendada")))
-    .returning({ id: reunioes.id });
-  if (!fechada) {
-    return NextResponse.json({ error: "Esta reunião já foi registrada.", code: "ja_registrada" }, { status: 409 });
-  }
-
   const quando = quandoFalado(reuniao.inicio, agora);
-  let nova: { rotulo: string; reuniaoId: string; meetLink: string | null } | null = null;
-  if (resultado === "remarcada") {
+  const jaMarcada = resultado === "realizada" ? null : await reuniaoAtivaDoLead(lead.id);
+  let nova: { rotulo: string; reuniaoId: string } | null = jaMarcada;
+  if (resultado === "remarcada" && !nova) {
+    // A nova nasce ANTES de fechar esta: se algo cair no meio, esta continua
+    // aberta e a próxima tentativa encontra a que já foi marcada.
     try {
       nova = await marcarNova(reuniao, lead, novoInicio!, user);
     } catch (e) {
       console.error("[desfecho] remarcação falhou:", e);
-      await db.update(reunioes).set({ status: "agendada", updatedAt: new Date() }).where(eq(reunioes.id, id));
       return NextResponse.json(
         { error: "Não consegui marcar na agenda do Google. Tente de novo em instantes." },
         { status: 502 },
@@ -108,6 +98,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
 
   const deveMover = desfechoReuniaoMoveLead(lead.status);
+  const novoStatus = etapaDepoisDoRegistro(resultado, nova !== null);
   const frase: Record<ResultadoReuniao, string> = {
     realizada: "✅ Reunião realizada.",
     no_show: "❌ O cliente não veio à reunião.",
@@ -115,70 +106,97 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     remarcada: `🔁 Reunião remarcada para ${nova?.rotulo ?? "outra data"}.`,
   };
   const extra = resultado === "realizada" ? texto : nota;
-  await db.insert(interacoes).values({
-    leadId: lead.id,
-    autorId: user.id,
-    // Ausência do consultor não é contato com o cliente.
-    tipo: resultado === "consultor_ausente" ? "evento_sistema" : "reuniao",
-    conteudo: extra ? `${frase[resultado]}\n${extra}` : frase[resultado],
-    metadata: {
-      reuniaoId: id,
-      desfecho: resultado,
-      quando: reuniao.inicio.toISOString(),
-      ...(nova ? { novaReuniaoId: nova.reuniaoId } : {}),
-    } as never,
-  });
 
-  const novoStatus = ETAPA[resultado];
-  if (deveMover && lead.status !== novoStatus) {
-    const [updated] = await db
+  // Reunião, resumo e etapa entram juntos ou não entram: uma falha no meio não
+  // pode dar a reunião por registrada e perder o que a pessoa escreveu.
+  const gravado = await db.transaction(async (tx) => {
+    // Só um registro vale: dois cliques, duas abas ou duas pessoas.
+    const [fechada] = await tx
+      .update(reunioes)
+      .set({ status: resultado, updatedAt: agora })
+      .where(and(eq(reunioes.id, id), eq(reunioes.status, "agendada")))
+      .returning({ id: reunioes.id });
+    if (!fechada) return null;
+    await tx.insert(interacoes).values({
+      leadId: lead.id,
+      autorId: user.id,
+      // Ausência do consultor não é contato com o cliente.
+      tipo: resultado === "consultor_ausente" ? "evento_sistema" : "reuniao",
+      conteudo: extra ? `${frase[resultado]}\n${extra}` : frase[resultado],
+      metadata: {
+        reuniaoId: id,
+        desfecho: resultado,
+        quando: reuniao.inicio.toISOString(),
+        ...(nova ? { novaReuniaoId: nova.reuniaoId } : {}),
+      } as never,
+    });
+    if (!deveMover || lead.status === novoStatus) return { movido: null };
+    const [movido] = await tx
       .update(leadsTable)
       .set({ status: novoStatus })
       .where(eq(leadsTable.id, lead.id))
       .returning();
-    await db.insert(interacoes).values({
+    await tx.insert(interacoes).values({
       leadId: lead.id,
-      autorId: user.id,
+      // Mudança de etapa com autor conta como contato do consultor (§16): na
+      // ausência dele ninguém falou com o cliente, então sai sem autor.
+      autorId: resultado === "consultor_ausente" ? null : user.id,
       tipo: "mudanca_status",
       conteudo: `Status alterado de ${lead.status} para ${novoStatus}`,
       metadata: { de: lead.status, para: novoStatus, desfecho_reuniao: resultado } as never,
     });
-    if (updated) {
-      after(() => notifyPartnerPortal(updated, novoStatus));
-      after(() => onLeadStageChange(updated, novoStatus));
-    }
+    return { movido: movido ?? null };
+  });
+  if (!gravado) return NextResponse.json(JA_REGISTRADA, { status: 409 });
+
+  const { movido } = gravado;
+  const autorId = user.id;
+  if (movido) {
+    after(() => notifyPartnerPortal(movido, novoStatus));
+    after(() => onLeadStageChange(movido, novoStatus));
   }
-  if (deveMover) {
-    // primeiraEm explícito: o passo pós-reunião (pedir docs / reconvite) cobra
-    // AGORA — sem o guard de contato recente do início de cadência. Etapa sem
-    // cadência (reunião agendada) só limpa a anterior.
-    await aoMudarStatusCadencia(lead.id, novoStatus, { primeiraEm: agora });
+  // Daqui em diante o registro já valeu: o que falhar vai para o log.
+  try {
+    await depoisDoRegistro();
+  } catch (e) {
+    console.error(`[desfecho] reunião ${id} registrada, mas um passo seguinte falhou:`, e);
   }
 
-  if (resultado === "realizada" || resultado === "remarcada") {
-    // Falou com o cliente: vale a hora da reunião, não a do registro.
-    const falou = resultado === "realizada" && reuniao.fim < agora ? reuniao.fim : agora;
-    if (!lead.ultimoContato || lead.ultimoContato < falou) {
-      await db.update(leadsTable).set({ ultimoContato: falou }).where(eq(leadsTable.id, lead.id));
+  async function depoisDoRegistro() {
+    if (deveMover) {
+      // primeiraEm explícito: o passo pós-reunião (pedir docs / reconvite) cobra
+      // AGORA — sem o guard de contato recente do início de cadência. Etapa sem
+      // cadência (reunião agendada) só limpa a anterior.
+      await aoMudarStatusCadencia(lead.id, novoStatus, { primeiraEm: agora });
     }
-    await resolveSlaAlertsForLead(lead.id);
-  }
-  if (resultado === "consultor_ausente") {
-    const [dono] = await db
-      .select({ id: users.id, nome: users.nome, email: users.email })
-      .from(users)
-      .where(eq(users.id, reuniao.consultorId ?? user.id))
-      .limit(1);
-    await abrirPromessa({
-      leadId: lead.id,
-      consultor: dono ?? null,
-      motivo: "consultor_ausente",
-      assunto: `O cliente ficou sem a reunião de ${quando}: peça desculpas e ofereça outro horário.`,
-      silenciosa: true,
-    });
-  } else {
-    // Registrar é ação do consultor → a Heloísa sai (§16).
-    await cederVezAoHumano(lead.id, "status_manual").catch(() => {});
+
+    if (resultado === "realizada" || resultado === "remarcada") {
+      // Falou com o cliente: vale a hora da reunião, não a do registro.
+      const falou = resultado === "realizada" && reuniao.fim < agora ? reuniao.fim : agora;
+      if (!lead.ultimoContato || lead.ultimoContato < falou) {
+        await db.update(leadsTable).set({ ultimoContato: falou }).where(eq(leadsTable.id, lead.id));
+      }
+      await resolveSlaAlertsForLead(lead.id);
+    }
+    if (resultado === "consultor_ausente") {
+      const [dono] = await db
+        .select({ id: users.id, nome: users.nome, email: users.email })
+        .from(users)
+        .where(eq(users.id, lead.consultorId ?? reuniao.consultorId ?? autorId))
+        .limit(1);
+      await abrirPromessa({
+        leadId: lead.id,
+        consultor: dono ?? null,
+        motivo: "consultor_ausente",
+        assunto: `O cliente ficou sem a reunião de ${quando}: peça desculpas e ${
+            nova ? `confirme a de ${nova.rotulo}` : "ofereça outro horário"
+          }.`,
+        silenciosa: true,
+      });
+    } else {
+      // Registrar é ação do consultor → a Heloísa sai (§16).
+      await cederVezAoHumano(lead.id, "status_manual").catch(() => {});
+    }
   }
 
   if (resultado === "realizada" && ehCgi(lead)) {
@@ -193,19 +211,25 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     logAction(null, user.id, "reuniao_desfecho", "lead", lead.id, { reuniaoId: id, resultado }, meta),
   );
 
-  return NextResponse.json({ ok: true, resultado, novoStatus: deveMover ? novoStatus : lead.status });
+  return NextResponse.json({
+    ok: true,
+    resultado,
+    novoStatus: deveMover ? novoStatus : lead.status,
+    // Remarcou, mas o cliente já tinha escolhido outro horário: valeu o dele.
+    mantida:
+      resultado === "remarcada" && jaMarcada && jaMarcada.inicio.getTime() !== novoInicio?.getTime()
+        ? jaMarcada.rotulo
+        : null,
+  });
 }
 
-/** Marca a nova reunião com a mesma duração — ou usa a que o cliente já marcou. */
+/** Marca a nova reunião com a mesma duração, na agenda de quem fez a primeira. */
 async function marcarNova(
   reuniao: typeof reunioes.$inferSelect,
   lead: typeof leadsTable.$inferSelect,
   inicio: Date,
   user: { id: string; email: string },
 ) {
-  const ativa = await reuniaoAtivaDoLead(lead.id);
-  if (ativa) return { rotulo: ativa.rotulo, reuniaoId: ativa.reuniaoId, meetLink: null };
-
   const [dono] = await db
     .select({ id: users.id, email: users.email })
     .from(users)

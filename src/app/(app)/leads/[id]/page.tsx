@@ -76,6 +76,7 @@ import { conversasComHeloisa, primeiraMensagemDoConsultor } from "@/lib/leads/co
 import { motivoMensagemIndisponivel } from "@/lib/leads/mensagem-pronta";
 import { montarSituacao } from "@/lib/leads/situacao";
 import { promessaAberta } from "@/lib/promessas/registrar";
+import { cabeRetomarConversa } from "@/lib/promessas/regras";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
@@ -760,6 +761,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         )
       : null;
 
+  const retoma = Boolean(primeiraMensagem) && (!promessa || cabeRetomarConversa(promessa.motivo));
+
   const passo = operacional
     ? calcularProximoPasso({
         agora,
@@ -785,7 +788,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         },
         heloisa: { conduzindo: heloisaConduzindo, mensagens: contagens?.conversaTotal ?? 0 },
         consultorFezContato: fezContato,
-        retomaConversa: Boolean(primeiraMensagem),
+        retomaConversa: retoma,
         minutosUteisDesdeAtribuicao: minutosUteis,
         minutosDesdeAtribuicao: minutosDesde,
         reuniaoSemDesfecho: reuniaoSemDesfecho
@@ -843,7 +846,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       consultor: consultorRow?.nome ?? ctx.usuario.nome,
       sindico: condominio?.sindicoNome ?? null,
     };
-    if (primeiraMensagem && ["primeiro_contato", "promessa", "cadencia"].includes(passo.tipo)) {
+    if (retoma && ["primeiro_contato", "promessa", "cadencia"].includes(passo.tipo)) {
       if (passo.cadencia?.tipo !== "ligacao") previa = primeiraMensagem;
     } else if (passo.cadencia?.tipo === "mensagem" && passoCad?.templateId) {
       const [t] = await db

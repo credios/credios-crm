@@ -87,6 +87,15 @@ export function faltaNoResumo(texto: string | null | undefined): string | null {
 }
 
 /** O que a lista de pendências manda para a tela (datas em ISO). */
+/**
+ * Etapa do lead depois do registro. Quem faltou e já marcou outro horário
+ * sozinho continua em "reunião agendada": não volta para a fila de reconvite.
+ */
+export function etapaDepoisDoRegistro(resultado: ResultadoReuniao, temNovaReuniao: boolean): string {
+  if (resultado === "realizada") return "aguardando_documentacao";
+  return resultado === "remarcada" || temNovaReuniao ? "reuniao_agendada" : "conversa_inicial";
+}
+
 export type PendenciaReuniao = {
   reuniaoId: string;
   leadId: string;
@@ -103,6 +112,8 @@ export type PendenciaReuniao = {
   progresso: number;
   /** A reunião é de quem está olhando (admin vê também as dos outros). */
   minha: boolean;
+  /** O lead pode ter passado para outra pessoa: aí a ficha não abre. */
+  abreFicha: boolean;
   consultorNome: string | null;
 };
 

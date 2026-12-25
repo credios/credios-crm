@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
   const texto = await transcreverAudio(dados, mime);
   if (!texto) {
     return NextResponse.json(
-      { error: "Não consegui transcrever agora. Tente de novo ou escreva." },
+      { error: "Não consegui transcrever agora." },
       { status: 502 },
     );
   }

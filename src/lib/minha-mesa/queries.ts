@@ -42,7 +42,6 @@ import {
   classificar,
   diasCorridos,
   montarGrupos,
-  quandoReuniao,
   textoUltimoRegistro,
   type Fato,
   type FilaAcao,
@@ -53,6 +52,7 @@ import {
 import type { Produto } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, quandoFalado } from "@/lib/reunioes/desfecho";
 import { seguro } from "@/lib/promessas/registrar";
+import { cabeRetomarConversa } from "@/lib/promessas/regras";
 import { renderTemplate } from "@/lib/templates";
 
 export type {
@@ -264,7 +264,10 @@ export async function getFilaMesa(
  */
 async function retomarConversas(itens: FilaItem[], consultorNome: string | null): Promise<void> {
   const alvo = itens.filter(
-    (i) => i.acao.tipo === "promessa" || i.acao.tipo === "contato_direto" || i.acao.tipo === "mensagem",
+    (i) =>
+      (i.acao.tipo === "promessa" && i.acao.retoma) ||
+      i.acao.tipo === "contato_direto" ||
+      i.acao.tipo === "mensagem",
   );
   const conversas = await conversasComHeloisa(alvo.map((i) => i.leadId));
   if (conversas.size === 0) return;
@@ -363,7 +366,7 @@ async function qPromessas(
         r,
         { tipo: "promessa", para: r.para, pedida: r.pedida, dita: r.dita, motivo: r.motivo, assunto: r.assunto },
         agora,
-        { tipo: "promessa" },
+        { tipo: "promessa", retoma: cabeRetomarConversa(r.motivo) },
       ),
     );
   });

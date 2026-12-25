@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { avisoDevido, cumprePromessa, ehTentativa, type EstadoPromessa } from "@/lib/promessas/regras";
+import {
+  avisoDevido,
+  cabeRetomarConversa,
+  cumprePromessa,
+  ehTentativa,
+  MOTIVOS_PROMESSA,
+  type EstadoPromessa,
+} from "@/lib/promessas/regras";
 
 const br = (s: string) => new Date(`${s}:00-03:00`);
 
@@ -68,5 +75,16 @@ describe("avisoDevido", () => {
     expect(avisoDevido(cobrada, br("2026-12-28T13:05"), true)).toBe("escalada");
     expect(avisoDevido(cobrada, br("2026-12-28T13:05"), false)).toBeNull();
     expect(avisoDevido({ ...cobrada, escaladaEm: br("2026-12-28T13:05") }, br("2026-12-28T17:00"), true)).toBeNull();
+  });
+});
+
+describe("mensagem que retoma a conversa com a Heloísa", () => {
+  it("só para quem espera o primeiro contato, não para quem espera algo específico", () => {
+    expect(MOTIVOS_PROMESSA.filter(cabeRetomarConversa)).toEqual([
+      "pediu_pessoa",
+      "recusou_reuniao",
+      "falta_dado",
+      "analise_consultor",
+    ]);
   });
 });

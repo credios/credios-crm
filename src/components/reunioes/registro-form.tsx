@@ -33,11 +33,13 @@ type Props = {
   onRegistrada: () => void;
   /** Terminou: fecha a janela. */
   onConcluir: () => void;
+  /** Ditando ou gravando: a janela não pode fechar no meio. */
+  onOcupado: (ocupado: boolean) => void;
 };
 
 const chaveRascunho = (id: string) => `crm:reuniao:${id}:resumo`;
 
-function lerRascunho(id: string): string {
+export function lerRascunho(id: string): string {
   try {
     return window.localStorage.getItem(chaveRascunho(id)) ?? "";
   } catch {
@@ -69,7 +71,7 @@ async function post(url: string, corpo?: unknown) {
 const erroDe = (json: Record<string, unknown>) =>
   typeof json.error === "string" ? json.error : "Tente de novo.";
 
-export function RegistroReuniaoForm({ reuniao, onRegistrada, onConcluir }: Props) {
+export function RegistroReuniaoForm({ reuniao, onRegistrada, onConcluir, onOcupado }: Props) {
   const [mensagem, setMensagem] = useState<Mensagem | "preparando" | null>(null);
 
   async function preparar(resultado: ResultadoReuniao) {
@@ -94,6 +96,7 @@ export function RegistroReuniaoForm({ reuniao, onRegistrada, onConcluir }: Props
   return (
     <EtapaRegistro
       reuniao={reuniao}
+      onOcupado={onOcupado}
       onGravada={(r) => void preparar(r)}
       onJaRegistrada={() => {
         onRegistrada();
@@ -125,10 +128,12 @@ const NAO_ACONTECEU: { valor: Exclude<ResultadoReuniao, "realizada">; rotulo: st
 
 function EtapaRegistro({
   reuniao,
+  onOcupado,
   onGravada,
   onJaRegistrada,
 }: {
   reuniao: ReuniaoParaRegistrar;
+  onOcupado: (ocupado: boolean) => void;
   onGravada: (r: ResultadoReuniao) => void;
   onJaRegistrada: () => void;
 }) {
@@ -142,6 +147,8 @@ function EtapaRegistro({
   const [ditando, setDitando] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  /** Outra pessoa registrou enquanto esta escrevia: o texto não pode sumir. */
+  const [chegouAntes, setChegouAntes] = useState(false);
 
   const falta = faltaNoResumo(resumo);
   const resultado: ResultadoReuniao | null = aconteceu ? "realizada" : aconteceu === false ? motivo : null;
@@ -171,8 +178,16 @@ function EtapaRegistro({
       ...(resultado === "remarcada" ? { novoInicio: `${dia}T${hora}:00-03:00` } : {}),
     });
     setGravando(false);
-    if (ok) return onGravada(resultado);
+    if (ok) {
+      if (typeof json.mantida === "string") {
+        toast.info(`O cliente já tinha escolhido outro horário: ${json.mantida}.`, {
+          description: "Mantive esse. Se preferir o seu, combine com ele e mude na agenda.",
+        });
+      }
+      return onGravada(resultado);
+    }
     if (json.code === "ja_registrada") {
+      if (resultado === "realizada") return setChegouAntes(true);
       toast.info("Esta reunião já tinha sido registrada.");
       return onJaRegistrada();
     }
@@ -180,6 +195,57 @@ function EtapaRegistro({
   }
 
   const ocupado = gravando || ditando;
+  useEffect(() => {
+    onOcupado(ocupado);
+    return () => onOcupado(false);
+  }, [ocupado, onOcupado]);
+
+  async function guardarComoAnotacao() {
+    setGravando(true);
+    const { ok, json } = await post(`/api/leads/${reuniao.leadId}/anotacoes`, {
+      conteudo: `Reunião de ${reuniao.quando}:\n${resumo}`,
+    });
+    setGravando(false);
+    if (!ok) return setErro(erroDe(json));
+    toast.success("Resumo guardado como anotação na ficha.");
+    terminar();
+  }
+  function terminar() {
+    guardarRascunho(reuniao.reuniaoId, "");
+    onJaRegistrada();
+  }
+
+  if (chegouAntes) {
+    return (
+      <div className="grid gap-4">
+        <Alert variant="warning">
+          <AlertTitle>
+            Outra pessoa registrou esta reunião enquanto você escrevia. O seu resumo ainda não foi guardado.
+          </AlertTitle>
+        </Alert>
+        <Textarea
+          aria-label="O seu resumo"
+          value={resumo}
+          onChange={(e) => escrever(e.target.value)}
+          className="min-h-32 max-h-[40dvh]"
+        />
+        {erro && (
+          <Alert variant="danger">
+            <AlertTitle>{erro}</AlertTitle>
+          </Alert>
+        )}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="ghost" onClick={terminar} disabled={gravando}>
+            Descartar
+          </Button>
+          <Button onClick={() => void guardarComoAnotacao()} disabled={gravando || !resumo.trim()}>
+            {gravando && <Loader2 className="animate-spin" />}
+            Guardar como anotação
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form

@@ -104,6 +104,16 @@ export function mensagemSemReuniao(
   resultado: Exclude<ResultadoReuniao, "realizada">,
   p: { primeiroNome: string; quando: string; linkAgenda: string | null; novaData?: string | null; meetLink?: string | null },
 ): string {
+  // O cliente já tem outro horário: confirma esse, em vez de oferecer a agenda.
+  if (p.novaData && resultado !== "remarcada") {
+    const abre =
+      resultado === "no_show"
+        ? `Oi, ${p.primeiroNome}! Te esperei na nossa conversa ${p.quando} e acabamos não nos encontrando. Espero que esteja tudo bem por aí.`
+        : `Oi, ${p.primeiroNome}! Te peço desculpas: tive um imprevisto e não consegui entrar na nossa conversa ${p.quando}.`;
+    return `${abre}\n\nVi que já temos um novo horário: ${p.novaData}. Nos falamos lá.${
+      p.meetLink ? `\n\nO link para entrar é este:\n${p.meetLink}` : ""
+    }\n\nSe quiser adiantar algo antes disso, é só me chamar.`;
+  }
   const marcar = p.linkAgenda
     ? `Se quiser, escolha o melhor horário aqui:\n${p.linkAgenda}`
     : "Me diga um dia e um horário bons para você e eu já deixo marcado.";

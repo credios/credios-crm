@@ -216,8 +216,10 @@ export type ReuniaoTransferida = {
 /**
  * Lead reatribuído → as reuniões ainda ABERTAS (status 'agendada') passam pro
  * novo consultor: o card de desfecho cai na Mesa DELE, e as reuniões FUTURAS
- * são movidas pra agenda Google dele (mesmo Meet, convidados notificados). A
- * reunião pertence ao lead — quem herda o lead herda a reunião.
+ * são movidas pra agenda Google dele (mesmo Meet, convidados notificados).
+ * Reunião que já COMEÇOU fica com quem esteve nela: só essa pessoa sabe contar
+ * como foi, e é o CRM dela que cobra o registro (as anteriores à regra do
+ * registro obrigatório seguem indo junto, como antes).
  * Best-effort no Google: se o move falhar, a transferência no CRM acontece
  * mesmo assim (o desfecho é o que não pode se perder).
  */
@@ -239,6 +241,7 @@ export async function transferirReunioesDoLead(
   const transferidas: ReuniaoTransferida[] = [];
   for (const r of abertas) {
     if (r.consultorId === novoConsultor.id) continue;
+    if (r.consultorId && r.inicio.getTime() <= Date.now() && r.inicio >= INICIO_OBRIGATORIO) continue;
 
     const [anterior] = r.consultorId
       ? await db

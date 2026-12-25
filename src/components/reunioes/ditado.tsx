@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Mic, Square } from "lucide-react";
+import { Loader2, Mic, RotateCcw, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 /** Passou disso, a gravação para sozinha e transcreve o que tem. */
 const MAX_SEGUNDOS = 180;
 const FORMATOS = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
+
+const GUARDADO = "O que você falou está guardado: toque em Tentar de novo, ou escreva.";
 
 const relogio = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
@@ -20,12 +22,17 @@ type Props = {
   disabled?: boolean;
 };
 
-/** Botão "Ditar": grava pelo microfone e devolve o texto. O áudio não fica guardado. */
+/**
+ * Botão "Ditar": grava pelo microfone e devolve o texto. O áudio só fica na
+ * tela, e só enquanto a transcrição não der certo (para tentar de novo).
+ */
 export function BotaoDitar({ onTexto, onOcupado, disabled }: Props) {
   const [estado, setEstado] = useState<"parado" | "gravando" | "transcrevendo">("parado");
   const [segundos, setSegundos] = useState(0);
   const gravador = useRef<MediaRecorder | null>(null);
   const descartar = useRef(false);
+  /** Não deu para transcrever: guarda para tentar de novo sem falar tudo outra vez. */
+  const [semTexto, setSemTexto] = useState<Blob | null>(null);
 
   useEffect(() => onOcupado?.(estado !== "parado"), [estado, onOcupado]);
 
@@ -64,10 +71,13 @@ export function BotaoDitar({ onTexto, onOcupado, disabled }: Props) {
       });
       const json = (await res.json().catch(() => ({}))) as { texto?: string; error?: string };
       if (descartar.current) return;
+      setSemTexto(res.ok && json.texto ? null : audio);
       if (res.ok && json.texto) onTexto(json.texto);
-      else toast.error(json.error ?? "Não consegui transcrever agora. Tente de novo ou escreva.");
+      else toast.error(json.error ?? "Não consegui transcrever agora.", { description: GUARDADO });
     } catch {
-      if (!descartar.current) toast.error("Sem conexão para transcrever. Tente de novo ou escreva.");
+      if (descartar.current) return;
+      setSemTexto(audio);
+      toast.error("Sem conexão para transcrever.", { description: GUARDADO });
     } finally {
       if (!descartar.current) setEstado("parado");
     }
@@ -94,6 +104,7 @@ export function BotaoDitar({ onTexto, onOcupado, disabled }: Props) {
       gravador.current = g;
       g.start();
       setSegundos(0);
+      setSemTexto(null);
       setEstado("gravando");
     } catch (e) {
       const negado = e instanceof DOMException && e.name === "NotAllowedError";
@@ -112,15 +123,26 @@ export function BotaoDitar({ onTexto, onOcupado, disabled }: Props) {
       </Button>
     );
   }
+  if (estado === "transcrevendo") {
+    return (
+      <Button type="button" variant="outline" disabled>
+        <Loader2 className="animate-spin" />
+        Escrevendo…
+      </Button>
+    );
+  }
   return (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={() => void gravar()}
-      disabled={disabled || estado === "transcrevendo"}
-    >
-      {estado === "transcrevendo" ? <Loader2 className="animate-spin" /> : <Mic />}
-      {estado === "transcrevendo" ? "Escrevendo…" : "Ditar"}
-    </Button>
+    <span className="flex gap-2">
+      {semTexto && (
+        <Button type="button" variant="outline" onClick={() => void transcrever(semTexto)} disabled={disabled}>
+          <RotateCcw />
+          Tentar de novo
+        </Button>
+      )}
+      <Button type="button" variant="outline" onClick={() => void gravar()} disabled={disabled}>
+        <Mic />
+        Ditar
+      </Button>
+    </span>
   );
 }

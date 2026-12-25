@@ -294,10 +294,9 @@ export function useAcoesFila({
     const revisei = async () => {
       setPending("revisei");
       const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, {
-        tipo: "anotacao",
-        conteudo: `Documentos do portal revisados (${acao.quantidade} novo${acao.quantidade > 1 ? "s" : ""}).`,
         // "Revisei — dei retorno": o consultor falou com o cliente.
-        metadata: { contato: true },
+        tipo: "contato",
+        conteudo: `Documentos do portal revisados (${acao.quantidade} novo${acao.quantidade > 1 ? "s" : ""}).`,
       });
       setPending(null);
       if (!ok) {

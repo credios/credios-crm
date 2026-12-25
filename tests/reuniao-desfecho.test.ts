@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  etapaDepoisDoRegistro,
   faltaNoResumo,
   momentoDaTrava,
   nivelDaPendencia,
@@ -108,6 +109,20 @@ describe("o que a tela faz", () => {
     expect(telaDaPendencia({ ...t, naFichaDoCliente: true })).toBe("nada");
     expect(telaDaPendencia({ ...t, outraReuniaoPerto: true })).toBe("nada");
     expect(telaDaPendencia({ ...t, trava: false })).toBe("nada");
+  });
+});
+
+describe("etapa depois do registro", () => {
+  it.each([
+    ["realizada", false, "aguardando_documentacao"],
+    ["realizada", true, "aguardando_documentacao"],
+    ["no_show", false, "conversa_inicial"],
+    ["consultor_ausente", false, "conversa_inicial"],
+    ["remarcada", true, "reuniao_agendada"],
+  ] as const)("%s (nova reunião: %s) → %s", (r, nova, etapa) => expect(etapaDepoisDoRegistro(r, nova)).toBe(etapa));
+  it("quem faltou e já marcou outro horário não volta para o reconvite", () => {
+    expect(etapaDepoisDoRegistro("no_show", true)).toBe("reuniao_agendada");
+    expect(etapaDepoisDoRegistro("consultor_ausente", true)).toBe("reuniao_agendada");
   });
 });
 
