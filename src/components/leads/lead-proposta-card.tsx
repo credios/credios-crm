@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, Info, Loader2 } from "lucide-react";
+import { FileText, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +23,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { buildProposta } from "@/lib/simulador/faixa";
+import {
+  type Indexacao,
+  pctTaxa,
+  type SimulacaoFaixaConfig,
+  taxaAPartirDe,
+} from "@/lib/simulador/faixa-config";
+import { faixaReais, pct, rotuloParcela } from "@/lib/simulador/faixa-texto";
 import { LTV_MAX } from "@/lib/simulador/validator";
 
 // ═══════════════════════════════════════════════════════════
@@ -31,7 +39,8 @@ import { LTV_MAX } from "@/lib/simulador/validator";
 // O consultor não escolhe taxa nem prazo: as faixas vêm da config do admin
 // (/configuracoes/simulacao) e o PDF mostra o intervalo de parcelas por prazo
 // (Price/SAC). Os valores do lead vêm preenchidos — na maioria dos casos é
-// literalmente 1 clique em "Gerar proposta".
+// literalmente 1 clique em "Gerar proposta". A parcela aparece aqui antes de
+// gerar, calculada pelo mesmo motor do PDF.
 // ═══════════════════════════════════════════════════════════
 
 export type PropostaConfig = {
@@ -39,8 +48,10 @@ export type PropostaConfig = {
     valorCreditoCentavos: number | null;
     valorImovelCentavos: number | null;
   };
-  /** Textos prontos das faixas vigentes (vêm do servidor, da configuração). */
-  faixas: { pos: string; pre: string; prazoMax: number };
+  /** Define o IOF (pessoa física ou jurídica). */
+  tipoPessoa: string | null;
+  /** Configuração vigente do admin (vem do servidor). */
+  config: SimulacaoFaixaConfig;
 };
 
 type Props = PropostaConfig & {
@@ -49,16 +60,21 @@ type Props = PropostaConfig & {
   onOpenChange: (aberto: boolean) => void;
 };
 
-type Indexation = "pre" | "pos";
-
-export function PropostaDialog({ leadId, defaults, faixas, open, onOpenChange }: Props) {
+export function PropostaDialog({
+  leadId,
+  defaults,
+  tipoPessoa,
+  config,
+  open,
+  onOpenChange,
+}: Props) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
   // Em centavos, como o campo de dinheiro; a API recebe reais.
   const [credito, setCredito] = useState<number | null>(defaults.valorCreditoCentavos);
   const [imovel, setImovel] = useState<number | null>(defaults.valorImovelCentavos);
-  const [indexation, setIndexation] = useState<Indexation>("pos");
+  const [indexation, setIndexation] = useState<Indexacao>("pos");
 
   const creditAmount = credito ? Math.round(credito / 100) : 0;
   const propertyValue = imovel ? Math.round(imovel / 100) : 0;
@@ -69,6 +85,17 @@ export function PropostaDialog({ leadId, defaults, faixas, open, onOpenChange }:
   }, [creditAmount, propertyValue]);
   const ltvMax = LTV_MAX * 100;
   const ltvExceeded = ltv > ltvMax;
+
+  // Mesmo motor e mesma configuração do PDF: o consultor vê o número antes.
+  const previa = useMemo(() => {
+    if (creditAmount <= 0 || propertyValue <= 0) return null;
+    return buildProposta(
+      { clientName: "", clientCPF: "", creditAmount, propertyValue, indexation, tipoPessoa },
+      { ...config, prazos: [config.prazoDestaque] },
+      { simulationId: "PREVIA" },
+    );
+  }, [creditAmount, propertyValue, indexation, tipoPessoa, config]);
+  const faixa = config[indexation];
 
   function isStandalonePwa(): boolean {
     if (typeof window === "undefined") return false;
@@ -92,7 +119,7 @@ export function PropostaDialog({ leadId, defaults, faixas, open, onOpenChange }:
     }
     if (ltvExceeded) {
       toast.error(
-        `O LTV (${ltv.toFixed(1)}%) passa do máximo de ${ltvMax}%. Ajuste os valores.`,
+        `O LTV (${pct(ltv, 1)}) passa do máximo de ${ltvMax}%. Ajuste os valores.`,
       );
       return;
     }
@@ -165,7 +192,7 @@ export function PropostaDialog({ leadId, defaults, faixas, open, onOpenChange }:
             <Label>Modalidade</Label>
             <Select
               value={indexation}
-              onValueChange={(v) => setIndexation((v ?? "pos") as Indexation)}
+              onValueChange={(v) => setIndexation((v ?? "pos") as Indexacao)}
             >
               <SelectTrigger className="w-full">
                 <SelectValue>
@@ -180,30 +207,35 @@ export function PropostaDialog({ leadId, defaults, faixas, open, onOpenChange }:
           </div>
         </div>
 
-        {/* Faixa vigente + LTV: o que vai sair no PDF */}
-        <div className="flex items-start gap-2 text-xs text-fg-secondary">
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>
-            Faixa vigente:{" "}
-            <strong className="font-medium text-fg-primary">
-              {indexation === "pos" ? `${faixas.pos} + IPCA` : faixas.pre}
-            </strong>{" "}
-            · prazos até {faixas.prazoMax} meses
-            {creditAmount > 0 && propertyValue > 0 && (
-              <>
-                {" "}
-                · LTV{" "}
-                <strong className={ltvExceeded ? "font-medium text-danger-fg" : "font-medium text-fg-primary"}>
-                  {ltv.toFixed(1)}%
-                </strong>
-                {ltvExceeded && ` (máximo ${ltvMax}%)`}
-              </>
-            )}
-            <span className="block text-fg-tertiary">
-              O admin ajusta as faixas em Configurações › Simulação.
-            </span>
-          </span>
+        {/* O que vai sair no PDF, antes de gerar */}
+        <div className="rounded-lg bg-muted px-3 py-2.5" aria-live="polite">
+          {previa && !ltvExceeded ? (
+            <>
+              <p className="text-xs text-fg-secondary">
+                {rotuloParcela(previa)}, em {previa.prazoDestaque} meses
+              </p>
+              <p className="text-base font-semibold tabular-nums text-fg-primary">
+                {faixaReais(previa.parcelaDestaque)}
+              </p>
+            </>
+          ) : ltvExceeded ? (
+            <p className="text-sm text-danger-fg">
+              O crédito é {pct(ltv, 1)} do valor do imóvel. O máximo é {ltvMax}%.
+            </p>
+          ) : (
+            <p className="text-sm text-fg-secondary">
+              Informe o crédito e o imóvel para ver a parcela.
+            </p>
+          )}
+          <p className="mt-1 text-xs text-fg-secondary">
+            Taxa {taxaAPartirDe(faixa.taxaMinAm, indexation)}
+            {faixa.taxaMaxAm > faixa.taxaMinAm && `, até ${pctTaxa(faixa.taxaMaxAm)}`}
+            {previa && !ltvExceeded && ` · LTV ${pct(ltv, 1)}`}
+          </p>
         </div>
+        <p className="text-xs text-fg-tertiary">
+          Taxas, prazos e seguros são definidos pelo admin em Configurações › Proposta (CGI).
+        </p>
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>

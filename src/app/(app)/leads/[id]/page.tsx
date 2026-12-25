@@ -336,19 +336,15 @@ function fimDoDiaBrt(agora: Date): Date {
   return new Date(`${ymd}T23:59:59.999-03:00`);
 }
 
-/** Valores do lead e faixas vigentes para o diálogo "Gerar proposta". */
+/** Valores do lead e configuração vigente para o diálogo "Gerar proposta". */
 function propostaDe(cfg: SimulacaoFaixaConfig, lead: LeadDetailData): PropostaConfig {
-  const fmt = (n: number) => n.toFixed(2).replace(".", ",");
   return {
     defaults: {
       valorCreditoCentavos: lead.valorCreditoCentavos,
       valorImovelCentavos: lead.valorImovelCentavos,
     },
-    faixas: {
-      pos: `${fmt(cfg.pos.taxaMinAm)}–${fmt(cfg.pos.taxaMaxAm)}% a.m.`,
-      pre: `${fmt(cfg.pre.taxaMinAm)}–${fmt(cfg.pre.taxaMaxAm)}% a.m.`,
-      prazoMax: cfg.prazos[cfg.prazos.length - 1] ?? 240,
-    },
+    tipoPessoa: lead.tipoPessoa,
+    config: cfg,
   };
 }
 
