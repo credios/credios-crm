@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { ehContatoDoConsultor } from "@/lib/leads/contato-consultor";
-import { msgConsultorAssumiu } from "@/lib/sdr/fluxo";
+import { msgConsultorAssumiu, msgMudarReuniaoComConsultor } from "@/lib/sdr/fluxo";
+import { heloisaCedeVez } from "@/lib/whatsapp/chaves";
 
 const c = (tipo: string, metadata?: unknown, conteudo?: string) => ehContatoDoConsultor({ tipo, metadata, conteudo });
 
@@ -31,9 +32,39 @@ describe("ehContatoDoConsultor (owner, 29/11/2026)", () => {
 });
 
 describe("aviso único de que o consultor assumiu", () => {
-  it("cita o consultor e só se apresenta se ainda não tinha falado", () => {
-    const m = msgConsultorAssumiu("Ana", "Rodrigo Silva", true);
-    expect(m).toBe("Oi, Ana! Rodrigo já está em contato com você e vai cuidar de todo o seu atendimento a partir daqui. Já avisei sobre a sua mensagem 🙂");
-    expect(msgConsultorAssumiu("Ana", null, false)).toMatch(/Heloísa.*Nossa equipe de consultoria já está em contato/);
+  const rodrigo = { nome: "Rodrigo", numero: "5547933852630", artigo: "o" as const };
+
+  it("diz com quem o cliente fala e por onde", () => {
+    const m = msgConsultorAssumiu("Ana", rodrigo, true);
+    expect(m).toMatch(/^Oi, Ana! O seu atendimento agora é com o Rodrigo/);
+    expect(m).toContain("WhatsApp do Rodrigo: (47) 93385-2630\nhttps://wa.me/5547933852630");
+    expect(m).not.toContain("Heloísa");
+  });
+
+  it("só se apresenta se ainda não tinha falado; sem número ou sem consultor, a frase fecha", () => {
+    expect(msgConsultorAssumiu("Ana", rodrigo, false)).toContain("Aqui é a Heloísa");
+    const semNumero = msgConsultorAssumiu("Ana", { nome: "Bia", numero: null, artigo: "" }, true);
+    expect(semNumero).toContain("agora é com Bia");
+    expect(semNumero).not.toMatch(/wa\.me|WhatsApp/);
+    expect(msgConsultorAssumiu("Ana", null, true)).toContain("equipe de consultoria");
+  });
+
+  it("pedido para mudar a reunião vai para o consultor, com o contato", () => {
+    expect(msgMudarReuniaoComConsultor(rodrigo)).toContain("https://wa.me/5547933852630");
+    expect(msgMudarReuniaoComConsultor(null)).toContain("o consultor");
+  });
+
+  it("a chave vale para todos, a menos que alguém desligue", () => {
+    const antes = process.env.HELOISA_CEDE_VEZ;
+    const com = (v: string | undefined) => {
+      if (v === undefined) delete process.env.HELOISA_CEDE_VEZ;
+      else process.env.HELOISA_CEDE_VEZ = v;
+      return heloisaCedeVez("5547999990000");
+    };
+    expect([com(undefined), com(""), com("on"), com("off"), com("47 99999-0000"), com("47 98888-1111")]).toEqual([
+      true, true, true, false, true, false,
+    ]);
+    if (antes === undefined) delete process.env.HELOISA_CEDE_VEZ;
+    else process.env.HELOISA_CEDE_VEZ = antes;
   });
 });

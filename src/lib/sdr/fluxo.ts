@@ -4,6 +4,7 @@ import type { InferSelectModel } from "drizzle-orm";
 import { leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { ehPerfilA } from "@/lib/leads/perfil";
+import { comArtigo, telefoneNaFrase, type QuemFala } from "@/lib/promessas/texto";
 import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import type { Slot } from "@/lib/calendar/disponibilidade";
 import type { FatosQualificacao, RecusaImovel } from "@/lib/sdr/qualificacao";
@@ -130,16 +131,44 @@ export async function consultorDoLead(consultorId: string): Promise<ConsultorSel
 
 // ── Mensagens (texto livre — vão na janela de 24h, sem template) ──────────────
 
-/** O consultor assumiu: único aviso da Heloísa (sem artigo: nome de qualquer gênero). */
+/**
+ * O consultor assumiu: único aviso da Heloísa. Precisa deixar claro com quem o
+ * cliente fala dali em diante e por onde, para ele não insistir neste número
+ * (owner, 25/12/2026).
+ */
 export function msgConsultorAssumiu(
   primeiroNome: string,
-  consultorNome: string | null,
+  quem: QuemFala | null,
   jaSeApresentou: boolean,
 ): string {
   const ola = `Oi${primeiroNome ? `, ${primeiroNome}` : ""}!`;
   const intro = jaSeApresentou ? ola : `${ola} Aqui é a Heloísa, assistente virtual da Credios.`;
-  const quem = consultorNome ? consultorNome.split(/\s+/)[0] : "Nossa equipe de consultoria";
-  return `${intro} ${quem} já está em contato com você e vai cuidar de todo o seu atendimento a partir daqui. Já avisei sobre a sua mensagem 🙂`;
+  if (!quem) {
+    return `${intro} O seu atendimento agora é com a nossa equipe de consultoria, que já está em contato com você e vai seguir até o fim. Já passei a sua mensagem para a equipe, e a resposta vem de lá 🙂`;
+  }
+  const nome = comArtigo(quem);
+  return [
+    `${intro} O seu atendimento agora é com ${nome}, que já conhece o seu caso e vai acompanhar você até o fim.${quem.numero ? " As próximas mensagens podem ir direto para lá:" : ""}`,
+    quem.numero ? contatoDoConsultor(quem) : null,
+    quem.numero
+      ? `Já passei esta mensagem para ${nome} 🙂`
+      : `Já passei a sua mensagem para ${nome}, e a resposta vem de lá 🙂`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Já ouviu que o atendimento é do consultor e quer mudar a reunião. */
+export function msgMudarReuniaoComConsultor(quem: QuemFala | null): string {
+  if (!quem?.numero) {
+    return `Já avisei ${quem ? comArtigo(quem) : "o consultor"} que você quer mudar a reunião. A combinação do novo horário é direto entre vocês 🙂`;
+  }
+  return `Para mudar a reunião, é só combinar direto com ${comArtigo(quem)}. Já deixei o seu pedido avisado:\n\n${contatoDoConsultor(quem)}`;
+}
+
+/** Número escrito e link que abre a conversa. */
+function contatoDoConsultor(quem: QuemFala): string {
+  return `WhatsApp ${quem.artigo ? `d${quem.artigo} ` : "de "}${quem.nome}: ${telefoneNaFrase(quem.numero ?? "")}\nhttps://wa.me/${quem.numero}`;
 }
 
 export function msgOfertaHorarios(primeiroNome: string, slots: Slot[]): string {

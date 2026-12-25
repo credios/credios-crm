@@ -92,6 +92,8 @@ export async function heloisaJaFalou(leadId: string): Promise<boolean> {
         eq(interacoes.tipo, "whatsapp_enviado"),
         sql`${interacoes.metadata} ->> 'canal' = 'whatsapp_ia'`,
         sql`coalesce(${interacoes.metadata} ->> 'proativo', '') <> 'true'`,
+        // O lembrete da reunião sai sozinho: não é conversa.
+        sql`coalesce(${interacoes.metadata} ->> 'lembrete', '') <> 'true'`,
         // Resposta da equipe pela caixa de entrada do WhatsApp não é a Heloísa.
         isNull(interacoes.autorId),
       ),

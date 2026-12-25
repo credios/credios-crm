@@ -60,6 +60,7 @@ import {
   msgConfirmarHorario,
   msgConsultorAssumiu,
   msgManual,
+  msgMudarReuniaoComConsultor,
   msgOfertaHorarios,
   msgRecusaImovel,
   msgReoferta,
@@ -1531,29 +1532,48 @@ async function escreveuDepoisDoPare(lead: Lead, textoCliente: string): Promise<S
 
 /**
  * O consultor já fez contato: a Heloísa não conduz mais nada (sem IA, sem
- * agenda, sem simulação). Avisa o cliente UMA vez, na próxima mensagem dele, e
- * repassa por e-mail o que ele escrever. Documentos que chegarem continuam
- * sendo organizados (processarConversa). Owner, 29/11/2026.
+ * agenda, sem simulação). Avisa o cliente UMA vez, na próxima mensagem dele, com
+ * o nome e o WhatsApp do consultor, e repassa por e-mail o que ele escrever.
+ * Documentos que chegarem continuam sendo organizados (processarConversa).
+ * Owner, 29/11/2026 e 25/12/2026.
  */
 async function respostaComConsultor(lead: Lead, textoCliente: string): Promise<Saida> {
+  if (lead.qualifWhatsappStatus !== "concluida") await concluirQualif(lead.id);
+  // "Ok, obrigado" não pede resposta de ninguém: o aviso fica para quando ele
+  // escrever de verdade.
+  if (ehCortesia(textoCliente)) return { texto: null };
   const [consultor, reuniao, avisado, jaFalou] = await Promise.all([
     lead.consultorId ? consultorDoLead(lead.consultorId) : Promise.resolve(null),
     reuniaoDaConversa(lead.id),
     jaEnviouComTag(lead.id, "aviso_consultor_assumiu"),
     heloisaJaFalou(lead.id),
   ]);
-  if (lead.qualifWhatsappStatus !== "concluida") await concluirQualif(lead.id);
+  const quem = consultor ? quemFala(consultor) : null;
+  const mudarReuniao =
+    !!reuniao && !reuniao.comecou && !reuniao.agoraEhAHora && querMexerNaReuniao(textoCliente);
   await repassarAoConsultor(
     lead,
     textoCliente,
     !!reuniao?.agoraEhAHora,
-    avisado ? "" : "A Heloísa avisou o cliente de que o atendimento agora é com você.",
+    [
+      avisado ? "" : "A Heloísa avisou o cliente de que o atendimento agora é com você.",
+      mudarReuniao ? `Ele quer mudar a reunião de ${reuniao.rotulo}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
   );
-  if (avisado) return { texto: null };
-  return {
-    texto: msgConsultorAssumiu(primeiroNome(lead), consultor?.nome ?? null, jaFalou),
-    tag: { aviso_consultor_assumiu: true },
-  };
+  if (!avisado) {
+    return {
+      texto: msgConsultorAssumiu(primeiroNome(lead), quem, jaFalou),
+      tag: { aviso_consultor_assumiu: true },
+    };
+  }
+  // O lembrete da reunião convida a responder para mudar o horário: esse pedido
+  // nunca fica sem resposta.
+  if (mudarReuniao && !(await jaEnviouComTag(lead.id, "aviso_mudar_reuniao"))) {
+    return { texto: msgMudarReuniaoComConsultor(quem), tag: { aviso_mudar_reuniao: true } };
+  }
+  return { texto: null };
 }
 
 /**
@@ -1677,8 +1697,7 @@ async function decidirResposta(
     };
   }
 
-  // Consultor ativo → a Heloísa sai (vale pra qualquer perfil e fase). Atrás da
-  // chave HELOISA_CEDE_VEZ até o teste com os telefones da equipe.
+  // Consultor ativo → a Heloísa sai (vale pra qualquer perfil e fase).
   if (heloisaCedeVez(phone) && (await consultorFezContato(lead.id))) {
     return respostaComConsultor(lead, textoCliente);
   }

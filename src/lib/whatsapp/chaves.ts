@@ -16,11 +16,12 @@ export function chaveLigadaPara(valor: string | undefined, telefone: string): bo
 }
 
 /**
- * Heloísa calada quando o consultor já falou com o cliente (owner, 24/12/2026).
- * Desligada até o teste com os telefones da equipe: enquanto isso vale o
- * comportamento anterior — ela responde só dúvidas gerais, no máximo uma vez a
- * cada 3 horas, e avisa o consultor.
+ * Heloísa calada quando o consultor já falou com o cliente. Ligada para todos
+ * desde 25/12/2026 (owner). HELOISA_CEDE_VEZ=off volta ao comportamento
+ * anterior (ela responde só dúvida geral, no máximo uma vez a cada 3 horas); uma
+ * lista de telefones limita a esses números.
  */
 export function heloisaCedeVez(telefone: string): boolean {
-  return chaveLigadaPara(process.env.HELOISA_CEDE_VEZ, telefone);
+  const v = (process.env.HELOISA_CEDE_VEZ ?? "").trim();
+  return !v || chaveLigadaPara(v, telefone);
 }
