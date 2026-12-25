@@ -11,18 +11,29 @@ import {
   getSimulacaoConfig,
   SIMULACAO_CONFIG_CACHE_TAG,
 } from "@/lib/simulador/config";
-import { saneSimulacaoConfig } from "@/lib/simulador/faixa-config";
+import { SEGURO_MAX_PCT_MES, saneSimulacaoConfig } from "@/lib/simulador/faixa-config";
 
 // Config da proposta em faixa — admin edita em /configuracoes/simulacao.
 
+const taxa = z
+  .number({ message: "Informe as taxas em % ao mês." })
+  .positive({ message: "As taxas precisam ser maiores que zero." })
+  .max(10, { message: "A taxa passa de 10% ao mês. Confira a vírgula." });
+
 const faixaSchema = z
-  .object({
-    taxaMinAm: z.number().positive().max(10),
-    taxaMaxAm: z.number().positive().max(10),
-  })
+  .object({ taxaMinAm: taxa, taxaMaxAm: taxa })
   .refine((f) => f.taxaMaxAm >= f.taxaMinAm, {
-    message: "Taxa máxima deve ser ≥ taxa mínima",
+    message: "A taxa máxima precisa ser igual ou maior que a mínima.",
   });
+
+/** % ao mês. Zero desliga o seguro na conta. */
+const seguroSchema = (nome: string) =>
+  z
+    .number({ message: `Informe o seguro ${nome} em % ao mês (use 0 para não contar).` })
+    .min(0, { message: `O seguro ${nome} não pode ser negativo.` })
+    .max(SEGURO_MAX_PCT_MES, {
+      message: `O seguro ${nome} passa do máximo de ${String(SEGURO_MAX_PCT_MES).replace(".", ",")}% ao mês. Confira a vírgula.`,
+    });
 
 const configSchema = z.object({
   pos: faixaSchema,
@@ -31,6 +42,10 @@ const configSchema = z.object({
   prazoDestaque: z.number().int(),
   comprometimentoRendaPct: z.number().min(10).max(100),
   validadeDias: z.number().int().min(1).max(180),
+  seguros: z.object({
+    mipPctMes: seguroSchema("MIP"),
+    dfiPctMes: seguroSchema("DFI"),
+  }),
 });
 
 export async function GET() {
