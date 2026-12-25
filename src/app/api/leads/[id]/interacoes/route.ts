@@ -8,6 +8,7 @@ import {
 } from "../../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
+import { maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
 import { isContatoComCliente } from "@/lib/leads/interacao-tipos";
@@ -111,6 +112,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
   return NextResponse.json({
     data: rows.map((r) => ({
       ...r,
+      metadata: maskMetadataInteracao(r.metadata, user.perfil),
       criadoEm: r.criadoEm.toISOString(),
     })),
     hasMore: rows.length === limit,

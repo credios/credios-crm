@@ -8,7 +8,7 @@ import {
 } from "../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
+import { maskLeadForPerfil, maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
 import {
   buscarCondominio,
@@ -80,7 +80,10 @@ export async function GET(request: NextRequest, { params }: Ctx) {
 
   return NextResponse.json({
     data: maskLeadForPerfil(lead, user.perfil),
-    interacoes: timeline,
+    interacoes: timeline.map((i) => ({
+      ...i,
+      metadata: maskMetadataInteracao(i.metadata, user.perfil),
+    })),
     timelineRedacted: isMarketing,
   });
 }
@@ -264,7 +267,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     ),
   );
 
-  return NextResponse.json({ data: updated });
+  return NextResponse.json({ data: maskLeadForPerfil(updated!, user.perfil) });
 }
 
 /**

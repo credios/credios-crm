@@ -727,3 +727,11 @@ ALTER TABLE public.parceiros_config ENABLE ROW LEVEL SECURITY;
 -- estado das conversas: RLS sem policy = deny total (admin, server-side).
 ALTER TABLE public.whatsapp_avulsas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.whatsapp_conversas ENABLE ROW LEVEL SECURITY;
+
+-- Acesso direto fechado (0065): o login do usuário não lê nem grava tabela
+-- nenhuma pela API do Supabase (o RLS filtra linha, não coluna — a comissão
+-- dos próprios leads ficava ao alcance do consultor). Tudo passa pelo servidor.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
