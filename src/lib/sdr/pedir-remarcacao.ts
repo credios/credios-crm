@@ -12,6 +12,7 @@ import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
 import { db } from "@/lib/db";
 import { sendReuniaoConsultorEmail } from "@/lib/notifications/email";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
 import { cancelarReuniao, reuniaoAtivaDoLead } from "./agendar";
@@ -54,6 +55,7 @@ export async function pedirRemarcacao(reuniaoId: string, opcoes: string): Promis
     return { ok: false, motivo: "lead encerrado" };
   }
   if (fone.length < 10) return { ok: false, motivo: "lead sem WhatsApp" };
+  if (await contatoBloqueado(fone)) return { ok: false, motivo: "o cliente pediu para não receber mensagens" };
 
   const [jaPediu] = await db
     .select({ id: interacoes.id })

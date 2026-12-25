@@ -4,6 +4,8 @@
 // já carregado e o "agora". Testado em tests/proximo-passo.test.ts.
 //
 // Ordem de prioridade (a primeira que valer ganha):
+//   0. cliente esperando o contato combinado (vale até para lead encerrado que
+//      voltou a escrever)
 //   1. reunião passada sem desfecho
 //   2. novo sem contato do consultor (prazo de 30 min; 15 min no Perfil A)
 //      — ou, sem dono, "Sem dono"
@@ -17,6 +19,9 @@
 //      ela atende, mesmo sem nenhum passo pendente)
 //   8. nada pendente → `null` (o bloco não aparece)
 
+import { tituloPromessa } from "@/lib/promessas/hora";
+import { rotuloMotivo } from "@/lib/promessas/regras";
+
 export type PerfilUsuarioPasso = "admin" | "gerente" | "consultor" | "marketing";
 
 /** Ação que a tela sabe executar. O texto do botão vem junto. */
@@ -29,6 +34,8 @@ export type AcaoPassoId =
   | "ligacao_nao_atendeu"
   | "decisao_manter"
   | "decisao_encerrar"
+  | "ja_falei"
+  | "nao_vamos_seguir"
   | "ver_documentos"
   | "revisei"
   | "entrar_meet"
@@ -45,6 +52,7 @@ export type AcaoPasso = { id: AcaoPassoId; rotulo: string };
 export type TomPasso = "acao" | "atraso" | "info";
 
 export type TipoPasso =
+  | "promessa"
   | "reuniao_sem_desfecho"
   | "primeiro_contato"
   | "sem_dono"
@@ -62,6 +70,8 @@ export type ProximoPasso = {
   titulo: string;
   /** "vence em 12 min", "3 dias de atraso", "hoje". */
   prazo: string | null;
+  /** Segunda linha: o que o cliente quer (promessa de contato). */
+  detalhe?: string | null;
   /** Quem atende; `aba` leva à aba Conversa quando é a Heloísa. */
   quemAtende: { texto: string; aba: "conversa" | null } | null;
   /** Um só: o botão azul cheio da tela. */
@@ -118,6 +128,14 @@ export type EntradaProximoPasso = {
     temMensagem: boolean;
   } | null;
   documentosNovos: number;
+  /** Contato com hora combinada com o cliente, ainda em aberto. */
+  promessa?: {
+    para: Date;
+    pedida: boolean;
+    dita: boolean;
+    motivo: string;
+    assunto: string | null;
+  } | null;
   encerramento: { motivo: string | null; por: string | null; quando: string | null } | null;
 };
 
@@ -199,6 +217,31 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
 
   const atendimento = quemAtende(e);
   const { lead } = e;
+
+  // 0. Cliente esperando: a Credios deu uma hora (ou ele voltou a escrever).
+  if (e.promessa) {
+    const { titulo, vencida } = tituloPromessa(e.promessa, e.agora);
+    return semAcao(
+      {
+        tipo: "promessa",
+        tom: vencida ? "atraso" : "acao",
+        titulo,
+        prazo: null,
+        detalhe: [rotuloMotivo(e.promessa.motivo), e.promessa.assunto].filter(Boolean).join(" · "),
+        quemAtende: atendimento,
+        acaoPrincipal: lead.temWhatsapp
+          ? { id: "whatsapp_sem_mensagem", rotulo: "Falar no WhatsApp" }
+          : null,
+        secundarias: [{ id: "ja_falei", rotulo: "Já falei" }],
+        menu: [
+          { id: "ligacao_nao_atendeu", rotulo: "Liguei e não atendeu" },
+          ...(lead.encerrado ? [] : ([{ id: "nao_vamos_seguir", rotulo: "Não vamos seguir" }] as AcaoPasso[])),
+        ],
+        cadencia: null,
+      },
+      e,
+    );
+  }
 
   // 6. Encerrado: nada a fazer além de reabrir. Vem antes dos demais para um
   // lead encerrado nunca cobrar passo de cadência nem desfecho velho.

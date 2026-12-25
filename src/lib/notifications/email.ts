@@ -329,6 +329,8 @@ export async function sendNaoSeguiremosEmail(params: {
   to: string;
   primeiroNome: string;
   tinhaReuniao: boolean;
+  /** Frase da recusa (src/lib/leads/recusa.ts), com o motivo só quando podemos dizer. */
+  recusa: string;
 }): Promise<{ ok: boolean; reason?: string }> {
   if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
   if (!params.to) return { ok: false, reason: "destinatário vazio" };
@@ -336,19 +338,17 @@ export async function sendNaoSeguiremosEmail(params: {
   const F = "'Helvetica Neue', Helvetica, Arial, sans-serif";
   const bodyHtml = `
     <p style="margin:0 0 14px;font-family:${F};font-size:15px;line-height:1.6;color:#475467">
-      Nossa equipe analisou o seu caso com atenção e, neste momento, não vamos
-      conseguir avançar com a sua operação de crédito com garantia de imóvel.
-      ${params.tinhaReuniao ? "A conversa que estava marcada já foi cancelada — você não precisa fazer nada." : ""}
+      ${escaparHtml(params.recusa)}
+      ${params.tinhaReuniao ? "A conversa que estava marcada já foi cancelada, então você não precisa fazer nada." : ""}
     </p>
     <p style="margin:0;font-family:${F};font-size:15px;line-height:1.6;color:#475467">
-      Sabemos que cenários mudam: renda, imóvel, momento. Se a sua situação se
-      transformar lá na frente, vai ser um prazer olhar o seu caso novamente —
-      é só nos chamar.
+      Se algo mudar, ou se você tiver outro imóvel, é só responder este e-mail:
+      uma pessoa da equipe olha o seu caso de novo.
     </p>`;
   const html = renderClientEmail({
     preheader: "Uma atualização sobre a sua solicitação de crédito",
     title: `${p ? `${p}, o` : "O"}brigado pela confiança`,
-    intro: "Passando para te dar um retorno transparente sobre a sua solicitação:",
+    intro: "Este é o retorno sobre o seu pedido de crédito com garantia de imóvel.",
     bodyHtml,
     footer:
       "Credios · consultoria gratuita de crédito com garantia de imóvel. Este e-mail é uma cortesia — nenhuma ação é necessária.",
@@ -415,7 +415,7 @@ export async function sendScoreSolicitacaoEmail(params: {
 }
 
 /**
- * DOCS INICIADOS: o cliente começou a anexar documentos pelo portal (1º upload
+ * DOCS INICIADOS: o cliente começou a anexar documentos pelo link (1º upload
  * de um novo lote). Sem este aviso, o cliente anexava e ninguém ficava sabendo.
  */
 export async function sendDocsIniciadosEmail(params: {
@@ -429,11 +429,11 @@ export async function sendDocsIniciadosEmail(params: {
   const { lead } = params;
   const primeiro = params.consultorNome.split(" ")[0] || params.consultorNome;
   const html = renderEmailLayout({
-    preheader: `${lead.nome} começou a enviar documentos pelo portal`,
+    preheader: `${lead.nome} começou a enviar documentos pelo link`,
     eyebrow: "Documentos chegando",
     eyebrowTone: "success",
     title: lead.nome,
-    intro: `Olá, ${primeiro}. O cliente começou a enviar documentos pelo portal agora — o primeiro foi "${params.rotuloDocumento}". Vale revisar e já dar um retorno pra manter o ritmo (o pedido de revisão também entrou na sua Mesa).`,
+    intro: `Olá, ${primeiro}. O cliente começou a enviar documentos pelo link agora. O primeiro foi "${params.rotuloDocumento}". Vale conferir e dar um retorno para manter o ritmo (o pedido de revisão também está na sua Mesa).`,
     contentHtml: buildLeadKpis(lead),
     ctas: [{ href: appUrl(`/leads/${lead.id}`), label: "Revisar documentos" }],
   });

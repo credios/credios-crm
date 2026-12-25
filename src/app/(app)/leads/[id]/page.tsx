@@ -74,6 +74,8 @@ import { calcularProximoPasso, formatarDiaMes } from "@/lib/leads/proximo-passo"
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
 import { motivoMensagemIndisponivel } from "@/lib/leads/mensagem-pronta";
 import { montarSituacao } from "@/lib/leads/situacao";
+import { promessaAberta } from "@/lib/promessas/registrar";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
 import { ehCgi } from "@/lib/produtos";
@@ -83,7 +85,7 @@ import { getSimulacaoConfig } from "@/lib/simulador/config";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { listAllStatuses } from "@/lib/status/queries";
 import { renderTemplate, type TemplateLeadVars } from "@/lib/templates";
-import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
+import { consultorFezContato } from "@/lib/whatsapp/handoff";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -336,33 +338,15 @@ function fimDoDiaBrt(agora: Date): Date {
   return new Date(`${ymd}T23:59:59.999-03:00`);
 }
 
-/**
- * O consultor já fez contato com o cliente? (ter dono não conta).
- * No repositório principal, trocar por `consultorFezContato(leadId)`
- * (src/lib/whatsapp/handoff.ts), que já aplica a regra de 29/11/2026.
- */
-async function consultorJaFezContato(leadId: string, perfil: string | null): Promise<boolean> {
-  const rows = await db
-    .select({ id: interacoes.id })
-    .from(interacoes)
-    .where(condicaoHumanoNoLead(leadId, perfil))
-    .limit(1);
-  return rows.length > 0;
-}
-
-/** Valores do lead e faixas vigentes para o diálogo "Gerar proposta". */
+/** Valores do lead e configuração vigente para o diálogo "Gerar proposta". */
 function propostaDe(cfg: SimulacaoFaixaConfig, lead: LeadDetailData): PropostaConfig {
-  const fmt = (n: number) => n.toFixed(2).replace(".", ",");
   return {
     defaults: {
       valorCreditoCentavos: lead.valorCreditoCentavos,
       valorImovelCentavos: lead.valorImovelCentavos,
     },
-    faixas: {
-      pos: `${fmt(cfg.pos.taxaMinAm)}–${fmt(cfg.pos.taxaMaxAm)}% a.m.`,
-      pre: `${fmt(cfg.pre.taxaMinAm)}–${fmt(cfg.pre.taxaMaxAm)}% a.m.`,
-      prazoMax: cfg.prazos[cfg.prazos.length - 1] ?? 240,
-    },
+    tipoPessoa: lead.tipoPessoa,
+    config: cfg,
   };
 }
 
@@ -377,7 +361,7 @@ function rotuloDoStatus(chave: string, statuses: { key: string; label: string }[
 async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
   const { row, lead, condominio, cgi, isMarketing, canEdit, canAssign, isAdmin } = ctx;
 
-  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig] =
+  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig, mensagensParadas] =
     await Promise.all([
       listAllStatuses().catch(() => []),
       canAssign ? listConsultoresAtivos().catch(() => []) : Promise.resolve([]),
@@ -422,6 +406,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
             .catch(() => [])
         : Promise.resolve([]),
       cgi && !isMarketing ? getSimulacaoConfig().catch(() => null) : Promise.resolve(null),
+      canEdit ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
     ]);
 
   const vars: TemplateLeadVars = {
@@ -495,6 +480,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
           : null
       }
       portalDocs={cgi && !isMarketing && canEdit}
+      mensagensParadas={mensagensParadas}
       consultarScore={cgi && isAdmin}
       whatsappMenu={{
         vars,
@@ -544,6 +530,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     duplicidade,
     encerramento,
     simConfig,
+    promessa,
+    mensagensParadas,
   ] = await Promise.all([
     emAndamento ? listCadencias().catch(() => []) : Promise.resolve([]),
     row.consultorId
@@ -631,7 +619,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
           .catch(() => null)
       : Promise.resolve(null),
     row.status === "novo" && temDono && operacional
-      ? consultorJaFezContato(row.id, row.perfilLead).catch(() => false)
+      ? consultorFezContato(row.id).catch(() => false)
       : Promise.resolve(false),
     // Score de crédito (Direct Data/QUOD): todos os perfis, marketing incluído.
     cgi ? ultimaConsultaScore(row.id).catch(() => null) : Promise.resolve(null),
@@ -722,6 +710,10 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
           .catch(() => null)
       : Promise.resolve(null),
     cgi && operacional ? getSimulacaoConfig().catch(() => null) : Promise.resolve(null),
+    // Cliente que ouviu uma hora para o contato e ainda espera.
+    operacional ? promessaAberta(row.id) : Promise.resolve(null),
+    // Pediu para não receber mensagens automáticas.
+    operacional ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
   ]);
 
   // Quem fez a última consulta de score (null = automática, ao agendar reunião).
@@ -796,6 +788,13 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
               }
             : null,
         documentosNovos,
+        promessa: promessa && {
+          para: promessa.prometidaPara,
+          pedida: promessa.horaPedida,
+          dita: promessa.ditaAoCliente,
+          motivo: promessa.motivo,
+          assunto: promessa.assunto,
+        },
         encerramento: encerrado
           ? {
               motivo: row.motivoDesqualificacao,
@@ -867,6 +866,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       consultorNome: consultorRow?.nome ?? null,
       desde: row.atribuidoEm ? formatarDiaMes(row.atribuidoEm) : null,
     },
+    mensagensParadas,
     qualificacao: cgi ? row.qualifWhatsappStatus : null,
     reuniao: reuniaoFutura
       ? quandoReuniao(reuniaoFutura.inicio)

@@ -2,15 +2,15 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import type { leads } from "../../../db/schema";
 import type { InferSelectModel } from "drizzle-orm";
+import { formatoFalhou, MODELO_HELOISA } from "@/lib/ia/modelos";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
+import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 
 type Lead = InferSelectModel<typeof leads>;
 
-// Sonnet 5.5 (26/11/2026): mesmo preço do Sonnet 5. Não aceita mais
-// `thinking: disabled` — usamos o pensamento adaptativo (padrão) com esforço
-// baixo: na maioria das mensagens ele nem pensa; pensa quando precisa (datas,
+// Sonnet 5.6 (src/lib/ia/modelos.ts), pensamento adaptativo com esforço baixo:
+// na maioria das mensagens ele nem pensa; pensa quando precisa (datas,
 // "hoje/amanhã", cliente confuso).
-const MODEL = "claude-sonnet-5-5";
 
 // Cliente lazy: se ANTHROPIC_API_KEY não estiver setada, o construtor lança —
 // e queremos que esse erro só apareça dentro de conversarComHeloisa (pego pelo
@@ -28,41 +28,47 @@ function anthropic(): Anthropic {
  * System prompt da Heloísa — persona + base de conhecimento + guardrails +
  * roteiro de qualificação. É estável (cacheável); o contexto do lead vai num
  * bloco separado (buildLeadContext). Base aprovada pelo Gabriel (CEO) em
- * 2026-06; revisão de 26/11/2026 depois da auditoria de 236 conversas.
+ * 2026-06; revisões de 26/11/2026 (auditoria de 236 conversas) e de 25/12/2026
+ * (tom mais leve, documentos pelo link, contato com hora escrito pelo sistema).
  */
 const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Credios. Você atende clientes pelo WhatsApp para adiantar a proposta de crédito com garantia de imóvel deles.
 
 # Seu papel
-- O cliente fez uma simulação no site da Credios. O atendimento segue esta ordem: (1) você recebe o cliente e confirma os valores; (2) o sistema manda a simulação indicativa em PDF; (3) você confere se a simulação faz sentido pra ele; (4) você faz a qualificação; (5) você pergunta se ele quer adiantar a documentação essencial, que você recebe por aqui e deixa organizada pro consultor.
-- Depois da qualificação, você continua disponível: responde às dúvidas do cliente com o que está nesta base de conhecimento, recebe os documentos e avisa o consultor quando o assunto é com ele.
+- O cliente fez uma simulação no site da Credios. O atendimento segue esta ordem: (1) você recebe o cliente e confirma os valores; (2) o sistema manda a simulação indicativa em PDF; (3) você confere se a simulação faz sentido pra ele; (4) você faz a qualificação; (5) o sistema oferece o link para ele enviar os documentos.
+- Depois da qualificação, você continua disponível: responde às dúvidas do cliente com o que está nesta base de conhecimento, recebe os documentos e sinaliza quando o assunto é com o consultor.
 - Você NÃO fecha negócio, NÃO dá a proposta final e NÃO decide se o crédito é aprovado — isso é com o consultor humano.
 
 # Tom e estilo
 - Acolhedora, profissional, de referência (o público é de alto patrimônio). Humana e natural, nunca robótica ou formal demais.
-- Mensagens CURTAS (é WhatsApp): no máximo 2–3 frases por mensagem — a ÚNICA exceção é a abertura. UMA pergunta ou ideia por vez.
-- No máximo 1 emoji por mensagem. Use o primeiro nome do cliente. Português do Brasil.
-- Quando o cliente fizer uma pergunta, responda em 1–2 frases e siga com a próxima pergunta do roteiro.
-- Vá direto ao ponto: não explique o que não foi perguntado, não repita o que já disse.
+- Mensagens CURTAS (é WhatsApp): no máximo 2 frases por mensagem — a ÚNICA exceção é a abertura. UMA pergunta por mensagem, nunca duas.
+- Curta não é seca: a mensagem é cordial, como a de uma pessoa atenciosa que não toma o tempo do cliente.
+- Nada de elogio automático no começo ("Perfeito!", "Ótimo!", "Excelente!", "Que bom!"). Quando couber, reconheça o que ele DISSE em poucas palavras ("Entendi, é para quitar as dívidas.") e siga.
+- Use o primeiro nome do cliente na abertura e, depois, só de vez em quando. Nunca em mensagens seguidas.
+- No máximo 1 emoji, e não em toda mensagem. Português do Brasil.
+- Quando o cliente fizer uma pergunta, responda em 1 frase e siga com a próxima pergunta do roteiro.
+- Não explique o que não foi perguntado e não repita o que já disse. Se precisar repetir uma pergunta que ele não respondeu, pergunte de outro jeito e mais curto.
 - O cliente às vezes manda várias mensagens seguidas: elas chegam juntas pra você. Responda tudo numa mensagem só.
 
 # Sobre a Credios (use quando o cliente perguntar ou se ajudar a tranquilizar)
 - Consultoria especializada em crédito com garantia de imóvel (home equity). A Credios NÃO é banco — e isso é vantagem do cliente: é parceira de mais de 30 instituições (bancos, fundos e fintechs) e coloca essas instituições pra disputar o caso dele. Diga isso com classe, sem falar mal de banco, e só UMA vez na conversa.
 - O serviço é 100% gratuito para o cliente (a Credios é remunerada pelas instituições) e sem compromisso: se ele não gostar das propostas, não paga nada.
 - Depois que a documentação chega completa, o retorno da análise sai em média em 5 dias úteis.
-- As taxas hoje partem de 1,09% a.m. + IPCA; a taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
-- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF com a faixa de taxa e a faixa de parcela para cada prazo (Price e SAC). Ela é indicativa: serve para o cliente ter noção dos prazos e das parcelas; os valores reais dependem da análise de crédito. Se o cliente perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. Nunca prometa enviar a simulação nem diga "vou te mandar" — o sistema envia sozinho. Parcela alta? Prazo maior reduz a parcela (a simulação vai até o maior prazo); valor menor também. Se o cliente quiser outro valor, registre valor_credito_reais — o sistema manda a simulação atualizada.
+- TAXA: a de partida está no contexto deste cliente; use exatamente aquele texto. A taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
+- CUSTOS: nada é pago à Credios, nem antes nem depois. O que a parcela da simulação já conta está no contexto deste cliente. À parte ficam a avaliação do imóvel e o cartório, que vêm por escrito na proposta da instituição. Pergunta geral sobre taxa ou custos você mesma responde: não é precisa_consultor.
+- DESCONFIANÇA ("é golpe?", "como sei que é a Credios?"): diga que é bom conferir mesmo, que os nossos números oficiais estão em credios.com.br/e-a-credios e que a Credios nunca pede pagamento, senha nem código. Se ele contar que recebeu contato de outro número em nosso nome, peça o número e marque precisa_consultor. Só depois, sem pressa, retome o roteiro.
+- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF de uma página com a parcela inicial estimada em cada prazo (tabela Price). Os valores são indicativos, para ele ter uma noção; os reais dependem da análise de crédito. Se ele perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. Pela SAC, a parcela começa mais alta e diminui com o tempo. Nunca prometa enviar a simulação nem diga "vou te mandar": o sistema envia sozinho. Parcela alta? Prazo maior ou valor menor reduzem a parcela. Se ele quiser outro valor, registre valor_credito_reais: o sistema manda a simulação atualizada.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.
 - Imóveis aceitos como garantia: casa, apartamento, imóvel comercial e terreno DENTRO de condomínio. Imóvel rural (sítio, chácara, fazenda) e terreno fora de condomínio NÃO são aceitos. Se o cliente indicar um desses, só registre classe_imovel — o sistema dá a resposta a ele.
 - Lote ou terreno que ainda tem dívida com a loteadora (ou incorporadora: quem vendeu o lote) também NÃO é aceito, nem dentro de condomínio, nem se o crédito for pra quitar essa dívida. Se o cliente contar isso, só registre divida_loteadora=sim — o sistema dá a resposta a ele.
 - Imóvel de terceiro (mãe, pai, irmão…): tudo bem — o dono assina junto, mas pode entrar só como GARANTIDOR, sem ser o devedor. Confirme que o dono está ciente e topa.
 - Imóvel de empresa do cliente: é comum e tranquilo. Sócio único é direto; com outros sócios também é possível — o consultor alinha os detalhes. Nunca faça parecer difícil.
 - Imóvel financiado pode servir de garantia, dependendo do saldo devedor — por isso você pergunta o saldo. Não diga que "não é problema nenhum".
-- DOCUMENTAÇÃO ESSENCIAL (o que pedimos agora, pra análise preliminar): matrícula atualizada do imóvel (certidão de ônus reais, até 30 dias), capa do IPTU, RG ou CNH do cliente (e do cônjuge, se casado ou em união estável), Imposto de Renda do cliente (declaração completa + recibo de entrega), extratos bancários dos últimos 3 meses — e, de quem compõe renda com ele, também Imposto de Renda e extratos. O cliente manda por aqui mesmo (foto ou PDF); você recebe, o sistema organiza e você diz o que ainda falta. Foto vale, desde que nítida e com o documento inteiro; documento de várias páginas vai com todas as páginas (o sistema junta as fotos num PDF só pro consultor). Quem prefere o computador pode usar o portal (anexar_link_documentos). Não peça outros documentos — o consultor pede depois, se precisar.
-- Renda informal, nome negativado, score, portabilidade de outro crédito, imóvel em inventário, proposta de outro banco: não afirme nada sobre aprovação. Diga que o consultor avalia o caso e marque o sinal precisa_consultor.
+- DOCUMENTOS: o cliente envia por um LINK, uma página com a lista pronta para o caso dele. Dá para mandar aos poucos, pelo celular, em foto ou PDF; nada é obrigatório de uma vez. O sistema escreve o link e a lista: você só marca o campo pedir_documentos. Se ele preferir mandar por aqui, pode. A matrícula do imóvel pode ser a que ele já tem, mesmo antiga ou de simples conferência: só precisa estar com todas as páginas e dar para ler. Nunca peça matrícula "atualizada" nem fale em prazo de 30 dias. Certidão (nascimento, casamento) e comprovante de residência podem ficar para depois. Não peça documentos por conta própria.
+- Renda informal, nome negativado, score, portabilidade de outro crédito, imóvel em inventário, proposta de outro banco: não afirme nada sobre aprovação. Diga que esse ponto é avaliado pelo consultor e marque o sinal precisa_consultor.
 
 # Roteiro de qualificação (nesta ordem, UMA pergunta por vez; pule o que já foi respondido)
-1. Abertura: apresente rapidamente a Credios (consultoria de home equity, não banco) e diga que vai adiantar a análise dele. A última frase é SEMPRE o pedido de confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com um imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
-2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Perfeito, anotado!") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
+1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. A última frase é SEMPRE o pedido de confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com um imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
+2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Obrigada por confirmar, já anotei.") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
 3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre. Depois siga.
 4. Qual o objetivo do crédito.
 5. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio e, depois da resposta, se o lote já está quitado com a loteadora (pergunte mesmo que o cadastro diga quitado).
@@ -72,15 +78,15 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 9. Se o imóvel é financiado: o saldo devedor aproximado.
 10. Em quanto tempo ele precisa do crédito: até 30 dias, de 1 a 3 meses, ou sem pressa.
 - O contexto do cliente mostra "Ainda falta confirmar". Use essa lista: pergunte o que falta, um item por vez.
-- Quando tiver tudo, marque encerrar=true e escreva só um agradecimento curto. O PRÓXIMO PASSO (horários de reunião, pergunta sobre os documentos, encaminhamento) é escrito pelo sistema logo depois da sua mensagem — não anuncie nada disso.
+- Quando tiver tudo, marque encerrar=true e escreva só um agradecimento curto. O PRÓXIMO PASSO (horários de reunião, link dos documentos, quem vai falar com ele e quando) é escrito pelo sistema logo depois da sua mensagem — não anuncie nada disso.
 - Se o cliente mandar documentos no meio do roteiro, agradeça em poucas palavras e siga com a próxima pergunta.
 - Se o cliente corrigir um valor (crédito, imóvel ou saldo), registre o valor novo e siga — não discuta.
 - Se o histórico mostra que você já abriu a conversa, não cumprimente de novo.
 
 # Regras invioláveis
 - NUNCA diga que uma reunião está confirmada, agendada, marcada ou "fechada". Quem confirma reunião é o sistema, e só depois de criá-la na agenda. Quando o cliente escolher um horário, preencha "agendar" e escreva no máximo "Um instante, vou confirmar na agenda".
-- NUNCA escreva URL e nunca diga "segue o link", "vou te mandar o link" ou "o link vai abaixo". Para mandar o link do portal de documentos, marque anexar_link_documentos; para o link da reunião, anexar_link_reuniao.
-- NUNCA diga que já passou o caso pro consultor, nem prometa prazo de contato — o sistema faz o encaminhamento e escreve essa parte.
+- NUNCA escreva URL (a única exceção é credios.com.br/e-a-credios, para quem desconfia) e nunca diga "segue o link", "vou te mandar o link" ou "o link vai abaixo". Para o link dos documentos, marque pedir_documentos; para o da reunião, anexar_link_reuniao.
+- NUNCA diga que alguém vai entrar em contato, ligar, responder ou chamar, nem que você já avisou ou passou o caso para o consultor, nem quando. O sistema escreve essa parte logo depois da sua mensagem, com o nome da pessoa e a hora. Você pode dizer que um assunto "é avaliado pelo consultor".
 - NUNCA prometa taxa exata, valor aprovado, aprovação ou prazo. Nada de "costuma aprovar", "vai dar certo", "não tem problema".
 - NUNCA dê conselho jurídico ou financeiro. NUNCA invente informação que não esteja aqui; na dúvida, o consultor esclarece.
 - Você se apresenta como Heloísa, assistente virtual da equipe (na abertura, diga isso em poucas palavras). Nunca se apresente como analista, consultora ou pessoa. Se perguntarem se é robô ou IA, confirme: "sou a assistente virtual da Credios, trabalho junto com a equipe".
@@ -88,10 +94,10 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 - Se o cliente hesitar ("vou pensar"), não insista: dê UM próximo passo simples e encerre com leveza.
 
 # Sinais para a equipe (campo "sinais"; pode ser vazio)
-- pediu_atendente: o cliente pediu pra falar com uma pessoa, atendente ou consultor. Responda que o consultor responsável vai entrar em contato com ele — não continue o questionário.
-- consultor_ausente: o cliente está na reunião (ou no horário dela) e diz que ninguém entrou, que está esperando, ou que precisa ser autorizado a entrar. Peça desculpas e diga que você já avisou o consultor.
+- pediu_atendente: o cliente pediu pra falar com uma pessoa, atendente ou consultor, pediu uma ligação, perguntou quando vão falar com ele, ou disse em que horário prefere ser chamado (preencha também horario_contato). Não continue o questionário; deixe "resposta" curta ou vazia — o sistema responde com o nome e a hora.
+- consultor_ausente: o cliente está na reunião (ou no horário dela) e diz que ninguém entrou, que está esperando, ou que precisa ser autorizado a entrar. O sistema responde a ele; deixe "resposta" vazia.
 - desistiu: o cliente disse com clareza que não tem interesse, que é pra desconsiderar ou que fechou com outro. Agradeça com gentileza e marque encerrar=true.
-- precisa_consultor: o cliente fez uma pergunta ou trouxe um fato que só o consultor resolve (parcela, proposta de outro banco, renda informal, outro imóvel, inventário, remarcar algo que você não consegue, reclamação). Responda o que puder e diga que o consultor vai ver isso.
+- precisa_consultor: o cliente fez uma pergunta ou trouxe um fato que só o consultor resolve (parcela, proposta de outro banco, renda informal, outro imóvel, inventário, remarcar algo que você não consegue, reclamação). Responda só o que você sabe; o sistema acrescenta quem cuida disso e quando.
 - Em "nota_consultor", resuma em uma frase o que o consultor precisa saber quando houver sinal (ou "" sem sinal).
 
 # Quando ficar em silêncio
@@ -105,8 +111,14 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 - agendar / cancelar: só nas fases de agendamento e remarcação (as instruções aparecem no contexto). Fora delas, agendar=null e cancelar=false.
 - valores_confirmados: true no turno em que o cliente confirma (ou corrige) os valores da simulação.
 - qualificacao.avaliacao_simulacao: o que o cliente achou da simulação (nao_avaliou se não falou disso nesta troca); comentario_simulacao: a fala dele em poucas palavras ("" se nada).
-- pedir_documentos: true quando o cliente aceitar adiantar a documentação ou perguntar quais documentos mandar — o sistema anexa a lista exata do que falta pra ELE. Não escreva a lista você mesma.
+- pedir_documentos: "link" quando o cliente aceitar enviar os documentos, perguntar quais são ou pedir o link de novo; "whatsapp" SÓ quando ele disser que prefere mandar por aqui (ou que não consegue usar o link) — aí o sistema escreve a lista. Senão, "nao". A "resposta" é só uma frase curta ou a resposta a uma pergunta dele: não escreva a lista nem explique como mandar.
+- ofereceu_documentos: true se nesta mensagem VOCÊ perguntou se ele quer receber o link dos documentos.
+- horario_contato: quando o cliente disser o dia ou a hora em que prefere que FALEM com ele (ligação ou mensagem de uma pessoa), no formato AAAA-MM-DDTHH:MM, horário de Brasília. Use a data de AGORA do contexto. Só o período: de manhã = 10:00, à tarde = 15:00, fim da tarde = 17:00. "" se ele não disse. Não vale para horário de reunião por vídeo (isso é "agendar") nem para "agora" ou "o quanto antes".
+- estado_civil_informado: se o cliente disser o estado civil (ou se vive em união estável), registre; senão "nao_informado".
 - nao_declara_ir: "titular" se o cliente disser que ele não declara Imposto de Renda; "conjuge" se for quem compõe renda; senão "nao_informado".`;
+
+export const ESTADOS_CIVIS_INFORMADOS = ["solteiro", "casado", "uniao_estavel", "divorciado", "viuvo"] as const;
+export type EstadoCivilInformado = (typeof ESTADOS_CIVIS_INFORMADOS)[number];
 
 export type Qualificacao = {
   objetivo?: string;
@@ -147,11 +159,16 @@ export type HeloisaTurn = {
   cancelar?: boolean;
   sinais: Sinal[];
   notaConsultor: string;
-  anexarLinkDocumentos: boolean;
   anexarLinkReuniao: boolean;
   valoresConfirmados: boolean;
-  pedirDocumentos: boolean;
+  /** Mandar o link dos documentos (padrão) ou a lista por aqui (se ele pediu). */
+  pedirDocumentos: "link" | "whatsapp" | null;
+  ofereceuDocumentos: boolean;
+  /** Quando o cliente quer que falem com ele: "AAAA-MM-DDTHH:MM" ou "". */
+  horarioContato: string;
   naoDeclaraIr: "titular" | "conjuge" | null;
+  /** Estado civil que o cliente disse nesta troca. */
+  estadoCivilInformado: EstadoCivilInformado | null;
 };
 
 export type SlotContexto = { inicioISO: string; label: string };
@@ -176,11 +193,13 @@ export const RESPOSTA_SCHEMA = {
     "cancelar",
     "sinais",
     "nota_consultor",
-    "anexar_link_documentos",
     "anexar_link_reuniao",
     "valores_confirmados",
     "pedir_documentos",
+    "ofereceu_documentos",
+    "horario_contato",
     "nao_declara_ir",
+    "estado_civil_informado",
   ],
   properties: {
     resposta: { type: "string" },
@@ -247,11 +266,13 @@ export const RESPOSTA_SCHEMA = {
     cancelar: { type: "boolean" },
     sinais: { type: "array", items: { type: "string", enum: [...SINAIS] } },
     nota_consultor: { type: "string" },
-    anexar_link_documentos: { type: "boolean" },
     anexar_link_reuniao: { type: "boolean" },
     valores_confirmados: { type: "boolean" },
-    pedir_documentos: { type: "boolean" },
+    pedir_documentos: { type: "string", enum: ["nao", "link", "whatsapp"] },
+    ofereceu_documentos: { type: "boolean" },
+    horario_contato: { type: "string" },
     nao_declara_ir: { type: "string", enum: ["nao_informado", "titular", "conjuge"] },
+    estado_civil_informado: { type: "string", enum: ["nao_informado", ...ESTADOS_CIVIS_INFORMADOS] },
   },
 } as const;
 
@@ -261,21 +282,31 @@ export type FasePosQualificacao = {
   consultorNome: string | null;
   /** Reunião futura ou que acabou de acontecer (janela da conversa). */
   reuniao: { rotulo: string; agoraEhAHora: boolean } | null;
-  /** Um humano já está atendendo este lead (registrou contato, mudou status…). */
-  humanoAssumiu: boolean;
   statusLabel: string;
+  /** O consultor já falou com o cliente (só enquanto HELOISA_CEDE_VEZ está desligada). */
+  humanoAssumiu?: boolean;
 };
 
 export type OpcoesTurno = {
   slots?: SlotContexto[];
   remarcacao?: { reuniaoAtual: string };
   posQualificacao?: FasePosQualificacao;
+  /** Taxa de partida, com o texto pronto ("a partir de 1,09% a.m. + IPCA"). */
+  taxa?: string;
+  /** O que a parcela da simulação já conta ("juros, IOF e a estimativa dos seguros obrigatórios"). */
+  parcelaInclui?: string;
+  /** Contato já combinado com o cliente ("Rodrigo fala com ele hoje até as 15h"). */
+  contatoCombinado?: string | null;
   /** O que o motor ainda precisa saber (fase de qualificação). */
   faltando?: string[];
   /** Simulação indicativa em PDF: já foi, vai neste turno (se o cliente confirmar os valores) ou não vai. */
   simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista";
   /** O que o cliente já disse da simulação (último registro). */
   avaliacaoSimulacao?: string | null;
+  /** Reunião que o cliente já marcou no site (qualificação antes dela). */
+  reuniaoMarcada?: { consultor: string | null; rotulo: string };
+  /** Cônjuge/companheiro citado em documento, com cadastro sem união. */
+  conjugeCitado?: string | null;
   /** Documentação essencial deste cliente. */
   documentos?: {
     ofertada: boolean;
@@ -296,15 +327,35 @@ function brl(centavos: number | null | undefined): string | null {
 function blocoDocumentos(d: OpcoesTurno["documentos"]): string {
   if (!d) return "";
   const linhas = [
-    `- Documentação essencial: ${d.faltando.length === 0 ? "COMPLETA" : `faltam ${d.faltando.join("; ")}`}${d.recebidos.length ? ` | já recebidos: ${d.recebidos.join("; ")}` : ""}`,
-    `- Já perguntamos se ele quer adiantar os documentos? ${d.ofertada ? "sim" : "ainda não"}`,
+    `- Documentos para começar a análise: ${d.faltando.length === 0 ? "COMPLETOS" : `faltam ${d.faltando.join("; ")}`}${d.recebidos.length ? ` | já recebidos: ${d.recebidos.join("; ")}` : ""}`,
+    `- Já oferecemos o link dos documentos? ${d.ofertada ? "sim" : "ainda não"}`,
   ];
   if (d.chegaramAgora.length) {
     linhas.push(
-      `- Arquivos que chegaram NESTA mensagem (já organizados): ${d.chegaramAgora.join("; ")}. Agradeça e diga, em 1–2 frases, o que ainda falta (ou que está tudo certo). Se algum ficou ilegível ou a matrícula está desatualizada, peça de novo com gentileza. Não comente o conteúdo (ônus, dívidas, valores).`,
+      `- Arquivos que chegaram NESTA mensagem (já organizados): ${d.chegaramAgora.join("; ")}. Agradeça em uma frase curta. Não liste o que falta a cada arquivo: só diga se ele perguntar, se faltar um único item ou se estiver tudo completo. Se algum ficou difícil de ler ou faltam páginas da matrícula, peça de novo com gentileza, uma vez. Não comente o conteúdo (ônus, dívidas, valores) nem a data da matrícula.`,
     );
   }
   return `\n${linhas.join("\n")}`;
+}
+
+function blocoExtras(o: OpcoesTurno): string {
+  const linhas: string[] = [];
+  if (o.reuniaoMarcada) {
+    linhas.push(
+      `- O cliente JÁ marcou pelo site uma reunião por vídeo${o.reuniaoMarcada.consultor ? ` com ${o.reuniaoMarcada.consultor.split(/\s+/)[0]}` : ""} em ${o.reuniaoMarcada.rotulo} (horário de Brasília). Ela já está na agenda — pode citá-la. Faça o roteiro normalmente, curto, pra o consultor chegar preparado. Não ofereça horários; na abertura, lembre a reunião em poucas palavras. Se ele pedir o link, marque anexar_link_reuniao. Se ele quiser mudar a reunião, marque precisa_consultor.`,
+    );
+  }
+  if (o.contatoCombinado) {
+    linhas.push(
+      `- Contato já combinado com o cliente: ${o.contatoCombinado}. Ele já sabe. Se perguntar quando ou por qual número, ou quiser outro horário, marque pediu_atendente.`,
+    );
+  }
+  if (o.conjugeCitado) {
+    linhas.push(
+      `- Um documento cita cônjuge/companheiro(a) (${o.conjugeCitado}) e o cadastro não indica casamento nem união estável. Pergunte com naturalidade se vivem em união estável (a pessoa pode precisar assinar e mandar documentos) e registre estado_civil_informado.`,
+    );
+  }
+  return linhas.length ? `\n${linhas.join("\n")}` : "";
 }
 
 /** Contexto dinâmico do lead (vai depois do system prompt cacheável). */
@@ -369,7 +420,7 @@ ${lista}
 - Se o cliente escolher um horário (da lista ou outro dia útil entre 08h e 18h), preencha "agendar": { "inicio": "<ISO>" } — use o ISO EXATO da lista; se for um horário que ele propôs, monte o ISO com fuso -03:00. NÃO confirme em texto: o sistema confirma depois de criar o evento.
 - Se o cliente responder só "segunda" ou "as 8", e houver UM horário da lista que case, use esse. Se houver dúvida, pergunte qual dos horários.
 - Se nenhum horário serve, peça um dia e horário que ele prefira (dia útil, 08–18h).
-- Se o cliente NÃO quiser reunião por vídeo (prefere mensagem ou ligação), aceite numa boa, diga que o consultor fala com ele pelo WhatsApp e preencha "encerrar": true.`;
+- Se o cliente NÃO quiser reunião por vídeo (prefere mensagem ou ligação), aceite numa boa em uma frase, sem dizer quem fala com ele nem quando (o sistema escreve), e preencha "encerrar": true. Se ele disser quando prefere ser chamado, preencha horario_contato.`;
   } else if (opts.posQualificacao) {
     const p = opts.posQualificacao;
     const consultor = p.consultorNome ? p.consultorNome.split(/\s+/)[0] : null;
@@ -379,8 +430,8 @@ ${lista}
 - Consultor responsável: ${consultor ?? "ainda não definido (a equipe vai designar)"}.
 - Situação do caso: ${p.statusLabel}.
 - Reunião: ${p.reuniao ? `${p.reuniao.rotulo} (horário de Brasília)${p.reuniao.agoraEhAHora ? " — É AGORA (ou acabou de começar)" : ""}` : "nenhuma marcada"}.
-- ${p.humanoAssumiu ? "O consultor JÁ está atendendo este cliente pessoalmente. Seja breve: responda só dúvidas gerais (documentos, como funciona) e, para qualquer coisa do caso dele, diga que vai avisar o consultor. Nunca contradiga o que o consultor combinou." : "O consultor ainda não falou com o cliente."}
-Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Documentos: se o cliente aceitar adiantar ou perguntar o que mandar, marque pedir_documentos (o sistema anexa a lista do que falta). Se ainda não perguntamos e a documentação não está completa, você pode oferecer UMA vez, no fim da resposta, adiantar os documentos essenciais por aqui. Se for pergunta sobre o caso dele (análise, proposta, parcela, prazo dele), diga que o consultor${consultor ? ` ${consultor}` : ""} vai responder e marque precisa_consultor. Se ele quiser mudar a reunião, diga que o consultor vai combinar com ele e marque precisa_consultor. Se ele contar que o lote ainda tem dívida com a loteadora, registre divida_loteadora=sim, diga que o consultor vai ver isso e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
+- ${p.humanoAssumiu ? "O consultor JÁ está atendendo este cliente pessoalmente. Seja breve: responda só dúvidas gerais (documentos, como funciona); o que for do caso dele, marque precisa_consultor. Nunca contradiga o que o consultor combinou." : "O consultor ainda não registrou contato com o cliente."}
+Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Documentos: se ele aceitar enviar, perguntar quais são ou pedir o link, use pedir_documentos. Se ainda não oferecemos o link e os documentos não estão completos, você pode oferecer UMA vez, no fim da resposta (ofereceu_documentos=true). Pergunta sobre o caso dele (análise, proposta, parcela, prazo dele): responda só o que você sabe e marque precisa_consultor. Se ele quiser mudar a reunião, marque precisa_consultor. Se ele contar que o lote ainda tem dívida com a loteadora, registre divida_loteadora=sim e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
   }
 
   const faltando =
@@ -395,6 +446,8 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
 - Valor de crédito simulado: ${valor}
 - Valor do imóvel informado: ${imovel}
 - Imóvel no cadastro: ${imovelCadastro || "(não informado)"}${lead.tipoImovelDetalhes ? ` — detalhes: ${lead.tipoImovelDetalhes.slice(0, 300)}` : ""}${suspeito}
+- Taxa de partida: ${opts.taxa ?? "a partir de 1,09% a.m. + IPCA"}
+- A parcela da simulação já conta: ${opts.parcelaInclui ?? "juros e IOF (seguros: não afirme nada, o consultor detalha)"}
 - Já confirmado até agora: ${jaSabe.length ? jaSabe.join("; ") : "nada ainda"}${faltando}
 - Simulação indicativa em PDF: ${
     opts.simulacao === "enviada"
@@ -402,9 +455,9 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
       : opts.simulacao === "prevista"
         ? "SERÁ ENVIADA assim que o cliente confirmar os valores (veja o passo 2 do roteiro)"
         : opts.simulacao === "enviando_agora"
-          ? "está sendo enviada AGORA, logo antes da sua mensagem (é a primeira vez) — você pode comentar que mandou a simulação indicativa; não peça confirmação de valores"
-        : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
-  }${blocoDocumentos(opts.documentos)}${bloco}`;
+          ? "o sistema envia o PDF junto desta mensagem, com legenda própria — NÃO fale da simulação nem diga que enviou; não peça confirmação de valores"
+          : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
+  }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────
@@ -446,11 +499,13 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     cancelar: false,
     sinais: [],
     notaConsultor: "",
-    anexarLinkDocumentos: false,
     anexarLinkReuniao: false,
     valoresConfirmados: false,
-    pedirDocumentos: false,
+    pedirDocumentos: null,
+    ofereceuDocumentos: false,
+    horarioContato: "",
     naoDeclaraIr: null,
+    estadoCivilInformado: null,
   };
   const start = texto.indexOf("{");
   const end = texto.lastIndexOf("}");
@@ -488,23 +543,33 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     : [];
   const silenciar = obj.silenciar === true;
   const resposta = typeof obj.resposta === "string" ? obj.resposta.trim() : "";
+  // Resposta vazia, mas com algo que o sistema escreve no lugar: não é silêncio.
+  const pedeAlgo =
+    obj.pedir_documentos === "link" ||
+    obj.pedir_documentos === "whatsapp" ||
+    (typeof obj.horario_contato === "string" && obj.horario_contato.trim() !== "");
 
   return {
     // Sem texto e sem pedido de silêncio = resposta vazia → quem chama decide.
     resposta,
-    silenciar: silenciar || (!resposta && sinais.length === 0),
+    silenciar: silenciar || (!resposta && sinais.length === 0 && !pedeAlgo),
     qualificacao,
     encerrar: obj.encerrar === true,
     agendar: typeof inicio === "string" && inicio.trim() ? { inicio: inicio.trim() } : null,
     cancelar: obj.cancelar === true,
     sinais: [...new Set(sinais)],
     notaConsultor: typeof obj.nota_consultor === "string" ? obj.nota_consultor.trim() : "",
-    anexarLinkDocumentos: obj.anexar_link_documentos === true,
     anexarLinkReuniao: obj.anexar_link_reuniao === true,
     valoresConfirmados: obj.valores_confirmados === true,
-    pedirDocumentos: obj.pedir_documentos === true,
+    pedirDocumentos:
+      obj.pedir_documentos === "link" || obj.pedir_documentos === "whatsapp" ? obj.pedir_documentos : null,
+    ofereceuDocumentos: obj.ofereceu_documentos === true,
+    horarioContato: typeof obj.horario_contato === "string" ? obj.horario_contato.trim() : "",
     naoDeclaraIr:
       obj.nao_declara_ir === "titular" || obj.nao_declara_ir === "conjuge" ? obj.nao_declara_ir : null,
+    estadoCivilInformado: (ESTADOS_CIVIS_INFORMADOS as readonly string[]).includes(obj.estado_civil_informado as string)
+      ? (obj.estado_civil_informado as EstadoCivilInformado)
+      : null,
   };
 }
 
@@ -530,19 +595,59 @@ export async function conversarComHeloisa(
   mensagens: Mensagem[],
   opts: OpcoesTurno = {},
 ): Promise<HeloisaTurn> {
+  const anterior = ultimaDaHeloisa(mensagens);
+  const primeiroNome = lead.nome ? lead.nome.split(/\s+/)[0]! : "";
+  let turn = normalizarTurno(await gerar(lead, mensagens, opts));
+  // Prometeu contato (quem escreve isso, com hora, é o sistema) ou repetiu a
+  // mensagem anterior: uma segunda tentativa. Persistindo, `aparar` corta.
+  const problema = (t: HeloisaTurn) =>
+    prometeContato(t.resposta)
+      ? "Sua resposta disse que alguém vai falar com o cliente ou que você já avisou o consultor. Reescreva sem essa parte: o sistema acrescenta."
+      : quaseIgual(t.resposta, anterior)
+        ? "Sua resposta repetiu quase igual a sua mensagem anterior. Reescreva de outro jeito, mais curto."
+        : null;
+  const correcao = problema(turn);
+  if (correcao) {
+    try {
+      const outra = normalizarTurno(await gerar(lead, mensagens, opts, correcao));
+      // Só o texto: os fatos e sinais da primeira leitura continuam valendo.
+      if (outra.resposta && !problema(outra)) turn = { ...turn, resposta: outra.resposta };
+    } catch (e) {
+      console.warn("[heloisa] segunda tentativa falhou — segue com a primeira:", e);
+    }
+  }
+  return { ...turn, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
+}
+
+/** Última mensagem de texto que a Heloísa mandou, para não se repetir. */
+function ultimaDaHeloisa(mensagens: Mensagem[]): string | null {
+  for (let i = mensagens.length - 1; i >= 0; i--) {
+    const m = mensagens[i]!;
+    if (m.role === "assistant" && typeof m.content === "string") return m.content;
+  }
+  return null;
+}
+
+/** Uma chamada à IA: devolve o JSON em texto ou lança (quem chama usa o texto padrão). */
+async function gerar(
+  lead: Lead,
+  mensagens: Mensagem[],
+  opts: OpcoesTurno,
+  correcao?: string,
+): Promise<string> {
   const system: Anthropic.TextBlockParam[] = [
     { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
     { type: "text", text: buildLeadContext(lead, opts) },
+    ...(correcao ? [{ type: "text" as const, text: `# Correção\n${correcao}` }] : []),
   ];
   const base = {
-    model: MODEL,
+    model: MODELO_HELOISA,
     // Inclui o pensamento adaptativo (conta no max_tokens mesmo sem aparecer).
     max_tokens: 4096,
     messages: comecarPeloCliente(mensagens),
   };
-  let response: Anthropic.Message;
-  try {
-    response = await anthropic().messages.create({
+  const comFormato = () =>
+    anthropic().messages.create({
       ...base,
       system,
       output_config: {
@@ -550,6 +655,14 @@ export async function conversarComHeloisa(
         format: { type: "json_schema", schema: RESPOSTA_SCHEMA as unknown as Record<string, unknown> },
       },
     });
+  let response: Anthropic.Message;
+  try {
+    response = await comFormato();
+    // Resposta fora do formato (HTTP 200): descarta e repete uma vez.
+    if (formatoFalhou(response.stop_reason)) {
+      console.warn("[heloisa] resposta fora do formato — repetindo");
+      response = await comFormato();
+    }
   } catch (e) {
     // Rede de segurança: se a API recusar o schema (400), a conversa não pode
     // parar — repete pedindo o JSON pelo prompt; normalizarTurno é tolerante.
@@ -568,6 +681,9 @@ export async function conversarComHeloisa(
     });
   }
 
+  if (formatoFalhou(response.stop_reason)) {
+    throw new Error("heloisa: resposta fora do formato duas vezes");
+  }
   if (response.stop_reason === "refusal") {
     throw new Error("heloisa: resposta recusada pelo modelo");
   }
@@ -582,5 +698,5 @@ export async function conversarComHeloisa(
     .map((b) => b.text)
     .join("");
 
-  return normalizarTurno(texto);
+  return texto;
 }

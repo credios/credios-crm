@@ -26,7 +26,8 @@ describe("normalizarTurno", () => {
     cancelar: false,
     sinais: ["precisa_consultor", "sinal_inventado"],
     nota_consultor: "Quer saber da parcela.",
-    anexar_link_documentos: true,
+    pedir_documentos: "link",
+    ofereceu_documentos: true,
     anexar_link_reuniao: false,
   };
 
@@ -41,7 +42,8 @@ describe("normalizarTurno", () => {
     });
     expect(t.sinais).toEqual(["precisa_consultor"]); // sinal fora da lista é descartado
     expect(t.notaConsultor).toBe("Quer saber da parcela.");
-    expect(t.anexarLinkDocumentos).toBe(true);
+    expect(t.pedirDocumentos).toBe("link");
+    expect(t.ofereceuDocumentos).toBe(true);
   });
 
   it("dívida com a loteadora: só entra quando o cliente respondeu", () => {
@@ -63,7 +65,7 @@ describe("normalizarTurno", () => {
   });
 
   it("resposta vazia sem sinal = silêncio", () => {
-    const t = normalizarTurno(JSON.stringify({ ...completo, resposta: "", sinais: [] }));
+    const t = normalizarTurno(JSON.stringify({ ...completo, resposta: "", sinais: [], pedir_documentos: "nao" }));
     expect(t.silenciar).toBe(true);
   });
 
@@ -111,20 +113,19 @@ describe("buildLeadContext", () => {
     expect(c).toMatch(/Valor do imóvel informado: R\$\s800\.000,00/);
   });
 
-  it("pós-qualificação: avisa que o consultor já atende e quando a reunião é agora", () => {
+  it("pós-qualificação: sem contato do consultor, avisa quando a reunião é agora", () => {
     const c = buildLeadContext(lead(), {
       faltando: ["valor do crédito"],
       posQualificacao: {
         consultorNome: "Rodrigo Silva",
         reuniao: { rotulo: "segunda-feira, 30/11 10:00", agoraEhAHora: true },
-        humanoAssumiu: true,
         statusLabel: "Reunião agendada",
       },
     });
     expect(c).toContain("PÓS-QUALIFICAÇÃO");
     expect(c).toContain("Rodrigo");
     expect(c).toContain("É AGORA");
-    expect(c).toContain("JÁ está atendendo");
+    expect(c).toContain("ainda não registrou contato");
     expect(c).not.toContain("Ainda falta confirmar"); // não reabre o roteiro
   });
 });
@@ -137,5 +138,25 @@ describe("diaDeReuniao", () => {
   it("dia útil comum e fim de semana", () => {
     expect(diaDeReuniao("2026-11-03")).toBe(true);
     expect(diaDeReuniao("2026-11-28")).toBe(false); // sábado
+  });
+});
+
+describe("estado civil e reunião do site", () => {
+  const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
+
+  it("estado civil informado entra no turno; 'nao_informado' não", () => {
+    expect(normalizarTurno(JSON.stringify({ resposta: "ok", estado_civil_informado: "uniao_estavel" })).estadoCivilInformado).toBe("uniao_estavel");
+    expect(normalizarTurno(JSON.stringify({ resposta: "ok", estado_civil_informado: "nao_informado" })).estadoCivilInformado).toBeNull();
+  });
+
+  it("contexto: reunião já marcada, companheiro citado e PDF sem anúncio", () => {
+    const ctx = buildLeadContext(lead, {
+      reuniaoMarcada: { consultor: "Rodrigo Silva", rotulo: "quinta, 03/12, 15:00" },
+      conjugeCitado: "Bruna Lima",
+      simulacao: "enviando_agora",
+    });
+    expect(ctx).toMatch(/JÁ marcou pelo site.*Rodrigo em quinta/);
+    expect(ctx).toMatch(/união estável/);
+    expect(ctx).toMatch(/NÃO fale da simulação/);
   });
 });

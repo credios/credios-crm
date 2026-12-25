@@ -124,6 +124,18 @@ export function LeadPreAnaliseCard({ leadId, preAnalise, docsFaltando, temDocume
             <Lista titulo="Impeditivos" itens={p.resultado.impeditivos} cor="text-danger-fg" />
             <Lista titulo="Alertas" itens={p.resultado.alertas} cor="text-warning-fg" />
             <Lista titulo="Conferir" itens={p.resultado.conferir} cor="text-fg-secondary" />
+            {(p.resultado.observacoes?.length ?? 0) > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-xs font-medium text-fg-secondary">
+                  Observações ({p.resultado.observacoes!.length})
+                </summary>
+                <ul className="mt-1 space-y-1 text-xs text-fg-secondary">
+                  {p.resultado.observacoes!.map((o, i) => (
+                    <li key={i}>{o}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
 
             <div className="grid gap-2 sm:grid-cols-2">
               {p.resultado.indicadores.map((i) => (
@@ -146,7 +158,7 @@ export function LeadPreAnaliseCard({ leadId, preAnalise, docsFaltando, temDocume
                 <dt className="text-fg-secondary">Matrícula</dt>
                 <dd>
                   {p.dados.matricula.lida
-                    ? `nº ${p.dados.matricula.numero || "—"} · ${p.dados.matricula.cartorio || "cartório —"} · certidão de ${dataBr(p.dados.matricula.data_certidao)}`
+                    ? `nº ${p.dados.matricula.numero || "—"} · ${p.dados.matricula.cartorio || "cartório —"} · certidão de ${dataBr(p.dados.matricula.data_certidao)}${p.dados.matricula.completa === false ? " · INCOMPLETA" : ""}`
                     : "não lida"}
                 </dd>
                 <dt className="text-fg-secondary">Ônus</dt>
@@ -184,7 +196,7 @@ export function LeadPreAnaliseCard({ leadId, preAnalise, docsFaltando, temDocume
                 <dt className="text-fg-secondary">Extratos</dt>
                 <dd>
                   {p.dados.extratos_titular.lidos
-                    ? `${p.dados.extratos_titular.meses} mês(es) · entradas médias ${brl(p.dados.extratos_titular.media_entradas_mensal)}/mês`
+                    ? `${p.dados.extratos_titular.meses} mês(es) · entradas recorrentes ${brl(p.dados.extratos_titular.media_recorrente_mensal ?? p.dados.extratos_titular.media_entradas_mensal ?? 0)}/mês`
                     : "não lidos"}
                 </dd>
               </dl>

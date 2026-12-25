@@ -147,28 +147,41 @@ export async function salvarMidiaNoLead(
   return { storagePath, mime };
 }
 
+type BlocoIA = Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam;
+
 /**
- * Bloco de conteúdo pra Heloísa "ver" o arquivo (imagem ou PDF), lendo do
- * storage. Null quando o formato/tamanho não serve (ex.: HEIC) — ela recebe só
- * o aviso em texto de que chegou um arquivo.
+ * Por que o arquivo não virou conteúdo para a IA: `formato` e `tamanho` são do
+ * arquivo; `indisponivel` é do armazenamento (vale tentar de novo).
  */
-export async function blocoMidiaParaIA(
+export type MidiaAberta = { bloco: BlocoIA } | { falha: "formato" | "tamanho" | "indisponivel" };
+
+/** Lê o arquivo (imagem ou PDF) do storage e prepara o bloco para a IA. */
+export async function abrirMidiaParaIA(
   storagePath: string,
   mime: string,
-): Promise<Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam | null> {
+  maxPdf = MAX_PDF_IA,
+): Promise<MidiaAberta> {
   const m = mimeBase(mime);
-  if (!IMAGEM.test(m) && m !== "application/pdf") return null;
+  if (!IMAGEM.test(m) && m !== "application/pdf") return { falha: "formato" };
+  let buf: Buffer;
   try {
     const { data, error } = await createAdminClient().storage
       .from(DOCUMENTOS_BUCKET)
       .download(storagePath);
-    if (error || !data) return null;
-    const buf = Buffer.from(await data.arrayBuffer());
+    if (error || !data) return { falha: "indisponivel" };
+    buf = Buffer.from(await data.arrayBuffer());
+  } catch (e) {
+    console.error("[whatsapp/midia] download falhou:", e);
+    return { falha: "indisponivel" };
+  }
+  try {
     if (m === "application/pdf") {
-      if (buf.byteLength > MAX_PDF_IA) return null;
+      if (buf.byteLength > maxPdf) return { falha: "tamanho" };
       return {
-        type: "document",
-        source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") },
+        bloco: {
+          type: "document",
+          source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") },
+        },
       };
     }
     // Foto de celular: corrige a rotação (EXIF), reduz o exagero de resolução
@@ -178,13 +191,24 @@ export async function blocoMidiaParaIA(
       .resize({ width: LADO_MAX_IA, height: LADO_MAX_IA, fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 85 })
       .toBuffer();
-    if (jpeg.byteLength > MAX_IMAGEM_IA) return null;
+    if (jpeg.byteLength > MAX_IMAGEM_IA) return { falha: "tamanho" };
     return {
-      type: "image",
-      source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") },
+      bloco: {
+        type: "image",
+        source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") },
+      },
     };
   } catch (e) {
     console.error("[whatsapp/midia] leitura pra IA falhou:", e);
-    return null;
+    return { falha: "formato" };
   }
+}
+
+/**
+ * Bloco de conteúdo pra Heloísa "ver" o arquivo. Null quando não deu (formato,
+ * tamanho, armazenamento) — ela recebe só o aviso de que chegou um arquivo.
+ */
+export async function blocoMidiaParaIA(storagePath: string, mime: string): Promise<BlocoIA | null> {
+  const r = await abrirMidiaParaIA(storagePath, mime);
+  return "bloco" in r ? r.bloco : null;
 }

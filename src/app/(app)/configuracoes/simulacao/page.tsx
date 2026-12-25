@@ -19,7 +19,7 @@ export default async function SimulacaoConfigPage() {
     <AreaFormulario>
       <PageHeader
         title="Proposta (CGI)"
-        description="Faixas de taxa, prazos e regras da proposta em PDF gerada na ficha do lead. O que mudar aqui vale na próxima proposta."
+        description="Taxas, seguros, prazos e regras da proposta gerada na ficha do lead e da simulação que a Heloísa envia. O que mudar aqui vale a partir da próxima."
       />
       <SimulacaoConfigEditor initial={config} />
     </AreaFormulario>

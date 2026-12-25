@@ -3,6 +3,17 @@
 // banco nem rede — testado em tests/simulacao-indicativa.test.ts.
 
 import type { PropostaFaixaResult } from "./faixa";
+import { taxaAPartirDe } from "./faixa-config";
+import {
+  entreReais,
+  faixaPct,
+  faixaReais,
+  faixaTaxa,
+  linhaDestaque,
+  maisIpca,
+  reais,
+  rotuloParcela,
+} from "./faixa-texto";
 import { LTV_MAX } from "./validator";
 
 export type LeadSimulavel = {
@@ -27,7 +38,8 @@ export function elegivelSimulacaoIndicativa(l: LeadSimulavel): boolean {
 }
 
 /**
- * Legenda do PDF no WhatsApp — o que o cliente lê junto do arquivo. Com
+ * Legenda do PDF no WhatsApp: o que o cliente lê junto do arquivo. No máximo
+ * duas frases, sempre dizendo que os valores são indicativos. Com
  * `comPergunta` (logo depois da confirmação dos valores) termina perguntando
  * se faz sentido: é o passo 3 do atendimento. `atualizada` = reenvio com
  * outro valor.
@@ -36,14 +48,15 @@ export function legendaSimulacao(
   primeiroNome: string,
   opts: { comPergunta?: boolean; atualizada?: boolean } = {},
 ): string {
-  const abertura = opts.atualizada
-    ? `📄 Pronto${primeiroNome ? `, ${primeiroNome}` : ""}! Atualizei a sua *simulação indicativa* com o novo valor.`
-    : `📄 ${primeiroNome ? `${primeiroNome}, preparei` : "Preparei"} uma *simulação indicativa* do seu crédito com garantia de imóvel, com a faixa de parcelas para cada prazo.`;
-  return [
-    abertura,
-    "Ela serve para você ter noção dos prazos e das parcelas — os valores reais dependem da análise de crédito.",
-    ...(opts.comPergunta ? ["Dá uma olhada: as parcelas e os prazos fazem sentido pra você?"] : []),
-  ].join("\n\n");
+  const oQueE = opts.atualizada
+    ? "atualizei a sua simulação com o novo valor"
+    : "preparei uma simulação do seu crédito com garantia de imóvel";
+  const abertura = primeiroNome
+    ? `${primeiroNome}, ${oQueE}`
+    : `${oQueE[0]!.toUpperCase()}${oQueE.slice(1)}`;
+  return opts.comPergunta
+    ? `${abertura}. Os valores são indicativos, para você ter uma noção das parcelas e dos prazos: faz sentido para você?`
+    : `${abertura}. Os valores são indicativos, para você ter uma noção das parcelas e dos prazos, e podem mudar depois da análise de crédito.`;
 }
 
 /** Mudou o bastante pra valer uma simulação nova? (> 2% no crédito ou no imóvel) */
@@ -58,17 +71,23 @@ export function valoresMudaram(
 /** No máximo 3 versões por lead (a primeira + 2 atualizações). */
 export const MAX_SIMULACOES_POR_LEAD = 3;
 
-const brl = (v: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v).replace(/\s/g, " ");
-const pct = (v: number) => `${v.toFixed(2).replace(".", ",")}%`;
-
 /**
  * Resumo gravado na timeline junto da legenda. É também o que a Heloísa lê
- * no histórico: assim ela cita os MESMOS números do PDF quando o cliente
- * pergunta de parcela.
+ * no histórico: por isso traz os MESMOS números do PDF, prazo a prazo, para
+ * ela responder "e em 120 meses?" sem inventar.
  */
 export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): string {
-  const idx = sim.indexation === "pos" ? " + IPCA" : "";
-  const prazos = sim.linhas.map((l) => l.prazo);
-  return `[PDF anexado: ${nomeArquivo} — simulação ${sim.simulationId} de ${brl(sim.creditAmount)}: parcela estimada de ${brl(sim.parcelaDestaque.min)} a ${brl(sim.parcelaDestaque.max)} em ${sim.prazoDestaque} meses (Price); taxa estimada de ${pct(sim.taxaAm.min)} a ${pct(sim.taxaAm.max)} a.m.${idx}; prazos de ${Math.min(...prazos)} a ${Math.max(...prazos)} meses]`;
+  const idx = maisIpca(sim.indexation);
+  const d = linhaDestaque(sim);
+  const imovel = sim.propertyValue > 0 ? ` com imóvel de ${reais(sim.propertyValue)}` : "";
+  const partes = [
+    `simulação ${sim.simulationId} de ${reais(sim.creditAmount)}${imovel}`,
+    `taxa ${taxaAPartirDe(sim.taxaAm.min, sim.indexation)} (faixa de ${faixaTaxa(sim.taxaAm)} a.m.${idx})`,
+    `${rotuloParcela(sim)}, pela Price: ${sim.linhas
+      .map((l) => `${faixaReais(l.price)} em ${l.prazo} meses`)
+      .join(", ")}`,
+    `pela SAC, em ${d.prazo} meses, a 1ª parcela fica ${entreReais(d.sacPrimeira)} e diminui com o tempo`,
+    `CET estimado em ${d.prazo} meses: ${faixaPct(d.cetAm)} a.m.${idx} (${faixaPct(d.cetAa)} a.a.)`,
+  ];
+  return `[PDF anexado: ${nomeArquivo} — ${partes.join("; ")}]`;
 }

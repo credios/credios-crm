@@ -20,6 +20,7 @@ import {
   interacoes,
   leads as leadsTable,
   mensagensTemplate,
+  promessasContato,
   reunioes,
   scoreSolicitacoes,
   slaAlertas,
@@ -49,6 +50,7 @@ import {
   type GrupoMesa,
 } from "@/lib/minha-mesa/grupos";
 import type { Produto } from "@/lib/produtos";
+import { seguro } from "@/lib/promessas/registrar";
 
 export type {
   FilaAcao,
@@ -203,6 +205,7 @@ export async function getFilaMesa(
   const comCadencia = paresComCadencia(cadencias);
 
   const [
+    promessas,
     reunioesSemDesfecho,
     primeiroContato,
     docsNovos,
@@ -211,6 +214,7 @@ export async function getFilaMesa(
     altoValorParado,
     faxina,
   ] = await Promise.all([
+    qPromessas(consultorId, produto, agora),
     qReuniaoSemDesfecho(consultorId, produto, agora),
     qPrimeiroContato(consultorId, produto, agora),
     qDocsNovos(consultorId, produto, agora),
@@ -221,6 +225,7 @@ export async function getFilaMesa(
   ]);
 
   const candidatos: FilaItem[] = [
+    ...promessas,
     ...reunioesSemDesfecho,
     ...primeiroContato,
     ...docsNovos,
@@ -285,6 +290,47 @@ async function anexarUltimoRegistro(itens: FilaItem[]): Promise<void> {
       ? { texto: textoUltimoRegistro(r.tipo, r.conteudo), quando: r.criadoEm.toISOString() }
       : null;
   }
+}
+
+/** Clientes que ouviram uma hora para hoje (ou que já passou) e ainda esperam. */
+async function qPromessas(
+  consultorId: string,
+  produto: Produto | null,
+  agora: Date,
+): Promise<FilaItem[]> {
+  return seguro("fila da mesa", [], async () => {
+    const rows = await db
+      .select({
+        ...colunasLead,
+        para: promessasContato.prometidaPara,
+        pedida: promessasContato.horaPedida,
+        dita: promessasContato.ditaAoCliente,
+        motivo: promessasContato.motivo,
+        assunto: promessasContato.assunto,
+      })
+      .from(promessasContato)
+      .innerJoin(leadsTable, eq(leadsTable.id, promessasContato.leadId))
+      .where(
+        and(
+          eq(promessasContato.status, "aberta"),
+          // Quem o cliente ouviu que vai falar com ele. Trocar o dono do lead
+          // leva a promessa junto (reatribuirLead).
+          sql`coalesce(${promessasContato.consultorId}, ${leadsTable.consultorId}) = ${consultorId}`,
+          doProduto(produto),
+          // As de outro dia aparecem no dia (a ficha mostra desde já).
+          lt(promessasContato.prometidaPara, endOfDayBrt(todayYmdBrt(agora))),
+        ),
+      )
+      .limit(TETO);
+    return rows.map((r) =>
+      novoItem(
+        r,
+        { tipo: "promessa", para: r.para, pedida: r.pedida, dita: r.dita, motivo: r.motivo, assunto: r.assunto },
+        agora,
+        { tipo: "promessa" },
+      ),
+    );
+  });
 }
 
 async function qReuniaoSemDesfecho(

@@ -11,26 +11,32 @@ import { Label } from "@/components/ui/label";
 import { mensagemDeErro } from "@/lib/mensagens-erro";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 
-// Editor das faixas da proposta (admin). Campos numéricos simples + prazos
+// Editor das taxas, seguros e prazos da proposta (admin). Campos numéricos simples + prazos
 // como lista separada por vírgula — salvar valida no server (zod) e invalida
 // o cache; a próxima proposta gerada já usa os valores novos.
 
 type Props = { initial: SimulacaoFaixaConfig };
 
+/** 0.02 → "0,02": o admin lê e digita com vírgula. */
+const decimal = (n: number) => String(n).replace(".", ",");
+
 export function SimulacaoConfigEditor({ initial }: Props) {
-  const [posMin, setPosMin] = useState(String(initial.pos.taxaMinAm));
-  const [posMax, setPosMax] = useState(String(initial.pos.taxaMaxAm));
-  const [preMin, setPreMin] = useState(String(initial.pre.taxaMinAm));
-  const [preMax, setPreMax] = useState(String(initial.pre.taxaMaxAm));
+  const [posMin, setPosMin] = useState(decimal(initial.pos.taxaMinAm));
+  const [posMax, setPosMax] = useState(decimal(initial.pos.taxaMaxAm));
+  const [preMin, setPreMin] = useState(decimal(initial.pre.taxaMinAm));
+  const [preMax, setPreMax] = useState(decimal(initial.pre.taxaMaxAm));
   const [prazos, setPrazos] = useState(initial.prazos.join(", "));
   const [prazoDestaque, setPrazoDestaque] = useState(String(initial.prazoDestaque));
   const [comprometimento, setComprometimento] = useState(
     String(initial.comprometimentoRendaPct),
   );
   const [validade, setValidade] = useState(String(initial.validadeDias));
+  const [mip, setMip] = useState(decimal(initial.seguros.mipPctMes));
+  const [dfi, setDfi] = useState(decimal(initial.seguros.dfiPctMes));
   const [saving, setSaving] = useState(false);
 
-  const num = (s: string) => Number(s.replace(",", "."));
+  // Campo em branco vira inválido (não zero): zero desliga o seguro da conta.
+  const num = (s: string) => (s.trim() === "" ? Number.NaN : Number(s.replace(",", ".")));
 
   async function salvar() {
     const body = {
@@ -43,6 +49,7 @@ export function SimulacaoConfigEditor({ initial }: Props) {
       prazoDestaque: num(prazoDestaque),
       comprometimentoRendaPct: num(comprometimento),
       validadeDias: num(validade),
+      seguros: { mipPctMes: num(mip), dfiPctMes: num(dfi) },
     };
     setSaving(true);
     const res = await fetch("/api/configuracoes/simulacao", {
@@ -53,18 +60,18 @@ export function SimulacaoConfigEditor({ initial }: Props) {
     setSaving(false);
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
-      toast.error(mensagemDeErro(json, "salvar as faixas", "Confira os valores."));
+      toast.error(mensagemDeErro(json, "salvar a configuração", "Confira os valores."));
       return;
     }
-    toast.success("Faixas salvas. A próxima proposta já usa os valores novos.");
+    toast.success("Configuração salva. A próxima proposta já usa os valores novos.");
   }
 
   return (
     <div>
       <Section title="Faixas de taxa (% ao mês)" bare>
         <p className="mb-3 text-sm text-fg-secondary">
-          A proposta mostra as parcelas entre a taxa mínima e a máxima. Na pós-fixada, o IPCA
-          é somado por fora.
+          O cliente lê &ldquo;a partir de&rdquo; a taxa mínima e vê as parcelas entre a mínima e a
+          máxima. Na pós-fixada, o IPCA é somado por fora.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -82,6 +89,41 @@ export function SimulacaoConfigEditor({ initial }: Props) {
           <div className="space-y-1.5">
             <Label htmlFor="pre-max">Pré-fixada, máxima</Label>
             <Input id="pre-max" value={preMax} onChange={(e) => setPreMax(e.currentTarget.value)} inputMode="decimal" />
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Seguros obrigatórios (estimativa)">
+        <p className="mb-3 text-sm text-fg-secondary">
+          Entram na parcela e no CET mostrados ao cliente. São uma estimativa: o valor real sai na
+          análise. Use 0 para não contar.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="seguro-mip">Morte e invalidez (MIP), % ao mês</Label>
+            <Input
+              id="seguro-mip"
+              value={mip}
+              onChange={(e) => setMip(e.currentTarget.value)}
+              inputMode="decimal"
+              aria-describedby="seguro-mip-ajuda"
+            />
+            <p id="seguro-mip-ajuda" className="text-xs text-fg-secondary">
+              Quita a dívida em caso de morte ou invalidez. Calculado sobre o saldo devedor.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="seguro-dfi">Danos ao imóvel (DFI), % ao mês</Label>
+            <Input
+              id="seguro-dfi"
+              value={dfi}
+              onChange={(e) => setDfi(e.currentTarget.value)}
+              inputMode="decimal"
+              aria-describedby="seguro-dfi-ajuda"
+            />
+            <p id="seguro-dfi-ajuda" className="text-xs text-fg-secondary">
+              Cobre incêndio, alagamento e desmoronamento. Calculado sobre o valor do imóvel.
+            </p>
           </div>
         </div>
       </Section>
@@ -106,8 +148,8 @@ export function SimulacaoConfigEditor({ initial }: Props) {
           </div>
         </div>
         <p className="mt-3 text-xs text-fg-secondary">
-          A renda mínima sugerida no PDF é a menor parcela do prazo em destaque dividida pelo
-          comprometimento. O IOF segue o teto anual do Decreto 12.499/2025: 3,38% para pessoa
+          A renda mínima sugerida na proposta é a menor 1ª parcela do prazo em destaque, já com
+          seguros, dividida pelo comprometimento. O IOF segue o teto anual do Decreto 12.499/2025: 3,38% para pessoa
           física e 3,95% para pessoa jurídica.
         </p>
       </Section>
@@ -115,7 +157,7 @@ export function SimulacaoConfigEditor({ initial }: Props) {
       <div className="mt-6 flex justify-end border-t border-line-subtle pt-4">
         <Button onClick={() => void salvar()} disabled={saving}>
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-          Salvar faixas
+          Salvar
         </Button>
       </div>
     </div>

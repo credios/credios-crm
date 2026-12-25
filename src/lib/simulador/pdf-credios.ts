@@ -13,12 +13,11 @@ import {
 // ═══════════════════════════════════════════════════════════
 // Primitivas de desenho dos PDFs da Credios gerados no servidor (pdf-lib):
 // simulação de condomínio (portal do parceiro) e simulação indicativa de CGI
-// (enviada pela Heloísa). Mesma linguagem visual da proposta em faixa:
-// azul + grafite, filete azul sob o cabeçalho, grade de fatos em caixas
-// finas, faixa azul de destaque, página 2 educativa.
+// (enviada pela Heloísa). Azul + grafite, sem enfeite.
 //
-// Helvetica (StandardFonts) só codifica WinAnsi: o texto passa por
-// `ansi()` — nada de "≈", "→" ou emoji.
+// O condomínio usa Helvetica (StandardFonts), que só codifica WinAnsi: o
+// texto passa por `ansi()` — nada de "≈", "→" ou emoji. A simulação de CGI
+// usa a Inter de assets/fundo, que cobre o mesmo conjunto.
 // ═══════════════════════════════════════════════════════════
 
 export const PAGE_W = 595.28;
@@ -93,6 +92,12 @@ export type Ctx = {
   logo: PDFImage | null;
 };
 
+/**
+ * As primitivas medem o y de cima para baixo, a partir da altura da página
+ * atual (A4 no condomínio; formato próprio para celular na simulação de CGI).
+ */
+const alturaPagina = (ctx: Ctx) => ctx.page.getHeight();
+
 /** y = topo da linha de texto (coordenada "de cima pra baixo"). */
 export function text(
   ctx: Ctx,
@@ -110,7 +115,7 @@ export function text(
   if (o.spacing) ctx.page.pushOperators(setCharacterSpacing(o.spacing));
   ctx.page.drawText(t, {
     x: xx,
-    y: PAGE_H - yTop - o.size * 0.8,
+    y: alturaPagina(ctx) - yTop - o.size * 0.8,
     size: o.size,
     font,
     color: o.color ?? C.black,
@@ -171,7 +176,7 @@ export function caixa(
     : `M 0 0 H ${w} V ${h} H 0 Z`;
   ctx.page.drawSvgPath(p, {
     x,
-    y: PAGE_H - yTop,
+    y: alturaPagina(ctx) - yTop,
     color: o.fill,
     borderColor: o.border,
     borderWidth: o.border ? (o.borderWidth ?? 0.5) : undefined,
@@ -180,8 +185,8 @@ export function caixa(
 
 export function linha(ctx: Ctx, x1: number, x2: number, yTop: number, cor: RGB, esp = 0.5) {
   ctx.page.drawLine({
-    start: { x: x1, y: PAGE_H - yTop },
-    end: { x: x2, y: PAGE_H - yTop },
+    start: { x: x1, y: alturaPagina(ctx) - yTop },
+    end: { x: x2, y: alturaPagina(ctx) - yTop },
     thickness: esp,
     color: cor,
   });
@@ -264,21 +269,4 @@ export function cabecalhoCredios(ctx: Ctx, direita: string[]): number {
   y += 32;
   linha(ctx, MX, MX + CW, y, C.primary, 2);
   return y + 16;
-}
-
-/** Caixa de aviso com filete azul à esquerda; "Aviso." em negrito. Devolve o y seguinte. */
-export function caixaAviso(ctx: Ctx, textoAviso: string, yTop: number): number {
-  const linhas = quebra(ctx, textoAviso, 7.4, CW - 26);
-  const h = linhas.length * 11 + 14;
-  caixa(ctx, MX, yTop, CW, h, { r: 6, border: C.grayBorder });
-  ctx.page.drawRectangle({ x: MX, y: PAGE_H - yTop - h, width: 3, height: h, color: C.primary });
-  linhas.forEach((l, i) => {
-    if (i === 0 && l.startsWith("Aviso.")) {
-      const w = text(ctx, "Aviso.", MX + 13, yTop + 7, { size: 7.4, bold: true });
-      text(ctx, l.slice("Aviso.".length), MX + 13 + w, yTop + 7, { size: 7.4, color: C.grayDark });
-    } else {
-      text(ctx, l, MX + 13, yTop + 7 + i * 11, { size: 7.4, color: C.grayDark });
-    }
-  });
-  return yTop + h;
 }

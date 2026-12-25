@@ -1,11 +1,12 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 
-import { leads as leadsTable } from "../../../../../../db/schema";
+import { leads as leadsTable, users as usersTable } from "../../../../../../db/schema";
 import { PropostaRenderer } from "@/components/leads/proposta-renderer";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { checkPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import { quemFala } from "@/lib/leads/numero-consultor";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
 import { buildProposta } from "@/lib/simulador/faixa";
 import {
@@ -85,7 +86,22 @@ export default async function PropostaPage({ params, searchParams }: Props) {
     ? sidParam
     : generateSimulationId();
 
-  const config = await getSimulacaoConfig();
+  // O cliente fala com quem atende o lead; sem dono, com quem gerou a proposta.
+  const [config, consultor] = await Promise.all([
+    getSimulacaoConfig(),
+    row.consultorId && row.consultorId !== user.id
+      ? db
+          .select({ nome: usersTable.nome, email: usersTable.email })
+          .from(usersTable)
+          .where(and(eq(usersTable.id, row.consultorId), eq(usersTable.ativo, true)))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+  ]);
+  // Só o número de trabalho: o do cadastro (`users.whatsapp`) pode ser pessoal.
+  const quem = consultor ?? { nome: user.nome, email: user.email };
+  const numero = quemFala(quem).numero;
+  const contato = { ...quem, whatsapp: numero ? `+${numero}` : null };
   const result = buildProposta(
     {
       clientName: asString(sp.nome) || row.nome,
@@ -99,5 +115,5 @@ export default async function PropostaPage({ params, searchParams }: Props) {
     { simulationId },
   );
 
-  return <PropostaRenderer result={result} leadId={id} />;
+  return <PropostaRenderer result={result} contato={contato} leadId={id} />;
 }

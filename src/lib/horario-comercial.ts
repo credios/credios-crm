@@ -14,14 +14,22 @@ export type HoraBrt = {
   hora: number; // 0-23
 };
 
+// Criar um Intl.DateTimeFormat é caro, e minutosUteisEntre chama isto por minuto.
+const FMT_SEMANA_HORA = new Intl.DateTimeFormat("en-US", {
+  timeZone: TIMEZONE,
+  weekday: "short",
+  hour: "2-digit",
+  hour12: false,
+});
+const FMT_YMD = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function obterHoraBrt(date: Date = new Date()): HoraBrt {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: TIMEZONE,
-    weekday: "short",
-    hour: "2-digit",
-    hour12: false,
-  });
-  const parts = fmt.formatToParts(date);
+  const parts = FMT_SEMANA_HORA.formatToParts(date);
   const weekdayShort = parts.find((p) => p.type === "weekday")?.value ?? "Mon";
   const hourStr = parts.find((p) => p.type === "hour")?.value ?? "0";
   const map: Record<string, number> = {
@@ -88,12 +96,7 @@ export function feriadosNacionais(ano: number): Set<string>  {
 }
 
 function ymdBrt(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return FMT_YMD.format(date);
 }
 
 export function ehFeriadoNacional(date: Date = new Date()): boolean {

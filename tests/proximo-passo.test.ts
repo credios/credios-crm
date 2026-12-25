@@ -395,4 +395,44 @@ describe("formatarDuracaoCurta", () => {
     expect(formatarDuracaoCurta(180)).toBe("3 horas");
     expect(formatarDuracaoCurta(60 * 24 * 3)).toBe("3 dias");
   });
+
+  describe("cliente esperando o contato combinado", () => {
+    const promessa = {
+      para: new Date("2026-12-02T18:00:00Z"),
+      pedida: false,
+      dita: true,
+      motivo: "pediu_pessoa",
+      assunto: "Quer saber se dá para incluir a filha",
+    };
+
+    it("vem antes de tudo e diz até quando", () => {
+      const p = calcularProximoPasso(entrada({ promessa, reuniaoSemDesfecho: { quando: "terça, 10:00" } }));
+      expect(p).toMatchObject({
+        tipo: "promessa",
+        tom: "acao",
+        titulo: "Cliente espera o seu contato hoje até as 15h",
+        detalhe: "Pediu para falar com uma pessoa · Quer saber se dá para incluir a filha",
+        acaoPrincipal: { id: "whatsapp_sem_mensagem" },
+      });
+      expect(p!.menu.map((a) => a.id)).toEqual(["ligacao_nao_atendeu", "nao_vamos_seguir"]);
+    });
+
+    it("passou da hora: vermelho", () => {
+      const p = calcularProximoPasso(entrada({ promessa: { ...promessa, para: new Date("2026-12-02T14:00:00Z") } }));
+      expect(p).toMatchObject({ tom: "atraso", titulo: "Cliente esperando desde as 11h" });
+    });
+
+    it("lead encerrado que voltou a escrever também aparece, sem 'Não vamos seguir'", () => {
+      const p = calcularProximoPasso(
+        entrada({ promessa: { ...promessa, motivo: "voltou_a_escrever" }, lead: { encerrado: true, status: "perdido" } }),
+      );
+      expect(p!.tipo).toBe("promessa");
+      expect(p!.menu.map((a) => a.id)).toEqual(["ligacao_nao_atendeu"]);
+    });
+
+    it("quem não é o dono só lê", () => {
+      const p = calcularProximoPasso(entrada({ promessa, usuario: { ehDono: false } }));
+      expect(p).toMatchObject({ acaoPrincipal: null, secundarias: [], menu: [] });
+    });
+  });
 });

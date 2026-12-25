@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
 import { after, NextResponse, type NextRequest } from "next/server";
 
+import { preAnaliseAutomatica } from "@/lib/pre-analise/gerar";
 import {
   registrarAcompanhada,
   registrarAvulsaRecebida,
@@ -22,6 +23,8 @@ import {
   type EntradaWhatsApp,
   type MidiaRecebida,
 } from "@/lib/whatsapp/responder";
+import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
+import { ehPedidoDeParada } from "@/lib/whatsapp/guardas";
 import { transcreverAudioWhatsapp } from "@/lib/whatsapp/transcrever";
 
 // Espera antes de responder, pra juntar mensagens seguidas do cliente numa
@@ -30,7 +33,7 @@ import { transcreverAudioWhatsapp } from "@/lib/whatsapp/transcrever";
 const ESPERA_AGRUPAR_MS = 8_000;
 // Cabe a espera (8s) + eventual espera pela rodada anterior (até 75s) +
 // transcrição + IA (com retries) + agenda/e-mails + envio.
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /**
  * Webhook do WhatsApp (Meta Cloud API) — Objetivo 3, arquitetura direta.
@@ -300,8 +303,11 @@ export async function POST(request: NextRequest) {
               midia: msg.midia,
               nomePerfil: msg.nomePerfil,
             });
-            if (av?.nova) {
-              await responderNaoIdentificadoSePreciso(msg.from, av.chave, msgNaoIdentificado());
+            // "Pare" de quem não tem cadastro: grava e não responde mais.
+            const parou = ehPedidoDeParada(texto);
+            if (parou) await bloquearContato({ telefone: msg.from, mensagem: texto });
+            if (av?.nova && !parou && !(await contatoBloqueado(msg.from))) {
+              await responderNaoIdentificadoSePreciso(msg.from, av.chave, msgNaoIdentificado(texto));
             }
           }
         } else if (r.tipo === "registrada") {
@@ -327,11 +333,13 @@ export async function POST(request: NextRequest) {
         console.error("[whatsapp] erro gravando número acompanhado:", e);
       }
     }
+    const preAnalises: string[] = [];
     if (ultimaPorTelefone.size > 0) {
       await new Promise((ok) => setTimeout(ok, ESPERA_AGRUPAR_MS));
       for (const [phone, ref] of ultimaPorTelefone) {
         try {
-          await processarConversa(phone, ref);
+          const r = await processarConversa(phone, ref);
+          if (r) preAnalises.push(r.preAnalise);
         } catch (e) {
           console.error("[whatsapp] erro processando conversa:", e);
         }
@@ -350,6 +358,11 @@ export async function POST(request: NextRequest) {
       } catch (e) {
         console.error("[whatsapp] erro registrando status de entrega:", e);
       }
+    }
+    // Por último (leitura de minutos): pré-análise de quem acabou de completar
+    // os documentos. Se estourar o tempo, o cron pega em até 30 min.
+    for (const leadId of preAnalises) {
+      await preAnaliseAutomatica(leadId).catch((e) => console.error("[pre-analise] falhou:", e));
     }
   });
 

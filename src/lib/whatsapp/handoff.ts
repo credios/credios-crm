@@ -2,22 +2,42 @@ import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { ehPerfilA } from "@/lib/leads/perfil";
+import {
+  ANOTACAO_ULTIMO_CONTATO,
+  PREFIXO_CRIACAO_MANUAL,
+  TIPOS_CONTATO_DIRETO,
+} from "@/lib/leads/contato-consultor";
 
 /**
- * Condição SQL de "um humano está atendendo este lead". Para o Perfil A só
- * contam os sinais de que o consultor assumiu (ver cederVezAoHumano).
+ * Condição SQL de "o consultor já fez contato com este cliente". Espelha
+ * `ehContatoDoConsultor` (src/lib/leads/contato-consultor.ts).
  */
-export function condicaoHumanoNoLead(leadId: string, perfil: string | null) {
-  const base = [eq(interacoes.leadId, leadId), isNotNull(interacoes.autorId)];
-  if (!ehPerfilA(perfil)) return and(...base);
-  return and(
-    ...base,
-    sql`(${interacoes.tipo}::text IN ('reuniao', 'mudanca_status')
-      OR ${interacoes.metadata} ->> 'atendida' = 'true'
-      OR ${interacoes.metadata} ->> 'atendeu' = 'true'
-      OR ${interacoes.metadata} ->> 'assumiu' = 'true')`,
+export function condicaoHumanoNoLead(leadId: string) {
+  const tipos = sql.join(
+    TIPOS_CONTATO_DIRETO.map((t) => sql`${t}`),
+    sql`, `,
   );
+  return and(
+    eq(interacoes.leadId, leadId),
+    isNotNull(interacoes.autorId),
+    sql`(coalesce(${interacoes.metadata} ->> 'assumiu', '') = 'true'
+      OR ${interacoes.tipo}::text IN (${tipos})
+      OR (${interacoes.tipo}::text = 'ligacao'
+        AND coalesce(${interacoes.metadata} ->> 'atendida', ${interacoes.metadata} ->> 'atendeu', 'true') <> 'false')
+      OR (${interacoes.tipo}::text = 'anotacao'
+        AND (coalesce(${interacoes.metadata} ->> 'contato', '') = 'true' OR ${interacoes.conteudo} = ${ANOTACAO_ULTIMO_CONTATO}))
+      OR (${interacoes.tipo}::text = 'evento_sistema' AND ${interacoes.conteudo} LIKE ${PREFIXO_CRIACAO_MANUAL + "%"}))`,
+  );
+}
+
+/** O consultor já fez contato? A partir daí a Heloísa não atende mais. */
+export async function consultorFezContato(leadId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(condicaoHumanoNoLead(leadId))
+    .limit(1);
+  return rows.length > 0;
 }
 
 /**
@@ -29,48 +49,35 @@ const ESTADOS_BOT_ATIVO = [
   "em_andamento",
   "agendando",
   "remarcando",
+  // Marcou reunião pelo site: qualificação curta antes dela.
+  "agenda",
   // "Agora não" virou pausa (26/11/2026): se o cliente escrever depois, a
   // Heloísa retoma — então o consultor assumindo também precisa selar aqui.
   "optout",
 ];
 
 /**
- * O consultor assumiu o atendimento (registrou contato, mudou o status ou
- * reatribuiu o lead manualmente) → o bot CEDE A VEZ: encerra a qualificação
- * por WhatsApp pra não conversar/ofertar horários por cima do atendimento
- * humano (caso Claudio/Geovana, auditoria de 2026-07-06). Se o cliente
- * escrever depois, a Heloísa não retoma o roteiro: responde só dúvidas gerais
- * (no máx. 1 mensagem a cada 3h) e avisa o consultor (responder.ts →
- * conversaPosQualificacao, desde 26/11/2026).
+ * O consultor fez contato com o cliente → o bot CEDE A VEZ: encerra a
+ * qualificação por WhatsApp. Se o cliente escrever depois, a Heloísa avisa UMA
+ * vez que o atendimento é do consultor e não conduz mais nada (responder.ts →
+ * respostaComConsultor; owner, 29/11/2026). Quem chama decide se a ação é
+ * contato (`ehContatoDoConsultor`); ter dono ou ser reatribuído não é.
  *
  * PREEMPTIVO desde 17/07/2026 (caso Adriano): se a Heloísa ainda NEM abordou
- * (status null), a ação manual também sela o lead como "concluida" — o
- * proativo (webhook/cron) encontra o claim ocupado e nunca dispara. Cliente
- * atendido por humano não recebe abertura automática depois.
- *
- * PERFIL A (plano da campanha, 29/11/2026): o consultor fala em minutos e a
- * Heloísa é quem valida o lead — então ela só cede quando o consultor MUDA O
- * STATUS ou ASSUME de fato (`assumiu`: ligação atendida, reunião ou o botão
- * "Assumi o atendimento"). Ligação sem resposta, mensagem enviada e
- * reatribuição não a desligam.
+ * (status null), o contato também sela o lead como "concluida" — o proativo
+ * (webhook/cron) encontra o claim ocupado e nunca dispara.
  *
  * No-op só quando já concluiu. Best-effort: nunca lança.
  */
 export async function cederVezAoHumano(
   leadId: string,
-  motivo: "contato_manual" | "status_manual" | "atribuicao_manual",
+  motivo: "contato_manual" | "status_manual",
+  // `assumiu`: a pessoa assumiu o atendimento de forma explícita (ex.: resposta
+  // pela caixa de entrada do WhatsApp). Na regra de 29/11 qualquer contato já
+  // basta; o sinal só fica registrado no evento.
   opts: { assumiu?: boolean } = {},
 ): Promise<boolean> {
   try {
-    if (motivo !== "status_manual" && !opts.assumiu) {
-      const [lead] = await db
-        .select({ perfil: leads.perfilLead })
-        .from(leads)
-        .where(eq(leads.id, leadId))
-        .limit(1);
-      if (ehPerfilA(lead?.perfil)) return false;
-    }
-
     // 1ª tentativa: bot ATIVO em conversa → cede a vez.
     const updated = await db
       .update(leads)
@@ -98,8 +105,14 @@ export async function cederVezAoHumano(
       tipo: "evento_sistema",
       conteudo: preemptivo
         ? "Heloísa não vai abordar este lead: atendimento manual em curso — abertura automática suprimida."
-        : "Bot cedeu a vez: consultor assumiu o atendimento — a Heloísa não conduz mais a conversa; se o cliente escrever, ela só responde dúvidas gerais e avisa o consultor.",
-      metadata: { canal: "whatsapp_ia", automatico: true, handoff: motivo, preemptivo } as never,
+        : "Bot cedeu a vez: o consultor fez contato — a Heloísa não atende mais; se o cliente escrever, ela avisa uma vez que o atendimento é com o consultor.",
+      metadata: {
+        canal: "whatsapp_ia",
+        automatico: true,
+        handoff: motivo,
+        preemptivo,
+        ...(opts.assumiu ? { assumiu: true } : {}),
+      } as never,
     });
     console.log(`[handoff] bot cedeu a vez no lead ${leadId} (${motivo})`);
     return true;

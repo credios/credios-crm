@@ -93,7 +93,7 @@ export async function PUT(request: NextRequest) {
   } else {
     await db.insert(simulacaoCondominioConfig).values({ config: config as never, updatedBy: user.id });
   }
-  revalidateTag(SIMULACAO_CONDOMINIO_CACHE_TAG, "max");
+  revalidateTag(SIMULACAO_CONDOMINIO_CACHE_TAG, { expire: 0 });
 
   after(() =>
     logAction(

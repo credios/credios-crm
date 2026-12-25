@@ -1,41 +1,42 @@
+import Image from "next/image";
 import type { ReactNode } from "react";
 
-// Grão fino (SVG fractalNoise embutido) — textura premium sobre o navy.
-// baseFrequency alta + 3 octaves = granulado fino e rico, estilo editorial.
-const NOISE =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
-
 /**
- * Fundo premium do portal: gradiente navy Credios sofisticado (radial do topo,
- * azul mais aberto em cima → quase-preto embaixo) + grão fino por cima.
- * Monocromático e granulado, na linha da referência (post Selic).
+ * Moldura da página do cliente: papel claro, uma fonte, contraste alto (WCAG
+ * AAA no texto). Quem usa está no celular, muitas vezes com pressa e sem
+ * intimidade com tecnologia: nada de brilho, vidro ou letra pequena.
  */
-export function PortalShell({ children }: { children: ReactNode }) {
+export function PortalShell({ topo, children }: { topo: ReactNode; children: ReactNode }) {
   return (
-    <div
-      className="relative min-h-screen w-full overflow-hidden font-sans text-white"
-      style={{
-        backgroundColor: "#0a1834",
-        backgroundImage:
-          "radial-gradient(120% 85% at 50% -12%, #234982 0%, #173458 22%, #0f234a 48%, #0a1836 73%, #060f26 100%)",
-      }}
-    >
-      {/* halo azul muito sutil, deslocado, pra dar profundidade sem poluir */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            "radial-gradient(40% 30% at 82% 12%, rgba(75,123,229,0.14), transparent 70%)",
-        }}
-      />
-      {/* grão fino */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.15] mix-blend-overlay"
-        style={{ backgroundImage: NOISE, backgroundSize: "180px 180px" }}
-      />
-      <div className="relative">{children}</div>
+    <div className="min-h-dvh w-full bg-ivory-base font-sans text-base text-blue-950">
+      <header className="bg-blue-950 text-white">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <div className="flex h-16 items-center justify-between sm:h-20">
+            <Image
+              src="/credios-logo.png"
+              alt="Credios"
+              width={100}
+              height={32}
+              priority
+              className="h-7 w-auto brightness-0 invert"
+            />
+            <p className="flex items-center gap-2 text-sm font-medium text-blue-100">
+              <Cadeado /> Página segura
+            </p>
+          </div>
+          <div className="max-w-2xl pt-6 pb-10 sm:pt-10 sm:pb-14">{topo}</div>
+        </div>
+      </header>
+      {children}
     </div>
+  );
+}
+
+function Cadeado() {
+  return (
+    <svg viewBox="0 0 20 20" className="size-4.5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <rect x="3.5" y="8.5" width="13" height="8.5" rx="2" />
+      <path d="M6.5 8.5V6a3.5 3.5 0 0 1 7 0v2.5" strokeLinecap="round" />
+    </svg>
   );
 }

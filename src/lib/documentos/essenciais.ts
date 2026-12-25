@@ -1,190 +1,195 @@
-// Documentação ESSENCIAL que a Heloísa pede (decisão do owner, 26/11/2026).
-// É o mínimo pra uma análise de crédito preliminar — vale pra todos:
-//
-//  - matrícula atualizada do imóvel (certidão de ônus reais, até 30 dias)
-//  - capa do IPTU (metragem, área construída)
-//  - RG ou CNH do titular — e do cônjuge, se casado/união estável
-//  - Imposto de Renda do titular: declaração completa + recibo de entrega
-//  - extratos bancários dos últimos 3 meses
-//  - quem compõe renda (o cônjuge, no CRM): também IR e extratos
-//
-// Chaves iguais às do portal de documentos (src/lib/portal/checklist.ts)
-// sempre que existem lá — o que chega pelo WhatsApp aparece no portal e
-// vice-versa. Puro (sem banco): testado em tests/documentos-essenciais.test.ts.
+// Documentação ESSENCIAL = a lista INICIAL do cliente (src/lib/documentos/lista.ts,
+// fonte única). Aqui fica o que a Heloísa faz com ela: o que já chegou, o que
+// falta, o texto do pedido e o destino de cada arquivo lido.
+// Puro (sem banco): testado em tests/documentos-essenciais.test.ts.
 
-export type PessoaDoc = "titular" | "conjuge" | "imovel";
+import {
+  listaInicial,
+  normEstadoCivil,
+  valePara,
+  type CategoriaDoc,
+  type ItemLista,
+  type PerfilDocs,
+} from "@/lib/documentos/lista";
 
-export type ItemEssencial = {
-  key: string;
-  categoria: "titular" | "conjuge" | "imovel";
-  /** Como o item aparece no pedido ao cliente. */
-  pedido: string;
-  /** Nome curto (status, timeline). */
-  rotulo: string;
-};
-
-export type PerfilDocs = {
-  estadoCivil: string | null;
-  conjugeCompoeRenda: boolean | null;
-};
+export type { PerfilDocs } from "@/lib/documentos/lista";
+export type ItemEssencial = ItemLista;
 
 /** Documento já no lead (lead_documentos), com o que a leitura da IA achou. */
 export type DocRecebido = {
   tipo: string;
   rotulo: string;
-  /** Só pra docs lidos pela IA: dá pra ler? */
+  /** Daqui para baixo, só para arquivo lido pela IA (null/ausente = não lido). */
   legivel?: boolean | null;
-  /** Só pra docs lidos pela IA: data de emissão (YYYY-MM-DD). */
-  emissao?: string | null;
+  /** O que a IA reconheceu no arquivo (TIPOS_LIDOS). */
+  tipoLido?: string | null;
+  /** Está protegido por senha (por isso não abriu). */
+  comSenha?: boolean;
+  /** O cliente pôs outro documento neste item: o nome do que chegou. */
+  outroDocumento?: string | null;
+  /** Matrícula: páginas da matrícula neste arquivo (0/null = não sei). */
+  paginas?: number | null;
+  /** Matrícula: total impresso no documento, ex. 4 em "página 1 de 4". */
+  paginasTotal?: number | null;
+  /** Matrícula: a última página do arquivo avisa que continua em outra. */
+  continua?: boolean | null;
 };
 
-const CASADO = new Set(["Casado(a)", "União Estável"]);
-
-/** Matrícula vale por 30 dias (exigência dos bancos). */
-export const MATRICULA_VALIDADE_DIAS = 30;
-
-/** Itens essenciais deste cliente, na ordem do pedido. */
+/** Itens da lista inicial deste cliente, na ordem do pedido. */
 export function itensEssenciais(p: PerfilDocs): ItemEssencial[] {
-  const casado = CASADO.has((p.estadoCivil ?? "").trim());
-  const compoe = p.conjugeCompoeRenda === true;
-  const itens: ItemEssencial[] = [
-    {
-      key: "matricula",
-      categoria: "imovel",
-      rotulo: "Matrícula do imóvel",
-      pedido: "Matrícula atualizada do imóvel (certidão de ônus reais, emitida há no máximo 30 dias)",
-    },
-    {
-      key: "iptu",
-      categoria: "imovel",
-      rotulo: "Capa do IPTU",
-      pedido: "Capa do IPTU do imóvel (a parte com metragem e área construída)",
-    },
-    { key: "identidade", categoria: "titular", rotulo: "Seu RG ou CNH", pedido: "Seu RG ou CNH" },
-  ];
-  if (casado || compoe) {
-    itens.push({
-      key: "conjuge_identidade",
-      categoria: "conjuge",
-      rotulo: "RG ou CNH do cônjuge",
-      pedido: "RG ou CNH do seu cônjuge",
-    });
-  }
-  itens.push(
-    {
-      key: "irpf",
-      categoria: "titular",
-      rotulo: "Seu Imposto de Renda",
-      pedido: "Sua última declaração de Imposto de Renda completa + o recibo de entrega",
-    },
-    {
-      key: "extratos_bancarios",
-      categoria: "titular",
-      rotulo: "Seus extratos (3 meses)",
-      pedido: "Seus extratos bancários dos últimos 3 meses",
-    },
-  );
-  if (compoe) {
-    itens.push(
-      {
-        key: "conjuge_irpf",
-        categoria: "conjuge",
-        rotulo: "Imposto de Renda do cônjuge",
-        pedido: "Declaração de Imposto de Renda + recibo de quem vai compor a renda com você",
-      },
-      {
-        key: "conjuge_extratos",
-        categoria: "conjuge",
-        rotulo: "Extratos do cônjuge (3 meses)",
-        pedido: "Extratos bancários dos últimos 3 meses de quem vai compor a renda com você",
-      },
-    );
-  }
-  return itens;
+  return listaInicial(p);
 }
 
 export type StatusItem = ItemEssencial & {
   ok: boolean;
   /** Por que ainda não está ok (quando chegou algo, mas não serve). */
   pendencia: string | null;
+  /** Aceito, com algo para o consultor saber (não vai para o cliente). */
+  observacao?: string | null;
 };
-
-function diasDesde(iso: string, hoje: Date): number {
-  const d = new Date(`${iso}T12:00:00-03:00`);
-  return Math.floor((hoje.getTime() - d.getTime()) / 86_400_000);
-}
 
 const RE_IR_DECLARACAO = /declara/i;
 const RE_IR_RECIBO = /recibo/i;
 
+/** O arquivo traz a declaração, o recibo ou os dois? Não lido = os dois. */
+function partesDoIr(d: DocRecebido): { declaracao: boolean; recibo: boolean } {
+  if (d.tipoLido === "irpf_completo") return { declaracao: true, recibo: true };
+  if (d.tipoLido === "irpf_declaracao") return { declaracao: true, recibo: false };
+  if (d.tipoLido === "irpf_recibo") return { declaracao: false, recibo: true };
+  const declaracao = RE_IR_DECLARACAO.test(d.rotulo);
+  const recibo = RE_IR_RECIBO.test(d.rotulo);
+  return declaracao === recibo ? { declaracao: true, recibo: true } : { declaracao, recibo };
+}
+
 /**
- * Situação de cada item essencial. Regras:
- *  - arquivo ilegível (lido pela IA) não conta;
- *  - matrícula com emissão conhecida há mais de 30 dias não conta;
- *  - IR lido pela IA precisa da declaração E do recibo (portal: um item só,
- *    o cliente sobe os dois juntos — conta como completo);
+ * Faltam páginas na matrícula? Só com prova: o próprio documento diz que tem
+ * mais páginas do que chegaram, ou tudo que chegou termina avisando que
+ * continua. Data da certidão e falta do fecho NÃO contam: matrícula antiga ou
+ * de simples conferência serve para começar (owner, 24/12/2026).
+ */
+export function paginasFaltandoNaMatricula(legiveis: DocRecebido[]): string | null {
+  if (!legiveis.length || legiveis.some((d) => d.continua == null)) return null;
+  const total = Math.max(0, ...legiveis.map((d) => d.paginasTotal ?? 0));
+  const recebidas = legiveis.reduce((n, d) => n + Math.max(1, d.paginas ?? 0), 0);
+  if (total > recebidas) {
+    return `parece que faltam páginas: ${recebidas === 1 ? "chegou 1" : `chegaram ${recebidas}`} de ${total}`;
+  }
+  if (!total && legiveis.every((d) => d.continua === true)) {
+    return "parece que falta a continuação: a página que chegou avisa que segue em outra";
+  }
+  return null;
+}
+
+/**
+ * Situação de cada item da lista inicial. Regras:
+ *  - arquivo ilegível (lido pela IA) não conta, nem outro documento posto no
+ *    item por engano;
+ *  - matrícula: só falta página com prova, e só pedimos uma vez — depois disso
+ *    ela é aceita e o consultor fica sabendo;
+ *  - IR lido pela IA precisa da declaração E do recibo;
  *  - IR dispensado quando o cliente diz que não declara.
  */
 export function statusEssenciais(
   perfil: PerfilDocs,
   docs: DocRecebido[],
-  opts: { irDispensado?: { titular?: boolean; conjuge?: boolean }; hoje?: Date } = {},
+  opts: {
+    irDispensado?: { titular?: boolean; conjuge?: boolean };
+    /** Já pedimos as páginas que faltavam (evento `matricula_paginas_pedidas`). */
+    matriculaPaginasPedidas?: boolean;
+  } = {},
 ): StatusItem[] {
-  const hoje = opts.hoje ?? new Date();
   return itensEssenciais(perfil).map((item) => {
-    const doTipo = docs.filter((d) => d.tipo === item.key);
-    const legiveis = doTipo.filter((d) => d.legivel !== false);
+    const doTipo = docs.filter((d) => valePara(item, d.tipo));
+    const legiveis = doTipo.filter((d) => d.legivel !== false && !d.outroDocumento);
 
     if (item.key === "irpf" || item.key === "conjuge_irpf") {
       const dispensado =
         item.key === "irpf" ? opts.irDispensado?.titular : opts.irDispensado?.conjuge;
       if (dispensado) return { ...item, ok: true, pendencia: null };
-      const declaracao = legiveis.some((d) => RE_IR_DECLARACAO.test(d.rotulo) || !RE_IR_RECIBO.test(d.rotulo));
-      const recibo = legiveis.some((d) => RE_IR_RECIBO.test(d.rotulo));
+      const partes = legiveis.map(partesDoIr);
+      const declaracao = partes.some((p) => p.declaracao);
+      const recibo = partes.some((p) => p.recibo);
       if (declaracao && recibo) return { ...item, ok: true, pendencia: null };
       if (declaracao) return { ...item, ok: false, pendencia: "falta o recibo de entrega" };
       if (recibo) return { ...item, ok: false, pendencia: "falta a declaração completa" };
-    } else if (item.key === "matricula") {
-      // Matrícula costuma vir em várias fotos e só a página da certidão tem a
-      // data: vale a data mais recente que aparecer; sem data nenhuma, conta.
-      const datas = legiveis.map((d) => d.emissao).filter((e): e is string => !!e).sort();
-      const maisRecente = datas[datas.length - 1];
-      if (legiveis.length && (!maisRecente || diasDesde(maisRecente, hoje) <= MATRICULA_VALIDADE_DIAS)) {
-        return { ...item, ok: true, pendencia: null };
-      }
-      if (legiveis.length) {
-        return { ...item, ok: false, pendencia: "a matrícula enviada tem mais de 30 dias — precisa de uma atualizada" };
-      }
+    } else if (item.key === "matricula" && legiveis.length) {
+      const falta = paginasFaltandoNaMatricula(legiveis);
+      if (!falta) return { ...item, ok: true, pendencia: null };
+      return opts.matriculaPaginasPedidas
+        ? { ...item, ok: true, pendencia: null, observacao: falta }
+        : { ...item, ok: false, pendencia: falta };
     } else if (legiveis.length) {
       return { ...item, ok: true, pendencia: null };
     }
 
-    if (doTipo.length && !legiveis.length) {
-      return { ...item, ok: false, pendencia: "o arquivo enviado não ficou legível" };
-    }
-    return { ...item, ok: false, pendencia: null };
+    const trocado = doTipo.find((d) => d.outroDocumento);
+    const pendencia = !doTipo.length
+      ? null
+      : trocado
+        ? `parece ser outro documento: ${trocado.outroDocumento}`
+        : doTipo.some((d) => d.comSenha)
+          ? "o arquivo enviado tem senha"
+          : "não consegui ler o arquivo enviado";
+    return { ...item, ok: false, pendencia };
   });
 }
 
-/** Mensagem com a lista do que falta (o cliente aceitou adiantar). */
-export function msgPedidoDocumentos(faltando: StatusItem[], portalUrl: string | null): string {
-  const lista = faltando
-    .map((i) => `• ${i.pedido}${i.pendencia ? ` — ${i.pendencia}` : ""}`)
+// Frases da IA que só anunciam a lista ou explicam como mandar — a mensagem
+// anexada pelo sistema já diz isso (saía repetido; caso de 26/11/2026).
+const RE_ANUNCIO_LISTA =
+  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf)/i;
+
+/** Tira da resposta da IA o que repetiria a mensagem da lista. Perguntas ficam. */
+export function semAnuncioDaLista(texto: string): string {
+  return texto
+    .split(/\n{2,}/)
+    .map((paragrafo) =>
+      paragrafo
+        .split(/(?<=[.!?…])\s+/)
+        .filter((frase) => frase.includes("?") || !RE_ANUNCIO_LISTA.test(frase))
+        .join(" ")
+        .trim(),
+    )
+    .filter((p) => /\p{L}/u.test(p))
+    .join("\n\n");
+}
+
+const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
+
+/**
+ * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
+ * dele, em vez de uma lista comprida na conversa.
+ */
+export function msgLinkDocumentos(situacao: StatusItem[], url: string): string {
+  const faltam = situacao.filter((i) => !i.ok);
+  const chegou = situacao.length - faltam.length;
+  const lista = chegou
+    ? `Por lá você vê o que já chegou e o que falta: ${faltam.length === 1 ? "é só mais 1 item" : `faltam ${itens(faltam.length)}`}.`
+    : `A lista já está pronta para o seu caso, com ${itens(faltam.length)}.`;
+  return [
+    `Este é o seu link para enviar os documentos:\n${url}`,
+    `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
+  ].join("\n\n");
+}
+
+/** O cliente prefere o WhatsApp: aí sim a lista, numerada e curta. */
+export function msgListaWhatsApp(situacao: StatusItem[]): string {
+  const faltam = situacao.filter((i) => !i.ok);
+  const lista = faltam
+    .map((i, n) => `${n + 1}. ${i.pedido}${i.pendencia ? ` (${i.pendencia})` : ""}`)
     .join("\n");
   return [
-    "Pode me mandar por aqui mesmo, em foto ou PDF — aos poucos, se preferir:",
+    faltam.length < situacao.length ? "Para o seu caso, ainda faltam:" : "Para o seu caso, são estes:",
     lista,
-    "📸 Se for foto: documento inteiro no enquadramento, com boa luz e sem reflexo. Documento de várias páginas (matrícula, Imposto de Renda, extratos), mande todas as páginas — ou o PDF, se tiver.",
-    "Conforme for chegando, eu organizo tudo e te aviso o que ainda falta 🙂",
-    ...(portalUrl ? [`Se preferir enviar pelo computador, use este link:\n${portalUrl}`] : []),
+    "Pode ser foto nítida ou PDF, na ordem que preferir e aos poucos.",
   ].join("\n\n");
 }
 
 /** Pergunta de fim de etapa: quer adiantar a documentação? */
 export function perguntaAdiantarDocumentos(antesDaReuniao: boolean): string {
   return antesDaReuniao
-    ? "Pra adiantar: quer já me mandar os documentos essenciais por aqui? Assim eles chegam organizados e analisados pra conversa com o consultor."
-    : "Enquanto isso, quer adiantar e me mandar os documentos essenciais por aqui? Assim eles já ficam organizados e analisados pro consultor.";
+    ? "Para ganhar tempo, posso te mandar o link para enviar os documentos? Assim o consultor já chega na conversa com o seu caso estudado."
+    : "Enquanto isso, posso te mandar o link para enviar os documentos? Assim a análise já pode começar.";
 }
 
 // ── Destino de um arquivo lido pela IA ───────────────────────────────────────
@@ -195,9 +200,19 @@ export const TIPOS_LIDOS = [
   "identidade",
   "irpf_declaracao",
   "irpf_recibo",
+  "irpf_completo",
   "extrato_bancario",
   "comprovante_renda",
   "certidao_estado_civil",
+  "comprovante_residencia",
+  "contrato_social",
+  "extrato_pj",
+  "declaracao_faturamento",
+  "balanco_dre",
+  "balancete",
+  "saldo_devedor",
+  "quitacao_loteadora",
+  "foto_imovel",
   "outro",
 ] as const;
 export type TipoLido = (typeof TIPOS_LIDOS)[number];
@@ -206,44 +221,139 @@ export const PESSOAS_LIDAS = ["titular", "conjuge", "outra", "nao_identificado"]
 export type PessoaLida = (typeof PESSOAS_LIDAS)[number];
 
 /**
- * Onde o arquivo entra nos documentos do lead (tipo = chave do portal).
- * Documento de pessoa não identificada vai pro titular — o consultor confere.
- * `null` = não é documento essencial reconhecível; fica em "Recebidos pelo
- * WhatsApp".
+ * O que a IA pode reconhecer em cada item sem ser engano do cliente. Item fora
+ * daqui não é conferido; "outro" (não reconhecido) nunca é tratado como engano.
+ */
+const ACEITA_NO_ITEM: Record<string, readonly TipoLido[]> = {
+  matricula: ["matricula"],
+  iptu: ["iptu"],
+  identidade: ["identidade"],
+  conjuge_identidade: ["identidade"],
+  irpf: ["irpf_declaracao", "irpf_recibo", "irpf_completo"],
+  conjuge_irpf: ["irpf_declaracao", "irpf_recibo", "irpf_completo"],
+  // MEI usa a conta da empresa; o INSS chama o comprovante de "extrato".
+  extratos_bancarios: ["extrato_bancario", "extrato_pj", "comprovante_renda"],
+  conjuge_extratos: ["extrato_bancario", "extrato_pj", "comprovante_renda"],
+  extrato_pj: ["extrato_pj", "extrato_bancario"],
+  conjuge_extrato_pj: ["extrato_pj", "extrato_bancario"],
+  holerites: ["comprovante_renda", "extrato_bancario"],
+  conjuge_holerites: ["comprovante_renda", "extrato_bancario"],
+  conjuge_proventos: ["comprovante_renda", "extrato_bancario"],
+  contrato_social: ["contrato_social"],
+  conjuge_contrato_social: ["contrato_social"],
+  saldo_devedor: ["saldo_devedor", "extrato_bancario", "extrato_pj"],
+};
+
+const NOME_LIDO: Partial<Record<TipoLido, string>> = {
+  matricula: "a matrícula do imóvel",
+  iptu: "o IPTU",
+  identidade: "um RG ou CNH",
+  irpf_declaracao: "a declaração de Imposto de Renda",
+  irpf_recibo: "o recibo do Imposto de Renda",
+  irpf_completo: "a declaração de Imposto de Renda",
+  extrato_bancario: "um extrato bancário",
+  extrato_pj: "um extrato da empresa",
+  comprovante_renda: "um comprovante de renda",
+  certidao_estado_civil: "uma certidão",
+  comprovante_residencia: "um comprovante de residência",
+  contrato_social: "o contrato social",
+  declaracao_faturamento: "a declaração de faturamento",
+  balanco_dre: "o balanço ou a DRE",
+  balancete: "o balancete",
+  saldo_devedor: "o saldo devedor",
+  quitacao_loteadora: "a quitação do lote",
+  foto_imovel: "uma foto do imóvel",
+};
+
+/** O arquivo posto no item `key` é claramente outro documento? Diz qual. */
+export function documentoTrocado(key: string, tipoLido: string | null | undefined): string | null {
+  const aceitos = ACEITA_NO_ITEM[key];
+  const lido = tipoLido as TipoLido | null | undefined;
+  if (!aceitos || !lido || aceitos.includes(lido)) return null;
+  return NOME_LIDO[lido] ?? null;
+}
+
+type Destino = { tipo: string; categoria: CategoriaDoc; rotulo: string };
+
+/** [do titular, do cônjuge] */
+const DESTINOS: Partial<Record<TipoLido, [Destino, Destino?]>> = {
+  matricula: [{ tipo: "matricula", categoria: "imovel", rotulo: "Matrícula do imóvel" }],
+  iptu: [{ tipo: "iptu", categoria: "imovel", rotulo: "IPTU" }],
+  identidade: [
+    { tipo: "identidade", categoria: "titular", rotulo: "Documento de identificação" },
+    { tipo: "conjuge_identidade", categoria: "conjuge", rotulo: "Documento de identificação do cônjuge" },
+  ],
+  irpf_declaracao: [
+    { tipo: "irpf", categoria: "renda", rotulo: "Imposto de Renda — declaração" },
+    { tipo: "conjuge_irpf", categoria: "conjuge", rotulo: "Imposto de Renda do cônjuge — declaração" },
+  ],
+  irpf_recibo: [
+    { tipo: "irpf", categoria: "renda", rotulo: "Imposto de Renda — recibo de entrega" },
+    { tipo: "conjuge_irpf", categoria: "conjuge", rotulo: "Imposto de Renda do cônjuge — recibo de entrega" },
+  ],
+  irpf_completo: [
+    { tipo: "irpf", categoria: "renda", rotulo: "Imposto de Renda — declaração e recibo" },
+    { tipo: "conjuge_irpf", categoria: "conjuge", rotulo: "Imposto de Renda do cônjuge — declaração e recibo" },
+  ],
+  extrato_bancario: [
+    { tipo: "extratos_bancarios", categoria: "renda", rotulo: "Extratos bancários" },
+    { tipo: "conjuge_extratos", categoria: "conjuge", rotulo: "Extratos bancários do cônjuge" },
+  ],
+  comprovante_renda: [
+    { tipo: "holerites", categoria: "renda", rotulo: "Comprovante de renda" },
+    { tipo: "conjuge_holerites", categoria: "conjuge", rotulo: "Comprovante de renda do cônjuge" },
+  ],
+  comprovante_residencia: [
+    { tipo: "comprovante_residencia", categoria: "titular", rotulo: "Comprovante de residência" },
+  ],
+  contrato_social: [
+    { tipo: "contrato_social", categoria: "renda", rotulo: "Contrato social" },
+    { tipo: "conjuge_contrato_social", categoria: "conjuge", rotulo: "Contrato social da empresa do cônjuge" },
+  ],
+  extrato_pj: [
+    { tipo: "extrato_pj", categoria: "renda", rotulo: "Extratos da empresa" },
+    { tipo: "conjuge_extrato_pj", categoria: "conjuge", rotulo: "Extratos da empresa do cônjuge" },
+  ],
+  declaracao_faturamento: [
+    { tipo: "declaracao_faturamento", categoria: "renda", rotulo: "Declaração de faturamento" },
+    {
+      tipo: "conjuge_declaracao_faturamento",
+      categoria: "conjuge",
+      rotulo: "Declaração de faturamento da empresa do cônjuge",
+    },
+  ],
+  balanco_dre: [
+    { tipo: "balanco_dre", categoria: "renda", rotulo: "Balanço ou DRE" },
+    { tipo: "conjuge_balanco_dre", categoria: "conjuge", rotulo: "Balanço ou DRE da empresa do cônjuge" },
+  ],
+  balancete: [{ tipo: "balancete", categoria: "renda", rotulo: "Balancete" }],
+  saldo_devedor: [{ tipo: "saldo_devedor", categoria: "imovel", rotulo: "Saldo devedor do financiamento" }],
+  quitacao_loteadora: [{ tipo: "quitacao_loteadora", categoria: "imovel", rotulo: "Quitação com a loteadora" }],
+  foto_imovel: [{ tipo: "fotos_imovel", categoria: "imovel", rotulo: "Foto do imóvel" }],
+};
+
+/**
+ * Onde o arquivo entra nos documentos do lead (tipo = chave da lista).
+ * Documento de pessoa não identificada vai para o titular — o consultor confere.
+ * `null` = não reconhecido; fica em "Recebidos pelo WhatsApp".
  */
 export function destinoDocumento(
   tipo: TipoLido,
   pessoa: PessoaLida,
-): { tipo: string; categoria: string; rotulo: string } | null {
-  const doConjuge = pessoa === "conjuge";
-  switch (tipo) {
-    case "matricula":
-      return { tipo: "matricula", categoria: "imovel", rotulo: "Matrícula do imóvel" };
-    case "iptu":
-      return { tipo: "iptu", categoria: "imovel", rotulo: "IPTU" };
-    case "identidade":
-      return doConjuge
-        ? { tipo: "conjuge_identidade", categoria: "conjuge", rotulo: "Documento de identificação do cônjuge" }
-        : { tipo: "identidade", categoria: "titular", rotulo: "Documento de identificação" };
-    case "irpf_declaracao":
-      return doConjuge
-        ? { tipo: "conjuge_irpf", categoria: "conjuge", rotulo: "Imposto de Renda do cônjuge — declaração" }
-        : { tipo: "irpf", categoria: "titular", rotulo: "Imposto de Renda — declaração" };
-    case "irpf_recibo":
-      return doConjuge
-        ? { tipo: "conjuge_irpf", categoria: "conjuge", rotulo: "Imposto de Renda do cônjuge — recibo de entrega" }
-        : { tipo: "irpf", categoria: "titular", rotulo: "Imposto de Renda — recibo de entrega" };
-    case "extrato_bancario":
-      return doConjuge
-        ? { tipo: "conjuge_extratos", categoria: "conjuge", rotulo: "Extratos bancários do cônjuge" }
-        : { tipo: "extratos_bancarios", categoria: "titular", rotulo: "Extratos bancários" };
-    case "comprovante_renda":
-      return doConjuge
-        ? { tipo: "conjuge_holerites", categoria: "conjuge", rotulo: "Comprovante de renda do cônjuge" }
-        : { tipo: "holerites", categoria: "renda", rotulo: "Comprovante de renda" };
-    case "certidao_estado_civil":
-      return { tipo: "certidao_casamento", categoria: "conjuge", rotulo: "Certidão de estado civil" };
-    default:
-      return null;
+  perfil: Pick<PerfilDocs, "estadoCivil" | "imovelTitular"> = { estadoCivil: null },
+): Destino | null {
+  if (tipo === "certidao_estado_civil") {
+    const chave =
+      { solteiro: "certidao_nascimento", divorciado: "certidao_averbada", viuvo: "certidao_averbada" }[
+        normEstadoCivil(perfil.estadoCivil) as "solteiro" | "divorciado" | "viuvo"
+      ] ?? "certidao_casamento";
+    return { tipo: chave, categoria: "estado_civil", rotulo: "Certidão de estado civil" };
   }
+  // Imóvel de familiar: identidade de outra pessoa é a do dono.
+  if (tipo === "identidade" && pessoa === "outra" && perfil.imovelTitular === "familiar") {
+    return { tipo: "proprietario_identidade", categoria: "imovel", rotulo: "Documento do dono do imóvel" };
+  }
+  const d = DESTINOS[tipo];
+  if (!d) return null;
+  return (pessoa === "conjuge" && d[1]) || d[0];
 }

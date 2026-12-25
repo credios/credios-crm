@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BellRing,
   Check,
   FileDown,
   FileText,
@@ -118,6 +119,8 @@ type Props = {
   } | null;
   /** Link do portal de documentos (só CGI, para quem edita). */
   portalDocs: boolean;
+  /** O cliente pediu para não receber mensagens automáticas. */
+  mensagensParadas: boolean;
   /** "Consultar score" no menu (só admin, só CGI). */
   consultarScore: boolean;
   whatsappMenu: {
@@ -208,6 +211,7 @@ export function LeadDetailHeader({
   proposta,
   parceiros,
   portalDocs,
+  mensagensParadas,
   consultarScore,
   whatsappMenu,
 }: Props) {
@@ -216,7 +220,7 @@ export function LeadDetailHeader({
   const { irPara } = useFichaAbas();
   const { registrar, pending: registrando } = useRegistrarContato(lead.id);
   const [dialogo, setDialogo] = useState<
-    "trocar" | "excluir" | "simulacao" | "proposta" | "parceiro" | null
+    "trocar" | "excluir" | "simulacao" | "proposta" | "parceiro" | "liberar" | null
   >(null);
   const [portalOcupado, setPortalOcupado] = useState<"link" | "email" | null>(null);
 
@@ -269,7 +273,7 @@ export function LeadDetailHeader({
 
   const temMenuMais =
     !isMarketing &&
-    (proposta || simulacaoFundo || portalDocs || canAssign || parceiros || consultarScore || isAdmin);
+    (proposta || simulacaoFundo || portalDocs || mensagensParadas || canAssign || parceiros || consultarScore || isAdmin);
 
   // O "Próximo passo" pede "Atribuir consultor" e "Simulação do fundo" por evento:
   // os diálogos moram aqui, no cabeçalho.
@@ -387,6 +391,12 @@ export function LeadDetailHeader({
                       </DropdownMenuItem>
                     </>
                   )}
+                  {mensagensParadas && (
+                    <DropdownMenuItem onClick={() => setDialogo("liberar")}>
+                      <BellRing />
+                      Voltar a permitir mensagens automáticas
+                    </DropdownMenuItem>
+                  )}
                   {canAssign && (
                     <DropdownMenuItem onClick={() => setDialogo("trocar")}>
                       <UserPlus />
@@ -420,7 +430,7 @@ export function LeadDetailHeader({
                       </DropdownMenuItem>
                     </>
                   )}
-                  {!proposta && !simulacaoFundo && !portalDocs && !canAssign && !parceiros && !consultarScore && !isAdmin && (
+                  {!proposta && !simulacaoFundo && !portalDocs && !mensagensParadas && !canAssign && !parceiros && !consultarScore && !isAdmin && (
                     <DropdownMenuLabel>Nenhuma ação disponível</DropdownMenuLabel>
                   )}
                 </DropdownMenuContent>
@@ -553,6 +563,13 @@ export function LeadDetailHeader({
           }}
         />
       )}
+      {dialogo === "liberar" && (
+        <LiberarMensagensDialog
+          onOpenChange={(o) => !o && setDialogo(null)}
+          leadId={lead.id}
+          leadNome={lead.nome}
+        />
+      )}
       {dialogo === "excluir" && (
         <DeleteLeadDialog
           open
@@ -574,6 +591,60 @@ function ConsultorNome({ nome }: { nome: string | null }) {
       </Avatar>
       {nome}
     </span>
+  );
+}
+
+/** O cliente tinha pedido para parar e agora quer voltar a receber. */
+function LiberarMensagensDialog({
+  onOpenChange,
+  leadId,
+  leadNome,
+}: {
+  onOpenChange: (o: boolean) => void;
+  leadId: string;
+  leadNome: string;
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+
+  async function liberar() {
+    setPending(true);
+    const res = await fetch(`/api/leads/${leadId}/perfil-acoes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ acao: "liberar_mensagens" }),
+    }).catch(() => null);
+    setPending(false);
+    if (!res?.ok) {
+      toast.error("Não foi possível concluir.", { description: "Tente de novo." });
+      return;
+    }
+    toast.success("Mensagens automáticas permitidas de novo.");
+    onOpenChange(false);
+    router.refresh();
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !pending && onOpenChange(o)}>
+      <DialogContent size="sm">
+        <DialogHeader>
+          <DialogTitle>Voltar a permitir mensagens automáticas</DialogTitle>
+          <DialogDescription>
+            <strong className="font-medium text-fg-primary">{leadNome}</strong> pediu para não receber
+            mensagens automáticas. Só continue se o cliente disse que quer voltar a receber.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button disabled={pending} onClick={() => void liberar()}>
+            {pending && <Loader2 className="animate-spin" />}
+            Voltar a permitir
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

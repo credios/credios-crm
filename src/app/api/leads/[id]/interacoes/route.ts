@@ -14,6 +14,7 @@ import { db } from "@/lib/db";
 import { isContatoComCliente } from "@/lib/leads/interacao-tipos";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
+import { ehContatoDoConsultor } from "@/lib/leads/contato-consultor";
 import { reagendarPorInteracao } from "@/lib/cadencia/engine";
 import { createInteracaoSchema } from "@/lib/validators/lead";
 
@@ -181,14 +182,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       .update(leadsTable)
       .set({ ultimoContato: now })
       .where(eq(leadsTable.id, id));
-    // Consultor contatou o cliente → o bot (Heloísa) cede a vez, se estava ativo.
-    // Perfil A: só se assumiu de fato (reunião ou ligação atendida).
-    await cederVezAoHumano(id, "contato_manual", {
-      assumiu:
-        data.tipo === "reuniao" ||
-        (data.tipo === "ligacao" &&
-          (data.metadata as { atendida?: unknown } | undefined)?.atendida === true),
-    });
+    // Consultor contatou o cliente → a Heloísa sai (ligação não atendida e
+    // anotação interna não contam).
+    if (ehContatoDoConsultor(data)) await cederVezAoHumano(id, "contato_manual");
     // Conversa viva → empurra o próximo lembrete da cadência (+2d).
     await reagendarPorInteracao(id);
   }

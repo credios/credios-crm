@@ -735,3 +735,11 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+
+-- Promessa de contato com hora (0066) — RLS sem policy = deny total (server-side).
+ALTER TABLE public.promessas_contato ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.promessas_contato FROM PUBLIC, anon, authenticated;
+
+-- Quem pediu para não receber mensagens automáticas (0066) — idem.
+ALTER TABLE public.contatos_bloqueados ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.contatos_bloqueados FROM PUBLIC, anon, authenticated;

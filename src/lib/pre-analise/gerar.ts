@@ -102,6 +102,7 @@ export async function gerarPreAnalise(
       valorImovel: imovel,
       ocupacao: lead.ocupacao ?? null,
       tipoPessoa: lead.tipoPessoa ?? null,
+      estadoCivil: lead.estadoCivil ?? null,
       nascimentoBureau: bureau?.dataNascimento ?? null,
     },
     score,
@@ -168,6 +169,38 @@ async function avisarConsultor(
   });
 }
 
+/** Reivindicação de quem está gerando agora (vale por 10 min: a leitura leva minutos). */
+const REIVINDICACAO_MS = 10 * 60_000;
+
+/**
+ * Geração automática, usada pelo WhatsApp (assim que a documentação completa) e
+ * pelo cron (rede de segurança). A reivindicação no evento de "documentos
+ * completos" impede as duas de gerarem ao mesmo tempo. Devolve o semáforo;
+ * null = outra execução já está gerando, ou falhou (registrado).
+ */
+export async function preAnaliseAutomatica(leadId: string): Promise<Semaforo | null> {
+  const agora = Date.now();
+  const pegos = (await db.execute(sql`
+    UPDATE public.interacoes
+    SET metadata = metadata || jsonb_build_object('preanalise_claim', ${agora}::bigint)
+    WHERE lead_id = ${leadId}
+      AND tipo::text = 'evento_sistema'
+      AND metadata ->> 'kind' = 'alerta_documentos_completos'
+      AND coalesce((metadata ->> 'preanalise_claim')::bigint, 0) < ${agora - REIVINDICACAO_MS}::bigint
+    RETURNING id
+  `)) as unknown as unknown[];
+  if (!pegos.length) return null;
+  try {
+    const r = await gerarPreAnalise(leadId, { origem: "automatica" });
+    if (!r) await registrarFalhaPreAnalise(leadId, "nenhum documento legível pra ler");
+    return r?.semaforo ?? null;
+  } catch (e) {
+    console.error("[pre-analise] automática falhou:", leadId, e);
+    await registrarFalhaPreAnalise(leadId, e instanceof Error ? e.message : String(e)).catch(() => {});
+    return null;
+  }
+}
+
 /** Leads com documentação essencial completa e sem pré-análise posterior (pro cron). */
 export async function leadsAguardandoPreAnalise(limite: number): Promise<string[]> {
   const rows = (await db.execute(sql`
@@ -176,6 +209,7 @@ export async function leadsAguardandoPreAnalise(limite: number): Promise<string[
     WHERE c.tipo::text = 'evento_sistema'
       AND c.metadata ->> 'kind' = 'alerta_documentos_completos'
       AND c.criado_em > now() - interval '30 days'
+      AND coalesce((c.metadata ->> 'preanalise_claim')::bigint, 0) < ${Date.now() - REIVINDICACAO_MS}::bigint
       AND NOT EXISTS (
         SELECT 1 FROM public.interacoes p
         WHERE p.lead_id = c.lead_id AND p.tipo::text = 'evento_sistema'

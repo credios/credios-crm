@@ -131,7 +131,7 @@ export async function estadoSimulacao(lead: LeadRow): Promise<"enviada" | "previ
 export async function talvezEnviarSimulacao(
   phone: string,
   leadId: string,
-  opts: { comPergunta?: boolean } = {},
+  opts: { comPergunta?: boolean; semConfirmacao?: boolean; somenteAtualizacao?: boolean } = {},
 ): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
@@ -146,7 +146,16 @@ export async function talvezEnviarSimulacao(
     if (ultima && (!valoresMudaram(ultima, atual) || anteriores.length >= MAX_SIMULACOES_POR_LEAD)) {
       return false;
     }
-    if (!ultima && ((await simulacaoJaEnviada(lead.id)) || !(await heloisaJaFalou(lead.id)))) {
+    // Momento errado pra 1ª simulação (consultor atendendo, reunião na hora,
+    // pedido de ajuda, caso já adiantado): só sai a versão atualizada.
+    if (!ultima && opts.somenteAtualizacao) return false;
+    // `semConfirmacao`: fora do roteiro (pós-qualificação) não há confirmação
+    // de valores pra esperar — sem isso a 1ª mensagem não levava o PDF, mas a
+    // Heloísa era informada de que estava enviando (casos de 26 e 27/11).
+    if (
+      !ultima &&
+      ((await simulacaoJaEnviada(lead.id)) || (!opts.semConfirmacao && !(await heloisaJaFalou(lead.id))))
+    ) {
       return false;
     }
 

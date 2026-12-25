@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
+import {
+  afirmaAgendamento,
+  ehOptOut,
+  querConferirContato,
+  querMexerNaReuniao,
+  querMexerNaReuniaoNoRoteiro,
+} from "@/lib/whatsapp/guardas";
 
 describe("afirmaAgendamento (trava anti-reunião-fantasma)", () => {
   // Frases REAIS da auditoria de 26/11/2026: a IA confirmou e nenhuma reunião
@@ -47,5 +53,47 @@ describe("querMexerNaReuniao", () => {
   });
   it("ignora conversa comum", () => {
     expect(querMexerNaReuniao("Quais documentos vocês precisam?")).toBe(false);
+  });
+});
+
+describe("querMexerNaReuniaoNoRoteiro (questionário antes da reunião)", () => {
+  it("resposta do questionário não é pedido de remarcação", () => {
+    for (const t of [
+      "Quero trocar dívidas caras",
+      "Tem parcelas em atraso",
+      "Comprei há 3 anos atrás",
+      "Quero cancelar o cheque especial",
+      "Quero mudar de banco",
+    ]) {
+      expect(querMexerNaReuniaoNoRoteiro(t)).toBe(false);
+    }
+  });
+
+  it("pedido sobre a reunião continua sendo detectado", () => {
+    for (const t of [
+      "Pode remarcar?",
+      "Preciso cancelar a reunião",
+      "Podemos passar pra sexta?",
+      "Consegue outro horário?",
+      "Não vou poder participar",
+      "Vou atrasar um pouco para a reunião",
+    ]) {
+      expect(querMexerNaReuniaoNoRoteiro(t)).toBe(true);
+    }
+  });
+});
+
+describe("querConferirContato (página É a Credios mesmo?)", () => {
+  it("reconhece quem veio conferir e não confunde com pedido de crédito", () => {
+    for (const t of [
+      "Olá! Recebi um contato em nome da Credios e quero confirmar se é de vocês.",
+      "isso é golpe?",
+      "é a credios mesmo?",
+    ]) {
+      expect(querConferirContato(t)).toBe(true);
+    }
+    for (const t of ["Quero uma simulação", "Tenho uma dívida em nome da empresa", "Oi, sou cliente da Credios"]) {
+      expect(querConferirContato(t)).toBe(false);
+    }
   });
 });

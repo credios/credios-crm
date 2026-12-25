@@ -106,7 +106,7 @@ describe("mensagens do fluxo", () => {
   it("reunião marcada: confirma e pergunta dos documentos (sem link do portal)", () => {
     const m = msgConfirmacao("segunda-feira, 30/11 às 10:00", "https://meet.google.com/abc");
     expect(m).toContain("Agendado! ✅");
-    expect(m).toContain("documentos essenciais");
+    expect(m).toMatch(/documentos/);
     expect(m).not.toContain("/portal/");
     expect(msgConfirmacao("segunda", null, false)).not.toContain("documentos");
   });
@@ -115,10 +115,12 @@ describe("mensagens do fluxo", () => {
     expect(reprovacaoDispensaDocumentos(["crédito abaixo de R$ 100.000"])).toBe(true);
     expect(reprovacaoDispensaDocumentos(["LTV 70% acima de 60%"])).toBe(true);
     expect(reprovacaoDispensaDocumentos(["imóvel não regularizado"])).toBe(false);
-    expect(msgManual("Ana", false)).not.toMatch(/documentos/);
-    expect(msgManual("Ana", true)).toMatch(/adiantar e me mandar os documentos essenciais/);
-    // Sem link solto do portal: o passo 5 é a PERGUNTA.
-    expect(msgManual("Ana", true)).not.toContain("http");
+    const hora = "O Rodrigo fala com você hoje, até as 15h.";
+    expect(msgManual("Ana", false, hora)).toContain(hora);
+    expect(msgManual("Ana", false, hora)).not.toMatch(/documentos/);
+    expect(msgManual("Ana", true, hora)).toMatch(/documentos/);
+    // Sem link solto: primeiro a PERGUNTA, o link só quando ele aceita.
+    expect(msgManual("Ana", true, hora)).not.toContain("http");
   });
 
   it("recusa de imóvel explica o motivo e não promete nada", () => {
@@ -132,7 +134,7 @@ describe("mensagens do fluxo", () => {
 
 describe("proximaPerguntaRoteiro (quando o PDF previsto não sai)", () => {
   it("objetivo primeiro; depois o primeiro dado que o motor ainda precisa", () => {
-    expect(proximaPerguntaRoteiro(false, [])).toMatch(/objetivo/);
+    expect(proximaPerguntaRoteiro(false, [])).toMatch(/para que você precisa/);
     expect(proximaPerguntaRoteiro(true, ["se o terreno fica dentro de um condomínio", "se o imóvel está regularizado"])).toMatch(
       /condomínio/,
     );
