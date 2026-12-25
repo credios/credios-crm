@@ -4,12 +4,16 @@ import { eq } from "drizzle-orm";
 
 import { parceiros, users } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { quemFala } from "@/lib/leads/numero-consultor";
 import { podeSerResponsavel } from "@/lib/parceiros/acesso";
 
 /**
  * "Seu contato na Credios": o responsável pelo parceiro (a carteira). Só o
  * primeiro nome e o WhatsApp — o consultor de cada indicação continua oculto
  * no portal (CLAUDE.md §14). Null se não há responsável ativo.
+ *
+ * O WhatsApp é o número de trabalho; o do cadastro (`users.whatsapp`) recebe os
+ * avisos internos e pode ser pessoal. Sem número de trabalho, sai só o nome.
  */
 export async function contatoDoParceiro(
   parceiroId: string,
@@ -18,7 +22,7 @@ export async function contatoDoParceiro(
     .select({
       id: users.id,
       nome: users.nome,
-      whatsapp: users.whatsapp,
+      email: users.email,
       perfil: users.perfil,
       ativo: users.ativo,
       moduloParceiros: users.moduloParceiros,
@@ -28,5 +32,6 @@ export async function contatoDoParceiro(
     .where(eq(parceiros.id, parceiroId))
     .limit(1);
   if (!u || !podeSerResponsavel(u)) return null;
-  return { nome: u.nome.trim().split(/\s+/)[0] || u.nome, whatsapp: u.whatsapp };
+  const { nome, numero } = quemFala(u);
+  return { nome, whatsapp: numero ? `+${numero}` : null };
 }
