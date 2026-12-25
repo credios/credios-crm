@@ -10,6 +10,7 @@ import {
 import { db } from "@/lib/db";
 import { marcadaEmCimaDaHora } from "./lembrete-texto";
 import { avisarConsultorReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
+import { INICIO_OBRIGATORIO } from "@/lib/reunioes/desfecho";
 import { consultarScoreLead } from "@/lib/score/directd";
 
 const TZ = "America/Sao_Paulo";
@@ -41,7 +42,7 @@ export type DadosAgendamento = {
   inicioISO: string;
   fimISO: string;
   /** Onde o cliente marcou (vai no aviso ao consultor). Padrão: Heloísa. */
-  marcadaPor?: "heloisa" | "site";
+  marcadaPor?: "heloisa" | "site" | "consultor";
 };
 
 export type ReuniaoAgendada = {
@@ -88,14 +89,15 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
     tipo: "reuniao",
     conteudo: `📅 Reunião por vídeo agendada — ${rot}${ev.meetLink ? ` · ${ev.meetLink}` : ""}`,
     metadata: {
-      canal: "whatsapp_ia",
+      ...(d.marcadaPor === "consultor" ? {} : { canal: "whatsapp_ia" }),
       reuniaoId: r!.id,
       eventId: ev.eventId,
       consultorId: d.consultorId,
       marcada_por: d.marcadaPor ?? "heloisa",
     } as never,
   });
-  await avisarConsultorReuniao(r!.id); // não lança
+  // Quem marcou foi o próprio consultor: não precisa ser avisado.
+  if (d.marcadaPor !== "consultor") await avisarConsultorReuniao(r!.id); // não lança
 
   // Reunião marcada = lead quente → busca o score automaticamente (dedup 30d
   // por CPF na lib; sem CPF vira no-op). Best-effort: falha na Direct Data
@@ -311,11 +313,11 @@ export async function cancelarReuniao(reuniaoId: string): Promise<void> {
 }
 
 /**
- * Reuniões passadas ainda 'agendada' viram REALIZADA implicitamente quando o
- * lead muda de status depois do horário — se o consultor avançou o lead, a
- * reunião obviamente aconteceu; cobrar desfecho na Mesa seria ruído. Chamado
- * pelo endpoint de status (exceto perdido/desqualificado, onde a semântica
- * "realizada" seria mentirosa — lá o card já some pelo filtro de terminais).
+ * Só para reuniões ANTIGAS (antes de INICIO_OBRIGATORIO): as passadas ainda
+ * 'agendada' viram REALIZADA quando o lead muda de status depois do horário.
+ * Daí em diante o consultor registra o que aconteceu — esta suposição respondia
+ * por 13 das 20 "realizadas" em 90 dias (dez/2026). Chamado pelo endpoint de
+ * status, exceto perdido/desqualificado.
  */
 export async function concluirReunioesImplicitas(leadId: string): Promise<number> {
   const passadas = await db
@@ -325,6 +327,7 @@ export async function concluirReunioesImplicitas(leadId: string): Promise<number
       and(
         eq(reunioes.leadId, leadId),
         eq(reunioes.status, "agendada"),
+        lt(reunioes.inicio, INICIO_OBRIGATORIO),
         lt(reunioes.inicio, new Date()),
       ),
     );

@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MOTIVOS_DESQUALIFICACAO, MOTIVOS_PERDIDO } from "@/lib/constants";
+import { tratarLeadCongelado } from "@/lib/reunioes/evento";
 
 type CommonProps = {
   open: boolean;
@@ -96,6 +97,12 @@ export function FechamentoDialog({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
+      if (tratarLeadCongelado(json)) {
+        onCancel?.();
+        onOpenChange(false);
+        reset();
+        return;
+      }
       setError(typeof json.error === "string" ? json.error : "Não foi possível salvar. Tente de novo.");
       return;
     }
@@ -248,6 +255,12 @@ export function DesqualificacaoDialog({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
+      if (tratarLeadCongelado(json)) {
+        onCancel?.();
+        onOpenChange(false);
+        reset();
+        return;
+      }
       setError(typeof json.error === "string" ? json.error : "Não foi possível salvar. Tente de novo.");
       return;
     }

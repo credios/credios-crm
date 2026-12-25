@@ -10,7 +10,6 @@ import {
   PhoneMissed,
   Reply,
   SkipForward,
-  UserX,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -21,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { comDesfazer } from "@/lib/desfazer";
 import type { FilaAcao, GrupoMesa } from "@/lib/minha-mesa/grupos";
+import { abrirRegistroDaReuniao, tratarLeadCongelado } from "@/lib/reunioes/evento";
 
 // Ações de 1 toque das linhas da fila (cadência, desfecho de reunião, contato
 // direto, fim de cadência e faxina). Filosofia: o botão principal FAZ tudo
@@ -65,6 +65,7 @@ export type AcoesFila = {
 
 type Params = {
   leadId: string;
+  leadNome: string;
   whatsapp: string | null;
   acao: FilaAcao;
   grupo: GrupoMesa;
@@ -97,6 +98,7 @@ function avisarErro(acao: string, json: Record<string, unknown>) {
 
 export function useAcoesFila({
   leadId,
+  leadNome,
   whatsapp,
   acao,
   grupo,
@@ -167,7 +169,7 @@ export function useAcoesFila({
       executar: async () => {
         const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, body);
         if (!ok) {
-          avisarErro("encerrar o lead", json);
+          if (!tratarLeadCongelado(json)) avisarErro("encerrar o lead", json);
           onReexibir();
           return;
         }
@@ -221,37 +223,24 @@ export function useAcoesFila({
     telefone,
   };
 
-  /* ── Desfecho de reunião ── */
+  /* ── Reunião sem registro ── */
   if (acao.tipo === "desfecho_reuniao") {
-    const desfecho = async (resultado: "realizada" | "no_show") => {
-      setPending(resultado);
-      const { ok, json } = await post(`/api/reunioes/${acao.reuniaoId}/desfecho`, { resultado });
-      setPending(null);
-      if (!ok) {
-        avisarErro("registrar o desfecho", json);
-        return;
-      }
-      toast.success(
-        resultado === "realizada"
-          ? "Boa! Próximo passo: documentação — o pedido já entrou na sua fila."
-          : "Registrado. O resgate (reconvite + ligação) já entrou na sua fila.",
-      );
-      onResolvido();
-    };
     return {
       ...vazio,
-      principal: acaoUI("realizada", {
-        rotulo: "Realizada",
+      principal: acaoUI("registrar", {
+        rotulo: "Registrar",
         icone: Check,
-        onClick: () => void desfecho("realizada"),
+        onClick: () =>
+          abrirRegistroDaReuniao({
+            reuniaoId: acao.reuniaoId,
+            leadId,
+            leadNome,
+            leadWhatsapp: whatsapp,
+            quando: acao.quando,
+          }),
         desativada: !!pending,
       }),
-      secundaria: acaoUI("no_show", {
-        rotulo: "Não aconteceu",
-        icone: UserX,
-        onClick: () => void desfecho("no_show"),
-        desativada: !!pending,
-      }),
+      secundaria: abrirFicha,
     };
   }
 

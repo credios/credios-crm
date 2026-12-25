@@ -80,6 +80,7 @@ import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
 import { ehCgi } from "@/lib/produtos";
+import { INICIO_OBRIGATORIO, nivelDaPendencia, quandoFalado } from "@/lib/reunioes/desfecho";
 import type { CadastroPf } from "@/lib/score/cadastro-pf";
 import { ultimaConsultaScore } from "@/lib/score/directd";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
@@ -546,24 +547,27 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
           .then((r) => r[0] ?? null)
           .catch(() => null)
       : Promise.resolve(null),
-    // Reunião passada sem desfecho: a reunião ou aconteceu ou não; de qualquer
-    // forma o lead precisa avançar. Mesma regra do cartão da Mesa: some se o
+    // Reunião sem registro. Aqui vale desde o COMEÇO (dá para ir escrevendo
+    // durante a conversa); as cobranças contam do fim. Nas antigas, some se o
     // status já mudou depois da reunião.
     emAndamento
       ? db
-          .select({ id: reunioes.id, inicio: reunioes.inicio })
+          .select({ id: reunioes.id, inicio: reunioes.inicio, fim: reunioes.fim, meetLink: reunioes.meetLink })
           .from(reunioes)
           .where(
             and(
               eq(reunioes.leadId, row.id),
               eq(reunioes.status, "agendada"),
-              sql`${reunioes.inicio} < now() - interval '30 minutes'`,
-              sql`not exists (
-                select 1 from ${interacoes} i
-                where i.lead_id = ${row.id}
-                  and i.tipo = 'mudanca_status'
-                  and i.criado_em > ${reunioes.inicio}
-              )`,
+              sql`${reunioes.inicio} <= now()`,
+              or(
+                gte(reunioes.inicio, INICIO_OBRIGATORIO),
+                sql`not exists (
+                  select 1 from ${interacoes} i
+                  where i.lead_id = ${row.id}
+                    and i.tipo = 'mudanca_status'
+                    and i.criado_em > ${reunioes.inicio}
+                )`,
+              ),
             ),
           )
           .orderBy(desc(reunioes.inicio))
@@ -785,7 +789,15 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         minutosUteisDesdeAtribuicao: minutosUteis,
         minutosDesdeAtribuicao: minutosDesde,
         reuniaoSemDesfecho: reuniaoSemDesfecho
-          ? { quando: quandoReuniao(reuniaoSemDesfecho.inicio) }
+          ? {
+              quando: quandoFalado(reuniaoSemDesfecho.inicio),
+              emAndamento: reuniaoSemDesfecho.fim > new Date(),
+              // As antigas são cobradas como antes: sem prazo e sem congelar.
+              nivel:
+                cgi && reuniaoSemDesfecho.inicio >= INICIO_OBRIGATORIO
+                  ? nivelDaPendencia(reuniaoSemDesfecho.fim)
+                  : null,
+            }
           : null,
         reuniaoFutura: reuniaoFutura
           ? { quando: quandoReuniao(reuniaoFutura.inicio), temLink: Boolean(reuniaoFutura.meetLink) }
@@ -887,7 +899,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     reuniao: reuniaoFutura
       ? quandoReuniao(reuniaoFutura.inicio)
       : reuniaoSemDesfecho
-        ? `${quandoReuniao(reuniaoSemDesfecho.inicio)} · sem desfecho`
+        ? `${quandoReuniao(reuniaoSemDesfecho.inicio)} · sem registro`
         : null,
     score: consulta ? { valor: consulta.score, faixa: consulta.faixa } : null,
     temCpf: Boolean(row.cpf),
@@ -1129,8 +1141,18 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
           passo={passo}
           whatsapp={lead.whatsapp}
           mensagem={previa}
-          reuniaoId={reuniaoSemDesfecho?.id ?? null}
-          meetLink={reuniaoFutura?.meetLink ?? null}
+          reuniao={
+            reuniaoSemDesfecho
+              ? {
+                  reuniaoId: reuniaoSemDesfecho.id,
+                  leadId: row.id,
+                  leadNome: row.nome,
+                  leadWhatsapp: lead.whatsapp,
+                  quando: quandoFalado(reuniaoSemDesfecho.inicio),
+                }
+              : null
+          }
+          meetLink={reuniaoSemDesfecho?.meetLink ?? reuniaoFutura?.meetLink ?? null}
           documentosNovos={documentosNovos}
         />
       )}

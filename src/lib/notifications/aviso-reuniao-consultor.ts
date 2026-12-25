@@ -64,6 +64,8 @@ export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean
       .orderBy(desc(interacoes.criadoEm))
       .limit(1);
     const meta = (marcacao?.metadata ?? {}) as { remarcada?: boolean; marcada_por?: string };
+    // O próprio consultor marcou (registro da reunião anterior): já sabe.
+    if (meta.marcada_por === "consultor" && !meta.remarcada) return false;
 
     const env = await enviarTemplateWhatsApp(
       fone,
@@ -122,6 +124,7 @@ export async function varrerAvisosDeReuniao(): Promise<number> {
         where m.lead_id = r.lead_id and m.tipo = 'reuniao'
           and m.metadata ->> 'reuniaoId' = r.id::text
           and m.criado_em >= ${INICIO}::timestamptz
+          and (m.metadata ->> 'marcada_por' is distinct from 'consultor')
       )
       and not exists (
         select 1 from interacoes a

@@ -291,7 +291,7 @@ export function LeadDetailHeader({
   return (
     <>
       {/* Faixa 1: fixa sob o cabeçalho do app (no celular, rola com a página). */}
-      <div className="border-b border-line-subtle bg-background pb-2 md:sticky md:top-12 md:z-20 md:-mx-6 md:-mt-5 md:flex md:h-[52px] md:items-center md:px-6 md:pb-0 2xl:-mx-8 2xl:px-8">
+      <div className="border-b border-line-subtle bg-background pb-2 md:sticky md:top-12 md:z-20 md:-mx-6 md:-mt-5 md:[[data-faixa-reuniao]~&]:mt-0 md:flex md:h-[52px] md:items-center md:px-6 md:pb-0 2xl:-mx-8 2xl:px-8">
         <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 md:flex-nowrap">
           <div className="order-1 md:order-1">
             <MigalhaOrigem leadId={lead.id} />

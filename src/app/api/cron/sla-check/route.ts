@@ -3,6 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { logAction } from "@/lib/audit";
 import { varrerAvisosDeLeadA } from "@/lib/notifications/aviso-lead-consultor";
 import { varrerAvisosDeReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
+import { varrerReunioesSemRegistro } from "@/lib/notifications/aviso-reuniao-sem-registro";
 import { varrerPromessas } from "@/lib/promessas/varrer";
 import { checkSlaPrimeiroContato } from "@/lib/sla/check";
 import { sendSlaAlertEmail } from "@/lib/sla/notify";
@@ -35,6 +36,11 @@ export async function GET(request: NextRequest) {
     return 0;
   });
 
+  const reunioesSemRegistro = await varrerReunioesSemRegistro().catch((e) => {
+    console.error("[sla-check] varredura de reuniões sem registro falhou:", e);
+    return 0;
+  });
+
   // Horas combinadas com o cliente: lembra antes, cobra quando vence.
   const promessas = await varrerPromessas();
 
@@ -64,6 +70,7 @@ export async function GET(request: NextRequest) {
     newAlerts: result.newAlerts.length,
     avisosEnviados,
     avisosDeReuniao,
+    reunioesSemRegistro,
     promessas,
     alerts: result.newAlerts.map((a) => ({
       alertaId: a.alertaId,

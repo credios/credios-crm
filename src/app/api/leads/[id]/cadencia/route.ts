@@ -20,6 +20,7 @@ import { motivoPerdidoPadrao } from "@/lib/cadencia/tipos";
 import { db } from "@/lib/db";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
+import { corpoCongelado, reuniaoQueCongela } from "@/lib/reunioes/pendentes";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { aoEncerrarLead } from "@/lib/leads/encerramento";
 import { aoReabrirLeadDeParceiro } from "@/lib/parceiros/comissoes";
@@ -196,6 +197,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
           { status: 403 },
         );
       }
+      const congela = await reuniaoQueCongela(id, user);
+      if (congela) return NextResponse.json(corpoCongelado(congela), { status: 409 });
       const novoStatus = body.acao === "decisao_perdido" ? "perdido" : "desqualificado";
       const motivo =
         (("motivo" in body && body.motivo) || "").trim() ||

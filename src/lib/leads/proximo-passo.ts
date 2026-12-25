@@ -6,7 +6,7 @@
 // Ordem de prioridade (a primeira que valer ganha):
 //   0. cliente esperando o contato combinado (vale até para lead encerrado que
 //      voltou a escrever)
-//   1. reunião passada sem desfecho
+//   1. reunião sem registro
 //   2. novo sem contato do consultor (prazo de 30 min; 15 min no Perfil A)
 //      — ou, sem dono, "Sem dono"
 //   3. passo da cadência vencido ou de hoje
@@ -19,6 +19,7 @@
 //      ela atende, mesmo sem nenhum passo pendente)
 //   8. nada pendente → `null` (o bloco não aparece)
 
+import type { NivelPendencia } from "@/lib/reunioes/desfecho";
 import { tituloPromessa } from "@/lib/promessas/hora";
 import { rotuloMotivo } from "@/lib/promessas/regras";
 
@@ -26,8 +27,7 @@ export type PerfilUsuarioPasso = "admin" | "gerente" | "consultor" | "marketing"
 
 /** Ação que a tela sabe executar. O texto do botão vem junto. */
 export type AcaoPassoId =
-  | "desfecho_realizada"
-  | "desfecho_nao_aconteceu"
+  | "registrar_reuniao"
   | "whatsapp_registrar"
   | "whatsapp_sem_mensagem"
   | "ligacao_atendeu"
@@ -118,7 +118,8 @@ export type EntradaProximoPasso = {
   retomaConversa?: boolean;
   minutosUteisDesdeAtribuicao: number | null;
   minutosDesdeAtribuicao: number | null;
-  reuniaoSemDesfecho: { quando: string } | null;
+  /** `nivel` null: reunião antiga, sem prazo de registro. */
+  reuniaoSemDesfecho: { quando: string; emAndamento: boolean; nivel: NivelPendencia | null } | null;
   reuniaoFutura: { quando: string; temLink: boolean } | null;
   cadencia: {
     passo: number;
@@ -275,17 +276,22 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
     };
   }
 
-  // 1. Reunião passada sem desfecho.
+  // 1. Reunião sem registro (dá para registrar desde o começo dela).
   if (e.reuniaoSemDesfecho) {
+    const { quando, emAndamento, nivel } = e.reuniaoSemDesfecho;
     return semAcao(
       {
         tipo: "reuniao_sem_desfecho",
-        tom: "acao",
-        titulo: `Reunião de ${e.reuniaoSemDesfecho.quando} — aconteceu?`,
+        tom: !emAndamento && (nivel === "urgente" || nivel === "travado") ? "atraso" : "acao",
+        titulo: emAndamento ? `Reunião de ${quando} em andamento` : `Como foi a reunião de ${quando}?`,
         prazo: null,
+        detalhe:
+          emAndamento || !nivel
+            ? null
+            : "Conte em poucas frases, ou dite. Este cliente fica parado até o registro.",
         quemAtende: atendimento,
-        acaoPrincipal: { id: "desfecho_realizada", rotulo: "Realizada" },
-        secundarias: [{ id: "desfecho_nao_aconteceu", rotulo: "Não aconteceu" }],
+        acaoPrincipal: { id: "registrar_reuniao", rotulo: "Registrar a reunião" },
+        secundarias: emAndamento ? [{ id: "entrar_meet", rotulo: "Entrar na reunião" }] : [],
         menu: [],
         cadencia: null,
       },

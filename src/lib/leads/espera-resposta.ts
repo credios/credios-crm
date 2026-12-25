@@ -17,7 +17,8 @@ export async function clienteEsperaResposta(leadId: string): Promise<boolean> {
         and(
           eq(reunioes.leadId, leadId),
           or(
-            eq(reunioes.status, "realizada"),
+            // "consultor_ausente": o cliente veio, quem faltou fomos nós.
+            inArray(reunioes.status, ["realizada", "consultor_ausente"]),
             // Já passou e ninguém registrou o desfecho: na dúvida, aconteceu.
             and(eq(reunioes.status, "agendada"), lt(reunioes.inicio, new Date())),
           ),

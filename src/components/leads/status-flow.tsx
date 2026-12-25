@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { tratarLeadCongelado } from "@/lib/reunioes/evento";
 import { statusRotulo } from "@/lib/status/visual";
 
 /**
@@ -88,9 +89,11 @@ export function useStatusFlow({ leadId, leadNome, produto, onDone, onCancel }: P
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      toast.error("Não foi possível mudar o status.", {
-        description: typeof json.error === "string" ? json.error : undefined,
-      });
+      if (!tratarLeadCongelado(json)) {
+        toast.error("Não foi possível mudar o status.", {
+          description: typeof json.error === "string" ? json.error : undefined,
+        });
+      }
       onCancel?.();
       return;
     }
@@ -184,6 +187,7 @@ function BancosDialog({
     setPending(false);
     const json = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
+      if (tratarLeadCongelado(json)) return onClose();
       toast.error("Não foi possível mudar o status.", {
         description: typeof json.error === "string" ? json.error : undefined,
       });

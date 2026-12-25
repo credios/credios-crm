@@ -272,7 +272,7 @@ function BulkReassignDialog({
     if (failed === 0) toast.success(`Consultor trocado em ${success} leads.`);
     else
       toast.error(
-        `Consultor trocado em ${success} leads; ${failed} não puderam ser alterados. Tente de novo ou abra a ficha.`,
+        `Consultor trocado em ${success} leads; ${failed} não puderam ser alterados. Abra a ficha: pode faltar o registro de uma reunião.`,
       );
     onDone();
   }
@@ -362,7 +362,7 @@ function BulkStatusDialog({
     if (failed === 0) toast.success(`Status atualizado em ${success} leads.`);
     else
       toast.error(
-        `Status atualizado em ${success} leads; ${failed} não puderam ser alterados. Tente de novo ou abra a ficha.`,
+        `Status atualizado em ${success} leads; ${failed} não puderam ser alterados. Abra a ficha: pode faltar o registro de uma reunião.`,
       );
     onDone();
   }
@@ -495,7 +495,7 @@ function BulkEncerrarDialog({
     if (failed === 0) toast.success(`${success} leads marcados como ${labelStatus}.`);
     else
       toast.error(
-        `${success} leads marcados como ${labelStatus}; ${failed} não puderam ser alterados. Tente de novo ou abra a ficha.`,
+        `${success} leads marcados como ${labelStatus}; ${failed} não puderam ser alterados. Abra a ficha: pode faltar o registro de uma reunião.`,
       );
     reset();
     onDone();

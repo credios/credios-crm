@@ -5,6 +5,16 @@ import { baixarMidiaWhatsApp } from "@/lib/whatsapp/meta";
 const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 const GROQ_MODEL = "whisper-large-v3-turbo";
 
+/** O Groq reconhece o formato pela extensão: navegador grava webm (Chrome) ou mp4 (iPhone). */
+export function nomeDoAudio(mime: string): string {
+  const tipo = mime.split(";")[0]!.trim().toLowerCase();
+  if (tipo.includes("webm")) return "audio.webm";
+  if (tipo.includes("mp4") || tipo.includes("m4a") || tipo.includes("aac")) return "audio.m4a";
+  if (tipo.includes("mpeg") || tipo.includes("mp3")) return "audio.mp3";
+  if (tipo.includes("wav")) return "audio.wav";
+  return "audio.ogg";
+}
+
 /**
  * Transcreve um áudio (bytes) via Groq Whisper. Retorna o texto ou null em falha
  * (sem GROQ_API_KEY, erro de rede/HTTP). Português forçado (`language: pt`).
@@ -20,7 +30,7 @@ export async function transcreverAudio(
   }
   try {
     const form = new FormData();
-    form.append("file", new Blob([data], { type: mime }), "audio.ogg");
+    form.append("file", new Blob([data], { type: mime }), nomeDoAudio(mime));
     form.append("model", GROQ_MODEL);
     form.append("language", "pt");
     form.append("response_format", "text");

@@ -1,99 +1,135 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { interacoes, leads as leadsTable, reunioes } from "../../../../../../db/schema";
+import { interacoes, leads as leadsTable, reunioes, users } from "../../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
-import { checkPermission } from "@/lib/auth/permissions";
 import { aoMudarStatusCadencia } from "@/lib/cadencia/engine";
 import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
-import { db } from "@/lib/db";
 import { capiEvento } from "@/lib/capi/dispatch";
-import { validarLead } from "@/lib/leads/validacao";
-import { ehCgi } from "@/lib/produtos";
-import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
+import { db } from "@/lib/db";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
+import { validarLead } from "@/lib/leads/validacao";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
+import { ehCgi } from "@/lib/produtos";
+import { abrirPromessa } from "@/lib/promessas/registrar";
+import { carregarReuniao } from "@/lib/reunioes/acesso";
+import {
+  faltaNoResumo,
+  quandoFalado,
+  RESULTADOS,
+  RESUMO_MAX,
+  type ResultadoReuniao,
+} from "@/lib/reunioes/desfecho";
+import { agendarReuniao, reuniaoAtivaDoLead } from "@/lib/sdr/agendar";
+import { resolveSlaAlertsForLead } from "@/lib/sla/check";
+import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// Desfecho OBRIGATÓRIO de reunião (card no topo da Mesa quando a reunião passa
-// sem registro). 2 toques:
-//  - realizada → lead vai pra aguardando_documentacao e a cadência de docs
-//    começa AGORA (passo 1 = pedir docs com link do portal) — a ponte entre os
-//    dois pontos de inflexão do funil.
-//  - no_show → lead volta pra conversa_inicial e a cadência de resgate começa
-//    AGORA (passo 1 = convite de reunião com link da agenda = reagendamento).
-// Exceção: lead que JÁ avançou além da reunião (docs, negociação…) mantém o
-// status — o desfecho tardio só registra, nunca regride o funil.
+export const maxDuration = 60;
+
+// Registro OBRIGATÓRIO da reunião (owner, 25/12/2026). Quatro respostas:
+//  - realizada: exige o resumo; o lead vai pra aguardando_documentacao.
+//  - no_show (o cliente não veio): volta pra conversa_inicial e o resgate começa.
+//  - consultor_ausente (a falta foi nossa): não conta como contato nem como
+//    falta do cliente; abre um "chame o cliente" com hora na Minha mesa.
+//  - remarcada: fecha esta e cria a nova na agenda, com convite ao cliente.
+// Lead que JÁ avançou além da reunião (docs, negociação…) mantém a etapa.
+
+const ETAPA: Record<ResultadoReuniao, string> = {
+  realizada: "aguardando_documentacao",
+  no_show: "conversa_inicial",
+  consultor_ausente: "conversa_inicial",
+  remarcada: "reuniao_agendada",
+};
 
 export async function POST(request: NextRequest, { params }: Ctx) {
   const user = await getAppUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const [reuniao] = await db.select().from(reunioes).where(eq(reunioes.id, id)).limit(1);
-  if (!reuniao) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const carregada = await carregarReuniao(id, user);
+  if (!carregada.ok) return NextResponse.json({ error: carregada.error }, { status: carregada.status });
+  const { reuniao, lead } = carregada;
 
-  const [lead] = await db
-    .select()
-    .from(leadsTable)
-    .where(eq(leadsTable.id, reuniao.leadId))
-    .limit(1);
-  if (!lead) return NextResponse.json({ error: "lead not found" }, { status: 404 });
-
-  if (
-    !checkPermission(user, "lead.change_status", {
-      type: "lead",
-      consultorId: lead.consultorId,
-    })
-  ) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
-
-  let body: { resultado?: string; nota?: string };
+  let body: { resultado?: unknown; resumo?: unknown; nota?: unknown; novoInicio?: unknown };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
   }
-  const resultado = body.resultado;
-  if (resultado !== "realizada" && resultado !== "no_show") {
-    return NextResponse.json({ error: "resultado inválido" }, { status: 400 });
+  const resultado = RESULTADOS.find((r) => r === body.resultado);
+  if (!resultado) return NextResponse.json({ error: "Diga se a reunião aconteceu." }, { status: 400 });
+
+  const agora = new Date();
+  if (reuniao.inicio > agora && resultado !== "remarcada") {
+    return NextResponse.json({ error: "Esta reunião ainda não começou." }, { status: 400 });
   }
-  const nota =
-    typeof body.nota === "string" && body.nota.trim()
-      ? body.nota.trim().slice(0, 500)
-      : null;
 
-  await db
+  const texto = typeof body.resumo === "string" ? body.resumo.trim().slice(0, RESUMO_MAX) : "";
+  if (resultado === "realizada") {
+    const falta = faltaNoResumo(texto);
+    if (falta) return NextResponse.json({ error: falta }, { status: 400 });
+  }
+  const nota = typeof body.nota === "string" ? body.nota.trim().slice(0, 500) : "";
+
+  let novoInicio: Date | null = null;
+  if (resultado === "remarcada") {
+    novoInicio = typeof body.novoInicio === "string" ? new Date(body.novoInicio) : null;
+    if (!novoInicio || Number.isNaN(novoInicio.getTime()) || novoInicio <= agora) {
+      return NextResponse.json({ error: "Escolha um dia e um horário que ainda não passaram." }, { status: 400 });
+    }
+  }
+
+  // Só um registro vale: dois cliques, duas abas ou duas pessoas.
+  const [fechada] = await db
     .update(reunioes)
-    .set({ status: resultado, updatedAt: new Date() })
-    .where(eq(reunioes.id, id));
+    .set({ status: resultado, updatedAt: agora })
+    .where(and(eq(reunioes.id, id), eq(reunioes.status, "agendada")))
+    .returning({ id: reunioes.id });
+  if (!fechada) {
+    return NextResponse.json({ error: "Esta reunião já foi registrada.", code: "ja_registrada" }, { status: 409 });
+  }
 
-  // Lead que já avançou além da reunião (docs, negociação…) NÃO regride:
-  // registra o desfecho e pronto.
+  const quando = quandoFalado(reuniao.inicio, agora);
+  let nova: { rotulo: string; reuniaoId: string; meetLink: string | null } | null = null;
+  if (resultado === "remarcada") {
+    try {
+      nova = await marcarNova(reuniao, lead, novoInicio!, user);
+    } catch (e) {
+      console.error("[desfecho] remarcação falhou:", e);
+      await db.update(reunioes).set({ status: "agendada", updatedAt: new Date() }).where(eq(reunioes.id, id));
+      return NextResponse.json(
+        { error: "Não consegui marcar na agenda do Google. Tente de novo em instantes." },
+        { status: 502 },
+      );
+    }
+  }
+
   const deveMover = desfechoReuniaoMoveLead(lead.status);
-
-  const conteudoBase =
-    resultado === "realizada"
-      ? deveMover
-        ? "✅ Reunião realizada — próximo passo: documentação."
-        : "✅ Reunião realizada."
-      : deveMover
-        ? "❌ Reunião não aconteceu (no-show) — iniciando resgate."
-        : "❌ Reunião não aconteceu (no-show).";
+  const frase: Record<ResultadoReuniao, string> = {
+    realizada: "✅ Reunião realizada.",
+    no_show: "❌ O cliente não veio à reunião.",
+    consultor_ausente: "⚠️ A reunião não aconteceu: o consultor não conseguiu entrar.",
+    remarcada: `🔁 Reunião remarcada para ${nova?.rotulo ?? "outra data"}.`,
+  };
+  const extra = resultado === "realizada" ? texto : nota;
   await db.insert(interacoes).values({
     leadId: lead.id,
     autorId: user.id,
-    tipo: "reuniao",
-    conteudo: nota ? `${conteudoBase}\nFeedback: ${nota}` : conteudoBase,
-    metadata: { reuniaoId: id, desfecho: resultado } as never,
+    // Ausência do consultor não é contato com o cliente.
+    tipo: resultado === "consultor_ausente" ? "evento_sistema" : "reuniao",
+    conteudo: extra ? `${frase[resultado]}\n${extra}` : frase[resultado],
+    metadata: {
+      reuniaoId: id,
+      desfecho: resultado,
+      quando: reuniao.inicio.toISOString(),
+      ...(nova ? { novaReuniaoId: nova.reuniaoId } : {}),
+    } as never,
   });
 
-  // Move o lead pro estágio certo e liga a cadência correspondente na hora.
-  const novoStatus =
-    resultado === "realizada" ? "aguardando_documentacao" : "conversa_inicial";
+  const novoStatus = ETAPA[resultado];
   if (deveMover && lead.status !== novoStatus) {
     const [updated] = await db
       .update(leadsTable)
@@ -112,27 +148,79 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       after(() => onLeadStageChange(updated, novoStatus));
     }
   }
-  // primeiraEm explícito: o passo pós-reunião (pedir docs / reconvite) deve
-  // cobrar AGORA — sem o guard de contato recente do início de cadência.
-  if (deveMover) await aoMudarStatusCadencia(lead.id, novoStatus, { primeiraEm: new Date() });
-  // Desfecho é ação manual do consultor → bot cede a vez (evita a Heloísa
-  // atropelar o atendimento humano pós-reunião).
-  await cederVezAoHumano(lead.id, "status_manual").catch(() => {});
-  // Reunião que aconteceu é o marco de mídia (agendada não vale: muita falta).
+  if (deveMover) {
+    // primeiraEm explícito: o passo pós-reunião (pedir docs / reconvite) cobra
+    // AGORA — sem o guard de contato recente do início de cadência. Etapa sem
+    // cadência (reunião agendada) só limpa a anterior.
+    await aoMudarStatusCadencia(lead.id, novoStatus, { primeiraEm: agora });
+  }
+
+  if (resultado === "realizada" || resultado === "remarcada") {
+    // Falou com o cliente: vale a hora da reunião, não a do registro.
+    const falou = resultado === "realizada" && reuniao.fim < agora ? reuniao.fim : agora;
+    if (!lead.ultimoContato || lead.ultimoContato < falou) {
+      await db.update(leadsTable).set({ ultimoContato: falou }).where(eq(leadsTable.id, lead.id));
+    }
+    await resolveSlaAlertsForLead(lead.id);
+  }
+  if (resultado === "consultor_ausente") {
+    const [dono] = await db
+      .select({ id: users.id, nome: users.nome, email: users.email })
+      .from(users)
+      .where(eq(users.id, reuniao.consultorId ?? user.id))
+      .limit(1);
+    await abrirPromessa({
+      leadId: lead.id,
+      consultor: dono ?? null,
+      motivo: "consultor_ausente",
+      assunto: `O cliente ficou sem a reunião de ${quando}: peça desculpas e ofereça outro horário.`,
+      silenciosa: true,
+    });
+  } else {
+    // Registrar é ação do consultor → a Heloísa sai (§16).
+    await cederVezAoHumano(lead.id, "status_manual").catch(() => {});
+  }
+
   if (resultado === "realizada" && ehCgi(lead)) {
-    after(() => capiEvento(lead, "MeetingDone", { origem: "crm" }));
-    // Reunião feita confirma os valores: carimba o lead (só marca se for
-    // Perfil A com score ≥ 650; nos demais casos não faz nada).
+    // Marco de mídia: a data é a da reunião, não a do registro.
+    const feita = reuniao.fim < agora ? reuniao.fim : agora;
+    after(() => capiEvento(lead, "MeetingDone", { origem: "crm", quando: feita }));
     after(() => validarLead(lead, user.id));
   }
 
   const meta = extractRequestMeta(request);
   after(() =>
-    logAction(null, user.id, "reuniao_desfecho", "lead", lead.id, {
-      reuniaoId: id,
-      resultado,
-    }, meta),
+    logAction(null, user.id, "reuniao_desfecho", "lead", lead.id, { reuniaoId: id, resultado }, meta),
   );
 
-  return NextResponse.json({ ok: true, novoStatus: deveMover ? novoStatus : lead.status });
+  return NextResponse.json({ ok: true, resultado, novoStatus: deveMover ? novoStatus : lead.status });
+}
+
+/** Marca a nova reunião com a mesma duração — ou usa a que o cliente já marcou. */
+async function marcarNova(
+  reuniao: typeof reunioes.$inferSelect,
+  lead: typeof leadsTable.$inferSelect,
+  inicio: Date,
+  user: { id: string; email: string },
+) {
+  const ativa = await reuniaoAtivaDoLead(lead.id);
+  if (ativa) return { rotulo: ativa.rotulo, reuniaoId: ativa.reuniaoId, meetLink: null };
+
+  const [dono] = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(and(eq(users.id, reuniao.consultorId ?? user.id), eq(users.ativo, true)))
+    .limit(1);
+  const quem = dono ?? { id: user.id, email: user.email };
+  const duracao = Math.max(15 * 60_000, reuniao.fim.getTime() - reuniao.inicio.getTime());
+  return agendarReuniao({
+    leadId: lead.id,
+    leadNome: lead.nome,
+    consultorId: quem.id,
+    consultorEmail: quem.email,
+    clienteEmail: lead.email,
+    inicioISO: inicio.toISOString(),
+    fimISO: new Date(inicio.getTime() + duracao).toISOString(),
+    marcadaPor: "consultor",
+  });
 }

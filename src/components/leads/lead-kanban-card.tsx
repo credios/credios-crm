@@ -16,6 +16,7 @@ import {
   temSaldoDevedor,
 } from "@/lib/leads/credito-total";
 import type { LeadRow } from "@/lib/leads/list-leads";
+import { usePendenciaDoLead } from "@/components/reunioes/pendencias";
 import { textoDeContato } from "@/lib/leads/tempo-relativo";
 import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 import { cn } from "@/lib/utils";
@@ -54,7 +55,13 @@ function LeadKanbanCardImpl({
   });
   const statuses = useStatusConfig();
   const encerrado = statuses.find((s) => s.key === lead.status)?.eTerminal ?? false;
-  const { texto, atraso } = textoDeContato(lead, { encerrado });
+  const contato = textoDeContato(lead, { encerrado });
+  // Reunião sem registro: o cartão fica "congelado" (âmbar, depois vermelho) e a
+  // etapa só muda depois do registro.
+  const reuniao = usePendenciaDoLead(lead.id);
+  const parado = reuniao && reuniao.nivel !== "aviso" ? reuniao : null;
+  const texto = parado ? "Reunião sem registro" : contato.texto;
+  const atraso = parado ? { motivo: `Reunião de ${parado.quando}: registre como foi.` } : contato.atraso;
 
   const financiado =
     temSaldoDevedor(lead.saldoDevedorCentavos) && lead.valorCreditoCentavos != null;
@@ -67,6 +74,7 @@ function LeadKanbanCardImpl({
       ref={isOverlay ? undefined : setNodeRef}
       className={cn(
         "@container flex flex-col gap-1 rounded-md border border-line bg-raised p-2.5 transition-shadow duration-100",
+        parado && (parado.nivel === "atencao" ? "border-warning-border bg-warning-bg" : "border-danger-border bg-danger-bg"),
         // A fonte do arrasto fica na coluna, apagada (40%), marcando de onde saiu.
         isGhost && "opacity-40",
         isOverlay && "scale-[1.02] cursor-grabbing shadow-elev-lg",

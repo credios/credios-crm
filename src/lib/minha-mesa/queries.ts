@@ -51,6 +51,7 @@ import {
   type GrupoMesa,
 } from "@/lib/minha-mesa/grupos";
 import type { Produto } from "@/lib/produtos";
+import { INICIO_OBRIGATORIO, quandoFalado } from "@/lib/reunioes/desfecho";
 import { seguro } from "@/lib/promessas/registrar";
 import { renderTemplate } from "@/lib/templates";
 
@@ -373,8 +374,7 @@ async function qReuniaoSemDesfecho(
   produto: Produto | null,
   agora: Date,
 ): Promise<FilaItem[]> {
-  // Reunião que já passou (30min de folga) e ninguém registrou o desfecho —
-  // o loop do ponto de inflexão nº 1 precisa fechar SEMPRE. Passou de 7 dias, a
+  // Reunião que já terminou e ninguém registrou como foi. Passou de 7 dias, a
   // linha vira decisão (grupo Decidir), não urgência.
   const rows = await db
     .select({
@@ -389,19 +389,21 @@ async function qReuniaoSemDesfecho(
         eq(reunioes.consultorId, consultorId),
         doProduto(produto),
         eq(reunioes.status, "agendada"),
-        lt(reunioes.inicio, sql`now() - interval '30 minutes'`),
+        lt(reunioes.fim, sql`now()`),
         // Lead já encerrado (desqualificado/perdido/fechado) não volta pra Mesa
         // cobrando desfecho — a decisão sobre o lead já foi tomada.
         notInArray(leadsTable.status, STATUS_TERMINAIS),
-        // Status mudou DEPOIS da reunião → ela obviamente aconteceu (o
-        // endpoint de status já marca realizada; isto cobre dados antigos
-        // e caminhos que não passam por lá).
-        sql`not exists (
-          select 1 from ${interacoes} i
-          where i.lead_id = ${leadsTable.id}
-            and i.tipo = 'mudanca_status'
-            and i.criado_em > ${reunioes.inicio}
-        )`,
+        // Só para as antigas: status mudou DEPOIS da reunião → ela aconteceu.
+        // As da regra nova saem daqui apenas com o registro.
+        or(
+          gte(reunioes.inicio, INICIO_OBRIGATORIO),
+          sql`not exists (
+            select 1 from ${interacoes} i
+            where i.lead_id = ${leadsTable.id}
+              and i.tipo = 'mudanca_status'
+              and i.criado_em > ${reunioes.inicio}
+          )`,
+        ),
       ),
     )
     .limit(TETO);
@@ -409,7 +411,7 @@ async function qReuniaoSemDesfecho(
     novoItem(r, { tipo: "reuniao_sem_desfecho", inicio: r.inicio }, agora, {
       tipo: "desfecho_reuniao",
       reuniaoId: r.reuniaoId,
-      quando: quandoReuniao(r.inicio, agora),
+      quando: quandoFalado(r.inicio, agora),
     }),
   );
 }

@@ -407,7 +407,7 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
         const dias = diasCorridos(fato.inicio, agora);
         return {
           grupo: "decidir",
-          motivo: `Reunião de ${quando} sem desfecho há ${diasTexto(dias)}`,
+          motivo: `Reunião de ${quando} sem registro há ${diasTexto(dias)}`,
           motivoTipo: "reuniao_sem_desfecho",
           tom: "atencao",
           score: SCORE.reuniao_sem_desfecho,
@@ -416,11 +416,11 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
       }
       return {
         grupo: "agora",
-        motivo: `Reunião de ${quando}, sem desfecho`,
+        motivo: `Reunião de ${quando}, sem registro`,
         motivoTipo: "reuniao_sem_desfecho",
         tom: "atrasado",
         score: SCORE.reuniao_sem_desfecho,
-        instrucao: "Ela aconteceu?",
+        instrucao: "Conte como foi.",
       };
     }
 

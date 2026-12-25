@@ -1120,7 +1120,7 @@ export const reunioes = pgTable(
     meetLink: text("meet_link"),
     inicio: timestamp("inicio", { withTimezone: true }).notNull(),
     fim: timestamp("fim", { withTimezone: true }).notNull(),
-    /** agendada | remarcada | cancelada | realizada | no_show */
+    /** agendada | remarcada | cancelada | realizada | no_show | consultor_ausente */
     status: text("status").notNull().default("agendada"),
     /** Lembrete de ~30 min antes já enviado? (evita duplicar no cron) */
     lembreteEnviado: boolean("lembrete_enviado").notNull().default(false),

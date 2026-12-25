@@ -45,6 +45,7 @@ export function QueueRow({ item, somenteLeitura = false, onResolvido, onOcultar,
   const [aberta, setAberta] = useState(false);
   const acoes = useAcoesFila({
     leadId: item.leadId,
+    leadNome: item.leadNome,
     whatsapp: item.whatsapp,
     acao: item.acao,
     grupo: item.grupo,

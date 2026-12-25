@@ -14,6 +14,8 @@ export const MOTIVOS_PROMESSA = [
   "falha_tecnica",
   "voltou_a_escrever",
   "resposta_pendente",
+  "consultor_ausente",
+  "combinado_reuniao",
 ] as const;
 export type MotivoPromessa = (typeof MOTIVOS_PROMESSA)[number];
 
@@ -29,6 +31,8 @@ export const ROTULO_MOTIVO: Record<MotivoPromessa, string> = {
   falha_tecnica: "Ficou sem resposta por falha técnica",
   voltou_a_escrever: "Voltou a escrever depois do encerramento",
   resposta_pendente: "Falta dar a resposta sobre o pedido",
+  consultor_ausente: "Ficou sem a reunião porque você não conseguiu entrar",
+  combinado_reuniao: "Você combinou na reunião que voltaria a falar",
 };
 
 export function rotuloMotivo(m: string): string {

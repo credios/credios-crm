@@ -7,7 +7,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { useFichaAbas } from "./lead-ficha-abas";
-import { ReuniaoDesfechoAcoes } from "./reuniao-desfecho-banner";
 import { StatusBadge } from "./status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,6 +21,7 @@ import { comDesfazer } from "@/lib/desfazer";
 import { formatPhoneNacional, whatsappUrl } from "@/lib/formatters/phone";
 import { abrirWhatsAposAcao, urlWhatsapp } from "@/lib/leads/abrir-whatsapp";
 import type { AcaoPasso, ProximoPasso as DadosProximoPasso } from "@/lib/leads/proximo-passo";
+import { abrirRegistroDaReuniao, tratarLeadCongelado, type ReuniaoParaRegistrar } from "@/lib/reunioes/evento";
 import { cn } from "@/lib/utils";
 
 /** Eventos que o cabeçalho escuta (abre o diálogo, sem levar estado até aqui). */
@@ -34,8 +34,8 @@ type Props = {
   whatsapp: string | null;
   /** Texto da mensagem pronta do passo (para "Ver mensagem" e o primeiro contato). */
   mensagem: string | null;
-  /** Reunião que pede desfecho. */
-  reuniaoId: string | null;
+  /** Reunião que pede registro. */
+  reuniao: ReuniaoParaRegistrar | null;
   /** Link do Meet da reunião marcada. */
   meetLink: string | null;
   documentosNovos: number;
@@ -80,7 +80,7 @@ export function ProximoPasso({
   passo,
   whatsapp,
   mensagem,
-  reuniaoId,
+  reuniao,
   meetLink,
   documentosNovos,
 }: Props) {
@@ -225,7 +225,7 @@ export function ProximoPasso({
         const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, { acao: "decisao_perdido" });
         if (!ok) {
           setEncerrando(false);
-          erro(json);
+          if (!tratarLeadCongelado(json)) erro(json);
           return;
         }
         router.refresh();
@@ -276,6 +276,9 @@ export function ProximoPasso({
         return irPara("documentos");
       case "revisei":
         return void revisei();
+      case "registrar_reuniao":
+        if (reuniao) abrirRegistroDaReuniao(reuniao);
+        return;
       case "entrar_meet":
         if (meetLink) window.open(meetLink, "_blank", "noopener,noreferrer");
         return;
@@ -302,7 +305,6 @@ export function ProximoPasso({
     (a) => a.id !== "ver_mensagem" || mensagem,
   );
   const ehDecisao = cad?.tipo === "decisao";
-  const ehDesfecho = passo.tipo === "reuniao_sem_desfecho" && passo.acaoPrincipal !== null && reuniaoId;
   const telefone = cad?.tipo === "ligacao" && whatsapp ? formatPhoneNacional(whatsapp) : null;
 
   function botao(a: AcaoPasso, destaque: "principal" | "secundaria") {
@@ -372,34 +374,28 @@ export function ProximoPasso({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>button]:flex-1">
-          {ehDesfecho ? (
-            <ReuniaoDesfechoAcoes reuniaoId={reuniaoId!} />
-          ) : (
+          {botaoPrincipal && botao(botaoPrincipal, "principal")}
+          {ehDecisao && (
             <>
-              {botaoPrincipal && botao(botaoPrincipal, "principal")}
-              {ehDecisao && (
-                <>
-                  {passo.secundarias.map((a) => botao(a, "secundaria"))}
-                </>
-              )}
-              {!ehDecisao && secundaria && botao(secundaria, "secundaria")}
-              {!ehDecisao && menu.length > 0 && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={<Button variant="ghost" size="icon" aria-label="Mais opções do próximo passo" />}
-                  >
-                    <MoreHorizontal />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    {menu.map((a) => (
-                      <DropdownMenuItem key={a.id} disabled={ocupado} onClick={() => executar(a)}>
-                        {a.rotulo}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
+              {passo.secundarias.map((a) => botao(a, "secundaria"))}
             </>
+          )}
+          {!ehDecisao && secundaria && botao(secundaria, "secundaria")}
+          {!ehDecisao && menu.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="ghost" size="icon" aria-label="Mais opções do próximo passo" />}
+              >
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                {menu.map((a) => (
+                  <DropdownMenuItem key={a.id} disabled={ocupado} onClick={() => executar(a)}>
+                    {a.rotulo}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>

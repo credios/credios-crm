@@ -1,6 +1,7 @@
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { redirect } from "next/navigation";
 
+import { PendenciasReuniao } from "@/components/reunioes/pendencias";
 import { AtalhosGlobais } from "@/components/shared/atalhos";
 import { BottomNav } from "@/components/shared/bottom-nav";
 import { CommandPaletteLoader } from "@/components/shared/command-palette-loader";
@@ -94,7 +95,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         />
         <main className="flex-1 p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-8 md:pt-5 2xl:px-8">
           {/* .page-shell: 1360 px; a página pede outra largura com <PageWidth> */}
-          <div className="page-shell mx-auto w-full">{children}</div>
+          <div className="page-shell mx-auto w-full">
+            {appUser.perfil === "marketing" ? (
+              children
+            ) : (
+              <PendenciasReuniao>{children}</PendenciasReuniao>
+            )}
+          </div>
         </main>
       </div>
       {/* A busca rápida vale para todos os perfis (marketing busca só por nome,

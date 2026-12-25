@@ -57,7 +57,7 @@ describe("calcularProximoPasso", () => {
     const p = calcularProximoPasso(
       entrada({
         usuario: { perfil: "marketing" },
-        reuniaoSemDesfecho: { quando: "terça, 10:00" },
+        reuniaoSemDesfecho: { quando: "terça, 10h", emAndamento: false, nivel: "atencao" },
       }),
     );
     expect(p).toBeNull();
@@ -87,11 +87,11 @@ describe("calcularProximoPasso", () => {
     expect(p).toBeNull();
   });
 
-  it("reunião sem desfecho vence todo o resto", () => {
+  it("reunião sem registro vence todo o resto", () => {
     const p = calcularProximoPasso(
       entrada({
         lead: { status: "novo", statusRotulo: "Novo" },
-        reuniaoSemDesfecho: { quando: "terça, 10:00" },
+        reuniaoSemDesfecho: { quando: "terça, 10h", emAndamento: false, nivel: "atencao" },
         documentosNovos: 3,
         cadencia: {
           passo: 1,
@@ -104,9 +104,24 @@ describe("calcularProximoPasso", () => {
       }),
     )!;
     expect(p.tipo).toBe("reuniao_sem_desfecho");
-    expect(p.titulo).toBe("Reunião de terça, 10:00 — aconteceu?");
-    expect(p.acaoPrincipal?.id).toBe("desfecho_realizada");
-    expect(p.secundarias.map((a) => a.id)).toEqual(["desfecho_nao_aconteceu"]);
+    expect(p.titulo).toBe("Como foi a reunião de terça, 10h?");
+    expect(p.detalhe).toContain("fica parado até o registro");
+    expect(p.acaoPrincipal?.id).toBe("registrar_reuniao");
+    expect(p.secundarias).toEqual([]);
+  });
+
+  it("reunião em andamento já deixa registrar e entrar na sala; atrasada fica vermelha", () => {
+    const passo = (r: Partial<{ emAndamento: boolean; nivel: string | null }>) =>
+      calcularProximoPasso(
+        entrada({ reuniaoSemDesfecho: { quando: "hoje, 10h", emAndamento: false, nivel: "aviso", ...r } }),
+      )!;
+    const durante = passo({ emAndamento: true });
+    expect(durante.titulo).toBe("Reunião de hoje, 10h em andamento");
+    expect(durante.secundarias.map((a) => a.id)).toEqual(["entrar_meet"]);
+    expect(passo({ nivel: "aviso" }).tom).toBe("acao");
+    expect(passo({ nivel: "urgente" }).tom).toBe("atraso");
+    // Reunião antiga: sem ameaça de congelar.
+    expect(passo({ nivel: null }).detalhe).toBeNull();
   });
 
   describe("primeiro contato", () => {
@@ -343,7 +358,7 @@ describe("calcularProximoPasso", () => {
 
     it("encerrado não cobra desfecho, cadência nem documentos", () => {
       const p = calcularProximoPasso(
-        entrada({ ...perdido, documentosNovos: 2, reuniaoSemDesfecho: { quando: "terça, 10:00" } }),
+        entrada({ ...perdido, documentosNovos: 2, reuniaoSemDesfecho: { quando: "terça, 10h", emAndamento: false, nivel: "atencao" } }),
       )!;
       expect(p.tipo).toBe("encerrado");
     });
@@ -406,7 +421,7 @@ describe("formatarDuracaoCurta", () => {
     };
 
     it("vem antes de tudo e diz até quando", () => {
-      const p = calcularProximoPasso(entrada({ promessa, reuniaoSemDesfecho: { quando: "terça, 10:00" } }));
+      const p = calcularProximoPasso(entrada({ promessa, reuniaoSemDesfecho: { quando: "terça, 10h", emAndamento: false, nivel: "atencao" } }));
       expect(p).toMatchObject({
         tipo: "promessa",
         tom: "acao",

@@ -146,7 +146,7 @@ describe("classificar — primeiro contato", () => {
   });
 });
 
-describe("classificar — reunião sem desfecho", () => {
+describe("classificar — reunião sem registro", () => {
   const agora = brt("2026-11-30T10:00:00");
   const fato = (inicio: string) => ({ tipo: "reuniao_sem_desfecho" as const, inicio: brt(inicio) });
 
@@ -154,14 +154,14 @@ describe("classificar — reunião sem desfecho", () => {
     const c = classificar(fato("2026-11-29T10:00:00"), agora);
     expect(c.grupo).toBe("agora");
     expect(c.tom).toBe("atrasado");
-    expect(c.motivo).toBe("Reunião de ontem, 10h, sem desfecho");
+    expect(c.motivo).toBe("Reunião de ontem, 10h, sem registro");
   });
 
   it("exatamente 7 dias ainda é Agora; passou disso vai para Decidir", () => {
     expect(classificar(fato("2026-11-23T10:00:00"), agora).grupo).toBe("agora");
     const velha = classificar(fato("2026-11-23T08:00:00"), agora);
     expect(velha.grupo).toBe("decidir");
-    expect(velha.motivo).toBe("Reunião de 23/11, 8h sem desfecho há 7 dias");
+    expect(velha.motivo).toBe("Reunião de 23/11, 8h sem registro há 7 dias");
     const antiga = classificar(fato("2026-09-11T10:00:00"), agora);
     expect(antiga.grupo).toBe("decidir");
     expect(antiga.motivo).toContain("há 80 dias");

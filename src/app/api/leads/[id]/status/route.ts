@@ -16,6 +16,8 @@ import { ensureBancoInteracao, hasLeadBanks, isLeadBankStage } from "@/lib/leads
 import { aoFecharLeadDeParceiro, aoReabrirLeadDeParceiro } from "@/lib/parceiros/comissoes";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { aoEncerrarLead } from "@/lib/leads/encerramento";
+import { ehMotivoAdministrativo } from "@/lib/portal-parceiro/status";
+import { corpoCongelado, reuniaoQueCongela } from "@/lib/reunioes/pendentes";
 import { concluirReunioesImplicitas } from "@/lib/sdr/agendar";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { updateStatusSchema } from "@/lib/validators/lead";
@@ -90,6 +92,15 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     );
   }
 
+  // Reunião terminou e ninguém registrou como foi: o lead fica parado até o
+  // registro (duplicado ou teste não tem o que registrar).
+  const administrativo =
+    "motivoDesqualificacao" in data && ehMotivoAdministrativo(data.motivoDesqualificacao);
+  if (!administrativo && data.status !== existing.status) {
+    const congela = await reuniaoQueCongela(id, user);
+    if (congela) return NextResponse.json(corpoCongelado(congela), { status: 409 });
+  }
+
   const updates: Record<string, unknown> = { status: data.status };
   let extraMeta: Record<string, unknown> = {};
   if (data.status === "fechado") {
@@ -153,9 +164,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   }
   // Liga/desliga a cadência de follow-up do novo estágio.
   await aoMudarStatusCadencia(id, data.status);
-  // Lead avançou de status com reunião passada ainda sem desfecho → a reunião
-  // obviamente aconteceu; marca realizada e some o card de cobrança da Mesa.
-  // (perdido/desqualificado ficam de fora — pode ter sido no-show.)
+  // Só reuniões antigas (antes da regra do registro obrigatório): o lead avançou
+  // depois do horário → considera realizada. Perdido/desqualificado ficam de fora.
   if (!["perdido", "desqualificado"].includes(data.status)) {
     await concluirReunioesImplicitas(id).catch((e) =>
       console.error("[status] concluirReunioesImplicitas falhou:", e),
