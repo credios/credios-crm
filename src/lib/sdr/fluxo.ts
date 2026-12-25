@@ -91,18 +91,23 @@ export async function escolherConsultor(
 
 /**
  * Quem cuida deste lead. Perfil A tem dono desde a criação e não muda pela
- * régua de valor: vale o consultor atribuído; sem ele, o do nível.
+ * régua de valor; dono escolhido À MÃO também não (a Heloísa continua
+ * atendendo depois de uma troca manual e não pode desfazê-la). Nos dois casos
+ * vale o consultor atribuído; sem ele, o do nível ou a régua de valor.
  */
 export async function consultorParaLead(lead: {
   perfilLead: string | null;
   consultorId: string | null;
+  atribuidoPor: string | null;
   valorCreditoCentavos: number | null;
 }): Promise<ConsultorSel | null> {
   const cobertura = await consultorDeCobertura();
   if (cobertura) return cobertura;
-  if (ehPerfilA(lead.perfilLead)) {
-    const atual = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
+  if (lead.consultorId && (ehPerfilA(lead.perfilLead) || lead.atribuidoPor)) {
+    const atual = await consultorDoLead(lead.consultorId);
     if (atual) return atual;
+  }
+  if (ehPerfilA(lead.perfilLead)) {
     return escolherConsultor(lead.perfilLead === "A1" ? CREDITO_LIMITE_CENTAVOS : 0);
   }
   return escolherConsultor(lead.valorCreditoCentavos);
@@ -124,6 +129,18 @@ export async function consultorDoLead(consultorId: string): Promise<ConsultorSel
 }
 
 // ── Mensagens (texto livre — vão na janela de 24h, sem template) ──────────────
+
+/** O consultor assumiu: único aviso da Heloísa (sem artigo: nome de qualquer gênero). */
+export function msgConsultorAssumiu(
+  primeiroNome: string,
+  consultorNome: string | null,
+  jaSeApresentou: boolean,
+): string {
+  const ola = `Oi${primeiroNome ? `, ${primeiroNome}` : ""}!`;
+  const intro = jaSeApresentou ? ola : `${ola} Aqui é a Heloísa, assistente virtual da Credios.`;
+  const quem = consultorNome ? consultorNome.split(/\s+/)[0] : "Nossa equipe de consultoria";
+  return `${intro} ${quem} já está em contato com você e vai cuidar de todo o seu atendimento a partir daqui. Já avisei sobre a sua mensagem 🙂`;
+}
 
 export function msgOfertaHorarios(primeiroNome: string, slots: Slot[]): string {
   const lista = slots.map((s) => `• ${s.label}`).join("\n");

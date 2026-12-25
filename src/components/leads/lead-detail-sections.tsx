@@ -739,6 +739,7 @@ export function LeadQualificacaoCard({ lead }: { lead: LeadDetailData }) {
   if (!temAlgo) return null;
 
   const concluida = lead.qualifWhatsappStatus === "concluida";
+  const antesDaReuniao = lead.qualifWhatsappStatus === "agenda";
   const campos: CampoDef[] = [
     { label: "Objetivo do crédito", valor: lead.qualifObjetivo },
     { label: "Titularidade do imóvel", valor: lead.qualifTitularidade },
@@ -762,13 +763,19 @@ export function LeadQualificacaoCard({ lead }: { lead: LeadDetailData }) {
     <Section
       bare
       title="Qualificação por WhatsApp"
-      action={<Badge variant={concluida ? "info" : "neutral"}>{concluida ? "Concluída" : "Em andamento"}</Badge>}
+      action={
+        <Badge variant={concluida ? "info" : "neutral"}>
+          {concluida ? "Concluída" : antesDaReuniao ? "Antes da reunião" : "Em andamento"}
+        </Badge>
+      }
     >
       {temLinhas ? (
         <DefinitionList campos={campos} />
       ) : (
         <p className="text-sm text-fg-secondary">
-          A Heloísa iniciou a conversa, mas ainda não levantou os dados.
+          {antesDaReuniao
+            ? "Marcou reunião pelo site. Se o cliente escrever antes dela, a Heloísa faz a qualificação."
+            : "A Heloísa iniciou a conversa, mas ainda não levantou os dados."}
         </p>
       )}
     </Section>

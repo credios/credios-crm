@@ -111,20 +111,19 @@ describe("buildLeadContext", () => {
     expect(c).toMatch(/Valor do imóvel informado: R\$\s800\.000,00/);
   });
 
-  it("pós-qualificação: avisa que o consultor já atende e quando a reunião é agora", () => {
+  it("pós-qualificação: sem contato do consultor, avisa quando a reunião é agora", () => {
     const c = buildLeadContext(lead(), {
       faltando: ["valor do crédito"],
       posQualificacao: {
         consultorNome: "Rodrigo Silva",
         reuniao: { rotulo: "segunda-feira, 30/11 10:00", agoraEhAHora: true },
-        humanoAssumiu: true,
         statusLabel: "Reunião agendada",
       },
     });
     expect(c).toContain("PÓS-QUALIFICAÇÃO");
     expect(c).toContain("Rodrigo");
     expect(c).toContain("É AGORA");
-    expect(c).toContain("JÁ está atendendo");
+    expect(c).toContain("ainda não registrou contato");
     expect(c).not.toContain("Ainda falta confirmar"); // não reabre o roteiro
   });
 });
@@ -137,5 +136,25 @@ describe("diaDeReuniao", () => {
   it("dia útil comum e fim de semana", () => {
     expect(diaDeReuniao("2026-11-03")).toBe(true);
     expect(diaDeReuniao("2026-11-28")).toBe(false); // sábado
+  });
+});
+
+describe("estado civil e reunião do site", () => {
+  const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
+
+  it("estado civil informado entra no turno; 'nao_informado' não", () => {
+    expect(normalizarTurno(JSON.stringify({ resposta: "ok", estado_civil_informado: "uniao_estavel" })).estadoCivilInformado).toBe("uniao_estavel");
+    expect(normalizarTurno(JSON.stringify({ resposta: "ok", estado_civil_informado: "nao_informado" })).estadoCivilInformado).toBeNull();
+  });
+
+  it("contexto: reunião já marcada, companheiro citado e PDF sem anúncio", () => {
+    const ctx = buildLeadContext(lead, {
+      reuniaoMarcada: { consultor: "Rodrigo Silva", rotulo: "quinta, 03/12, 15:00" },
+      conjugeCitado: "Bruna Lima",
+      simulacao: "enviando_agora",
+    });
+    expect(ctx).toMatch(/JÁ marcou pelo site.*Rodrigo em quinta/);
+    expect(ctx).toMatch(/união estável/);
+    expect(ctx).toMatch(/NÃO fale da simulação/);
   });
 });

@@ -39,7 +39,7 @@ function client(): Anthropic {
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["tipo", "pessoa", "legivel", "data_emissao", "nome_no_documento", "resumo"],
+  required: ["tipo", "pessoa", "legivel", "data_emissao", "nome_no_documento", "resumo", "fecho_da_certidao", "conjuge_citado"],
   properties: {
     tipo: { type: "string", enum: [...TIPOS_LIDOS] },
     pessoa: { type: "string", enum: [...PESSOAS_LIDAS] },
@@ -47,6 +47,8 @@ const SCHEMA = {
     data_emissao: { anyOf: [{ type: "string" }, { type: "null" }] },
     nome_no_documento: { anyOf: [{ type: "string" }, { type: "null" }] },
     resumo: { type: "string" },
+    fecho_da_certidao: { type: "boolean" },
+    conjuge_citado: { type: "string" },
   },
 } as const;
 
@@ -57,6 +59,10 @@ type Leitura = {
   data_emissao: string | null;
   nome_no_documento: string | null;
   resumo: string;
+  /** Só matrícula: este arquivo traz o fecho/certificação final. */
+  fecho_da_certidao: boolean;
+  /** Cônjuge/companheiro(a) citado no documento, ou "". */
+  conjuge_citado: string;
 };
 
 function instrucoes(titular: string, conjuge: string | null): string {
@@ -78,7 +84,9 @@ Tipos:
 Pessoas: o titular é "${titular}"${conjuge ? `; o cônjuge é "${conjuge}"` : ""}. Use "titular" ou "conjuge" quando o nome no documento bater; "outra" se for de outra pessoa; "nao_identificado" se não houver nome (matrícula e IPTU são do imóvel: use "titular").
 
 - legivel: false se estiver borrado, cortado a ponto de não dar pra ler os dados principais, com reflexo cobrindo o texto, ou escuro demais. Foto torta ou com fundo aparecendo, mas lendo bem, é legível.
-- data_emissao: data de emissão no formato AAAA-MM-DD quando aparecer (na matrícula, a data da certidão); senão null.
+- data_emissao: data de emissão no formato AAAA-MM-DD quando aparecer; senão null. Na MATRÍCULA, só a data de emissão da certidão, que fica no fecho (junto da certificação, assinatura ou selo) — nunca a data de um registro (R.) ou averbação (Av.).
+- fecho_da_certidao: true só se este arquivo traz o fecho da certidão de matrícula (certificação final "o referido é verdade", "certifico…", assinatura/selo e emissão). Página que termina em "segue no verso" ou sem esse fecho = false. Outros documentos: false.
+- conjuge_citado: nome do cônjuge ou companheiro(a) do titular quando o documento citar (ex.: declaração de IR, certidão, matrícula); senão "".
 - nome_no_documento: o nome principal que aparece, ou null.
 - resumo: uma frase curta e objetiva do que é o arquivo (ex.: "Matrícula 12.345 do 1º RI de Blumenau, emitida em 10/11/2026"). Não avalie crédito nem comente ônus, dívidas ou valores.`;
 }
@@ -101,6 +109,8 @@ function normalizar(texto: string): Leitura | null {
       data_emissao: emissao,
       nome_no_documento: typeof o.nome_no_documento === "string" ? o.nome_no_documento.slice(0, 120) : null,
       resumo: typeof o.resumo === "string" ? o.resumo.slice(0, 240) : "",
+      fecho_da_certidao: o.fecho_da_certidao === true,
+      conjuge_citado: typeof o.conjuge_citado === "string" ? o.conjuge_citado.trim().slice(0, 120) : "",
     };
   } catch {
     return null;
@@ -193,6 +203,8 @@ export async function lerDocumentosPendentes(leadId: string): Promise<void> {
             pessoa: leitura?.pessoa ?? null,
             legivel: leitura ? leitura.legivel : null,
             emissao: leitura?.data_emissao ?? null,
+            fecho: leitura?.tipo === "matricula" ? leitura.fecho_da_certidao : null,
+            conjuge_citado: leitura?.conjuge_citado || null,
             nome_no_documento: leitura?.nome_no_documento ?? null,
           } as never,
         });
@@ -252,6 +264,8 @@ export async function situacaoDocumentos(leadId: string): Promise<{
   faltando: StatusItem[];
   completo: boolean;
   algumRecebido: boolean;
+  /** Cônjuge/companheiro citado em algum documento lido. */
+  conjugeCitado: string | null;
 }> {
   const [lead] = await db
     .select({ estadoCivil: leads.estadoCivil, conjugeCompoeRenda: leads.conjugeCompoeRenda })
@@ -275,16 +289,25 @@ export async function situacaoDocumentos(leadId: string): Promise<{
           ),
         )
     : [];
-  const porDoc = new Map<string, { legivel: boolean | null; emissao: string | null }>();
+  const porDoc = new Map<string, { legivel: boolean | null; emissao: string | null; fecho: boolean | null }>();
+  let conjugeCitado: string | null = null;
   for (const l of leituras) {
-    const m = (l.metadata ?? {}) as { doc_id?: string; legivel?: boolean | null; emissao?: string | null };
-    if (m.doc_id) porDoc.set(m.doc_id, { legivel: m.legivel ?? null, emissao: m.emissao ?? null });
+    const m = (l.metadata ?? {}) as {
+      doc_id?: string;
+      legivel?: boolean | null;
+      emissao?: string | null;
+      fecho?: boolean | null;
+      conjuge_citado?: string | null;
+    };
+    if (m.doc_id) porDoc.set(m.doc_id, { legivel: m.legivel ?? null, emissao: m.emissao ?? null, fecho: m.fecho ?? null });
+    if (m.conjuge_citado) conjugeCitado = m.conjuge_citado;
   }
   const recebidos: DocRecebido[] = docs.map((d) => ({
     tipo: d.tipo,
     rotulo: d.rotulo,
     legivel: porDoc.get(d.id)?.legivel ?? null,
     emissao: porDoc.get(d.id)?.emissao ?? null,
+    fecho: porDoc.get(d.id)?.fecho ?? null,
   }));
   const dispensa = await db
     .select({ metadata: interacoes.metadata })
@@ -311,5 +334,6 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     faltando,
     completo: faltando.length === 0,
     algumRecebido: docs.some((d) => d.tipo !== "whatsapp_outro"),
+    conjugeCitado,
   };
 }

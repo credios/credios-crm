@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
 import { after, NextResponse, type NextRequest } from "next/server";
 
+import { preAnaliseAutomatica } from "@/lib/pre-analise/gerar";
 import {
   registrarAcompanhada,
   registrarAvulsaRecebida,
@@ -30,7 +31,7 @@ import { transcreverAudioWhatsapp } from "@/lib/whatsapp/transcrever";
 const ESPERA_AGRUPAR_MS = 8_000;
 // Cabe a espera (8s) + eventual espera pela rodada anterior (até 75s) +
 // transcrição + IA (com retries) + agenda/e-mails + envio.
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /**
  * Webhook do WhatsApp (Meta Cloud API) — Objetivo 3, arquitetura direta.
@@ -327,11 +328,13 @@ export async function POST(request: NextRequest) {
         console.error("[whatsapp] erro gravando número acompanhado:", e);
       }
     }
+    const preAnalises: string[] = [];
     if (ultimaPorTelefone.size > 0) {
       await new Promise((ok) => setTimeout(ok, ESPERA_AGRUPAR_MS));
       for (const [phone, ref] of ultimaPorTelefone) {
         try {
-          await processarConversa(phone, ref);
+          const r = await processarConversa(phone, ref);
+          if (r) preAnalises.push(r.preAnalise);
         } catch (e) {
           console.error("[whatsapp] erro processando conversa:", e);
         }
@@ -350,6 +353,11 @@ export async function POST(request: NextRequest) {
       } catch (e) {
         console.error("[whatsapp] erro registrando status de entrega:", e);
       }
+    }
+    // Por último (leitura de minutos): pré-análise de quem acabou de completar
+    // os documentos. Se estourar o tempo, o cron pega em até 30 min.
+    for (const leadId of preAnalises) {
+      await preAnaliseAutomatica(leadId).catch((e) => console.error("[pre-analise] falhou:", e));
     }
   });
 

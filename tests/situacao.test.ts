@@ -82,6 +82,13 @@ describe("montarSituacao", () => {
     });
   });
 
+  it("quem marcou reunião pelo site aparece como \"Antes da reunião\"", () => {
+    const linha = montarSituacao(dados({ qualificacao: "agenda" })).find((l) => l.chave === "qualificacao");
+    expect(linha?.valor).toBe("Antes da reunião");
+    const andamento = montarSituacao(dados({ qualificacao: "em_andamento" })).find((l) => l.chave === "qualificacao");
+    expect(andamento?.valor).toBe("Em andamento");
+  });
+
   it("marketing não vê atendimento, qualificação, documentos, pré-análise nem bancos", () => {
     const linhas = chaves(
       dados({

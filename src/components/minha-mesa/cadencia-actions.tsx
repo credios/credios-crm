@@ -262,6 +262,8 @@ export function useAcoesFila({
       const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, {
         tipo: "anotacao",
         conteudo: `Documentos do portal revisados (${acao.quantidade} novo${acao.quantidade > 1 ? "s" : ""}).`,
+        // "Revisei — dei retorno": o consultor falou com o cliente.
+        metadata: { contato: true },
       });
       setPending(null);
       if (!ok) {
@@ -340,7 +342,9 @@ export function useAcoesFila({
           rotulo: "Não atendeu",
           icone: PhoneMissed,
           onClick: () =>
-            void registrar("ligacao", "Não atendeu", "Registrado.", "nao_atendeu"),
+            void registrar("ligacao", "Não atendeu", "Registrado.", "nao_atendeu", {
+              atendida: false,
+            }),
           desativada: !!pending,
         }),
         demais: fone

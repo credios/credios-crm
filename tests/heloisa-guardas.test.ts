@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { afirmaAgendamento, ehOptOut, querMexerNaReuniao } from "@/lib/whatsapp/guardas";
+import {
+  afirmaAgendamento,
+  ehOptOut,
+  querMexerNaReuniao,
+  querMexerNaReuniaoNoRoteiro,
+} from "@/lib/whatsapp/guardas";
 
 describe("afirmaAgendamento (trava anti-reunião-fantasma)", () => {
   // Frases REAIS da auditoria de 26/11/2026: a IA confirmou e nenhuma reunião
@@ -47,5 +52,32 @@ describe("querMexerNaReuniao", () => {
   });
   it("ignora conversa comum", () => {
     expect(querMexerNaReuniao("Quais documentos vocês precisam?")).toBe(false);
+  });
+});
+
+describe("querMexerNaReuniaoNoRoteiro (questionário antes da reunião)", () => {
+  it("resposta do questionário não é pedido de remarcação", () => {
+    for (const t of [
+      "Quero trocar dívidas caras",
+      "Tem parcelas em atraso",
+      "Comprei há 3 anos atrás",
+      "Quero cancelar o cheque especial",
+      "Quero mudar de banco",
+    ]) {
+      expect(querMexerNaReuniaoNoRoteiro(t)).toBe(false);
+    }
+  });
+
+  it("pedido sobre a reunião continua sendo detectado", () => {
+    for (const t of [
+      "Pode remarcar?",
+      "Preciso cancelar a reunião",
+      "Podemos passar pra sexta?",
+      "Consegue outro horário?",
+      "Não vou poder participar",
+      "Vou atrasar um pouco para a reunião",
+    ]) {
+      expect(querMexerNaReuniaoNoRoteiro(t)).toBe(true);
+    }
   });
 });

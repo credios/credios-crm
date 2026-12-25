@@ -105,8 +105,12 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 - agendar / cancelar: só nas fases de agendamento e remarcação (as instruções aparecem no contexto). Fora delas, agendar=null e cancelar=false.
 - valores_confirmados: true no turno em que o cliente confirma (ou corrige) os valores da simulação.
 - qualificacao.avaliacao_simulacao: o que o cliente achou da simulação (nao_avaliou se não falou disso nesta troca); comentario_simulacao: a fala dele em poucas palavras ("" se nada).
-- pedir_documentos: true quando o cliente aceitar adiantar a documentação ou perguntar quais documentos mandar — o sistema anexa a lista exata do que falta pra ELE. Não escreva a lista você mesma.
+- pedir_documentos: true quando o cliente aceitar adiantar a documentação ou perguntar quais documentos mandar — o sistema anexa a lista exata do que falta pra ELE. Não escreva a lista você mesma: com pedir_documentos=true, a "resposta" é só uma confirmação curta (ex.: "Ótimo!") ou a resposta a uma pergunta dele — sem falar de foto, PDF ou de como mandar (o sistema explica).
+- estado_civil_informado: se o cliente disser o estado civil (ou se vive em união estável), registre; senão "nao_informado".
 - nao_declara_ir: "titular" se o cliente disser que ele não declara Imposto de Renda; "conjuge" se for quem compõe renda; senão "nao_informado".`;
+
+export const ESTADOS_CIVIS_INFORMADOS = ["solteiro", "casado", "uniao_estavel", "divorciado", "viuvo"] as const;
+export type EstadoCivilInformado = (typeof ESTADOS_CIVIS_INFORMADOS)[number];
 
 export type Qualificacao = {
   objetivo?: string;
@@ -152,6 +156,8 @@ export type HeloisaTurn = {
   valoresConfirmados: boolean;
   pedirDocumentos: boolean;
   naoDeclaraIr: "titular" | "conjuge" | null;
+  /** Estado civil que o cliente disse nesta troca. */
+  estadoCivilInformado: EstadoCivilInformado | null;
 };
 
 export type SlotContexto = { inicioISO: string; label: string };
@@ -181,6 +187,7 @@ export const RESPOSTA_SCHEMA = {
     "valores_confirmados",
     "pedir_documentos",
     "nao_declara_ir",
+    "estado_civil_informado",
   ],
   properties: {
     resposta: { type: "string" },
@@ -252,6 +259,7 @@ export const RESPOSTA_SCHEMA = {
     valores_confirmados: { type: "boolean" },
     pedir_documentos: { type: "boolean" },
     nao_declara_ir: { type: "string", enum: ["nao_informado", "titular", "conjuge"] },
+    estado_civil_informado: { type: "string", enum: ["nao_informado", ...ESTADOS_CIVIS_INFORMADOS] },
   },
 } as const;
 
@@ -261,8 +269,6 @@ export type FasePosQualificacao = {
   consultorNome: string | null;
   /** Reunião futura ou que acabou de acontecer (janela da conversa). */
   reuniao: { rotulo: string; agoraEhAHora: boolean } | null;
-  /** Um humano já está atendendo este lead (registrou contato, mudou status…). */
-  humanoAssumiu: boolean;
   statusLabel: string;
 };
 
@@ -276,6 +282,10 @@ export type OpcoesTurno = {
   simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista";
   /** O que o cliente já disse da simulação (último registro). */
   avaliacaoSimulacao?: string | null;
+  /** Reunião que o cliente já marcou no site (qualificação antes dela). */
+  reuniaoMarcada?: { consultor: string | null; rotulo: string };
+  /** Cônjuge/companheiro citado em documento, com cadastro sem união. */
+  conjugeCitado?: string | null;
   /** Documentação essencial deste cliente. */
   documentos?: {
     ofertada: boolean;
@@ -305,6 +315,21 @@ function blocoDocumentos(d: OpcoesTurno["documentos"]): string {
     );
   }
   return `\n${linhas.join("\n")}`;
+}
+
+function blocoExtras(o: OpcoesTurno): string {
+  const linhas: string[] = [];
+  if (o.reuniaoMarcada) {
+    linhas.push(
+      `- O cliente JÁ marcou pelo site uma reunião por vídeo${o.reuniaoMarcada.consultor ? ` com ${o.reuniaoMarcada.consultor.split(/\s+/)[0]}` : ""} em ${o.reuniaoMarcada.rotulo} (horário de Brasília). Ela já está na agenda — pode citá-la. Faça o roteiro normalmente, curto, pra o consultor chegar preparado. Não ofereça horários; na abertura, lembre a reunião em poucas palavras. Se ele pedir o link, marque anexar_link_reuniao. Se ele quiser mudar a reunião, diga que vai ver isso e marque precisa_consultor.`,
+    );
+  }
+  if (o.conjugeCitado) {
+    linhas.push(
+      `- Um documento cita cônjuge/companheiro(a) (${o.conjugeCitado}) e o cadastro não indica casamento nem união estável. Pergunte com naturalidade se vivem em união estável (a pessoa pode precisar assinar e mandar documentos) e registre estado_civil_informado.`,
+    );
+  }
+  return linhas.length ? `\n${linhas.join("\n")}` : "";
 }
 
 /** Contexto dinâmico do lead (vai depois do system prompt cacheável). */
@@ -379,7 +404,7 @@ ${lista}
 - Consultor responsável: ${consultor ?? "ainda não definido (a equipe vai designar)"}.
 - Situação do caso: ${p.statusLabel}.
 - Reunião: ${p.reuniao ? `${p.reuniao.rotulo} (horário de Brasília)${p.reuniao.agoraEhAHora ? " — É AGORA (ou acabou de começar)" : ""}` : "nenhuma marcada"}.
-- ${p.humanoAssumiu ? "O consultor JÁ está atendendo este cliente pessoalmente. Seja breve: responda só dúvidas gerais (documentos, como funciona) e, para qualquer coisa do caso dele, diga que vai avisar o consultor. Nunca contradiga o que o consultor combinou." : "O consultor ainda não falou com o cliente."}
+- O consultor ainda não registrou contato com o cliente.
 Não refaça o roteiro. Responda à mensagem do cliente com base no que você sabe. Documentos: se o cliente aceitar adiantar ou perguntar o que mandar, marque pedir_documentos (o sistema anexa a lista do que falta). Se ainda não perguntamos e a documentação não está completa, você pode oferecer UMA vez, no fim da resposta, adiantar os documentos essenciais por aqui. Se for pergunta sobre o caso dele (análise, proposta, parcela, prazo dele), diga que o consultor${consultor ? ` ${consultor}` : ""} vai responder e marque precisa_consultor. Se ele quiser mudar a reunião, diga que o consultor vai combinar com ele e marque precisa_consultor. Se ele contar que o lote ainda tem dívida com a loteadora, registre divida_loteadora=sim, diga que o consultor vai ver isso e marque precisa_consultor. Se for só cortesia, silenciar=true.`;
   }
 
@@ -402,9 +427,9 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
       : opts.simulacao === "prevista"
         ? "SERÁ ENVIADA assim que o cliente confirmar os valores (veja o passo 2 do roteiro)"
         : opts.simulacao === "enviando_agora"
-          ? "está sendo enviada AGORA, logo antes da sua mensagem (é a primeira vez) — você pode comentar que mandou a simulação indicativa; não peça confirmação de valores"
-        : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
-  }${blocoDocumentos(opts.documentos)}${bloco}`;
+          ? "o sistema envia o PDF junto desta mensagem, com legenda própria — NÃO fale da simulação nem diga que enviou; não peça confirmação de valores"
+          : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
+  }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────
@@ -451,6 +476,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     valoresConfirmados: false,
     pedirDocumentos: false,
     naoDeclaraIr: null,
+    estadoCivilInformado: null,
   };
   const start = texto.indexOf("{");
   const end = texto.lastIndexOf("}");
@@ -505,6 +531,9 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     pedirDocumentos: obj.pedir_documentos === true,
     naoDeclaraIr:
       obj.nao_declara_ir === "titular" || obj.nao_declara_ir === "conjuge" ? obj.nao_declara_ir : null,
+    estadoCivilInformado: (ESTADOS_CIVIS_INFORMADOS as readonly string[]).includes(obj.estado_civil_informado as string)
+      ? (obj.estado_civil_informado as EstadoCivilInformado)
+      : null,
   };
 }
 

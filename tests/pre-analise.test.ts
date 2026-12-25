@@ -177,3 +177,79 @@ describe("proprietário, LTV e venal", () => {
     expect(avaliarPreAnalise(entrada({}, d)).alertas.join(" ")).toMatch(/venal/);
   });
 });
+
+describe("revisão de 29/11/2026 (caso real)", () => {
+  const casoReal = () => {
+    const d = dados();
+    d.ir_titular.renda_tributavel_anual = 0;
+    d.extratos_titular = {
+      lidos: true,
+      meses: 3,
+      media_recorrente_mensal: 2_000,
+      entradas_pontuais: [{ data: "2026-10-02", valor: 50_000, descricao: "depósito" }],
+      sinais_aperto: [],
+    };
+    return d;
+  };
+
+  it("depósito isolado não vira renda mensal: a parcela passa da renda", () => {
+    const r = avaliarPreAnalise(entrada({}, casoReal()));
+    expect(r.indicadores.find((i) => i.chave === "renda")!.valor).toMatch(/2\.000/);
+    expect(r.alertas.join(" ")).toMatch(/MAIOR que a renda/);
+    expect(r.alertas.join(" ")).toMatch(/IR sem renda declarada/);
+    expect(r.conferir.join(" ")).toMatch(/50\.000/);
+  });
+
+  it("empresário: entradas grandes aparecem também como média do período", () => {
+    const e = entrada({}, casoReal());
+    e.lead.ocupacao = "Empresário";
+    expect(avaliarPreAnalise(e).conferir.join(" ")).toMatch(/18\.667/);
+  });
+
+  it("débito na Receita/PGFN é impeditivo", () => {
+    const d = dados();
+    d.debitos_receita_pgfn = { encontrado: true, descricao: "pendência no recibo de 2026" };
+    const r = avaliarPreAnalise(entrada({}, d));
+    expect(r.semaforo).toBe("vermelho");
+    expect(r.impeditivos.join(" ")).toMatch(/PGFN/);
+  });
+
+  it("compra recente é só observação", () => {
+    const d = dados();
+    d.matricula.data_aquisicao = "2026-08-01";
+    const r = avaliarPreAnalise(entrada({}, d));
+    expect(r.semaforo).toBe("verde");
+    expect(r.observacoes?.join(" ")).toMatch(/2026/);
+  });
+
+  it("matrícula sem todas as páginas nunca sai verde", () => {
+    const d = dados();
+    d.matricula.completa = false;
+    d.matricula.paginas_faltando = "verso não enviado";
+    const r = avaliarPreAnalise(entrada({}, d));
+    expect(r.semaforo).toBe("amarelo");
+    expect(r.conferir.join(" ")).toMatch(/verso não enviado/);
+  });
+
+  it("divergência importante é alerta; detalhe cadastral é observação", () => {
+    const d = dados();
+    d.inconsistencias = [
+      { texto: "CPF diferente na matrícula", importante: true },
+      { texto: "bairro diferente no IPTU", importante: false },
+    ];
+    const r = avaliarPreAnalise(entrada({}, d));
+    expect(r.alertas.join(" ")).toMatch(/CPF diferente/);
+    expect(r.alertas.join(" ")).not.toMatch(/bairro/);
+    expect(r.observacoes?.join(" ")).toMatch(/bairro/);
+  });
+
+  it("companheiro citado com cadastro de solteiro → alerta", () => {
+    const d = dados();
+    d.companheiro_ou_conjuge_citado = "Bruna Lima";
+    const e = entrada({}, d);
+    e.lead.estadoCivil = "Solteiro(a)";
+    expect(avaliarPreAnalise(e).alertas.join(" ")).toMatch(/Bruna Lima/);
+    e.lead.estadoCivil = "União Estável";
+    expect(avaliarPreAnalise(e).alertas.join(" ")).not.toMatch(/Bruna Lima/);
+  });
+});

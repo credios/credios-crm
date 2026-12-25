@@ -8,7 +8,6 @@ import { logAction } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { sendLeadAssignedEmail, sendReuniaoConsultorEmail } from "@/lib/notifications/email";
 import { transferirReunioesDoLead } from "@/lib/sdr/agendar";
-import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 
 type Lead = typeof leadsTable.$inferSelect;
 type Meta = { ip?: string | null; userAgent?: string | null };
@@ -80,10 +79,8 @@ export async function reatribuirLead(input: {
     } as never,
   });
 
-  // Reatribuição PARA alguém = atendimento humano assumiu → Heloísa cede a
-  // vez (conversa ativa) e o proativo fica selado (regra 17/07/2026). Mover
-  // pro pool não conta: ninguém assumiu.
-  if (consultorId) await cederVezAoHumano(leadId, "atribuicao_manual").catch(() => {});
+  // Trocar o dono não tira a Heloísa da conversa: ela só sai quando o
+  // consultor faz contato (owner, 29/11/2026).
 
   after(() =>
     logAction(

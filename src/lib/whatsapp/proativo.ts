@@ -47,7 +47,6 @@ export async function enviarProativoWhatsapp(opts: {
       parceiroId: leads.parceiroId,
       parceiroPortalId: leads.parceiroPortalId,
       source: leads.source,
-      perfilLead: leads.perfilLead,
     })
     .from(leads)
     .where(eq(leads.id, opts.leadId))
@@ -55,16 +54,15 @@ export async function enviarProativoWhatsapp(opts: {
   if (!alvo || !aceitaContatoAutomatizado(alvo)) return { sent: false };
 
   // GUARD DE ATENDIMENTO HUMANO (regra do owner, 17/07/2026 — caso Adriano):
-  // qualquer digital humano no lead (interação com autor: contato registrado,
-  // mudança manual de status, reatribuição, anotação, proposta gerada) =
-  // alguém JÁ está atendendo → a Heloísa não abre conversa por cima. Sela o
+  // contato do consultor (condicaoHumanoNoLead) = alguém JÁ está atendendo →
+  // a Heloísa não abre conversa por cima. Sela o
   // claim como "concluida" pro cron não reprocessar. Cinto e suspensório com
   // cederVezAoHumano (que age na hora da ação manual); este guard cobre
   // qualquer caminho novo/esquecido no último instante antes do envio.
   const humano = await db
     .select({ id: interacoes.id })
     .from(interacoes)
-    .where(condicaoHumanoNoLead(opts.leadId, alvo.perfilLead))
+    .where(condicaoHumanoNoLead(opts.leadId))
     .limit(1);
   if (humano.length > 0) {
     const sealed = await db

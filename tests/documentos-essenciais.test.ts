@@ -4,6 +4,7 @@ import {
   destinoDocumento,
   itensEssenciais,
   msgPedidoDocumentos,
+  semAnuncioDaLista,
   statusEssenciais,
   type DocRecebido,
 } from "@/lib/documentos/essenciais";
@@ -151,5 +152,40 @@ describe("portal mostra o que chega pelo WhatsApp", () => {
       conjugeOcupacao: "CLT",
     }).flatMap((s) => s.items.map((i) => i.key));
     for (const k of itensEssenciais(compoe).map((i) => i.key)) expect(keys).toContain(k);
+  });
+});
+
+describe("matrícula sem a página final (caso de 26/11/2026)", () => {
+  const m = (fecho: boolean | null) => ({ tipo: "matricula", rotulo: "Matrícula", fecho });
+  const item = (docs: DocRecebido[]) => statusEssenciais(solteiro, docs, { hoje }).find((i) => i.key === "matricula")!;
+
+  it("só páginas sem o fecho → pede o resto", () => {
+    expect(item([m(false)])).toMatchObject({ ok: false });
+    expect(item([m(false)]).pendencia).toMatch(/faltam páginas/);
+  });
+
+  it("chegou a página com o fecho → completa", () => {
+    expect(item([m(false), m(true)]).ok).toBe(true);
+  });
+
+  it("arquivo do portal (não lido) continua valendo", () => {
+    expect(item([m(null)]).ok).toBe(true);
+  });
+});
+
+describe("semAnuncioDaLista (a lista saía com a introdução repetida)", () => {
+  it("tira o anúncio e as instruções de envio", () => {
+    expect(
+      semAnuncioDaLista("Perfeito, Renan! Já te mostro o que falta enviar. Pode mandar por aqui mesmo, em foto nítida ou PDF."),
+    ).toBe("Perfeito, Renan!");
+  });
+
+  it("mantém respostas e perguntas", () => {
+    const t = "O consultor vai ver a taxa com você. Posso te mandar por aqui a lista?";
+    expect(semAnuncioDaLista(t)).toBe(t);
+  });
+
+  it("só anúncio → vazio (quem chama põe a abertura curta)", () => {
+    expect(semAnuncioDaLista("Já te mando a lista.")).toBe("");
   });
 });

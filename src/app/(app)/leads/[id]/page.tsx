@@ -83,7 +83,7 @@ import { getSimulacaoConfig } from "@/lib/simulador/config";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { listAllStatuses } from "@/lib/status/queries";
 import { renderTemplate, type TemplateLeadVars } from "@/lib/templates";
-import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
+import { consultorFezContato } from "@/lib/whatsapp/handoff";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -334,20 +334,6 @@ function fimDoDiaBrt(agora: Date): Date {
   }).format(agora);
   // Brasília não tem horário de verão desde 2019: UTC-3 o ano todo.
   return new Date(`${ymd}T23:59:59.999-03:00`);
-}
-
-/**
- * O consultor já fez contato com o cliente? (ter dono não conta).
- * No repositório principal, trocar por `consultorFezContato(leadId)`
- * (src/lib/whatsapp/handoff.ts), que já aplica a regra de 29/11/2026.
- */
-async function consultorJaFezContato(leadId: string, perfil: string | null): Promise<boolean> {
-  const rows = await db
-    .select({ id: interacoes.id })
-    .from(interacoes)
-    .where(condicaoHumanoNoLead(leadId, perfil))
-    .limit(1);
-  return rows.length > 0;
 }
 
 /** Valores do lead e faixas vigentes para o diálogo "Gerar proposta". */
@@ -631,7 +617,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
           .catch(() => null)
       : Promise.resolve(null),
     row.status === "novo" && temDono && operacional
-      ? consultorJaFezContato(row.id, row.perfilLead).catch(() => false)
+      ? consultorFezContato(row.id).catch(() => false)
       : Promise.resolve(false),
     // Score de crédito (Direct Data/QUOD): todos os perfis, marketing incluído.
     cgi ? ultimaConsultaScore(row.id).catch(() => null) : Promise.resolve(null),

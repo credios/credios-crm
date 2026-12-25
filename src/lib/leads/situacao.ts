@@ -97,7 +97,12 @@ export function montarSituacao(d: DadosSituacao): LinhaSituacao[] {
     linhas.push({
       chave: "qualificacao",
       rotulo: "Qualificação",
-      valor: d.qualificacao === "concluida" ? "Concluída" : "Em andamento",
+      valor:
+        d.qualificacao === "concluida"
+          ? "Concluída"
+          : d.qualificacao === "agenda"
+            ? "Antes da reunião"
+            : "Em andamento",
       aba: "conversa",
     });
   }

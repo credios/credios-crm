@@ -51,6 +51,9 @@ const obj = (props: Record<string, unknown>) => ({
 const SCHEMA = obj({
   matricula: obj({
     lida: bool,
+    completa: bool,
+    paginas_faltando: str,
+    data_aquisicao: str,
     numero: str,
     cartorio: str,
     data_certidao: str,
@@ -73,11 +76,14 @@ const SCHEMA = obj({
   extratos_titular: obj({
     lidos: bool,
     meses: num,
-    media_entradas_mensal: num,
+    media_recorrente_mensal: num,
+    entradas_pontuais: { type: "array", items: obj({ data: str, valor: num, descricao: str }) },
     sinais_aperto: { type: "array", items: str },
   }),
   renda_conjuge: obj({ renda_tributavel_anual: num, media_entradas_mensal: num }),
-  inconsistencias: { type: "array", items: str },
+  debitos_receita_pgfn: obj({ encontrado: bool, descricao: str }),
+  companheiro_ou_conjuge_citado: str,
+  inconsistencias: { type: "array", items: obj({ texto: str, importante: bool }) },
 });
 
 function instrucoes(titular: string, conjuge: string | null, valorImovel: number | null): string {
@@ -90,11 +96,15 @@ Regras:
 - Valores em reais (número, sem centavos de formatação). Datas no formato AAAA-MM-DD. Desconhecido: "" para texto, 0 para número, false para "lido".
 - matricula.onus: cada registro (R.) ou averbação (Av.) que seja ônus ou restrição: alienação fiduciária, hipoteca, penhora, indisponibilidade, usufruto, cláusula de inalienabilidade/impenhorabilidade, ação judicial averbada, arrolamento (Receita). ativo=false se houver averbação posterior de cancelamento, baixa, quitação ou extinção daquele ônus. descricao: credor/processo e número do registro, curto.
 - matricula.proprietarios: os proprietários ATUAIS (depois da última transmissão), com CPF/CNPJ.
-- matricula.data_certidao: data em que a certidão foi emitida.
+- matricula.data_certidao: data de EMISSÃO da certidão (no fecho, junto da certificação/assinatura/selo). Nunca a data de um registro (R.) ou averbação (Av.). Sem o fecho nos arquivos: "".
+- matricula.completa: true só se os arquivos trazem a matrícula inteira, incluindo o fecho/certificação final. "segue no verso", "continua na próxima ficha" sem a continuação, ou falta do fecho = false; descreva em paginas_faltando (ex.: "verso não enviado").
+- matricula.data_aquisicao: data do registro mais recente que transferiu o imóvel aos proprietários atuais.
 - ir_titular: da declaração mais recente do titular. renda_tributavel_anual = rendimentos tributáveis; rendimentos_isentos_anual = isentos e não tributáveis + tributação exclusiva; imovel_declarado = o imóvel da garantia aparece em Bens e Direitos; dividas_declaradas = total de Dívidas e Ônus Reais.
-- extratos_titular: meses = quantos meses os extratos cobrem; media_entradas_mensal = média mensal de CRÉDITOS, sem contar transferência entre contas do próprio titular, resgate de aplicação e empréstimo recebido; sinais_aperto = fatos objetivos como uso recorrente de cheque especial/limite, saldo negativo frequente, devolução de cheque ou débito, empréstimos recorrentes (frases curtas).
-- renda_conjuge: só de quem compõe renda (IR e extratos do cônjuge), mesmo critério.
-- inconsistencias: divergências objetivas entre documentos (nome/CPF diferentes, endereço do IPTU diferente do da matrícula, documento vencido, imóvel ausente no IR quando deveria constar). Frases curtas. Não opine sobre crédito.`;
+- extratos_titular: meses = quantos meses os extratos cobrem. media_recorrente_mensal = média mensal só das entradas que se REPETEM (salário, pró-labore, recebimentos frequentes de clientes, aluguéis), sem transferência entre contas do próprio titular, resgate de aplicação, empréstimo recebido e SEM entradas grandes e isoladas. entradas_pontuais = essas entradas grandes isoladas (valor muito acima do padrão, que não se repete): data, valor e descrição (quem pagou). sinais_aperto = fatos objetivos como uso recorrente de cheque especial/limite, saldo negativo frequente, devolução de cheque ou débito, empréstimos recorrentes (frases curtas).
+- renda_conjuge: só de quem compõe renda (IR e extratos do cônjuge), média só do que é recorrente.
+- debitos_receita_pgfn: encontrado=true se algum documento informar débito em aberto, pendência ou inscrição em dívida ativa na Receita Federal ou PGFN (o recibo do IR costuma avisar); descricao curta com a data da informação.
+- companheiro_ou_conjuge_citado: nome de cônjuge ou companheiro(a) citado nos documentos (IR, matrícula, certidão) do titular; "" se nenhum.
+- inconsistencias: divergências objetivas entre documentos. importante=true só quando afeta a operação (nome ou CPF diferentes, imóvel com descrição que não bate, documento vencido, imóvel ausente no IR, estado civil divergente); detalhes cadastrais (bairro, órgão emissor, endereço de correspondência) = importante=false. Não liste documentos que faltam, não comente renda (há campos próprios) e não opine sobre crédito.`;
 }
 
 export type ExtracaoResultado = {
@@ -110,7 +120,8 @@ function normalizar(o: Record<string, unknown>): DadosExtraidos {
     (TIPOS_ONUS as readonly string[]).includes(x.tipo as TipoOnus),
   );
   d.extratos_titular.sinais_aperto = (d.extratos_titular.sinais_aperto ?? []).slice(0, 8);
-  d.inconsistencias = (d.inconsistencias ?? []).slice(0, 10);
+  d.extratos_titular.entradas_pontuais = (d.extratos_titular.entradas_pontuais ?? []).slice(0, 8);
+  d.inconsistencias = (d.inconsistencias ?? []).slice(0, 12);
   return d;
 }
 

@@ -30,6 +30,18 @@ export function ehOptOut(texto: string): boolean {
 }
 
 /**
+ * Versão estrita, pra quando o cliente está respondendo o questionário antes da
+ * reunião: "quero trocar dívidas caras" ou "tem parcela em atraso" são resposta,
+ * não pedido de remarcação — o verbo só conta junto da reunião.
+ */
+export function querMexerNaReuniaoNoRoteiro(texto: string): boolean {
+  const t = normalizar(texto);
+  return /(remarc|reagend|desmarc|outro (horario|dia)|outra hora|(mudar|trocar) (a |o |de |da )?(hora|horario|dia|data)|(cancel|adiar|adia |mudar|trocar|atras)[^.?!]{0,30}(reuniao|conversa|chamada|video)|(reuniao|conversa|chamada)[^.?!]{0,30}(cancel|adia|mudar|trocar|atras)|(passar|mudar|deixar|jogar) (pra|para) (a )?(segunda|terca|quarta|quinta|sexta|amanha|outr|semana que)|nao (vou|consigo|posso|poderei) (poder )?(participar|comparecer)|nao vai dar (pra|para) (participar|fazer a reuniao))/.test(
+    t,
+  );
+}
+
+/**
  * O cliente quer mexer na reunião já marcada (remarcar/cancelar)? Heurística
  * por palavras-chave — só pra DECIDIR entrar no fluxo; a Heloísa confirma a
  * intenção.

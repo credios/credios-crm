@@ -128,6 +128,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       // "Não atendeu" com template anexo → prepara a mensagem de backup no
       // mesmo toque (ligação + mensagem, pedido do owner) e devolve o wa.me.
       let waUrlLigacao: string | null = null;
+      let mandouMensagem = false;
       if (body.enviarMensagem && passo.templateId) {
         const msg = await prepararMensagemPasso(lead, passo, user.nome);
         if (msg) {
@@ -138,13 +139,15 @@ export async function POST(request: NextRequest, { params }: Ctx) {
             conteudo: `Mensagem da cadência enviada pelo WhatsApp — "${passo.titulo}" (após ligação sem resposta).`,
             metadata: { cadencia: true, cadencia_passo: lead.cadenciaPasso, mensagem: msg } as never,
           });
+          mandouMensagem = true;
           const dig = (lead.whatsapp ?? "").replace(/\D/g, "");
           waUrlLigacao = dig ? `https://wa.me/${dig}?text=${encodeURIComponent(msg)}` : null;
         }
       }
       await db.update(leadsTable).set({ ultimoContato: agora }).where(eq(leadsTable.id, id));
       await resolveSlaAlertsForLead(id);
-      await cederVezAoHumano(id, "contato_manual", { assumiu: atendeu });
+      // Não atendeu e sem mensagem: o cliente ainda não falou com ninguém.
+      if (atendeu || mandouMensagem) await cederVezAoHumano(id, "contato_manual");
       await avancarPasso(lead, "executou");
       return NextResponse.json({ ok: true, waUrl: waUrlLigacao });
     }
@@ -160,6 +163,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       });
       await db.update(leadsTable).set({ ultimoContato: agora }).where(eq(leadsTable.id, id));
       await resolveSlaAlertsForLead(id);
+      // Cliente respondeu ao consultor = os dois já estão conversando.
+      await cederVezAoHumano(id, "contato_manual");
       await reagendarPorInteracao(id);
       return NextResponse.json({ ok: true });
     }

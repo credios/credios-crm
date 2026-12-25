@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { interacoes, leads as leadsTable, users as usersTable } from "../../../../../../db/schema";
@@ -203,9 +203,10 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     marcadaPor: "site",
   });
 
-  // Move o lead no funil + atribui + SUPRIME a Heloísa (cliente já agendou —
-  // desnecessário a IA entrar em contato; o proativo pula qualif != null e o
-  // fluxo de remarcação continua disponível se o cliente escrever).
+  // Move o lead no funil + atribui. A Heloísa NÃO abre conversa (o proativo
+  // pula qualif != null), mas, se o cliente escrever antes da reunião, ela faz
+  // a qualificação curta (fase "agenda"; owner, 29/11/2026). Quem já estava
+  // qualificado ou em atendimento humano segue "concluida".
   // Lead que JÁ AVANÇOU além da reunião (docs, negociação) agenda normalmente
   // mas NÃO regride — a reunião entra na agenda e o status fica onde está.
   const deveMoverStatus = desfechoReuniaoMoveLead(lead.status);
@@ -215,7 +216,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       ...(deveMoverStatus ? { status: "reuniao_agendada" } : {}),
       consultorId: consultor.id,
       atribuidoEm: lead.atribuidoEm ?? new Date(),
-      qualifWhatsappStatus: "concluida",
+      qualifWhatsappStatus: sql`CASE WHEN ${leadsTable.qualifWhatsappStatus} IS NULL
+        OR ${leadsTable.qualifWhatsappStatus} IN ('template_enviado', 'em_andamento', 'optout', 'agenda')
+        THEN 'agenda' ELSE 'concluida' END`,
       qualifWhatsappEm: new Date(),
     })
     .where(eq(leadsTable.id, lead.id));

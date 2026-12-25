@@ -36,6 +36,8 @@ export type DocRecebido = {
   legivel?: boolean | null;
   /** Só pra docs lidos pela IA: data de emissão (YYYY-MM-DD). */
   emissao?: string | null;
+  /** Matrícula lida pela IA: o arquivo traz o fecho da certidão? */
+  fecho?: boolean | null;
 };
 
 const CASADO = new Set(["Casado(a)", "União Estável"]);
@@ -149,6 +151,17 @@ export function statusEssenciais(
       // data: vale a data mais recente que aparecer; sem data nenhuma, conta.
       const datas = legiveis.map((d) => d.emissao).filter((e): e is string => !!e).sort();
       const maisRecente = datas[datas.length - 1];
+      // Lidas pela IA e nenhuma com o fecho = faltam páginas (caso real: só a
+      // primeira página, terminada em "segue no verso", passava como completa).
+      // Arquivo do portal (não lido, fecho null) continua valendo.
+      const faltamPaginas = legiveis.length > 0 && legiveis.every((d) => d.fecho === false);
+      if (faltamPaginas) {
+        return {
+          ...item,
+          ok: false,
+          pendencia: "faltam páginas — mande todas, frente e verso, inclusive a última (com a certificação e a data)",
+        };
+      }
       if (legiveis.length && (!maisRecente || diasDesde(maisRecente, hoje) <= MATRICULA_VALIDADE_DIAS)) {
         return { ...item, ok: true, pendencia: null };
       }
@@ -166,13 +179,33 @@ export function statusEssenciais(
   });
 }
 
+// Frases da IA que só anunciam a lista ou explicam como mandar — a mensagem
+// anexada pelo sistema já diz isso (saía repetido; caso de 26/11/2026).
+const RE_ANUNCIO_LISTA =
+  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf)/i;
+
+/** Tira da resposta da IA o que repetiria a mensagem da lista. Perguntas ficam. */
+export function semAnuncioDaLista(texto: string): string {
+  return texto
+    .split(/\n{2,}/)
+    .map((paragrafo) =>
+      paragrafo
+        .split(/(?<=[.!?…])\s+/)
+        .filter((frase) => frase.includes("?") || !RE_ANUNCIO_LISTA.test(frase))
+        .join(" ")
+        .trim(),
+    )
+    .filter((p) => /\p{L}/u.test(p))
+    .join("\n\n");
+}
+
 /** Mensagem com a lista do que falta (o cliente aceitou adiantar). */
 export function msgPedidoDocumentos(faltando: StatusItem[], portalUrl: string | null): string {
   const lista = faltando
     .map((i) => `• ${i.pedido}${i.pendencia ? ` — ${i.pendencia}` : ""}`)
     .join("\n");
   return [
-    "Pode me mandar por aqui mesmo, em foto ou PDF — aos poucos, se preferir:",
+    "Segue o que eu preciso — pode mandar por aqui mesmo, em foto ou PDF, aos poucos se preferir:",
     lista,
     "📸 Se for foto: documento inteiro no enquadramento, com boa luz e sem reflexo. Documento de várias páginas (matrícula, Imposto de Renda, extratos), mande todas as páginas — ou o PDF, se tiver.",
     "Conforme for chegando, eu organizo tudo e te aviso o que ainda falta 🙂",

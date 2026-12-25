@@ -200,7 +200,7 @@ export const leads = pgTable(
     qualifUrgencia: text("qualif_urgencia"),
     qualifTemImovelGarantia: text("qualif_tem_imovel_garantia"), // sim | nao | nao_sei
     qualifPendenciaBloqueante: text("qualif_pendencia_bloqueante"), // sim | nao | nao_sei
-    qualifWhatsappStatus: text("qualif_whatsapp_status"), // em_andamento | agendando | concluida
+    qualifWhatsappStatus: text("qualif_whatsapp_status"), // template_enviado | em_andamento | agendando | agenda | remarcando | concluida | optout
     qualifWhatsappEm: timestamp("qualif_whatsapp_em", { withTimezone: true }),
     // Quando a AGENDA PÚBLICA foi oferecida na tela de sucesso do simulador —
     // o proativo da Heloísa espera 15 min a partir DAQUI (não da criação do

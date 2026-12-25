@@ -51,6 +51,10 @@ const ROTULO_ONUS: Record<TipoOnus, string> = {
 export type DadosExtraidos = {
   matricula: {
     lida: boolean;
+    /** Veio a matrícula inteira (com o fecho)? Ausente em análises antigas. */
+    completa?: boolean;
+    paginas_faltando?: string;
+    data_aquisicao?: string;
     numero: string;
     cartorio: string;
     data_certidao: string; // AAAA-MM-DD ou ""
@@ -67,9 +71,20 @@ export type DadosExtraidos = {
     imovel_declarado: boolean;
     dividas_declaradas: number;
   };
-  extratos_titular: { lidos: boolean; meses: number; media_entradas_mensal: number; sinais_aperto: string[] };
+  extratos_titular: {
+    lidos: boolean;
+    meses: number;
+    /** Média só das entradas que se repetem (sem depósitos pontuais). */
+    media_recorrente_mensal?: number;
+    entradas_pontuais?: { data: string; valor: number; descricao: string }[];
+    /** Análises antigas: média de todas as entradas. */
+    media_entradas_mensal?: number;
+    sinais_aperto: string[];
+  };
   renda_conjuge: { renda_tributavel_anual: number; media_entradas_mensal: number };
-  inconsistencias: string[];
+  debitos_receita_pgfn?: { encontrado: boolean; descricao: string };
+  companheiro_ou_conjuge_citado?: string;
+  inconsistencias: (string | { texto: string; importante: boolean })[];
 };
 
 export type EntradaPolitica = {
@@ -83,6 +98,7 @@ export type EntradaPolitica = {
     valorImovel: number | null; // reais
     ocupacao: string | null;
     tipoPessoa: string | null;
+    estadoCivil?: string | null;
     /** Nascimento do bureau (cadastro PF), se a IA não achou no documento. */
     nascimentoBureau: string | null;
   };
@@ -105,7 +121,19 @@ export type ResultadoPreAnalise = {
   alertas: string[];
   /** Pontos que o consultor deve conferir (dados que faltaram). */
   conferir: string[];
+  /** Informativos (divergências cadastrais etc.) — não mudam o semáforo. */
+  observacoes?: string[];
 };
+
+/** Renda irregular no mês, avaliada pelo ano (owner, 29/11/2026). */
+export function rendaIrregular(ocupacao: string | null, tipoPessoa: string | null): boolean {
+  return /empres|aut[oô]nom|liberal/i.test(ocupacao ?? "") || tipoPessoa === "Pessoa Jurídica";
+}
+
+/** Compra do imóvel há menos que isto vira observação (não é impeditivo). */
+const COMPRA_RECENTE_MESES = 12;
+/** IR anual abaixo disto = "sem renda declarada". */
+const IR_SEM_RENDA_ANUAL = 12_000;
 
 // ── utilidades ────────────────────────────────────────────────────────────
 
@@ -163,12 +191,22 @@ export function mesmoNome(a: string, b: string): boolean {
   return x[0] === y[0] && x[x.length - 1] === y[y.length - 1];
 }
 
-/** Renda mensal comprovada: maior entre IR/12 e a média de entradas dos extratos. */
+/** Média recorrente dos extratos (análises antigas só tinham a média total). */
+export function mediaRecorrente(d: DadosExtraidos): number {
+  const e = d.extratos_titular;
+  return e.lidos ? (e.media_recorrente_mensal ?? e.media_entradas_mensal ?? 0) : 0;
+}
+
+/**
+ * Renda mensal comprovada: maior entre a renda ANUAL do IR ÷ 12 e a média das
+ * entradas RECORRENTES dos extratos. Depósito pontual não conta como renda do
+ * mês (caso real: R$ 50 mil isolados faziam R$ 2 mil/mês virarem R$ 18 mil).
+ */
 export function rendaComprovadaMensal(d: DadosExtraidos, incluirConjuge: boolean): number {
   const doIr = d.ir_titular.lido
     ? (d.ir_titular.renda_tributavel_anual + d.ir_titular.rendimentos_isentos_anual) / 12
     : 0;
-  const dosExtratos = d.extratos_titular.lidos ? d.extratos_titular.media_entradas_mensal : 0;
+  const dosExtratos = mediaRecorrente(d);
   let renda = Math.max(doIr, dosExtratos);
   if (incluirConjuge) {
     renda += Math.max(d.renda_conjuge.renda_tributavel_anual / 12, d.renda_conjuge.media_entradas_mensal);
@@ -186,7 +224,24 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
   const alertas: string[] = [];
   const conferir: string[] = [];
 
+  const observacoes: string[] = [];
+
+  // 0. Débito na Receita Federal / PGFN → impeditivo (owner, 29/11/2026)
+  if (d.debitos_receita_pgfn?.encontrado) {
+    impeditivos.push(
+      `Débito em aberto na Receita Federal/PGFN${d.debitos_receita_pgfn.descricao ? ` (${d.debitos_receita_pgfn.descricao})` : ""}.`,
+    );
+    conferir.push("Pedir certidão negativa (CND) atualizada da Receita/PGFN.");
+    indicadores.push({ chave: "receita", rotulo: "Receita/PGFN", valor: "débito em aberto", nivel: "impeditivo" });
+  }
+
   // 1. Ônus na matrícula
+  const incompleta = d.matricula.lida && d.matricula.completa === false;
+  if (incompleta) {
+    conferir.push(
+      `Matrícula incompleta${d.matricula.paginas_faltando ? ` (${d.matricula.paginas_faltando})` : ""} — pode haver ônus nas páginas que faltam.`,
+    );
+  }
   if (!d.matricula.lida) {
     indicadores.push({ chave: "onus", rotulo: "Ônus na matrícula", valor: "matrícula não lida", nivel: "sem_dado" });
     conferir.push("Matrícula não foi lida — conferir ônus manualmente.");
@@ -205,9 +260,21 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
     indicadores.push({
       chave: "onus",
       rotulo: "Ônus na matrícula",
-      valor: ativos.length ? ativos.map((o) => ROTULO_ONUS[o.tipo]).join(", ") : "nenhum ativo",
-      nivel: imped.length ? "impeditivo" : outros.length ? "alerta" : "ok",
+      valor: ativos.length
+        ? ativos.map((o) => ROTULO_ONUS[o.tipo]).join(", ")
+        : incompleta
+          ? "matrícula incompleta"
+          : "nenhum ativo",
+      nivel: imped.length ? "impeditivo" : outros.length ? "alerta" : incompleta ? "sem_dado" : "ok",
     });
+    // Compra recente: não é impeditivo (owner) — só informa.
+    const aquisicao = parseData(d.matricula.data_aquisicao);
+    if (aquisicao) {
+      const meses = (hoje.getFullYear() - aquisicao.getFullYear()) * 12 + (hoje.getMonth() - aquisicao.getMonth());
+      if (meses >= 0 && meses < COMPRA_RECENTE_MESES) {
+        observacoes.push(`Imóvel adquirido há ${meses} mês(es) (registro em ${aquisicao.toLocaleDateString("pt-BR")}).`);
+      }
+    }
   }
 
   // 2. Proprietário do imóvel × titular/cônjuge
@@ -268,7 +335,31 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
     indicadores.push({ chave: "idade", rotulo: "Idade do titular", valor: `${idade} anos`, nivel, nota });
   }
 
+  // 4b. Cônjuge/companheiro nos documentos com cadastro sem união
+  const citado = d.companheiro_ou_conjuge_citado?.trim();
+  if (citado && !/casad|uni[aã]o/i.test(e.lead.estadoCivil ?? "")) {
+    alertas.push(
+      `Documentos citam cônjuge/companheiro(a) (${citado}), mas o cadastro não indica casamento ou união estável — confirmar (assinatura e documentos podem ser necessários).`,
+    );
+  }
+
   // 5. Renda comprovada × declarada e comprometimento
+  const irregular = rendaIrregular(e.lead.ocupacao, e.lead.tipoPessoa);
+  const irAnual = d.ir_titular.lido ? d.ir_titular.renda_tributavel_anual + d.ir_titular.rendimentos_isentos_anual : 0;
+  if (d.ir_titular.lido && irAnual < IR_SEM_RENDA_ANUAL) {
+    alertas.push(`IR sem renda declarada relevante (${brl(irAnual)} no ano).`);
+  }
+  const pontuais = (d.extratos_titular.entradas_pontuais ?? []).filter((p) => p.valor > 0);
+  if (pontuais.length) {
+    const lista = pontuais.map((p) => `${brl(p.valor)}${p.descricao ? ` (${p.descricao})` : ""}`).join(", ");
+    const meses = d.extratos_titular.meses || 3;
+    const comPontuais = mediaRecorrente(d) + pontuais.reduce((s, p) => s + p.valor, 0) / meses;
+    conferir.push(
+      irregular
+        ? `Entradas pontuais não contadas: ${lista}. Como a renda é irregular (empresário/autônomo), confirmar se são renda (faturamento, lucros) — com elas a média do período seria ${brl(comPontuais)}/mês.`
+        : `Entradas pontuais não contadas como renda: ${lista}.`,
+    );
+  }
   const comConjuge = e.lead.conjugeCompoeRenda === true;
   const renda = rendaComprovadaMensal(d, comConjuge);
   if (renda <= 0) {
@@ -285,7 +376,12 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
       rotulo: `Renda comprovada${comConjuge ? " (com cônjuge)" : ""}`,
       valor: `${brl(renda)}/mês`,
       nivel: baixa ? "alerta" : "ok",
-      nota: declarada > 0 ? `declarada: ${brl(declarada)}/mês` : undefined,
+      nota: [
+        irregular ? `pelo ano: ${brl(renda * 12)}` : null,
+        declarada > 0 ? `declarada: ${brl(declarada)}/mês` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || undefined,
     });
 
     const parcela = prazoConsiderado >= e.prazoMinimoMeses ? e.parcela(prazoConsiderado) : null;
@@ -299,7 +395,9 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
         if (imovel >= ALTO_PADRAO_IMOVEL_REAIS) flex.push("imóvel de alto padrão");
         if (credito >= VALOR_ALTO_CREDITO_REAIS) flex.push("valor alto");
         alertas.push(
-          `Parcela estimada (${brl(parcela.min)} a ${brl(parcela.max)} em ${prazoConsiderado} meses) compromete ${pctTxt(comp)} da renda — acima do teto de 30%${flex.length ? `; há espaço pra flexibilidade (${flex.join(", ")})` : ""}.`,
+          comp > 1
+            ? `Parcela estimada (a partir de ${brl(parcela.min)}) é MAIOR que a renda comprovada (${brl(renda)}/mês) — ${pctTxt(comp)} de comprometimento.`
+            : `Parcela estimada (${brl(parcela.min)} a ${brl(parcela.max)} em ${prazoConsiderado} meses) compromete ${pctTxt(comp)} da renda — acima do teto de 30%${flex.length ? `; há espaço pra flexibilidade (${flex.join(", ")})` : ""}.`,
         );
       }
       indicadores.push({
@@ -324,9 +422,17 @@ export function avaliarPreAnalise(e: EntradaPolitica): ResultadoPreAnalise {
     indicadores.push({ chave: "score", rotulo: "Score (QUOD)", valor: String(e.score), nivel: baixo ? "alerta" : "ok" });
   }
 
-  // 8. Inconsistências entre documentos (apontadas na leitura)
-  for (const i of d.inconsistencias) alertas.push(i);
+  // 8. Inconsistências entre documentos: só as importantes são alerta.
+  for (const i of d.inconsistencias) {
+    if (typeof i === "string") alertas.push(i);
+    else if (i.importante) alertas.push(i.texto);
+    else observacoes.push(i.texto);
+  }
 
-  const semaforo: Semaforo = impeditivos.length ? "vermelho" : alertas.length ? "amarelo" : "verde";
-  return { semaforo, indicadores, impeditivos, alertas, conferir };
+  const semaforo: Semaforo = impeditivos.length
+    ? "vermelho"
+    : alertas.length || incompleta
+      ? "amarelo"
+      : "verde";
+  return { semaforo, indicadores, impeditivos, alertas, conferir, observacoes };
 }

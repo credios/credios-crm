@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const corpoSchema = z.object({ acao: z.literal("assumir") });
 
-/** O consultor avisa que assumiu um lead de Perfil A (a Heloísa sai). */
+/** O consultor avisa que assumiu o lead (a Heloísa sai). */
 export async function POST(request: NextRequest, { params }: Ctx) {
   const user = await getAppUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     conteudo: `${user.nome} assumiu o atendimento.`,
     metadata: { assumiu: true } as never,
   });
-  await cederVezAoHumano(id, "contato_manual", { assumiu: true });
+  await cederVezAoHumano(id, "contato_manual");
 
   const meta = extractRequestMeta(request);
   after(() => logAction(null, user.id, "lead_editado", "lead", id, { acao }, meta));
