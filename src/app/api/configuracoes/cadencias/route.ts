@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { revalidateTag } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -46,10 +46,14 @@ export async function GET(request: NextRequest) {
       .where(eq(cadenciaConfig.produto, p))
       .orderBy(asc(cadenciaConfig.statusKey)),
     db
-      .select({ id: mensagensTemplate.id, nome: mensagensTemplate.nome })
+      .select({
+        id: mensagensTemplate.id,
+        nome: mensagensTemplate.nome,
+        statusAplicavel: mensagensTemplate.statusAplicavel,
+      })
       .from(mensagensTemplate)
       .where(and(eq(mensagensTemplate.ativa, true), eq(mensagensTemplate.produto, p)))
-      .orderBy(asc(mensagensTemplate.nome)),
+      .orderBy(asc(mensagensTemplate.ordem), asc(mensagensTemplate.nome)),
   ]);
   return NextResponse.json({ cadencias, templates });
 }
@@ -126,6 +130,26 @@ export async function PUT(request: NextRequest) {
       { error: "pra ligar a cadência, todo passo de mensagem precisa de um template" },
       { status: 400 },
     );
+  }
+  // Mensagem desligada ou excluída deixaria a tarefa sem texto.
+  const ids = Array.from(new Set(passos.flatMap((p) => p.templateId ?? [])));
+  if (ativa && ids.length > 0) {
+    const usaveis = await db
+      .select({ id: mensagensTemplate.id })
+      .from(mensagensTemplate)
+      .where(
+        and(
+          inArray(mensagensTemplate.id, ids),
+          eq(mensagensTemplate.produto, produto),
+          eq(mensagensTemplate.ativa, true),
+        ),
+      );
+    if (usaveis.length < ids.length) {
+      return NextResponse.json(
+        { error: "Uma das mensagens escolhidas foi desativada ou excluída. Escolha outra." },
+        { status: 409 },
+      );
+    }
   }
 
   const [updated] = await db

@@ -29,7 +29,7 @@ import {
 import { StatusBadge } from "./status-badge";
 import { StatusMenu } from "./status-flow";
 import { EVENTO_SIMULACAO_FUNDO, EVENTO_TROCAR_CONSULTOR } from "./proximo-passo";
-import { WhatsappMenu, type TemplateMenu } from "./whatsapp-menu";
+import { WhatsappMenu } from "./whatsapp-menu";
 import { useFichaAbas } from "./lead-ficha-abas";
 import { Money } from "@/components/shared/money";
 import { useStatusConfig } from "@/components/shared/status-config-provider";
@@ -67,7 +67,7 @@ import {
   origemBruta,
   registrarFichaAberta,
 } from "@/lib/nav/origem";
-import type { TemplateLeadVars } from "@/lib/templates";
+import type { PainelMensagens } from "@/lib/mensagens/tipos";
 import { cn } from "@/lib/utils";
 
 export type LeadHeaderData = {
@@ -123,11 +123,8 @@ type Props = {
   mensagensParadas: boolean;
   /** "Consultar score" no menu (só admin, só CGI). */
   consultarScore: boolean;
-  whatsappMenu: {
-    vars: TemplateLeadVars;
-    templates: TemplateMenu[];
-    statusRotulo: string;
-  };
+  /** Mensagens prontas do menu do WhatsApp. */
+  painelMensagens: PainelMensagens | null;
 };
 
 function iniciais(nome: string): string {
@@ -213,7 +210,7 @@ export function LeadDetailHeader({
   portalDocs,
   mensagensParadas,
   consultarScore,
-  whatsappMenu,
+  painelMensagens,
 }: Props) {
   const router = useRouter();
   const statuses = useStatusConfig();
@@ -332,15 +329,7 @@ export function LeadDetailHeader({
 
           {!isMarketing && (
             <div className="hidden items-center gap-2 md:order-7 md:flex">
-              <WhatsappMenu
-                leadId={lead.id}
-                whatsapp={lead.whatsapp}
-                lead={whatsappMenu.vars}
-                templates={whatsappMenu.templates}
-                statusRotulo={whatsappMenu.statusRotulo}
-                podeRegistrar={canEdit}
-                isAdmin={isAdmin}
-              />
+              <WhatsappMenu leadId={lead.id} whatsapp={lead.whatsapp} painel={painelMensagens} />
               {canEdit && (
                 <Button variant="outline" onClick={() => void registrar()} disabled={registrando}>
                   {registrando ? <Loader2 className="animate-spin" /> : <Check />}
@@ -519,7 +508,7 @@ export function LeadDetailHeader({
           canEdit={canEdit}
           isAdmin={isAdmin}
           statusTravado={statusTravado}
-          whatsappMenu={whatsappMenu}
+          painelMensagens={painelMensagens}
         />
       )}
 

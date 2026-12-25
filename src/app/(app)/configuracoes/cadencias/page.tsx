@@ -15,7 +15,7 @@ export default async function CadenciasPage() {
     <>
       <PageHeader
         title="Cadências"
-        description="Os passos de acompanhamento que a Minha mesa mostra em cada etapa. O que mudar aqui vale na hora; o último passo é sempre a decisão de continuar ou encerrar."
+        description="Os passos de acompanhamento que a Minha mesa mostra em cada etapa. Os dias contam a partir do passo anterior. O último é sempre a decisão de continuar ou encerrar."
       />
       <CadenciasEditor />
     </>

@@ -9,6 +9,16 @@ import { toast } from "sonner";
 import { useFichaAbas } from "./lead-ficha-abas";
 import { StatusBadge } from "./status-badge";
 import { useRegistroNaTela } from "@/components/reunioes/pendencias";
+import { AdiarOpcoes, type Adiamento } from "@/components/mensagens/adiar-opcoes";
+import {
+  abrirNoWhatsapp,
+  avisarFalha,
+  encerrarComDespedida,
+  pedeAjuste,
+  postar,
+  registrarLigacao,
+} from "@/components/mensagens/enviar";
+import { MensagensDialogo } from "@/components/mensagens/mensagens-dialogo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,11 +27,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { comDesfazer } from "@/lib/desfazer";
-import { formatPhoneNacional, whatsappUrl } from "@/lib/formatters/phone";
-import { abrirWhatsAposAcao, urlWhatsapp } from "@/lib/leads/abrir-whatsapp";
+import { formatPhoneNacional } from "@/lib/formatters/phone";
 import type { AcaoPasso, ProximoPasso as DadosProximoPasso } from "@/lib/leads/proximo-passo";
+import type { MensagemDaAcao, PainelMensagens } from "@/lib/mensagens/tipos";
 import { abrirRegistroDaReuniao, tratarLeadCongelado, type ReuniaoParaRegistrar } from "@/lib/reunioes/evento";
 import { cn } from "@/lib/utils";
 
@@ -31,26 +40,20 @@ export const EVENTO_SIMULACAO_FUNDO = "crm:ficha:simulacao-fundo";
 
 type Props = {
   leadId: string;
+  leadNome: string;
   passo: DadosProximoPasso;
   whatsapp: string | null;
-  /** Texto da mensagem pronta do passo (para "Ver mensagem" e o primeiro contato). */
-  mensagem: string | null;
+  /** A mensagem pronta do passo: a que sai, a de apoio da ligação ou a despedida. */
+  mensagem: MensagemDaAcao | null;
+  /** `chaveDaTarefa`: aba velha não conclui a tarefa seguinte. */
+  tarefa: string | null;
+  painel: PainelMensagens | null;
   /** Reunião que pede registro. */
   reuniao: ReuniaoParaRegistrar | null;
   /** Link do Meet da reunião marcada. */
   meetLink: string | null;
   documentosNovos: number;
 };
-
-async function post(url: string, body: unknown): Promise<{ ok: boolean; json: Record<string, unknown> }> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  return { ok: res.ok, json };
-}
 
 const TOM = {
   acao: {
@@ -78,9 +81,12 @@ const TOM = {
  */
 export function ProximoPasso({
   leadId,
+  leadNome,
   passo,
   whatsapp,
   mensagem,
+  tarefa,
+  painel,
   reuniao,
   meetLink,
   documentosNovos,
@@ -89,28 +95,29 @@ export function ProximoPasso({
   useRegistroNaTela(passo.acaoPrincipal?.id === "registrar_reuniao" && reuniao !== null);
   const { irPara } = useFichaAbas();
   const [pending, setPending] = useState<string | null>(null);
-  const [previa, setPrevia] = useState(false);
-  const [mantendo, setMantendo] = useState(false);
-  const [nota, setNota] = useState("");
+  const [adiando, setAdiando] = useState(false);
+  /**
+   * Janela de mensagens aberta no ajuste desta. `depois`: a tarefa já foi
+   * registrada (ligação não atendida), então o painel da página está velho.
+   */
+  const [ajustando, setAjustando] = useState<{ id: string; depois?: boolean } | null>(null);
   const [encerrando, setEncerrando] = useState(false);
 
   const tom = TOM[passo.tom];
-  const base = whatsappUrl(whatsapp);
   const cad = passo.cadencia;
+  // Só a tarefa que está na tela: nos outros passos, a mensagem não a conclui.
+  const tarefaDaTela = cad || passo.tipo === "primeiro_contato" ? tarefa : null;
 
-  function erro(json: Record<string, unknown>) {
-    toast.error("Não foi possível concluir.", {
-      description: typeof json.error === "string" ? json.error : "Tente de novo.",
-    });
-  }
+  const erro = (json: Record<string, unknown>) => avisarFalha("Não foi possível concluir.", json);
 
   /** Chama a rota da cadência e atualiza a ficha. */
-  async function cadencia(body: unknown, sucesso: string, chave: string): Promise<Record<string, unknown> | null> {
+  async function cadencia(body: Record<string, unknown>, sucesso: string, chave: string): Promise<Record<string, unknown> | null> {
     setPending(chave);
-    const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, body);
+    const { ok, json } = await postar(`/api/leads/${leadId}/cadencia`, { ...body, tarefa: tarefaDaTela });
     setPending(null);
     if (!ok) {
       erro(json);
+      if (json.code === "tarefa_mudou") router.refresh();
       return null;
     }
     toast.success(sucesso);
@@ -119,69 +126,44 @@ export function ProximoPasso({
   }
 
   async function abrirWhatsapp(comMensagem: boolean) {
-    const chave = comMensagem ? "whatsapp" : "whatsapp_livre";
-    setPending(chave);
-    const concluiu = await abrirWhatsAposAcao(async () => {
-      if (cad?.tipo === "mensagem") {
-        // O servidor monta o texto (com links por lead), registra e avança o passo.
-        const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, {
-          acao: "executar_mensagem",
-          ...(comMensagem ? {} : { livre: true }),
-        });
-        if (!ok) {
-          erro(json);
-          return false;
-        }
-        return typeof json.waUrl === "string" ? json.waUrl : null;
-      }
-      // Primeiro contato: registra o contato e abre com a mensagem pronta do status.
-      const texto = comMensagem ? mensagem : null;
-      const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, {
-        tipo: "whatsapp_enviado",
-        conteudo: texto
-          ? "Mensagem pronta enviada pelo WhatsApp (ficha)."
-          : "Contato por WhatsApp (mensagem livre, fora do padrão).",
-        metadata: texto ? { ficha: true, mensagem: texto } : { ficha: true, livre: true },
-      });
-      if (!ok) {
-        erro(json);
-        return false;
-      }
-      return urlWhatsapp(base, texto);
-    });
+    const usar = comMensagem ? mensagem : null;
+    // Falta completar o texto: mostra o quê antes de registrar qualquer coisa.
+    if (usar && pedeAjuste(usar)) return setAjustando({ id: usar.id });
+    setPending(comMensagem ? "whatsapp" : "whatsapp_livre");
+    const r = await abrirNoWhatsapp(leadId, { templateId: usar?.id ?? null, tarefa: tarefaDaTela });
     setPending(null);
-    if (concluiu) {
-      toast.success("Contato registrado.");
-      router.refresh();
-    }
+    if (r === "completar" && usar) return setAjustando({ id: usar.id });
+    if (r === "ok" || r === "mudou") router.refresh();
   }
 
   async function ligacao(atendeu: boolean) {
-    const temMensagem = !atendeu && cad?.temMensagem === true;
+    const apoio = cad?.temMensagem ? mensagem : null;
     setPending(atendeu ? "atendeu" : "nao_atendeu");
-    const concluiu = await abrirWhatsAposAcao(async () => {
-      const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, {
-        acao: "executar_ligacao",
-        resultado: atendeu ? "atendeu" : "nao_atendeu",
-        ...(temMensagem ? { enviarMensagem: true } : {}),
-      });
-      if (!ok) {
-        erro(json);
-        return false;
-      }
-      return typeof json.waUrl === "string" ? json.waUrl : null;
-    });
+    const r = await registrarLigacao(leadId, { atendeu, apoio, tarefa: tarefaDaTela });
     setPending(null);
-    if (concluiu) {
-      toast.success(atendeu ? "Ligação registrada." : "Registrado. O próximo passo já está agendado.");
-      router.refresh();
-    }
+    // A ficha atualiza quando a janela fechar.
+    if (r === "ajustar" && apoio) return setAjustando({ id: apoio.id, depois: true });
+    if (r !== "erro") router.refresh();
+  }
+
+  async function despedir() {
+    if (!mensagem) return;
+    setPending("despedida");
+    const r = await encerrarComDespedida(leadId, { mensagem, tarefa: tarefaDaTela });
+    setPending(null);
+    if (r === "ajustar") return setAjustando({ id: mensagem.id });
+    if (r !== "erro") router.refresh();
+  }
+
+  async function adiar(ate: Adiamento, quando: string) {
+    const r = await cadencia({ acao: "adiar", ...ate }, `Adiado para ${quando}.`, "adiar");
+    if (r) setAdiando(false);
   }
 
   /** Registro simples de contato (ou de tentativa) com o cliente que espera. */
   async function registrar(corpo: Record<string, unknown>, sucesso: string, chave: string) {
     setPending(chave);
-    const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, corpo);
+    const { ok, json } = await postar(`/api/leads/${leadId}/interacoes`, corpo);
     setPending(null);
     if (!ok) {
       erro(json);
@@ -193,7 +175,7 @@ export function ProximoPasso({
 
   async function assumir() {
     setPending("assumir");
-    const { ok, json } = await post(`/api/leads/${leadId}/perfil-acoes`, { acao: "assumir" });
+    const { ok, json } = await postar(`/api/leads/${leadId}/perfil-acoes`, { acao: "assumir" });
     setPending(null);
     if (!ok) {
       erro(json);
@@ -205,7 +187,7 @@ export function ProximoPasso({
 
   async function revisei() {
     setPending("revisei");
-    const { ok, json } = await post(`/api/leads/${leadId}/interacoes`, {
+    const { ok, json } = await postar(`/api/leads/${leadId}/interacoes`, {
       tipo: "contato",
       conteudo: `Documentos do portal revisados (${documentosNovos} ${documentosNovos === 1 ? "novo" : "novos"}).`,
     });
@@ -224,7 +206,10 @@ export function ProximoPasso({
       rotulo: "Lead encerrado como perdido",
       aoDesfazer: () => setEncerrando(false),
       executar: async () => {
-        const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, { acao: "decisao_perdido" });
+        const { ok, json } = await postar(`/api/leads/${leadId}/cadencia`, {
+          acao: "decisao_perdido",
+          tarefa: tarefaDaTela,
+        });
         if (!ok) {
           setEncerrando(false);
           if (!tratarLeadCongelado(json)) erro(json);
@@ -233,15 +218,6 @@ export function ProximoPasso({
         router.refresh();
       },
     });
-  }
-
-  async function manter() {
-    if (!nota.trim()) return;
-    const r = await cadencia({ acao: "decisao_manter", nota: nota.trim() }, "Mantido por mais 7 dias.", "manter");
-    if (r) {
-      setMantendo(false);
-      setNota("");
-    }
   }
 
   function executar(a: AcaoPasso) {
@@ -266,12 +242,16 @@ export function ProximoPasso({
         return void registrar({ tipo: "contato", metadata: { promessa: true } }, "Contato registrado.", "ja_falei");
       case "assumir":
         return void assumir();
+      case "ja_respondi":
+        return void registrar({ tipo: "contato" }, "Contato registrado.", "ja_respondi");
       case "adiar":
-        return void cadencia({ acao: "adiar" }, "Adiado para amanhã.", "adiar");
+        return setAdiando((v) => !v);
       case "pular":
         return void cadencia({ acao: "pular" }, "Passo pulado.", "pular");
       case "decisao_manter":
-        return setMantendo((v) => !v);
+        return void cadencia({ acao: "decisao_manter" }, "Mantido por mais 7 dias.", "manter");
+      case "encerrar_despedida":
+        return void despedir();
       case "decisao_encerrar":
         return encerrar();
       case "ver_documentos":
@@ -294,7 +274,7 @@ export function ProximoPasso({
       case "simulacao_fundo":
         return void window.dispatchEvent(new CustomEvent(EVENTO_SIMULACAO_FUNDO));
       case "ver_mensagem":
-        return setPrevia((v) => !v);
+        return setAjustando(mensagem && { id: mensagem.id });
       default:
         return;
     }
@@ -302,12 +282,13 @@ export function ProximoPasso({
 
   const ocupado = pending !== null || encerrando;
   const botaoPrincipal = passo.acaoPrincipal;
-  const [secundaria, ...demais] = passo.secundarias;
-  const menu = [...demais, ...passo.menu].filter(
-    (a) => a.id !== "ver_mensagem" || mensagem,
-  );
   const ehDecisao = cad?.tipo === "decisao";
-  const telefone = cad?.tipo === "ligacao" && whatsapp ? formatPhoneNacional(whatsapp) : null;
+  // Na decisão as duas saídas têm o mesmo peso e ficam à vista.
+  const [secundaria, ...demais] = ehDecisao ? [] : passo.secundarias;
+  const menu = [...demais, ...passo.menu].filter(
+    (a) => (a.id !== "ver_mensagem" && a.id !== "encerrar_despedida") || mensagem,
+  );
+  const telefone = (cad?.tipo === "ligacao" || ehDecisao) && whatsapp ? formatPhoneNacional(whatsapp) : null;
 
   function botao(a: AcaoPasso, destaque: "principal" | "secundaria") {
     const girando =
@@ -316,6 +297,8 @@ export function ProximoPasso({
       (a.id === "ligacao_nao_atendeu" && pending === "nao_atendeu") ||
       (a.id === "whatsapp_sem_mensagem" && pending === "whatsapp_livre") ||
       (a.id === "ja_falei" && pending === "ja_falei") ||
+      (a.id === "ja_respondi" && pending === "ja_respondi") ||
+      (a.id === "decisao_manter" && pending === "manter") ||
       (a.id === "assumir" && pending === "assumir") ||
       (a.id === "revisei" && pending === "revisei");
     const variante =
@@ -333,7 +316,11 @@ export function ProximoPasso({
         aria-busy={girando || undefined}
       >
         {girando && <Loader2 className="animate-spin" />}
-        {a.id === "decisao_encerrar" && encerrando ? "Encerrando…" : a.rotulo}
+        {a.id === "decisao_encerrar" && encerrando
+          ? "Encerrando…"
+          : a.id === "ligacao_nao_atendeu" && !mensagem
+            ? "Não atendeu"
+            : a.rotulo}
       </Button>
     );
   }
@@ -377,13 +364,9 @@ export function ProximoPasso({
 
         <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>button]:flex-1">
           {botaoPrincipal && botao(botaoPrincipal, "principal")}
-          {ehDecisao && (
-            <>
-              {passo.secundarias.map((a) => botao(a, "secundaria"))}
-            </>
-          )}
-          {!ehDecisao && secundaria && botao(secundaria, "secundaria")}
-          {!ehDecisao && menu.length > 0 && (
+          {ehDecisao && passo.secundarias.map((a) => botao(a, "secundaria"))}
+          {secundaria && botao(secundaria, "secundaria")}
+          {menu.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<Button variant="ghost" size="icon" aria-label="Mais opções do próximo passo" />}
@@ -404,35 +387,28 @@ export function ProximoPasso({
 
       {passo.detalhe && <p className="mt-0.5 pl-3.5 text-sm text-fg-secondary">{passo.detalhe}</p>}
 
-      {mantendo && (
-        <form
-          className="mt-2 flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void manter();
-          }}
-        >
-          <Input
-            autoFocus
-            value={nota}
-            onChange={(e) => setNota(e.target.value)}
-            placeholder="Por que vale insistir? (uma linha)"
-            aria-label="Por que vale insistir"
-            className="h-8 w-80 max-w-full"
-            maxLength={140}
-          />
-          <Button type="submit" disabled={!nota.trim() || pending === "manter"}>
-            {pending === "manter" && <Loader2 className="animate-spin" />}
-            Manter
-          </Button>
-        </form>
+      {adiando && (
+        <div className="mt-2">
+          <AdiarOpcoes ocupado={ocupado} aoEscolher={(ate, quando) => void adiar(ate, quando)} />
+        </div>
       )}
 
-      {previa && mensagem && (
-        <p className="mt-3 whitespace-pre-wrap rounded-md bg-raised px-3 py-2 text-sm leading-5 text-fg-primary">
-          {mensagem}
-        </p>
-      )}
+      <MensagensDialogo
+        leadId={leadId}
+        leadNome={leadNome}
+        whatsapp={whatsapp}
+        aberto={ajustando !== null}
+        aoMudar={(aberto) => {
+          if (aberto) return;
+          setAjustando(null);
+          router.refresh();
+        }}
+        inicial={ajustando?.depois ? null : painel}
+        ajustar={ajustando?.id ?? null}
+        mensagemDaTarefa={cad?.tipo === "mensagem" ? (ajustando?.id ?? null) : null}
+        despedida={ehDecisao ? (mensagem?.id ?? null) : null}
+        aoRegistrar={() => undefined}
+      />
     </section>
   );
 }

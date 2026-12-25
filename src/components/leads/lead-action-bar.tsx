@@ -7,13 +7,13 @@ import { toast } from "sonner";
 
 import { StatusIcon } from "@/components/leads/status-badge";
 import { useStatusFlow } from "@/components/leads/status-flow";
-import { WhatsappFolha, type TemplateMenu } from "@/components/leads/whatsapp-menu";
+import { WhatsappFolha } from "@/components/leads/whatsapp-menu";
 import { useStatusConfig } from "@/components/shared/status-config-provider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
 import { digitsOnly } from "@/lib/formatters/phone";
+import type { PainelMensagens } from "@/lib/mensagens/tipos";
 import { statusRotulo, statusVisual } from "@/lib/status/visual";
-import type { TemplateLeadVars } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
 /**
@@ -64,11 +64,7 @@ type Props = {
   isAdmin: boolean;
   /** Fechado: só o admin muda. */
   statusTravado: boolean;
-  whatsappMenu: {
-    vars: TemplateLeadVars;
-    templates: TemplateMenu[];
-    statusRotulo: string;
-  };
+  painelMensagens: PainelMensagens | null;
 };
 
 const BOTAO =
@@ -78,7 +74,7 @@ const BOTAO =
  * Barra de ações da ficha no celular (plano de design, 2.4.4): WhatsApp ·
  * Ligar · Contato · Status, fixa embaixo, no lugar da navegação inferior.
  */
-export function LeadActionBar({ lead, canEdit, isAdmin, statusTravado, whatsappMenu }: Props) {
+export function LeadActionBar({ lead, canEdit, isAdmin, statusTravado, painelMensagens }: Props) {
   const { registrar, pending } = useRegistrarContato(lead.id);
   const digitos = digitsOnly(lead.whatsapp);
   const [statusAberto, setStatusAberto] = useState(false);
@@ -93,11 +89,7 @@ export function LeadActionBar({ lead, canEdit, isAdmin, statusTravado, whatsappM
         <WhatsappFolha
           leadId={lead.id}
           whatsapp={lead.whatsapp}
-          lead={whatsappMenu.vars}
-          templates={whatsappMenu.templates}
-          statusRotulo={whatsappMenu.statusRotulo}
-          podeRegistrar={canEdit}
-          isAdmin={isAdmin}
+          painel={painelMensagens}
           gatilho={(abrir) => (
             <button type="button" onClick={abrir} className={BOTAO} disabled={!digitos}>
               <MessageCircle aria-hidden />

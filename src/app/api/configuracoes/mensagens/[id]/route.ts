@@ -1,11 +1,16 @@
 import { eq } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { mensagensTemplate } from "../../../../../../db/schema";
+import { cadenciaConfig, mensagensTemplate } from "../../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
+import type { PassoCadencia } from "@/lib/cadencia/tipos";
+import { STATUS_LEAD_LABEL } from "@/lib/constants";
 import { db } from "@/lib/db";
+import { motivoParaNaoExcluir } from "@/lib/mensagens/usos";
+import { listAllStatuses } from "@/lib/status/queries";
+import { statusRotulo } from "@/lib/status/visual";
 import { upsertTemplateSchema } from "@/lib/validators/template";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -78,6 +83,16 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     .where(eq(mensagensTemplate.id, id))
     .limit(1);
   if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  // Direto do banco: o cache das cadências pode estar alguns minutos atrás.
+  const cadencias = await db.select().from(cadenciaConfig);
+  const status = await listAllStatuses();
+  const motivo = motivoParaNaoExcluir(
+    id,
+    cadencias.map((c) => ({ ...c, passos: (c.passos ?? []) as PassoCadencia[] })),
+    (key) => statusRotulo(key, status, STATUS_LEAD_LABEL),
+  );
+  if (motivo) return NextResponse.json({ error: motivo }, { status: 409 });
 
   await db.delete(mensagensTemplate).where(eq(mensagensTemplate.id, id));
 

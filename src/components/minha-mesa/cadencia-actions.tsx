@@ -3,9 +3,11 @@
 import {
   Check,
   Clock,
+  Copy,
   FileSearch,
-  Loader2,
   MessageSquare,
+  MessagesSquare,
+  Pencil,
   Phone,
   PhoneMissed,
   Reply,
@@ -16,10 +18,21 @@ import {
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { AdiarOpcoes } from "@/components/mensagens/adiar-opcoes";
+import {
+  abrirNoWhatsapp,
+  avisarFalha,
+  copiar,
+  encerrarComDespedida,
+  pedeAjuste,
+  postar,
+  prepararTexto,
+  registrarJaEnviada,
+  registrarLigacao,
+} from "@/components/mensagens/enviar";
+import { MensagensDialogo } from "@/components/mensagens/mensagens-dialogo";
 import { comDesfazer } from "@/lib/desfazer";
-import type { FilaAcao, GrupoMesa } from "@/lib/minha-mesa/grupos";
+import type { FilaItem } from "@/lib/minha-mesa/grupos";
 import { abrirRegistroDaReuniao, tratarLeadCongelado } from "@/lib/reunioes/evento";
 
 // Ações de 1 toque das linhas da fila (cadência, desfecho de reunião, contato
@@ -37,6 +50,8 @@ export type EstiloAcao = "tonal" | "outline" | "ghost" | "destructive";
 export type AcaoUI = {
   chave: string;
   rotulo: string;
+  /** No celular, quando o inteiro não cabe ao lado do segundo botão. */
+  rotuloCurto?: string;
   icone?: LucideIcon;
   /** Sobrepõe o estilo que a posição da ação dá (principal = tonal, demais = ghost). */
   estilo?: EstiloAcao;
@@ -54,21 +69,23 @@ export type AcoesFila = {
   secundaria: AcaoUI | null;
   /** O resto, na linha aberta. */
   demais: AcaoUI[];
-  /** Algo que a linha mostra aberta (o campo da nota do "Manter"). */
+  /** Copiar, ajustar e as outras mensagens: junto do texto, na linha aberta. */
+  daMensagem: AcaoUI[];
+  /** Copiou: falta dizer se enviou (copiar não registra contato). */
+  copiou: boolean;
+  /** Algo que a linha mostra aberta (os dias do "Adiar"). */
   extra: ReactNode;
-  /** A linha precisa abrir sozinha (o "Manter" pede uma nota). */
+  /** A linha precisa abrir sozinha (adiar escolhe o dia). */
   pedeAbrir: boolean;
+  /** A janela de mensagens deste cliente. */
+  janela: ReactNode;
   pendente: boolean;
   /** Número para discar nos passos de ligação ("+5547…" sem formatação). */
   telefone: string | null;
 };
 
 type Params = {
-  leadId: string;
-  leadNome: string;
-  whatsapp: string | null;
-  acao: FilaAcao;
-  grupo: GrupoMesa;
+  item: FilaItem;
   /** A ação terminou e o item sai da fila (some e a página atualiza). */
   onResolvido: () => void;
   /** Esconde a linha agora (encerrar com "Desfazer"). */
@@ -77,38 +94,27 @@ type Params = {
   onReexibir: () => void;
 };
 
-async function post(
-  url: string,
-  body: unknown,
-): Promise<{ ok: boolean; json: Record<string, unknown> }> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  return { ok: res.ok, json };
-}
+const post = postar;
+const avisarErro = (acao: string, json: Record<string, unknown>) =>
+  avisarFalha(`Não foi possível ${acao}.`, json);
 
-function avisarErro(acao: string, json: Record<string, unknown>) {
-  toast.error(`Não foi possível ${acao}.`, {
-    description: typeof json.error === "string" ? json.error : "Tente de novo.",
-  });
-}
-
-export function useAcoesFila({
-  leadId,
-  leadNome,
-  whatsapp,
-  acao,
-  grupo,
-  onResolvido,
-  onOcultar,
-  onReexibir,
-}: Params): AcoesFila {
+export function useAcoesFila({ item, onResolvido, onOcultar, onReexibir }: Params): AcoesFila {
+  const { leadId, leadNome, whatsapp, acao, grupo, mensagem } = item;
   const [pending, setPending] = useState<string | null>(null);
-  const [manterAberto, setManterAberto] = useState(false);
-  const [nota, setNota] = useState("");
+  const [adiando, setAdiando] = useState(false);
+  const [copiou, setCopiou] = useState(false);
+  /**
+   * Janela de mensagens: na lista, ou já no ajuste de uma. `depois`: a tarefa já
+   * foi registrada (ligação não atendida), então fechar também resolve a linha.
+   */
+  const [janela, setJanela] = useState<{ ajustar: string | null; depois?: boolean } | null>(null);
+
+  // Só a tarefa desta linha: nas outras, a mensagem não a conclui.
+  const primeiroContato = item.motivoTipo === "sla_estourado" || item.motivoTipo === "novo_hoje";
+  const tarefa =
+    primeiroContato || ["mensagem", "ligacao", "decisao"].includes(acao.tipo) ? item.tarefa : null;
+  const mensagemDaTarefa =
+    mensagem && (acao.tipo === "mensagem" || primeiroContato) ? mensagem.id : null;
 
   const fone = (whatsapp ?? "").replace(/\D/g, "");
   const telefone = fone ? `+${fone}` : null;
@@ -118,12 +124,13 @@ export function useAcoesFila({
   }
 
   /** Ação da cadência: chama a rota, avisa e tira a linha da fila. */
-  async function agir(body: unknown, sucesso: string, chave: string, falha = "registrar") {
+  async function agir(body: Record<string, unknown>, sucesso: string, chave: string) {
     setPending(chave);
-    const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, body);
+    const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, { ...body, tarefa });
     setPending(null);
     if (!ok) {
-      avisarErro(falha, json);
+      avisarErro("registrar", json);
+      if (json.code === "tarefa_mudou") onResolvido();
       return false;
     }
     toast.success(sucesso);
@@ -155,6 +162,26 @@ export function useAcoesFila({
     return true;
   }
 
+  /** Registra o contato e abre o WhatsApp, com a mensagem ou só a conversa. */
+  async function abrirWhats(comMensagem: boolean, chave: string) {
+    const usar = comMensagem ? mensagem : null;
+    // Falta completar o texto: mostra o quê antes de registrar qualquer coisa.
+    if (usar && pedeAjuste(usar)) return setJanela({ ajustar: usar.id });
+    setPending(chave);
+    const r = await abrirNoWhatsapp(leadId, { templateId: usar?.id ?? null, tarefa });
+    setPending(null);
+    if (r === "completar" && usar) return setJanela({ ajustar: usar.id });
+    if (r === "ok" || r === "mudou") onResolvido();
+  }
+
+  async function ligar(atendeu: boolean, chave: string) {
+    setPending(chave);
+    const r = await registrarLigacao(leadId, { atendeu, apoio: fone ? mensagem : null, tarefa });
+    setPending(null);
+    if (r === "ajustar" && mensagem) return setJanela({ ajustar: mensagem.id, depois: true });
+    if (r !== "erro") onResolvido();
+  }
+
   /**
    * Encerrar em um toque, com "Desfazer" (decisão 31): a linha some na hora, o
    * aviso fica 8 s e a chamada só vai ao servidor depois de 5 s. Desfazer
@@ -167,7 +194,7 @@ export function useAcoesFila({
       rotulo: "Lead encerrado",
       aoDesfazer: onReexibir,
       executar: async () => {
-        const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, body);
+        const { ok, json } = await post(`/api/leads/${leadId}/cadencia`, { ...body, tarefa });
         if (!ok) {
           if (!tratarLeadCongelado(json)) avisarErro("encerrar o lead", json);
           onReexibir();
@@ -201,9 +228,9 @@ export function useAcoesFila({
     desativada: !!pending,
   });
   const adiar = acaoUI("adiar", {
-    rotulo: "Adiar 1 dia",
+    rotulo: "Adiar…",
     icone: Clock,
-    onClick: () => void agir({ acao: "adiar" }, "Adiado pra amanhã.", "adiar"),
+    onClick: () => setAdiando((v) => !v),
     desativada: !!pending,
   });
   const pular = acaoUI("pular", {
@@ -213,12 +240,118 @@ export function useAcoesFila({
     desativada: !!pending,
   });
 
+  const semMensagem = (rotulo = "Abrir sem a mensagem") =>
+    acaoUI("whats_livre", {
+      rotulo,
+      icone: MessageSquare,
+      titulo: "Registra o contato e abre a conversa: você escreve do seu jeito",
+      onClick: () => void abrirWhats(false, "whats_livre"),
+      desativada: !!pending || !fone,
+    });
+  const comAMensagem = acaoUI("whats", {
+    rotulo: "Abrir WhatsApp com a mensagem",
+    rotuloCurto: "Abrir WhatsApp",
+    icone: MessageSquare,
+    onClick: () => void abrirWhats(true, "whats"),
+    desativada: !!pending || !fone,
+  });
+  /** Sem texto pronto para o momento, o botão abre a conversa. */
+  const abrir = mensagem ? comAMensagem : semMensagem("Abrir WhatsApp");
+  const semTexto = mensagem && fone ? [semMensagem()] : [];
+
+  async function copiarMensagem() {
+    if (!mensagem) return;
+    if (pedeAjuste(mensagem)) return setJanela({ ajustar: mensagem.id });
+    setPending("copiar");
+    const ok = await copiar(
+      mensagem.levaLink ? () => prepararTexto(leadId, mensagem.id) : mensagem.texto,
+    );
+    setPending(null);
+    if (ok) setCopiou(true);
+  }
+  async function jaEnviei() {
+    if (!mensagem) return;
+    setPending("ja_enviei");
+    // Na decisão, a mensagem da linha é a despedida: já saiu, falta encerrar.
+    const ok =
+      acao.tipo === "decisao"
+        ? (await encerrarComDespedida(leadId, { mensagem, jaEnviei: true, tarefa })) !== "erro"
+        : await registrarJaEnviada(leadId, { templateId: mensagem.id, tarefa });
+    setPending(null);
+    if (ok) onResolvido();
+  }
+
+  const outras = acaoUI("outras", {
+    rotulo: mensagem ? "Outras mensagens" : "Mensagens prontas",
+    icone: MessagesSquare,
+    onClick: () => setJanela({ ajustar: null }),
+    desativada: !!pending,
+  });
+  const daMensagem: AcaoUI[] = mensagem
+    ? [
+        ...(copiou
+          ? [
+              acaoUI("ja_enviei", {
+                rotulo: acao.tipo === "decisao" ? "Já enviei, encerrar" : "Já enviei",
+                icone: Check,
+                estilo: "outline" as const,
+                titulo:
+                  acao.tipo === "decisao" ? "Registra a despedida e encerra o lead" : "Registra o contato",
+                onClick: () => void jaEnviei(),
+                desativada: !!pending,
+              }),
+            ]
+          : []),
+        acaoUI("copiar", {
+          rotulo: copiou ? "Copiar de novo" : "Copiar",
+          icone: Copy,
+          onClick: () => void copiarMensagem(),
+          desativada: !!pending,
+        }),
+        acaoUI("ajustar", {
+          rotulo: "Ajustar antes",
+          icone: Pencil,
+          onClick: () => setJanela({ ajustar: mensagem.id }),
+          desativada: !!pending,
+        }),
+        outras,
+      ]
+    : [];
+
   const vazio: AcoesFila = {
     principal: null,
     secundaria: null,
     demais: [abrirFicha],
-    extra: null,
-    pedeAbrir: false,
+    daMensagem,
+    copiou,
+    extra: adiando ? (
+      <AdiarOpcoes
+        ocupado={!!pending}
+        aoEscolher={(ate, quando) =>
+          void agir({ acao: "adiar", ...ate }, `Adiado para ${quando}.`, "adiar")
+        }
+      />
+    ) : null,
+    pedeAbrir: adiando,
+    janela: janela && (
+      <MensagensDialogo
+        leadId={leadId}
+        leadNome={leadNome}
+        whatsapp={whatsapp}
+        aberto
+        aoMudar={(aberto) => {
+          if (aberto) return;
+          if (janela.depois) onResolvido();
+          setJanela(null);
+        }}
+        ajustar={janela.ajustar}
+        mensagemDaTarefa={janela.depois ? null : mensagemDaTarefa}
+        despedida={acao.tipo === "decisao" ? (mensagem?.id ?? null) : null}
+        aoRegistrar={() => {
+          if (!janela.depois) onResolvido();
+        }}
+      />
+    ),
     pendente: !!pending,
     telefone,
   };
@@ -244,30 +377,27 @@ export function useAcoesFila({
     };
   }
 
-  /* ── Cliente esperando o contato combinado ── */
-  if (acao.tipo === "promessa") {
-    const abrirWhats = async () => {
-      const ok = await registrar(
-        "whatsapp_enviado",
-        "Contato por WhatsApp (cliente esperando retorno).",
-        "Contato registrado: abra e escreva ao cliente.",
-        "whats_promessa",
-        { mesa: true, promessa: true, ...(acao.mensagem ? { mensagem: acao.mensagem } : {}) },
-      );
-      if (ok && fone) {
-        const texto = acao.mensagem ? `?text=${encodeURIComponent(acao.mensagem)}` : "";
-        window.open(`https://wa.me/${fone}${texto}`, "_blank", "noopener,noreferrer");
-      }
-    };
+  /* ── O cliente escreveu por último ── */
+  if (acao.tipo === "respondeu") {
     return {
       ...vazio,
-      principal: acaoUI("whats_promessa", {
-        rotulo: "Falar no WhatsApp",
-        icone: MessageSquare,
-        titulo: "Registra o contato e abre a conversa",
-        onClick: () => void abrirWhats(),
-        desativada: !!pending || !fone,
+      principal: { ...semMensagem("Responder no WhatsApp"), rotuloCurto: "Responder" },
+      secundaria: acaoUI("ja_respondi", {
+        rotulo: "Já respondi",
+        icone: Check,
+        titulo: "Você já respondeu por outro canal",
+        onClick: () => void registrar("contato", null, "Contato registrado.", "ja_respondi"),
+        desativada: !!pending,
       }),
+      demais: [outras, abrirFicha],
+    };
+  }
+
+  /* ── Cliente esperando o contato combinado ── */
+  if (acao.tipo === "promessa") {
+    return {
+      ...vazio,
+      principal: { ...abrir, rotulo: "Falar no WhatsApp", titulo: "Registra o contato e abre a conversa" },
       secundaria: acaoUI("ja_falei", {
         rotulo: "Já falei",
         icone: Check,
@@ -284,6 +414,8 @@ export function useAcoesFila({
             void registrar("ligacao", "Não atendeu", "Tentativa registrada.", "nao_atendeu", { atendida: false }),
           desativada: !!pending,
         }),
+        ...semTexto,
+        ...(mensagem ? [] : [outras]),
         abrirFicha,
       ],
     };
@@ -325,33 +457,6 @@ export function useAcoesFila({
 
   /* ── Contato direto (fora da cadência): registra e abre o canal ── */
   if (acao.tipo === "contato_direto") {
-    const abrirWhats = async () => {
-      // Timeline compacta: registra O QUE foi feito, não a transcrição.
-      // O texto completo vai no metadata pra auditoria.
-      const ok = await registrar(
-        "whatsapp_enviado",
-        "Mensagem pré-pronta enviada pelo WhatsApp (Mesa).",
-        "Contato registrado — só apertar enviar no WhatsApp.",
-        "whats",
-        acao.mensagem ? { mensagem: acao.mensagem, mesa: true } : { mesa: true },
-      );
-      if (ok && fone) {
-        const url = acao.mensagem
-          ? `https://wa.me/${fone}?text=${encodeURIComponent(acao.mensagem)}`
-          : `https://wa.me/${fone}`;
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
-    };
-    const abrirWhatsLivre = async () => {
-      const ok = await registrar(
-        "whatsapp_enviado",
-        "Contato por WhatsApp (mensagem livre, fora do padrão).",
-        "Contato registrado — abra e escreva do seu jeito.",
-        "whats_livre",
-        { mesa: true, livre: true },
-      );
-      if (ok && fone) window.open(`https://wa.me/${fone}`, "_blank", "noopener,noreferrer");
-    };
     const liguei = acaoUI("liguei", {
       rotulo: "Liguei",
       icone: Phone,
@@ -366,7 +471,7 @@ export function useAcoesFila({
           rotulo: "Liguei — atendeu",
           icone: Check,
           onClick: () =>
-            void registrar("ligacao", "Atendeu", "Boa ligação! Contato registrado.", "atendeu", {
+            void registrar("ligacao", "Atendeu", "Ligação registrada.", "atendeu", {
               atendida: true,
             }),
           desativada: !!pending,
@@ -380,47 +485,23 @@ export function useAcoesFila({
             }),
           desativada: !!pending,
         }),
-        demais: fone
-          ? [
-              acaoUI("whats", {
-                rotulo: "Abrir WhatsApp com a mensagem",
-                icone: MessageSquare,
-                onClick: () => void abrirWhats(),
-                desativada: !!pending,
-              }),
-              abrirFicha,
-            ]
-          : [abrirFicha],
+        demais: fone ? [abrir, abrirFicha] : [abrirFicha],
       };
     }
-
-    const whatsPronta = acaoUI("whats", {
-      rotulo: "Abrir WhatsApp com a mensagem",
-      icone: MessageSquare,
-      onClick: () => void abrirWhats(),
-      desativada: !!pending || !fone,
-    });
-    const semMensagem = acaoUI("whats_livre", {
-      rotulo: "Abrir sem a mensagem",
-      icone: MessageSquare,
-      titulo: "Abre a conversa sem a mensagem pronta — você escreve do seu jeito",
-      onClick: () => void abrirWhatsLivre(),
-      desativada: !!pending,
-    });
     // Item que envelheceu (grupo Decidir): a segunda ação é encerrar.
     if (grupo === "decidir") {
       return {
         ...vazio,
-        principal: whatsPronta,
+        principal: abrir,
         secundaria: encerrarAcao,
-        demais: fone ? [semMensagem, liguei, abrirFicha] : [liguei, abrirFicha],
+        demais: [...semTexto, liguei, abrirFicha],
       };
     }
     return {
       ...vazio,
-      principal: whatsPronta,
+      principal: abrir,
       secundaria: liguei,
-      demais: fone ? [semMensagem, abrirFicha] : [abrirFicha],
+      demais: [...semTexto, ...(mensagem ? [] : [outras]), abrirFicha],
     };
   }
 
@@ -431,11 +512,11 @@ export function useAcoesFila({
       principal: acaoUI("manter", {
         rotulo: "Manter",
         estilo: "outline",
-        titulo: "Retoma a cadência de follow-up — a linha volta amanhã",
+        titulo: "Recomeça as tarefas desta etapa: a linha volta amanhã",
         onClick: () =>
           void agir(
             { acao: "faxina_retomar" },
-            "Cadência retomada — volta pra sua fila amanhã.",
+            "Lead mantido. Ele volta para a sua fila amanhã.",
             "manter",
           ),
         desativada: !!pending,
@@ -444,126 +525,83 @@ export function useAcoesFila({
         ...encerrarAcao,
         onClick: () => encerrar({ acao: "decisao_perdido", faxina: true }),
       },
+      demais: fone ? [abrir, abrirFicha] : [abrirFicha],
     };
   }
 
   /* ── Passo de MENSAGEM: abre o WhatsApp com a mensagem pronta ── */
   if (acao.tipo === "mensagem") {
-    const executar = async (livre: boolean) => {
-      const r = await agir(
-        { acao: "executar_mensagem", ...(livre ? { livre: true } : {}) },
-        livre
-          ? "Contato registrado — abra e escreva do seu jeito."
-          : "Mensagem registrada — só apertar enviar no WhatsApp.",
-        livre ? "mensagem_livre" : "mensagem",
-      );
-      if (r && typeof r.waUrl === "string") {
-        window.open(r.waUrl, "_blank", "noopener,noreferrer");
-      }
-    };
     return {
       ...vazio,
-      principal: acaoUI("mensagem", {
-        rotulo: "Abrir WhatsApp com a mensagem",
-        icone: MessageSquare,
-        onClick: () => void executar(false),
-        desativada: !!pending,
-      }),
+      principal: abrir,
       secundaria: respondeu,
-      demais: [
-        ...(fone
-          ? [
-              acaoUI("mensagem_livre", {
-                rotulo: "Abrir sem a mensagem",
-                icone: MessageSquare,
-                titulo: "Abre a conversa sem a mensagem pronta — você escreve do seu jeito",
-                onClick: () => void executar(true),
-                desativada: !!pending,
-              }),
-            ]
-          : []),
-        adiar,
-        pular,
-        abrirFicha,
-      ],
+      demais: [...semTexto, adiar, pular, abrirFicha],
     };
   }
 
   /* ── Passo de LIGAÇÃO: número + desfecho em 1 toque ── */
   if (acao.tipo === "ligacao") {
-    const temMsg = !!acao.temMensagem;
     return {
       ...vazio,
       principal: acaoUI("atendeu", {
         rotulo: "Liguei — atendeu",
         icone: Check,
-        onClick: () =>
-          void agir(
-            { acao: "executar_ligacao", resultado: "atendeu" },
-            "Boa ligação! A cadência segue.",
-            "atendeu",
-          ),
+        onClick: () => void ligar(true, "atendeu"),
         desativada: !!pending,
       }),
       secundaria: acaoUI("nao_atendeu", {
         rotulo: "Não atendeu",
-        icone: temMsg ? MessageSquare : PhoneMissed,
-        titulo: temMsg
-          ? "Registra e abre a mensagem de apoio no WhatsApp"
-          : "Registra e agenda o próximo passo",
-        onClick: async () => {
-          const r = await agir(
-            { acao: "executar_ligacao", resultado: "nao_atendeu", enviarMensagem: temMsg },
-            temMsg
-              ? "Registrado — mensagem de apoio pronta no WhatsApp."
-              : "Registrado — próximo passo já agendado.",
-            "nao_atendeu",
-          );
-          if (r && typeof (r as Record<string, unknown>).waUrl === "string") {
-            window.open((r as { waUrl: string }).waUrl, "_blank", "noopener,noreferrer");
-          }
-        },
+        icone: mensagem ? MessageSquare : PhoneMissed,
+        titulo: mensagem
+          ? "Registra a ligação e abre a mensagem de apoio no WhatsApp"
+          : "Registra a ligação e agenda a próxima tarefa",
+        onClick: () => void ligar(false, "nao_atendeu"),
         desativada: !!pending,
       }),
       demais: [adiar, pular, abrirFicha],
     };
   }
 
-  /* ── DECISÃO de fim de cadência: manter por mais 7 dias ou encerrar ── */
+  /* ── DECISÃO de fim de etapa: manter por mais 7 dias ou encerrar ── */
+  const despedir = async () => {
+    if (!mensagem) return;
+    setPending("despedida");
+    const r = await encerrarComDespedida(leadId, { mensagem, tarefa });
+    setPending(null);
+    if (r === "ajustar") return setJanela({ ajustar: mensagem.id });
+    if (r !== "erro") onResolvido();
+  };
   return {
     ...vazio,
     principal: acaoUI("manter", {
       rotulo: "Manter",
       estilo: "outline",
-      titulo: "Mantém o lead por mais 7 dias (pede uma nota curta)",
-      onClick: () => setManterAberto((v) => !v),
+      titulo: "Mantém o lead por mais 7 dias",
+      onClick: () => void agir({ acao: "decisao_manter" }, "Mantido por mais 7 dias.", "manter"),
       desativada: !!pending,
     }),
     secundaria: encerrarAcao,
-    pedeAbrir: manterAberto,
-    extra: manterAberto ? (
-      <form
-        className="flex items-center gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!nota.trim()) return;
-          void agir({ acao: "decisao_manter", nota: nota.trim() }, "Mantido por mais 7 dias.", "manter");
-        }}
-      >
-        <Input
-          autoFocus
-          value={nota}
-          onChange={(e) => setNota(e.target.value)}
-          placeholder="Por que vale insistir? (1 linha)"
-          className="h-8 max-w-sm"
-          maxLength={140}
-          aria-label="Por que vale insistir?"
-        />
-        <Button size="sm" variant="tonal" type="submit" disabled={!nota.trim() || !!pending}>
-          {pending === "manter" ? <Loader2 className="animate-spin" /> : "Ok"}
-        </Button>
-      </form>
-    ) : null,
+    demais: [
+      ...(mensagem && fone
+        ? [
+            acaoUI("despedida", {
+              rotulo: "Encerrar e se despedir",
+              icone: MessageSquare,
+              titulo: "Encerra o lead e abre o WhatsApp com a despedida",
+              onClick: () => void despedir(),
+              desativada: !!pending,
+            }),
+          ]
+        : []),
+      acaoUI("liguei", {
+        rotulo: "Liguei",
+        icone: Phone,
+        titulo: "Registra a ligação: a decisão volta em 2 dias",
+        onClick: () => void registrar("ligacao", null, "Ligação registrada.", "liguei"),
+        desativada: !!pending,
+      }),
+      adiar,
+      abrirFicha,
+    ],
   };
-
 }

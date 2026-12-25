@@ -1,8 +1,22 @@
-import { and, eq, isNotNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { interacoes, leads as leadsTable, users as usersTable } from "../../../../../db/schema";
-import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
+import {
+  interacoes,
+  leads as leadsTable,
+  promessasContato,
+  reunioes,
+  users as usersTable,
+} from "../../../../../db/schema";
+import { logAction } from "@/lib/audit";
+import {
+  DIAS_IGNORADO,
+  DIAS_SEM_CONTATO_PARA_ENCERRAR,
+  ENCERRA_A_PARTIR_DE,
+  etapasComDecisao,
+  podeEncerrarSozinho,
+} from "@/lib/cadencia/coletor";
+import { listCadencias } from "@/lib/cadencia/config";
 import { encerrarCadencia } from "@/lib/cadencia/engine";
 import { motivoPerdidoPadrao } from "@/lib/cadencia/tipos";
 import { db } from "@/lib/db";
@@ -11,17 +25,25 @@ import { sendAutoPerdidoEmail } from "@/lib/notifications/email";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { leadsComReuniaoSemRegistro } from "@/lib/reunioes/pendentes";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
+import { clientesSemResposta } from "@/lib/whatsapp/inbox/consultas";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Coletor de lixo da cadência (diário): lead cuja DECISÃO de fim de cadência
-// ficou ignorada por 7+ dias → vira PERDIDO automaticamente ("sem resposta —
-// cadência esgotada"), com e-mail imediato pro consultor (reversível a 1
-// clique). Garante matematicamente que leads esquecidos não voltam a existir.
+// Encerramento automático (diário): quem ficou na tarefa "decidir" por 7 dias
+// sem ninguém decidir vira PERDIDO, com e-mail na hora para o consultor
+// (reversível a 1 clique). Só vale para quem está mesmo parado: contato recente,
+// reunião marcada, reunião sem registro, promessa em aberto ou cliente esperando
+// resposta tiram o lead da lista. As regras moram em lib/cadencia/coletor.ts.
+//
+// Até ENCERRA_A_PARTIR_DE ele não encerra ninguém: registra na Auditoria quem
+// encerraria, para o admin conferir a primeira rodada.
 
-const DIAS_IGNORADO = 7;
+/** Quantos lê e quantos encerra por dia. */
+const LEITURA = 200;
 const LOTE = 25;
+/** Cliente que escreveu e nunca teve resposta não é encerrado sozinho, mesmo semanas depois. */
+const JANELA_ESPERA_MS = 90 * 24 * 60 * 60 * 1000;
 
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -32,29 +54,84 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const cadencias = await listCadencias();
+  const agora = new Date();
+  const etapas = etapasComDecisao(await listCadencias());
+  if (etapas.length === 0) return NextResponse.json({ ok: true, candidatos: 0, encerrados: 0 });
+
   const candidatos = await db
     .select()
     .from(leadsTable)
     .where(
       and(
-        isNotNull(leadsTable.cadenciaPasso),
+        sql`(${leadsTable.status}, ${leadsTable.produto}, ${leadsTable.cadenciaPasso}) IN (${sql.join(
+          etapas.map((e) => sql`(${e.status}, ${e.produto}, ${e.passo}::int)`),
+          sql`, `,
+        )})`,
+        // Sem responsável, ninguém foi chamado a decidir.
+        isNotNull(leadsTable.consultorId),
         lt(leadsTable.cadenciaProximaEm, sql`now() - interval '${sql.raw(String(DIAS_IGNORADO))} days'`),
-        notInArray(leadsTable.status, ["fechado", "perdido", "desqualificado"]),
+        sql`(${leadsTable.ultimoContato} is null or ${leadsTable.ultimoContato} < now() - interval '${sql.raw(String(DIAS_SEM_CONTATO_PARA_ENCERRAR))} days')`,
       ),
     )
-    .limit(LOTE);
+    .orderBy(asc(leadsTable.cadenciaProximaEm))
+    .limit(LEITURA);
+  if (candidatos.length === 0) return NextResponse.json({ ok: true, candidatos: 0, encerrados: 0 });
 
-  const esperandoRegistro = await leadsComReuniaoSemRegistro(candidatos.map((l) => l.id));
+  const ids = candidatos.map((l) => l.id);
+  const consultores = Array.from(new Set(candidatos.flatMap((l) => l.consultorId ?? [])));
+  const [semRegistro, futuras, promessas, ...esperas] = await Promise.all([
+    leadsComReuniaoSemRegistro(ids),
+    db
+      .select({ leadId: reunioes.leadId })
+      .from(reunioes)
+      .where(
+        and(
+          inArray(reunioes.leadId, ids),
+          eq(reunioes.status, "agendada"),
+          sql`${reunioes.inicio} > now()`,
+        ),
+      ),
+    db
+      .select({ leadId: promessasContato.leadId })
+      .from(promessasContato)
+      .where(and(inArray(promessasContato.leadId, ids), eq(promessasContato.status, "aberta"))),
+    // Falhou a consulta, falha a rodada: sem saber quem espera, não encerra ninguém.
+    ...consultores.map((consultorId) =>
+      clientesSemResposta({ consultorId }, { janelaMs: JANELA_ESPERA_MS, estrito: true }),
+    ),
+  ]);
+  const comReuniao = new Set(futuras.map((r) => r.leadId));
+  const esperando = new Set([
+    ...promessas.map((p) => p.leadId),
+    ...esperas.flatMap((m) => Array.from(m.keys())),
+  ]);
+  const parados = candidatos.filter((l) =>
+    podeEncerrarSozinho(
+      {
+        cadenciaProximaEm: l.cadenciaProximaEm,
+        ultimoContato: l.ultimoContato,
+        reuniaoFutura: comReuniao.has(l.id),
+        reuniaoSemRegistro: semRegistro.has(l.id),
+        esperandoResposta: esperando.has(l.id),
+      },
+      agora,
+    ),
+  );
+
+  if (agora < ENCERRA_A_PARTIR_DE) {
+    if (parados.length > 0) {
+      await logAction(null, null, "cadencia_encerraria", "lead", null, {
+        quantidade: parados.length,
+        leads: parados.map((l) => l.id),
+        encerraAPartirDe: ENCERRA_A_PARTIR_DE.toISOString(),
+      });
+    }
+    console.log(`[cron cadencia-gc] ensaio: encerraria=${parados.length}`);
+    return NextResponse.json({ ok: true, ensaio: true, candidatos: candidatos.length, encerraria: parados.length });
+  }
+
   let encerrados = 0;
-  for (const lead of candidatos) {
-    if (esperandoRegistro.has(lead.id)) continue;
-    // Só coleta quem parou no passo de DECISÃO (o resto é atraso de execução —
-    // aparece na Mesa como atrasado, mas não é encerrado à revelia).
-    const cad = cadenciaDoLead(cadencias, lead);
-    const passo = cad?.passos[lead.cadenciaPasso ?? -1];
-    if (!passo || passo.tipo !== "decisao") continue;
-
+  for (const lead of parados.slice(0, LOTE)) {
     const diasIgnorado = lead.cadenciaProximaEm
       ? Math.round((Date.now() - lead.cadenciaProximaEm.getTime()) / 86_400_000)
       : DIAS_IGNORADO;
@@ -70,13 +147,24 @@ export async function GET(request: NextRequest) {
         comissaoCentavos: null,
         dataFechamento: null,
       })
-      .where(eq(leadsTable.id, lead.id))
+      // Alguém decidiu enquanto o cron rodava: fica como a pessoa deixou.
+      .where(
+        and(
+          eq(leadsTable.id, lead.id),
+          eq(leadsTable.status, lead.status),
+          eq(leadsTable.cadenciaPasso, lead.cadenciaPasso!),
+          eq(leadsTable.consultorId, lead.consultorId!),
+          // Manter, adiar ou registrar contato só muda a data.
+          lt(leadsTable.cadenciaProximaEm, sql`now() - interval '${sql.raw(String(DIAS_IGNORADO))} days'`),
+        ),
+      )
       .returning();
+    if (!updated) continue;
     await db.insert(interacoes).values({
       leadId: lead.id,
       autorId: null,
       tipo: "mudanca_status",
-      conteudo: `Status alterado de ${lead.status} para perdido (automático — decisão de fim de cadência ignorada há ${diasIgnorado}d)`,
+      conteudo: `Status alterado de ${lead.status} para perdido (automático: a tarefa “decidir” ficou ${diasIgnorado} dias sem resposta)`,
       metadata: {
         de: lead.status,
         para: "perdido",
@@ -88,13 +176,11 @@ export async function GET(request: NextRequest) {
     await resolveSlaAlertsForLead(lead.id);
     encerrados++;
 
-    if (updated) {
-      await notifyPartnerPortal(updated, "perdido").catch(() => {});
-      await onLeadStageChange(updated, "perdido").catch(() => {});
-    }
+    await notifyPartnerPortal(updated, "perdido").catch(() => {});
+    await onLeadStageChange(updated, "perdido").catch(() => {});
 
     // E-mail IMEDIATO pro consultor (pedido do owner — cobre falha humana).
-    if (lead.consultorId && updated) {
+    if (lead.consultorId) {
       const [c] = await db
         .select({ email: usersTable.email, nome: usersTable.nome })
         .from(usersTable)

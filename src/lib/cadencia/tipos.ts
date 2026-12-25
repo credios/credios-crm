@@ -8,7 +8,10 @@ export type PassoCadencia = {
   /** Dias APÓS o passo anterior (passo 0 = após a entrada no estágio). */
   deltaDias: number;
   tipo: PassoTipo;
-  /** mensagens_template.id (só tipo "mensagem"). */
+  /**
+   * mensagens_template.id. Na mensagem, o texto da tarefa; na ligação, o de
+   * apoio ("não atendeu"); na decisão, a despedida opcional.
+   */
   templateId: string | null;
   /** Frase de energia exibida no card da Mesa. */
   energia: string | null;
@@ -24,6 +27,36 @@ export type CadenciaStatus = {
 };
 
 const DIA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Identifica a tarefa que a pessoa está vendo. Uma aba aberta desde ontem manda
+ * a chave antiga e o servidor recusa, em vez de dar por feita a tarefa seguinte.
+ */
+export function chaveDaTarefa(l: {
+  status: string;
+  cadenciaPasso: number | null;
+  cadenciaInicioEm: Date | null;
+}): string | null {
+  if (l.cadenciaPasso == null) return null;
+  return `${l.status}:${l.cadenciaPasso}:${l.cadenciaInicioEm?.getTime() ?? 0}`;
+}
+
+/**
+ * Mandar esta mensagem conclui a tarefa? Vale a da tarefa e a de apoio da
+ * ligação. "Decidir" nunca se conclui por mensagem: quem decide é o consultor.
+ */
+export function mensagemCumpreTarefa(
+  passo: Pick<PassoCadencia, "tipo" | "templateId"> | null | undefined,
+  templateId: string | null | undefined,
+  /** Mensagens que valem pela da tarefa (ex.: "Não nos encontramos" no lugar da retomada). */
+  equivalentes: readonly string[] = [],
+): boolean {
+  if (!passo || !templateId || passo.tipo === "decisao") return false;
+  return passo.templateId === templateId || equivalentes.includes(templateId);
+}
+
+/** Data mais longe que dá para adiar uma tarefa (espera de habite-se, assembleia). */
+export const ADIAR_MAX_DIAS = 180;
 
 /** Data do próximo passo após executar/pular o atual. Null = já está na decisão. */
 export function proximaDataAposExecutar(

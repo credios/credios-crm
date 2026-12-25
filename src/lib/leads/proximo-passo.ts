@@ -9,9 +9,11 @@
 //   1. reunião sem registro
 //   2. novo sem contato do consultor (prazo de 30 min; 15 min no Perfil A)
 //      — ou, sem dono, "Sem dono"
+//   2b. o cliente escreveu por último e ninguém respondeu
 //   3. passo da cadência vencido ou de hoje
 //   4. documentos novos no portal
 //   5. reunião marcada (futura)
+//   5b. análise ou negociação sem notícia há 5 dias ("Dar notícia")
 //   6. encerrado (motivo, quem, quando) — avaliado ANTES dos demais: lead
 //      encerrado nunca cobra desfecho, cadência nem documentos
 //   7. a Heloísa conduz e o usuário é o dono: o bloco só diz isso e oferece
@@ -19,6 +21,7 @@
 //      ela atende, mesmo sem nenhum passo pendente)
 //   8. nada pendente → `null` (o bloco não aparece)
 
+import { primeiroContatoEnvelheceu } from "@/lib/minha-mesa/grupos";
 import type { NivelPendencia } from "@/lib/reunioes/desfecho";
 import { tituloPromessa } from "@/lib/promessas/hora";
 import { rotuloMotivo } from "@/lib/promessas/regras";
@@ -35,6 +38,8 @@ export type AcaoPassoId =
   | "decisao_manter"
   | "decisao_encerrar"
   | "ja_falei"
+  | "ja_respondi"
+  | "encerrar_despedida"
   | "nao_vamos_seguir"
   | "ver_documentos"
   | "revisei"
@@ -56,6 +61,8 @@ export type TipoPasso =
   | "reuniao_sem_desfecho"
   | "primeiro_contato"
   | "sem_dono"
+  | "respondeu"
+  | "dar_noticia"
   | "cadencia"
   | "documentos_novos"
   | "reuniao_futura"
@@ -127,10 +134,14 @@ export type EntradaProximoPasso = {
     titulo: string;
     tipo: PassoCadenciaTipo;
     venceEm: Date;
-    /** Ligação com mensagem de apoio: "não atendeu" já manda a mensagem. */
+    /** Ligação com mensagem de apoio ("não atendeu" já manda) ou decisão com despedida. */
     temMensagem: boolean;
   } | null;
   documentosNovos: number;
+  /** Primeira mensagem do cliente ainda sem resposta. */
+  esperandoDesde?: Date | null;
+  /** Dias sem contato, só em análise e negociação e já passado o prazo de notícia. */
+  diasSemNoticia?: number | null;
   /** Contato com hora combinada com o cliente, ainda em aberto. */
   promessa?: {
     para: Date;
@@ -242,7 +253,7 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
           ...(lead.temWhatsapp && e.retomaConversa
             ? ([
                 { id: "whatsapp_sem_mensagem", rotulo: "Abrir sem a mensagem" },
-                { id: "ver_mensagem", rotulo: "Ver mensagem" },
+                { id: "ver_mensagem", rotulo: "Ver e ajustar a mensagem" },
               ] as AcaoPasso[])
             : []),
           { id: "ligacao_nao_atendeu", rotulo: "Liguei e não atendeu" },
@@ -299,8 +310,13 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
     );
   }
 
-  // 2. Novo sem contato do consultor.
-  if (lead.status === "novo" && !e.consultorFezContato) {
+  // 2. Novo sem contato do consultor. Depois que o prazo envelhece, quem
+  // escreveu cai no 2b, como na Minha mesa.
+  const respondeuTarde =
+    !!e.esperandoDesde &&
+    !!lead.atribuidoEm &&
+    primeiroContatoEnvelheceu(lead.atribuidoEm, e.agora);
+  if (lead.status === "novo" && !e.consultorFezContato && !(lead.temDono && respondeuTarde)) {
     if (!lead.temDono) {
       return {
         tipo: "sem_dono",
@@ -344,8 +360,29 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
           ...(lead.temWhatsapp
             ? ([{ id: "whatsapp_sem_mensagem", rotulo: "Abrir sem a mensagem" }] as AcaoPasso[])
             : []),
-          { id: "ver_mensagem", rotulo: "Ver mensagem" },
+          { id: "ver_mensagem", rotulo: "Ver e ajustar a mensagem" },
         ],
+        cadencia: null,
+      },
+      e,
+    );
+  }
+
+  // 2b. O cliente escreveu e ninguém respondeu.
+  if (e.esperandoDesde) {
+    const min = (e.agora.getTime() - e.esperandoDesde.getTime()) / 60_000;
+    return semAcao(
+      {
+        tipo: "respondeu",
+        tom: min >= 24 * 60 ? "atraso" : "acao",
+        titulo: `O cliente respondeu há ${formatarDuracaoCurta(Math.max(1, min))}`,
+        prazo: null,
+        quemAtende: atendimento,
+        acaoPrincipal: lead.temWhatsapp
+          ? { id: "whatsapp_sem_mensagem", rotulo: "Responder no WhatsApp" }
+          : null,
+        secundarias: [{ id: "ja_respondi", rotulo: "Já respondi" }],
+        menu: [],
         cadencia: null,
       },
       e,
@@ -361,7 +398,7 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
     const tom: TomPasso = atrasoDias > 0 ? "atraso" : "acao";
     const base = { tipo: "cadencia" as const, tom, prazo, quemAtende: atendimento };
     const menu: AcaoPasso[] = [
-      { id: "adiar", rotulo: "Adiar 1 dia" },
+      { id: "adiar", rotulo: "Adiar…" },
       { id: "pular", rotulo: "Pular" },
     ];
 
@@ -379,7 +416,7 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
             ...(lead.temWhatsapp
               ? ([{ id: "whatsapp_sem_mensagem", rotulo: "Abrir sem a mensagem" }] as AcaoPasso[])
               : []),
-            { id: "ver_mensagem", rotulo: "Ver mensagem" },
+            { id: "ver_mensagem", rotulo: "Ver e ajustar a mensagem" },
           ],
           cadencia: { tipo: "mensagem", passo: cad.passo, total: cad.total, temMensagem: true },
         },
@@ -416,8 +453,16 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
           { id: "decisao_manter", rotulo: "Manter +7 dias" },
           { id: "decisao_encerrar", rotulo: "Encerrar — sem resposta" },
         ],
-        menu: [],
-        cadencia: { tipo: "decisao", passo: cad.passo, total: cad.total, temMensagem: false },
+        menu: [
+          { id: "adiar", rotulo: "Adiar…" },
+          ...(cad.temMensagem && lead.temWhatsapp
+            ? ([
+                { id: "encerrar_despedida", rotulo: "Encerrar e se despedir" },
+                { id: "ver_mensagem", rotulo: "Ver a despedida" },
+              ] as AcaoPasso[])
+            : []),
+        ],
+        cadencia: { tipo: "decisao", passo: cad.passo, total: cad.total, temMensagem: cad.temMensagem },
       },
       e,
     );
@@ -454,6 +499,32 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
         acaoPrincipal: e.reuniaoFutura.temLink ? { id: "entrar_meet", rotulo: "Entrar no Meet" } : null,
         secundarias: [...acaoAssumir(e), ...acaoSimulacao(e)].slice(0, 2),
         menu: [],
+        cadencia: null,
+      },
+      e,
+    );
+  }
+
+  // 5b. Em análise ou negociação, quem deve notícia é a Credios.
+  if (e.diasSemNoticia != null) {
+    const n = e.diasSemNoticia;
+    return semAcao(
+      {
+        tipo: "dar_noticia",
+        tom: "acao",
+        titulo: "Dar notícia",
+        prazo: `sem contato há ${n} ${plural(n, "dia", "dias")}`,
+        quemAtende: atendimento,
+        acaoPrincipal: lead.temWhatsapp
+          ? { id: "whatsapp_registrar", rotulo: "Abrir WhatsApp e registrar contato" }
+          : null,
+        secundarias: [{ id: "ja_respondi", rotulo: "Já falei com ele" }],
+        menu: lead.temWhatsapp
+          ? [
+              { id: "whatsapp_sem_mensagem", rotulo: "Abrir sem a mensagem" },
+              { id: "ver_mensagem", rotulo: "Ver e ajustar a mensagem" },
+            ]
+          : [],
         cadencia: null,
       },
       e,

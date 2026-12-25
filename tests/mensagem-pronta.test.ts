@@ -1,103 +1,56 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  dadosQueFaltam,
+  levaLink,
   listarDados,
   motivoMensagemBloqueada,
-  motivoMensagemIndisponivel,
+  motivoParaSegurar,
+  pendenciasDoTexto,
+  rotulosDasPendencias,
   variaveisSemValor,
 } from "@/lib/leads/mensagem-pronta";
-import type { TemplateLeadVars } from "@/lib/templates";
 
-const lead: TemplateLeadVars = {
-  nome: "Cliente Teste",
-  cidade: "Blumenau",
-  estado: "SC",
-  valorCreditoCentavos: 30_000_000,
-  valorImovelCentavos: 80_000_000,
-  consultor: "Rodrigo",
-};
-const pode = { podeGerarLinkDocs: true };
-
-describe("motivoMensagemIndisponivel", () => {
-  it("mensagem com tudo preenchido está disponível", () => {
-    expect(
-      motivoMensagemIndisponivel("Olá, {{primeiro_nome}}! Crédito de {{valor_credito}}.", lead, pode),
-    ).toBeNull();
+describe("o que falta completar", () => {
+  it("acha os trechos entre colchetes, na ordem, sem repetir o rótulo", () => {
+    const texto = "Crédito de [valor buscado] em [cidade]. Repito: [valor buscado].";
+    const p = pendenciasDoTexto(texto);
+    expect(p.map((x) => texto.slice(x.inicio, x.fim))).toEqual(["[valor buscado]", "[cidade]", "[valor buscado]"]);
+    expect(rotulosDasPendencias(p)).toEqual(["valor buscado", "cidade"]);
   });
-
-  it("aponta o valor do imóvel que falta", () => {
-    expect(
-      motivoMensagemIndisponivel("Imóvel de {{valor_imovel}}", { ...lead, valorImovelCentavos: null }, pode),
-    ).toBe("falta o valor do imóvel");
+  it("texto pronto não tem pendência", () => {
+    expect(pendenciasDoTexto("Oi, Ana! Tudo certo (por aqui).")).toEqual([]);
   });
-
-  it("aponta o valor buscado, a cidade e o estado", () => {
-    expect(
-      motivoMensagemIndisponivel("{{valor_credito}}", { ...lead, valorCreditoCentavos: null }, pode),
-    ).toBe("falta o valor buscado");
-    expect(motivoMensagemIndisponivel("em {{cidade}}", { ...lead, cidade: null }, pode)).toBe(
-      "falta a cidade",
-    );
-    expect(motivoMensagemIndisponivel("em {{estado}}", { ...lead, estado: null }, pode)).toBe(
-      "falta o estado",
-    );
-  });
-
-  it("síndico em branco impede a mensagem de condomínio", () => {
-    expect(motivoMensagemIndisponivel("Olá, {{sindico}}", { ...lead, sindico: "  " }, pode)).toBe(
-      "falta o nome do síndico",
-    );
-    expect(motivoMensagemIndisponivel("Olá, {{sindico}}", { ...lead, sindico: "Ana" }, pode)).toBeNull();
-  });
-
-  it("link do portal exige permissão; link da agenda nunca sai pela ficha", () => {
-    expect(motivoMensagemIndisponivel("Envie em {{link_docs}}", lead, pode)).toBeNull();
-    expect(
-      motivoMensagemIndisponivel("Envie em {{link_docs}}", lead, { podeGerarLinkDocs: false }),
-    ).toMatch(/portal/);
-    expect(motivoMensagemIndisponivel("Marque em {{link_agenda}}", lead, pode)).toMatch(/agenda/);
-  });
-});
-
-describe("copiar mensagem com dado em branco", () => {
-  it("lista tudo o que falta, na ordem do cadastro", () => {
-    expect(
-      dadosQueFaltam("{{valor_credito}} {{valor_imovel}} {{cidade}} {{estado}}", {
-        ...lead,
-        valorCreditoCentavos: null,
-        valorImovelCentavos: null,
-        cidade: null,
-        estado: null,
-      }),
-    ).toEqual(["o valor buscado", "o valor do imóvel", "a cidade", "o estado"]);
-    expect(dadosQueFaltam("Olá, {{primeiro_nome}}!", { ...lead, cidade: null })).toEqual([]);
-    expect(dadosQueFaltam("Olá, {{sindico}}", { ...lead, sindico: " " })).toEqual(["o nome do síndico"]);
-  });
-
-  it("dado em branco não bloqueia a cópia; link que a ficha não gera bloqueia", () => {
-    const semValor = { ...lead, valorImovelCentavos: null };
-    expect(motivoMensagemBloqueada("Imóvel de {{valor_imovel}}", pode)).toBeNull();
-    expect(motivoMensagemIndisponivel("Imóvel de {{valor_imovel}}", semValor, pode)).toBe(
-      "falta o valor do imóvel",
-    );
-    expect(motivoMensagemBloqueada("Marque em {{link_agenda}}", pode)).toMatch(/agenda/);
-    expect(motivoMensagemBloqueada("Envie em {{link_docs}}", { podeGerarLinkDocs: false })).toMatch(/portal/);
-  });
-
-  it("escreve a lista de dados por extenso", () => {
+  it("escreve a lista por extenso", () => {
     expect(listarDados([])).toBe("");
-    expect(listarDados(["a cidade"])).toBe("a cidade");
-    expect(listarDados(["o valor buscado", "a cidade"])).toBe("o valor buscado e a cidade");
-    expect(listarDados(["o valor buscado", "a cidade", "o estado"])).toBe(
-      "o valor buscado, a cidade e o estado",
-    );
+    expect(listarDados(["cidade"])).toBe("cidade");
+    expect(listarDados(["valor buscado", "cidade"])).toBe("valor buscado e cidade");
+    expect(listarDados(["valor buscado", "cidade", "estado"])).toBe("valor buscado, cidade e estado");
   });
 });
 
-describe("variaveisSemValor", () => {
-  it("acha variável que sobrou", () => {
+describe("avisa, mas não trava", () => {
+  it("com pendência, segura até a pessoa confirmar", () => {
+    const m = motivoParaSegurar("Parcela em [data].", false);
+    expect(m).toMatchObject({ tipo: "pendencias", itens: ["data"] });
+    expect(motivoParaSegurar("Parcela em [data].", true)).toBeNull();
+    expect(motivoParaSegurar("Tudo pronto.", false)).toBeNull();
+  });
+  it("variável crua não sai nem confirmando", () => {
     expect(variaveisSemValor("Oi {{nome}} e {{primero_nome}}")).toEqual(["{{nome}}", "{{primero_nome}}"]);
-    expect(variaveisSemValor("Oi, Maria!")).toEqual([]);
+    expect(motivoParaSegurar("Oi, {{primero_nome}}!", true)).toMatchObject({ tipo: "variaveis" });
+  });
+});
+
+describe("mensagem que não serve para este lead", () => {
+  const cgi = { podeGerarLinks: true, conversouComHeloisa: false };
+  it("link por cliente só existe no crédito com garantia de imóvel", () => {
+    expect(levaLink("Envie em {{link_docs}}")).toBe(true);
+    expect(levaLink("Oi, {{primeiro_nome}}!")).toBe(false);
+    expect(motivoMensagemBloqueada("Envie em {{link_docs}}", cgi)).toBeNull();
+    expect(motivoMensagemBloqueada("Marque em {{link_agenda}}", cgi)).toBeNull();
+    expect(motivoMensagemBloqueada("Marque em {{link_agenda}}", { ...cgi, podeGerarLinks: false })).toMatch(/link/);
+  });
+  it("dado em branco não bloqueia: vira colchete e a pessoa completa", () => {
+    expect(motivoMensagemBloqueada("Imóvel de {{valor_imovel}}", cgi)).toBeNull();
   });
 });

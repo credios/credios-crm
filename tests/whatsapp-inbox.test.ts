@@ -6,6 +6,7 @@ import {
   destinoMeta,
   diaEmBrasilia,
   ehChaveValida,
+  ehSoCortesia,
   escolherLeadDaConversa,
   estaArquivada,
   estaEsperando,
@@ -281,5 +282,14 @@ describe("registro diário na ficha (número acompanhado)", () => {
     expect(emailDoNumero(valor, "1011191852087636")).toBe("rodrigo@credios.com.br");
     expect(emailDoNumero(valor, "998877665544332")).toBeNull();
     expect(emailDoNumero("1011191852087636:Rodrigo:nao-e-email", "1011191852087636")).toBeNull();
+  });
+});
+
+describe("um agradecimento não pede resposta", () => {
+  it.each(["ok", "Ok, muito obrigado! 🙏", "👍", "Perfeito, combinado"])("%s: encerra", (t) => {
+    expect(ehSoCortesia(t)).toBe(true);
+  });
+  it.each(["Fechado!", "ok, e a taxa?", "Pode ser amanhã", ""])("%s: pede resposta", (t) => {
+    expect(ehSoCortesia(t)).toBe(false);
   });
 });

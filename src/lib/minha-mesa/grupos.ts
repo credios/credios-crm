@@ -5,6 +5,7 @@
 
 import { toYmdInBrt } from "@/lib/datetime/brt";
 import { DIAS_SEM_EXPEDIENTE, feriadosNacionais } from "@/lib/horario-comercial";
+import type { MensagemDaAcao } from "@/lib/mensagens/tipos";
 import { tituloPromessa } from "@/lib/promessas/hora";
 import { rotuloMotivo } from "@/lib/promessas/regras";
 
@@ -62,12 +63,13 @@ const DIA_MS = MIN_DIA * 60_000;
 
 export type FilaItemTipo =
   | "promessa"
+  | "respondeu"
   | "reuniao_sem_desfecho"
   | "sla_estourado"
   | "docs_novos"
   | "cadencia"
   | "novo_hoje"
-  | "negociacao_parada"
+  | "dar_noticia"
   | "alto_valor_parado"
   | "faxina";
 
@@ -83,27 +85,16 @@ export type FilaAcao =
       passoTitulo: string;
       energia: string | null;
       atrasoDias: number;
-      /** Ligação com template anexo: "não atendeu" já dispara a mensagem. */
-      temMensagem?: boolean;
     }
   | { tipo: "desfecho_reuniao"; reuniaoId: string; quando: string }
   | { tipo: "revisar_docs"; quantidade: number }
   /** O cliente ouviu que alguém falaria com ele até uma hora. */
-  | {
-      tipo: "promessa";
-      /** Cabe a mensagem que retoma a conversa com a Heloísa? (`cabeRetomarConversa`) */
-      retoma?: boolean;
-      mensagem?: string | null;
-    }
-  | {
-      /** Contato de 1 toque fora da cadência: toda linha da fila tem uma ação
-       *  concreta — nunca só um aviso. */
-      tipo: "contato_direto";
-      canal: "whatsapp" | "ligacao";
-      /** Mensagem pré-pronta pro wa.me (só chars BMP — emoji "novo" quebra
-       *  no WhatsApp Desktop/Windows). */
-      mensagem: string | null;
-    }
+  | { tipo: "promessa" }
+  /** O cliente escreveu por último e ninguém respondeu. */
+  | { tipo: "respondeu" }
+  /** Contato de 1 toque fora da cadência: toda linha da fila tem uma ação
+   *  concreta — nunca só um aviso. */
+  | { tipo: "contato_direto"; canal: "whatsapp" | "ligacao" }
   | { tipo: "faxina"; diasParado: number };
 
 export type UltimoRegistro = {
@@ -114,6 +105,11 @@ export type UltimoRegistro = {
 };
 
 export type FilaItem = {
+  /**
+   * Identidade da linha: o lead e o que está sendo cobrado. A tela esconde por
+   * ela a linha resolvida, sem esconder o que chegar depois do mesmo cliente.
+   */
+  chave: string;
   leadId: string;
   leadNome: string;
   whatsapp: string | null;
@@ -135,8 +131,13 @@ export type FilaItem = {
   /** Instrução curta que acompanha o motivo ("Apresente-se como o consultor do caso."). */
   instrucao: string | null;
   acao: FilaAcao;
-  /** Mensagem que será enviada, já com as variáveis (só passos de mensagem e contato direto). */
-  previa: string | null;
+  /**
+   * A mensagem desta linha, já com os dados do cliente: a que vai ser enviada, a
+   * de apoio da ligação ou a despedida opcional do fim da etapa.
+   */
+  mensagem: MensagemDaAcao | null;
+  /** `chaveDaTarefa`: aba velha não conclui a tarefa seguinte. */
+  tarefa: string | null;
   ultimoRegistro: UltimoRegistro | null;
 };
 
@@ -184,6 +185,10 @@ export function diasUteisEntre(desde: Date, ate: Date): number {
   }
   return n;
 }
+
+/** O primeiro contato passou do ponto: deixou de ser urgência e virou decisão. */
+export const primeiroContatoEnvelheceu = (atribuidoEm: Date, agora: Date): boolean =>
+  diasUteisEntre(atribuidoEm, agora) > LIMITE_DIAS_UTEIS_PRIMEIRO_CONTATO;
 
 /**
  * Minutos de horário comercial (08:00–18:00 BRT, dias úteis) entre `desde` e
@@ -308,12 +313,13 @@ export function textoUltimoRegistro(tipo: string, conteudo: string | null): stri
 /** Notas de prioridade dentro do grupo (a ordem dá a prioridade, não a cor). */
 export const SCORE: Record<FilaItemTipo, number> = {
   promessa: 110, // a Credios deu uma hora ao cliente
+  respondeu: 105, // conversa viva: ele escreveu e espera
   reuniao_sem_desfecho: 100,
   sla_estourado: 98,
   docs_novos: 95, // cliente enviou docs e ninguém olhou
   cadencia: 90, // +5 se atrasado
   novo_hoje: 85,
-  negociacao_parada: 75,
+  dar_noticia: 75,
   alto_valor_parado: 60,
   faxina: 50,
 };
@@ -349,7 +355,9 @@ export type Fato =
       /** Dias desde o último contato (ou desde que o lead foi atribuído). */
       diasSemContato: number | null;
     }
-  | { tipo: "negociacao_parada"; diasParado: number }
+  | { tipo: "respondeu"; desde: Date }
+  /** Análise ou negociação: o cliente está sem notícia. */
+  | { tipo: "dar_noticia"; diasSemContato: number }
   | { tipo: "alto_valor_parado"; diasSemContato: number }
   | { tipo: "faxina"; diasParado: number };
 
@@ -433,10 +441,7 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
       const { atribuidoEm, perfil, alertaAberto } = fato;
       // Envelheceu: depois de mais de 2 dias úteis isso é uma decisão ("ainda
       // vale?"), não uma urgência (F-a5: o print mostrava "sem 1º contato há 72d").
-      if (
-        atribuidoEm &&
-        diasUteisEntre(atribuidoEm, agora) > LIMITE_DIAS_UTEIS_PRIMEIRO_CONTATO
-      ) {
+      if (atribuidoEm && primeiroContatoEnvelheceu(atribuidoEm, agora)) {
         const dias = diasCorridos(atribuidoEm, agora);
         return {
           grupo: "decidir",
@@ -513,7 +518,7 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
           motivoTipo: "cadencia",
           tom: "atencao",
           score: SCORE.cadencia,
-          instrucao: "Manter por mais 7 dias ou encerrar o lead.",
+          instrucao: "Ligue mais uma vez. Depois, mantenha por 7 dias ou encerre.",
         };
       }
       const passoTxt = fato.passoTipo === "ligacao" ? "ligação" : "mensagem";
@@ -528,14 +533,27 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
       };
     }
 
-    case "negociacao_parada":
+    case "respondeu": {
+      const min = (agora.getTime() - fato.desde.getTime()) / 60_000;
+      return {
+        grupo: "agora",
+        motivo: min < 1 ? "Respondeu agora" : `Respondeu há ${duracaoCurta(min)}`,
+        motivoTipo: "respondeu",
+        // Virou o dia útil sem resposta: atrasado.
+        tom: diasUteisEntre(fato.desde, agora) >= 1 ? "atrasado" : "atencao",
+        score: SCORE.respondeu,
+        instrucao: "Leia a conversa e responda.",
+      };
+    }
+
+    case "dar_noticia":
       return {
         grupo: "hoje",
-        motivo: `Negociação parada há ${diasTexto(fato.diasParado)}`,
-        motivoTipo: "negociacao_parada",
+        motivo: `Sem notícia há ${diasTexto(fato.diasSemContato)}`,
+        motivoTipo: "dar_noticia",
         tom: "atencao",
-        score: SCORE.negociacao_parada,
-        instrucao: "Ligue com um retorno da negociação.",
+        score: SCORE.dar_noticia,
+        instrucao: "Conte em que pé está o caso, mesmo sem novidade.",
       };
 
     case "alto_valor_parado":
@@ -545,7 +563,7 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
         motivoTipo: "alto_valor_parado",
         tom: "atencao",
         score: SCORE.alto_valor_parado,
-        instrucao: "Reative o cliente ou encerre.",
+        instrucao: "Retome a conversa ou encerre.",
       };
 
     case "faxina":
@@ -579,6 +597,21 @@ function porPrioridade(a: FilaItem, b: FilaItem): number {
     (b.valorCreditoCentavos ?? 0) - (a.valorCreditoCentavos ?? 0) ||
     a.leadNome.localeCompare(b.leadNome, "pt-BR")
   );
+}
+
+/** A identidade de uma linha (ver `FilaItem.chave`). */
+export function chaveDaLinha(leadId: string, fato: Fato, acao: FilaAcao, agora: Date): string {
+  const oQue =
+    fato.tipo === "respondeu"
+      ? fato.desde.getTime()
+      : fato.tipo === "promessa"
+        ? fato.para.getTime()
+        : fato.tipo === "cadencia"
+          ? fato.passoIdx
+          : acao.tipo === "desfecho_reuniao"
+            ? acao.reuniaoId
+            : "";
+  return [leadId, fato.tipo, oQue, toYmdInBrt(agora)].join(":");
 }
 
 /**

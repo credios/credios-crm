@@ -341,6 +341,43 @@ describe("calcularProximoPasso", () => {
     expect(cad.tipo).toBe("cadencia");
   });
 
+  it("cliente escreveu por último: abrir a conversa vem antes da tarefa do dia", () => {
+    const p = calcularProximoPasso(
+      entrada({
+        consultorFezContato: true,
+        esperandoDesde: new Date("2026-12-02T12:00:00Z"),
+        cadencia: {
+          passo: 1, total: 3, titulo: "Retomar", tipo: "mensagem", temMensagem: true,
+          venceEm: new Date("2026-12-02T12:00:00Z"),
+        },
+      }),
+    );
+    expect(p).toMatchObject({ tipo: "respondeu", titulo: "O cliente respondeu há 3 horas" });
+    expect(p?.secundarias.map((a) => a.id)).toContain("ja_respondi");
+  });
+
+  it("cliente novo que escreveu: primeiro contato no prazo; depois que envelhece, responder", () => {
+    const base = entrada({ esperandoDesde: new Date("2026-12-02T12:00:00Z") });
+    const novo = { ...base.lead, status: "novo" };
+    expect(calcularProximoPasso({ ...base, lead: novo })?.tipo).toBe("primeiro_contato");
+    const antigo = { ...novo, atribuidoEm: new Date("2026-11-23T13:00:00Z") };
+    expect(calcularProximoPasso({ ...base, lead: antigo })?.tipo).toBe("respondeu");
+    // Sem dono, o primeiro passo continua sendo escolher quem atende.
+    expect(calcularProximoPasso({ ...base, lead: { ...antigo, temDono: false } })?.tipo).toBe("sem_dono");
+  });
+
+  it("análise sem notícia: Dar notícia", () => {
+    const p = calcularProximoPasso(
+      entrada({
+        consultorFezContato: true,
+        lead: { status: "em_negociacao", statusRotulo: "Em negociação" },
+        diasSemNoticia: 6,
+      }),
+    );
+    expect(p?.tipo).toBe("dar_noticia");
+    expect(p?.prazo).toBe("sem contato há 6 dias");
+  });
+
   describe("encerrado", () => {
     const perdido = {
       lead: { status: "perdido", statusRotulo: "Perdido", encerrado: true },

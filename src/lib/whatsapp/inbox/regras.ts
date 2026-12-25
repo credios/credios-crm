@@ -195,15 +195,28 @@ function horaEmBrasilia(em: Date): string {
   }).format(em);
 }
 
-/** Texto do registro do dia (a ficha já mostra "WhatsApp · <consultor>"). */
-export function textoEnviosDoDia(mensagens: number, primeira: Date, ultima: Date): string {
+/**
+ * Texto do registro do dia (a ficha já mostra "WhatsApp · <consultor>").
+ * `prontas`: nomes das mensagens prontas reconhecidas entre elas.
+ */
+export function textoEnviosDoDia(
+  mensagens: number,
+  primeira: Date,
+  ultima: Date,
+  prontas: string[] = [],
+): string {
   const n = Math.max(1, Math.floor(mensagens));
-  const ate = horaEmBrasilia(ultima);
-  if (n === 1) return `1 mensagem enviada pelo número corporativo, às ${ate}.`;
   const de = horaEmBrasilia(primeira);
-  return de === ate
-    ? `${n} mensagens enviadas pelo número corporativo, às ${ate}.`
-    : `${n} mensagens enviadas pelo número corporativo, das ${de} às ${ate}.`;
+  const ate = horaEmBrasilia(ultima);
+  const base =
+    n === 1
+      ? `1 mensagem enviada pelo número corporativo, às ${ate}.`
+      : de === ate
+        ? `${n} mensagens enviadas pelo número corporativo, às ${ate}.`
+        : `${n} mensagens enviadas pelo número corporativo, das ${de} às ${ate}.`;
+  const nomes = Array.from(new Set(prontas));
+  if (nomes.length === 0) return base;
+  return `${base} ${nomes.length === 1 ? "Mensagem pronta" : "Mensagens prontas"}: ${nomes.map((x) => `“${x}”`).join(", ")}.`;
 }
 
 /**
@@ -228,4 +241,31 @@ export function escolherLeadDaConversa<T extends { ativo: boolean; consultorId: 
   const ativos = leads.filter((l) => l.ativo);
   const pool = ativos.length > 0 ? ativos : leads;
   return pool.find((l) => l.consultorId === autorId) ?? pool[0]!;
+}
+
+// ---------------------------------------------------------------------------
+// "Respondeu há 3 horas" na Minha mesa: um "ok", um "obrigado" ou um 👍
+// encerram a conversa, não pedem resposta (plano de 25/12/2026). "Fechado!" não
+// entra: costuma ser o aceite de um valor.
+
+const SO_CORTESIA = new Set(
+  (
+    "ok okay okey ta tah bom boa certo certinho beleza blz perfeito combinado show joia otimo otima " +
+    "entendi entendido obrigado obrigada obg obgd brigado brigada valeu vlw grato grata agradeco " +
+    "muito mesmo por tudo de nada igualmente abraco abracos tranquilo maravilha legal pela atencao"
+  ).split(" "),
+);
+
+/** "Ok, muito obrigado! 🙏" → true. "Ok, e a taxa?" → false. */
+export function ehSoCortesia(texto: string | null | undefined): boolean {
+  if (!texto?.trim()) return false;
+  if (texto.includes("?")) return false;
+  const palavras = texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .match(/[a-z0-9]+/g);
+  // Só emoji ou pontuação.
+  if (!palavras) return true;
+  return palavras.length <= 6 && palavras.every((p) => SO_CORTESIA.has(p));
 }

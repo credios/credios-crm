@@ -59,6 +59,13 @@ export function todayYmdBrt(now: Date = new Date()): string {
   return toYmdInBrt(now);
 }
 
+/** Soma dias a uma data YYYY-MM-DD (sem hora, sem fuso). */
+export function addDaysYmd(ymd: string, dias: number): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
 export function weekdayInBrt(d: string | Date): number {
   const date = typeof d === "string" ? startOfDayBrt(d) : d;
   const fmt = new Intl.DateTimeFormat("en-US", {

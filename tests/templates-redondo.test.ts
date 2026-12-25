@@ -22,7 +22,7 @@ describe("valorCreditoRedondo", () => {
     expect(valorCreditoRedondo(98_000_000)).toBe("R$ 1 milhão"); // 980k → 1M
   });
 
-  it("sem valor cai no genérico", () => {
-    expect(valorCreditoRedondo(null)).toBe("R$ 500 mil");
+  it("sem valor não inventa um número", () => {
+    expect(valorCreditoRedondo(null)).toBeNull();
   });
 });

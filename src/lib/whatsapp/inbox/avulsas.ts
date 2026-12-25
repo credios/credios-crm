@@ -156,7 +156,10 @@ export async function registrarAcompanhada(
     { numero: m.numero, direcao: m.direcao, ecoada: m.direcao === "enviada" },
   );
   // Reentrega do Meta (mesmo wamid) não soma de novo.
-  if (m.direcao === "enviada" && r?.nova) await registrarEnvioNaFicha(m.numero, r.chave);
+  if (m.direcao === "enviada" && r?.nova) {
+    // Áudio transcrito e legenda de arquivo não são mensagem pronta.
+    await registrarEnvioNaFicha(m.numero, r.chave, m.eraAudio || m.midia ? null : m.texto);
+  }
 }
 
 /**

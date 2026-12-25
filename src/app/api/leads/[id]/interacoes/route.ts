@@ -34,6 +34,7 @@ const CHAVES_RESERVADAS = [
   "origem",
   "tratado",
   "aviso_consultor_assumiu",
+  "modelos",
 ];
 
 function semChavesReservadas(metadata: unknown): Record<string, unknown> | null {

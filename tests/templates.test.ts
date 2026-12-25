@@ -76,7 +76,7 @@ describe("renderTemplate", () => {
     );
     expect(out).toContain(", Maria!");
     // formatBrlFromCents usa NBSP entre R$ e número (Intl PT-BR)
-    expect(out).toMatch(/R\$\s350\.000,00/);
+    expect(out).toMatch(/R\$\s350\.000\./);
   });
 
   it("múltiplas ocorrências de {{saudacao}} no mesmo template", () => {

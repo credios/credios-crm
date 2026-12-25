@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
@@ -135,4 +137,9 @@ describe("validação do formulário do portal", () => {
     });
     expect(r.success).toBe(false);
   });
+});
+
+it("o PDF do condomínio não conta quem financia (owner, 29/10/2026)", async () => {
+  const fonte = await readFile("src/lib/simulador/condominio-pdf.ts", "utf8");
+  expect(fonte).not.toMatch(/fidc|musashi|direitos creditórios|fundo próprio/i);
 });

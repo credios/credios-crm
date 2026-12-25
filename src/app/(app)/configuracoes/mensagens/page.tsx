@@ -1,13 +1,15 @@
 import { mensagensTemplate } from "../../../../../db/schema";
 import { TemplatesPageClient } from "@/components/configuracoes/templates-page-client";
 import type { TemplateRow } from "@/components/configuracoes/template-edit-dialog";
+import { listCadencias } from "@/lib/cadencia/config";
 import { db } from "@/lib/db";
+import { usosDaMensagem } from "@/lib/mensagens/usos";
 
 export default async function MensagensPage() {
-  const rows = await db
-    .select()
-    .from(mensagensTemplate)
-    .orderBy(mensagensTemplate.ordem, mensagensTemplate.nome);
+  const [rows, cadencias] = await Promise.all([
+    db.select().from(mensagensTemplate).orderBy(mensagensTemplate.ordem, mensagensTemplate.nome),
+    listCadencias(),
+  ]);
 
   const initial: TemplateRow[] = rows.map((r) => ({
     id: r.id,
@@ -19,5 +21,7 @@ export default async function MensagensPage() {
     ativa: r.ativa,
   }));
 
-  return <TemplatesPageClient initial={initial} />;
+  const usos = Object.fromEntries(rows.map((r) => [r.id, usosDaMensagem(r.id, cadencias)]));
+
+  return <TemplatesPageClient initial={initial} usos={usos} />;
 }

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useAcoesFila, type AcaoUI, type EstiloAcao } from "./cadencia-actions";
 import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { StatusBadge } from "@/components/leads/status-badge";
+import { TextoDaMensagem } from "@/components/mensagens/painel-mensagens";
 import { Money } from "@/components/shared/money";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatRelative } from "@/lib/formatters/date";
@@ -31,6 +32,13 @@ const TOM_TEXTO: Record<TomMotivo, string> = {
   normal: "text-fg-secondary",
 };
 
+/** Quando a mensagem da linha não é a que o botão principal manda. */
+const USO_DA_MENSAGEM: Partial<Record<FilaItem["acao"]["tipo"], string>> = {
+  ligacao: "para mandar se ele não atender",
+  decisao: "opcional, se for encerrar",
+  faxina: "se quiser retomar a conversa",
+};
+
 type Props = {
   item: FilaItem;
   /** Supervisão (admin vendo a mesa de outro): sem botões nas linhas. */
@@ -43,20 +51,13 @@ type Props = {
 
 export function QueueRow({ item, somenteLeitura = false, onResolvido, onOcultar, onReexibir }: Props) {
   const [aberta, setAberta] = useState(false);
-  const acoes = useAcoesFila({
-    leadId: item.leadId,
-    leadNome: item.leadNome,
-    whatsapp: item.whatsapp,
-    acao: item.acao,
-    grupo: item.grupo,
-    onResolvido,
-    onOcultar,
-    onReexibir,
-  });
+  const acoes = useAcoesFila({ item, onResolvido, onOcultar, onReexibir });
   const expandida = aberta || acoes.pedeAbrir;
   const local = [item.cidade, item.estado].filter(Boolean).join(", ");
   const ehLigacao =
     item.acao.tipo === "ligacao" ||
+    // "Ligue mais uma vez": o número também precisa estar à mão.
+    item.acao.tipo === "decisao" ||
     (item.acao.tipo === "contato_direto" && item.acao.canal === "ligacao");
 
   return (
@@ -117,9 +118,9 @@ export function QueueRow({ item, somenteLeitura = false, onResolvido, onOcultar,
               {item.instrucao}
             </span>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1 max-sm:w-full max-sm:justify-end">
             {!somenteLeitura && acoes.principal && (
-              <BotaoAcao acao={acoes.principal} estiloPadrao="tonal" />
+              <BotaoAcao acao={acoes.principal} estiloPadrao="tonal" className="max-sm:flex-1" />
             )}
             {!somenteLeitura && acoes.secundaria && (
               <BotaoAcao acao={acoes.secundaria} estiloPadrao="ghost" />
@@ -164,16 +165,28 @@ export function QueueRow({ item, somenteLeitura = false, onResolvido, onOcultar,
             )}
           </p>
 
-          {item.previa && (
-            <div className="space-y-1">
-              <p className="text-2xs font-medium uppercase tracking-wider text-fg-tertiary">
-                {item.acao.tipo === "ligacao"
-                  ? "Mensagem de apoio, se não atender"
-                  : "Mensagem que será enviada"}
+          {item.mensagem && (
+            <div className="space-y-1.5">
+              <p className="text-xs text-fg-secondary">
+                <span className="font-medium text-fg-primary">{item.mensagem.nome}</span>
+                {USO_DA_MENSAGEM[item.acao.tipo] && ` · ${USO_DA_MENSAGEM[item.acao.tipo]}`}
               </p>
-              <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-raised px-3 py-2 text-sm leading-5 text-fg-primary">
-                {item.previa}
-              </div>
+              <TextoDaMensagem
+                texto={item.mensagem.texto}
+                className="max-h-40 border border-line bg-raised"
+              />
+              {!somenteLeitura && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {acoes.copiou && (
+                    <span role="status" className="text-xs text-fg-secondary">
+                      Copiada. Já enviou?
+                    </span>
+                  )}
+                  {acoes.daMensagem.map((a) => (
+                    <BotaoAcao key={a.chave} acao={a} estiloPadrao="ghost" />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -198,17 +211,33 @@ export function QueueRow({ item, somenteLeitura = false, onResolvido, onOcultar,
           )}
         </div>
       )}
+      {acoes.janela}
     </div>
   );
 }
 
-function BotaoAcao({ acao, estiloPadrao }: { acao: AcaoUI; estiloPadrao: EstiloAcao }) {
+function BotaoAcao({
+  acao,
+  estiloPadrao,
+  className,
+}: {
+  acao: AcaoUI;
+  estiloPadrao: EstiloAcao;
+  className?: string;
+}) {
   const estilo = acao.estilo ?? estiloPadrao;
   const Icone = acao.carregando ? Loader2 : acao.icone;
   const conteudo = (
     <>
       {Icone && <Icone className={acao.carregando ? "animate-spin" : undefined} />}
-      {acao.rotulo}
+      {acao.rotuloCurto ? (
+        <>
+          <span className="sm:hidden">{acao.rotuloCurto}</span>
+          <span className="max-sm:hidden">{acao.rotulo}</span>
+        </>
+      ) : (
+        acao.rotulo
+      )}
     </>
   );
   if (acao.href) {
@@ -217,7 +246,7 @@ function BotaoAcao({ acao, estiloPadrao }: { acao: AcaoUI; estiloPadrao: EstiloA
         href={acao.href}
         prefetch={false}
         title={acao.titulo}
-        className={buttonVariants({ variant: estilo, size: "sm" })}
+        className={cn(buttonVariants({ variant: estilo, size: "sm" }), className)}
       >
         {conteudo}
       </Link>
@@ -227,6 +256,7 @@ function BotaoAcao({ acao, estiloPadrao }: { acao: AcaoUI; estiloPadrao: EstiloA
     <Button
       size="sm"
       variant={estilo}
+      className={className}
       title={acao.titulo}
       disabled={acao.desativada}
       onClick={acao.onClick}

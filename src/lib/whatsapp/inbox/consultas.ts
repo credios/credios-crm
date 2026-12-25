@@ -6,9 +6,11 @@ import { db } from "@/lib/db";
 
 import { NUMERO_PRINCIPAL, numerosDaCaixa } from "./numeros";
 import {
+  chaveWhatsapp,
   destinoMeta,
   ESPERANDO_JANELA_MS,
   ehChaveValida,
+  ehSoCortesia,
   estaArquivada,
   estaEsperando,
   janelaAberta,
@@ -58,7 +60,9 @@ function aIso(v: unknown): string | null {
  * `chave` restringe a uma conversa (o cabeçalho não agrega todas).
  */
 function ctes(o: { numero: string; desde: Date | null; chave: string | null }): SQL {
-  const seteDias = new Date(Date.now() - ESPERANDO_JANELA_MS).toISOString();
+  // As respostas por outro canal olham tão para trás quanto as mensagens.
+  const seteDias = Date.now() - ESPERANDO_JANELA_MS;
+  const externasDesde = new Date(Math.min(seteDias, o.desde?.getTime() ?? seteDias)).toISOString();
   const corteI = o.desde ? sql`AND i.criado_em > ${o.desde.toISOString()}::timestamptz` : sql``;
   const corteA = o.desde ? sql`AND a.criado_em > ${o.desde.toISOString()}::timestamptz` : sql``;
   const soChaveLead = o.chave ? sql`AND public.wa_chave(l.whatsapp) = ${o.chave}` : sql``;
@@ -120,7 +124,7 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
       WHERE a.numero = ${o.numero} ${soChaveA} ${corteA}
         AND a.criado_em > coalesce(ea.excluida_em, '-infinity'::timestamptz)
     ),
-    -- Resposta por outro canal nos últimos 7 dias, registrada no lead: ligação
+    -- Resposta por outro canal (últimos 7 dias, ou a janela pedida), registrada no lead: ligação
     -- atendida, e-mail, reunião, contato, WhatsApp pessoal, "Revisei — dei
     -- retorno" e o antigo "Último contato registrado".
     externas AS (
@@ -128,7 +132,7 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
       FROM public.interacoes i
       JOIN chaves c ON c.lead_id = i.lead_id
       WHERE i.autor_id IS NOT NULL
-        AND i.criado_em > ${seteDias}::timestamptz
+        AND i.criado_em > ${externasDesde}::timestamptz
         AND (
           (i.tipo IN ('ligacao', 'email', 'reuniao', 'contato', 'whatsapp_enviado')
             AND coalesce(i.metadata ->> 'canal', '') <> 'whatsapp_ia'
@@ -162,9 +166,9 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
 }
 
 /** Mesma regra de `estaEsperando` (regras.ts), em SQL. */
-function condicaoEsperando(): SQL {
-  const seteDias = new Date(Date.now() - ESPERANDO_JANELA_MS).toISOString();
-  return sql`(conv.ultima_entrada_em > ${seteDias}::timestamptz
+function condicaoEsperando(janelaMs: number = ESPERANDO_JANELA_MS): SQL {
+  const desde = new Date(Date.now() - janelaMs).toISOString();
+  return sql`(conv.ultima_entrada_em > ${desde}::timestamptz
     AND conv.ultima_entrada_em > coalesce(greatest(conv.ultima_resposta_em, conv.resolvida_em, conv.arquivada_em), '-infinity'::timestamptz))`;
 }
 
@@ -239,6 +243,61 @@ function montarResumo(r: LinhaConversa, agora: Date): ConversaResumo {
     resolvidaEm: aIso(r.resolvida_em),
     cursor: `${r.cursor}|${r.chave}`,
   };
+}
+
+/**
+ * Quais clientes escreveram e ainda não tiveram resposta, em qualquer número da
+ * caixa. Devolve SÓ o lead e a hora, nunca o conteúdo: é o que o consultor vê
+ * na Minha mesa (owner, 25/12/2026). A hora é a da primeira mensagem sem
+ * resposta; um "ok" ou "obrigado" não conta. Best-effort: falhou, lista vazia.
+ *
+ * `janelaMs` olha mais para trás que os 7 dias das telas; `estrito` repassa a
+ * falha. O encerramento automático usa os dois: na dúvida, não encerra.
+ */
+export async function clientesSemResposta(
+  alvo: { consultorId: string } | { leadId: string; whatsapp: string | null },
+  { janelaMs = ESPERANDO_JANELA_MS, estrito = false }: { janelaMs?: number; estrito?: boolean } = {},
+): Promise<Map<string, Date>> {
+  const saida = new Map<string, Date>();
+  const chave = "leadId" in alvo ? chaveWhatsapp(alvo.whatsapp) : null;
+  if ("leadId" in alvo && !chave) return saida;
+  const doAlvo =
+    "leadId" in alvo ? sql`l.id = ${alvo.leadId}` : sql`l.consultor_id = ${alvo.consultorId}`;
+  // Uma folga de um dia: a resposta pode ser um pouco mais velha que a janela.
+  const desde = new Date(Date.now() - janelaMs - 24 * 60 * 60 * 1000);
+  for (const numero of numerosDaCaixa()) {
+    try {
+      const rows = (await db.execute(sql`
+        WITH ${ctes({ numero: numero.id, desde, chave })},
+        alvo AS (
+          SELECT DISTINCT ON (c.chave) c.chave, l.id
+          FROM chaves c
+          JOIN public.leads l ON l.id = c.lead_id
+          WHERE c.chave ~ '^[0-9]{8}$' AND l.status NOT IN ${TERMINAIS} AND ${doAlvo}
+          ORDER BY c.chave, l.created_at DESC
+        )
+        SELECT alvo.id AS lead_id, m.criado_em, m.conteudo
+        FROM conv
+        JOIN alvo ON alvo.chave = conv.chave
+        JOIN msgs m ON m.chave = conv.chave AND m.entrada
+          AND m.criado_em > coalesce(
+            greatest(conv.ultima_resposta_em, conv.resolvida_em, conv.arquivada_em),
+            '-infinity'::timestamptz)
+        WHERE ${condicaoEsperando(janelaMs)}
+        ORDER BY m.criado_em
+      `)) as unknown as { lead_id: string; criado_em: unknown; conteudo: string | null }[];
+      for (const r of rows) {
+        const em = aData(r.criado_em);
+        if (!em || ehSoCortesia(r.conteudo)) continue;
+        const atual = saida.get(r.lead_id);
+        if (!atual || em < atual) saida.set(r.lead_id, em);
+      }
+    } catch (e) {
+      if (estrito) throw e;
+      console.error("[whatsapp/inbox] clientes sem resposta:", e);
+    }
+  }
+  return saida;
 }
 
 export const POR_PAGINA_CONVERSAS = 40;

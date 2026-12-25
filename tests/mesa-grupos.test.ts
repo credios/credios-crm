@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   cadenciaParada,
+  chaveDaLinha,
   classificar,
   DIAS_CADENCIA_PARADA,
   diasUteisEntre,
@@ -208,10 +209,21 @@ describe("classificar — cadência, negociação, alto valor e faxina", () => {
     expect(cad({ passoTipo: "decisao", diasSemContato: null }).motivo).toBe("Fim da cadência — decidir");
   });
 
-  it("negociação parada é Hoje; alto valor parado e faxina são Decidir", () => {
-    expect(classificar({ tipo: "negociacao_parada", diasParado: 6 }, agora)).toMatchObject({
+  it("cliente que escreveu por último é Agora; virou o dia útil, está atrasado", () => {
+    const desde = new Date(agora.getTime() - 40 * 60_000);
+    expect(classificar({ tipo: "respondeu", desde }, agora)).toMatchObject({
+      grupo: "agora",
+      motivo: "Respondeu há 40 min",
+      tom: "atencao",
+    });
+    const antes = new Date(agora.getTime() - 3 * 86_400_000);
+    expect(classificar({ tipo: "respondeu", desde: antes }, agora).tom).toBe("atrasado");
+  });
+
+  it("dar notícia é Hoje; alto valor parado e faxina são Decidir", () => {
+    expect(classificar({ tipo: "dar_noticia", diasSemContato: 6 }, agora)).toMatchObject({
       grupo: "hoje",
-      motivo: "Negociação parada há 6 dias",
+      motivo: "Sem notícia há 6 dias",
     });
     expect(classificar({ tipo: "alto_valor_parado", diasSemContato: 1 }, agora)).toMatchObject({
       grupo: "decidir",
@@ -234,6 +246,7 @@ describe("classificar — cadência, negociação, alto valor e faxina", () => {
 
 function linha(id: string, grupo: GrupoMesa, over: Partial<FilaItem> = {}): FilaItem {
   return {
+    chave: id,
     leadId: id,
     leadNome: `Lead ${id}`,
     whatsapp: null,
@@ -251,13 +264,46 @@ function linha(id: string, grupo: GrupoMesa, over: Partial<FilaItem> = {}): Fila
     score: 90,
     instrucao: null,
     acao: { tipo: "faxina", diasParado: 1 },
-    previa: null,
+    mensagem: null,
+    tarefa: null,
     ultimoRegistro: null,
     ...over,
   };
 }
 
+describe("chaveDaLinha", () => {
+  const agora = new Date("2027-01-05T13:00:00Z");
+  const respondeu = (iso: string) =>
+    chaveDaLinha("a", { tipo: "respondeu", desde: new Date(iso) }, { tipo: "respondeu" }, agora);
+
+  it("o cliente que escreve de novo depois de respondido é outra linha", () => {
+    expect(respondeu("2027-01-05T12:00:00Z")).toBe(respondeu("2027-01-05T12:00:00Z"));
+    expect(respondeu("2027-01-05T12:00:00Z")).not.toBe(respondeu("2027-01-05T12:50:00Z"));
+  });
+
+  it("outra reunião do mesmo cliente, ou o mesmo assunto em outro dia, também", () => {
+    const reuniao = (reuniaoId: string, quando = agora) =>
+      chaveDaLinha(
+        "a",
+        { tipo: "reuniao_sem_desfecho", inicio: agora },
+        { tipo: "desfecho_reuniao", reuniaoId, quando: "hoje" },
+        quando,
+      );
+    expect(reuniao("r1")).not.toBe(reuniao("r2"));
+    expect(reuniao("r1")).not.toBe(reuniao("r1", new Date("2027-01-06T13:00:00Z")));
+  });
+});
+
 describe("montarGrupos", () => {
+  it("cliente novo que escreveu aparece como \"Respondeu\", não em Decidir", () => {
+    const g = montarGrupos([
+      linha("a", "decidir", { motivoTipo: "sla_estourado", score: 98 }),
+      linha("a", "agora", { motivoTipo: "respondeu", score: 105 }),
+    ]);
+    expect(g.agora.itens.map((i) => i.motivoTipo)).toEqual(["respondeu"]);
+    expect(g.decidir.total).toBe(0);
+  });
+
   it("a contagem de cada grupo é a soma das linhas, sem repetir lead", () => {
     const g = montarGrupos([
       linha("a", "agora"),

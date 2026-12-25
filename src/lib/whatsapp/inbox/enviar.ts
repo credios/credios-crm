@@ -3,8 +3,9 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { interacoes, leads, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
-import { reagendarPorInteracao } from "@/lib/cadencia/engine";
+import { avancarPasso, reagendarPorInteracao } from "@/lib/cadencia/engine";
 import { db } from "@/lib/db";
+import { envioRecente, mensagemReconhecida, tarefaDaMensagem } from "@/lib/mensagens/envio";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
@@ -177,9 +178,26 @@ export async function enviarRespostaManual(p: {
     // Mesmos efeitos de registrar um contato na ficha (api/leads/[id]/interacoes).
     // Falha aqui não desfaz o envio — a mensagem já saiu.
     try {
-      await db.update(leads).set({ ultimoContato: new Date() }).where(eq(leads.id, lead.id));
-      await reagendarPorInteracao(lead.id);
+      const [atual] = await db
+        .update(leads)
+        .set({ ultimoContato: new Date() })
+        .where(eq(leads.id, lead.id))
+        .returning();
       await resolveSlaAlertsForLead(lead.id);
+      // Era a mensagem pronta da tarefa: está feita. Outra coisa: mais 2 dias.
+      const pronta = atual ? await mensagemReconhecida(p.texto, atual.produto) : null;
+      const repetida = pronta ? (await envioRecente(lead.id, pronta.id)) !== null : false;
+      const tarefa = atual && pronta && !repetida ? await tarefaDaMensagem(atual, pronta.id) : null;
+      const avancou = atual && tarefa ? await avancarPasso(atual, "executou") : false;
+      if (!avancou) await reagendarPorInteracao(lead.id);
+      if (pronta) {
+        await db
+          .update(interacoes)
+          .set({
+            metadata: sql`${interacoes.metadata} || jsonb_build_object('template_id', ${pronta.id}::text, 'template_nome', ${pronta.nome}::text, 'cadencia', ${avancou}::boolean)`,
+          })
+          .where(eq(interacoes.id, criada.id));
+      }
     } catch (e) {
       console.error("[whatsapp/inbox] efeitos do contato falharam:", e);
     }

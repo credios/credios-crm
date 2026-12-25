@@ -14,34 +14,71 @@ import {
   manterMaisSete,
   reagendarPorInteracao,
 } from "@/lib/cadencia/engine";
-import { prepararMensagemPasso } from "@/lib/cadencia/render";
-import { primeiraMensagemDoConsultor } from "@/lib/leads/conversa-heloisa";
-import { motivoPerdidoPadrao } from "@/lib/cadencia/tipos";
+import { ADIAR_MAX_DIAS, chaveDaTarefa, motivoPerdidoPadrao } from "@/lib/cadencia/tipos";
+import { addDaysYmd, todayYmdBrt } from "@/lib/datetime/brt";
 import { db } from "@/lib/db";
+import { whatsappUrl } from "@/lib/formatters/phone";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
+import { urlWhatsapp } from "@/lib/leads/abrir-whatsapp";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { corpoCongelado, reuniaoQueCongela } from "@/lib/reunioes/pendentes";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { aoEncerrarLead } from "@/lib/leads/encerramento";
+import { registrarEnvio } from "@/lib/mensagens/envio";
+import { TEXTO_MAX, textoFinal } from "@/lib/mensagens/texto-final";
 import { aoReabrirLeadDeParceiro } from "@/lib/parceiros/comissoes";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// Ações da CADÊNCIA de follow-up (Mesa "fazer agora" + faxina). Todas de 1-2
-// toques no cliente; o motor decide o próximo passo. Nunca exige texto além
-// da nota do "manter +7d" (decisão consciente de exceção).
+// Ações da CADÊNCIA de follow-up (Minha mesa, Próximo passo e faxina). Todas de
+// 1-2 toques; o motor decide o próximo passo. Nunca exige texto. Mensagem que
+// parte da tela nova vai por /mensagens; `executar_mensagem` fica para a aba
+// que estava aberta antes da publicação.
 
-type Acao =
+/** Toda ação pode mandar a tarefa que estava na tela (`chaveDaTarefa`). */
+type Acao = { tarefa?: string | null } & (
   | { acao: "executar_mensagem"; livre?: boolean }
-  | { acao: "executar_ligacao"; resultado: "atendeu" | "nao_atendeu"; enviarMensagem?: boolean }
+  /** `apoio`: a mensagem que a tela mostrou para o "não atendeu" (a da tarefa, na falta). */
+  | { acao: "executar_ligacao"; resultado: "atendeu" | "nao_atendeu"; enviarMensagem?: boolean; apoio?: string }
   | { acao: "respondeu" }
-  | { acao: "adiar" }
+  /** Sem `dias` nem `dia`: amanhã. `dia` em YYYY-MM-DD. */
+  | { acao: "adiar"; dias?: number; dia?: string }
   | { acao: "pular" }
-  | { acao: "decisao_perdido"; motivo?: string; faxina?: boolean }
+  /**
+   * `despedida`: a mensagem opcional que sai junto (id do modelo), com o `texto`
+   * ajustado. `jaEnviei`: ela já saiu pelo celular, só falta registrar.
+   */
+  | {
+      acao: "decisao_perdido";
+      motivo?: string;
+      faxina?: boolean;
+      despedida?: string;
+      texto?: string;
+      confirmar?: boolean;
+      jaEnviei?: boolean;
+    }
   | { acao: "decisao_desqualificado"; motivo: string; faxina?: boolean }
-  | { acao: "decisao_manter"; nota: string }
-  | { acao: "faxina_retomar" };
+  | { acao: "decisao_manter"; nota?: string }
+  | { acao: "faxina_retomar" }
+);
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ehUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+
+/** O dia para o qual dá para adiar: de amanhã até `ADIAR_MAX_DIAS`. */
+function adiarAte(body: { dias?: number; dia?: string }): { dias: number } | { dia: string } | null {
+  const hoje = todayYmdBrt();
+  if (body.dia != null) {
+    if (typeof body.dia !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dia)) return null;
+    // "2027-02-31" não existe.
+    const valido = new Date(`${body.dia}T12:00:00Z`);
+    if (Number.isNaN(valido.getTime()) || valido.toISOString().slice(0, 10) !== body.dia) return null;
+    return body.dia > hoje && body.dia <= addDaysYmd(hoje, ADIAR_MAX_DIAS) ? { dia: body.dia } : null;
+  }
+  const dias = body.dias ?? 1;
+  return Number.isInteger(dias) && dias >= 1 && dias <= ADIAR_MAX_DIAS ? { dias } : null;
+}
 
 export async function POST(request: NextRequest, { params }: Ctx) {
   const user = await getAppUser();
@@ -65,7 +102,15 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
+  if (body.tarefa && body.tarefa !== chaveDaTarefa(lead)) {
+    return NextResponse.json(
+      { error: "Esta tarefa já foi feita ou mudou. Atualize a página.", code: "tarefa_mudou" },
+      { status: 409 },
+    );
+  }
+
   const agora = new Date();
+  const base = whatsappUrl(lead.whatsapp);
   const cad = await cadenciaDoStatus(lead.status, lead.produto);
   const passo =
     lead.cadenciaPasso != null ? (cad?.passos[lead.cadenciaPasso] ?? null) : null;
@@ -76,87 +121,65 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       if (!passo || passo.tipo !== "mensagem") {
         return NextResponse.json({ error: "passo atual não é mensagem" }, { status: 409 });
       }
-      // `livre`: o consultor abriu o WhatsApp sem a mensagem pronta (vai
-      // escrever do jeito dele). Conta como a execução do passo do mesmo
-      // jeito — só registra contato genérico e abre a conversa sem texto.
-      const livre = body.livre === true;
-      // Primeira vez que o consultor fala com quem já conversou com a Heloísa: a
-      // mensagem retoma a conversa, em vez do texto do passo.
-      const mensagem = livre
-        ? null
-        : ((await primeiraMensagemDoConsultor(lead, user.nome)) ??
-          (await prepararMensagemPasso(lead, passo, user.nome)));
-      if (!livre && !mensagem) {
-        return NextResponse.json({ error: "template do passo indisponível" }, { status: 500 });
+      if (!base) {
+        return NextResponse.json({ error: "Este lead não tem WhatsApp cadastrado." }, { status: 409 });
       }
-      // Registro COMPACTO na timeline (feedback do consultor: a transcrição
-      // inteira poluía a ficha). O texto completo fica no metadata pra
-      // auditoria; a timeline mostra só o essencial.
-      await db.insert(interacoes).values({
-        leadId: id,
-        autorId: user.id,
-        tipo: "whatsapp_enviado",
-        conteudo: livre
-          ? `Contato por WhatsApp (mensagem livre, fora do padrão) — "${passo.titulo}".`
-          : `Mensagem da cadência enviada pelo WhatsApp — "${passo.titulo}".`,
-        metadata: {
-          cadencia: true,
-          cadencia_passo: lead.cadenciaPasso,
-          passo_titulo: passo.titulo,
-          ...(livre ? { livre: true } : { mensagem }),
-        } as never,
-      });
-      await db.update(leadsTable).set({ ultimoContato: agora }).where(eq(leadsTable.id, id));
-      await resolveSlaAlertsForLead(id);
-      await cederVezAoHumano(id, "contato_manual");
-      await avancarPasso(lead, "executou");
-      const digits = (lead.whatsapp ?? "").replace(/\D/g, "");
-      const waUrl = digits
-        ? mensagem
-          ? `https://wa.me/${digits}?text=${encodeURIComponent(mensagem)}`
-          : `https://wa.me/${digits}`
-        : null;
-      return NextResponse.json({ ok: true, waUrl, mensagem });
+      // `livre`: a pessoa abriu a conversa sem a mensagem pronta e vai escrever
+      // do jeito dela. Conta como a execução da tarefa do mesmo jeito.
+      const templateId = body.livre === true ? null : passo.templateId;
+      let texto: string | null = null;
+      if (templateId) {
+        const final = await textoFinal(lead, user, { templateId });
+        if (!final.ok) return NextResponse.json(final.corpo, { status: final.status });
+        texto = final.texto;
+      }
+      await registrarEnvio({ lead, usuarioId: user.id, templateId, texto, daTarefa: true, jaEnviei: false });
+      return NextResponse.json({ ok: true, waUrl: urlWhatsapp(base, texto), mensagem: texto });
     }
 
-    // ── Executar passo de LIGAÇÃO (opcionalmente com mensagem de backup) ──
+    // ── Executar passo de LIGAÇÃO (opcionalmente com mensagem de apoio) ──
     case "executar_ligacao": {
       if (!passo || passo.tipo !== "ligacao") {
         return NextResponse.json({ error: "passo atual não é ligação" }, { status: 409 });
       }
       const atendeu = body.resultado === "atendeu";
+      // "Não atendeu" com mensagem de apoio: a ligação e a mensagem saem no
+      // mesmo toque. O texto é conferido ANTES de registrar qualquer coisa.
+      let texto: string | null = null;
+      const apoio =
+        !atendeu && body.enviarMensagem && base
+          ? ehUuid(body.apoio)
+            ? body.apoio
+            : passo.templateId
+          : null;
+      if (apoio) {
+        const final = await textoFinal(lead, user, { templateId: apoio });
+        if (!final.ok) return NextResponse.json(final.corpo, { status: final.status });
+        texto = final.texto;
+      }
       await db.insert(interacoes).values({
         leadId: id,
         autorId: user.id,
         tipo: "ligacao",
-        conteudo: `Ligação da cadência — ${atendeu ? "atendeu" : "não atendeu"} (${passo.titulo})`,
-        metadata: { cadencia: true, cadencia_passo: lead.cadenciaPasso, atendeu } as never,
+        conteudo: atendeu ? "Ligação: atendeu." : "Ligação: não atendeu.",
+        metadata: {
+          cadencia: true,
+          cadencia_passo: lead.cadenciaPasso,
+          passo_titulo: passo.titulo,
+          atendeu,
+        } as never,
       });
-      // "Não atendeu" com template anexo → prepara a mensagem de backup no
-      // mesmo toque (ligação + mensagem, pedido do owner) e devolve o wa.me.
-      let waUrlLigacao: string | null = null;
-      let mandouMensagem = false;
-      if (body.enviarMensagem && passo.templateId) {
-        const msg = await prepararMensagemPasso(lead, passo, user.nome);
-        if (msg) {
-          await db.insert(interacoes).values({
-            leadId: id,
-            autorId: user.id,
-            tipo: "whatsapp_enviado",
-            conteudo: `Mensagem da cadência enviada pelo WhatsApp — "${passo.titulo}" (após ligação sem resposta).`,
-            metadata: { cadencia: true, cadencia_passo: lead.cadenciaPasso, mensagem: msg } as never,
-          });
-          mandouMensagem = true;
-          const dig = (lead.whatsapp ?? "").replace(/\D/g, "");
-          waUrlLigacao = dig ? `https://wa.me/${dig}?text=${encodeURIComponent(msg)}` : null;
-        }
+      if (apoio) {
+        // A mensagem de apoio conclui a tarefa e traz os efeitos do contato.
+        await registrarEnvio({ lead, usuarioId: user.id, templateId: apoio, texto, daTarefa: true, jaEnviei: false });
+      } else {
+        await db.update(leadsTable).set({ ultimoContato: agora }).where(eq(leadsTable.id, id));
+        await resolveSlaAlertsForLead(id);
+        // Não atendeu e sem mensagem: o cliente ainda não falou com ninguém.
+        if (atendeu) await cederVezAoHumano(id, "contato_manual");
+        await avancarPasso(lead, "executou");
       }
-      await db.update(leadsTable).set({ ultimoContato: agora }).where(eq(leadsTable.id, id));
-      await resolveSlaAlertsForLead(id);
-      // Não atendeu e sem mensagem: o cliente ainda não falou com ninguém.
-      if (atendeu || mandouMensagem) await cederVezAoHumano(id, "contato_manual");
-      await avancarPasso(lead, "executou");
-      return NextResponse.json({ ok: true, waUrl: waUrlLigacao });
+      return NextResponse.json({ ok: true, waUrl: apoio ? urlWhatsapp(base, texto) : null });
     }
 
     // ── Cliente respondeu (no WhatsApp pessoal do consultor) → conversa viva ──
@@ -177,8 +200,12 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     }
 
     case "adiar": {
-      await adiarPasso(id);
-      return NextResponse.json({ ok: true });
+      const ate = adiarAte(body);
+      if (!ate) {
+        return NextResponse.json({ error: "Escolha um dia entre amanhã e seis meses." }, { status: 400 });
+      }
+      const quando = await adiarPasso(id, ate);
+      return NextResponse.json({ ok: true, quando: quando.toISOString() });
     }
 
     case "pular": {
@@ -200,6 +227,36 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       const congela = await reuniaoQueCongela(id, user);
       if (congela) return NextResponse.json(corpoCongelado(congela), { status: 409 });
       const novoStatus = body.acao === "decisao_perdido" ? "perdido" : "desqualificado";
+      // Despedida opcional: o texto é conferido antes de encerrar qualquer coisa.
+      let despedida: string | null = null;
+      const jaEnviei = body.acao === "decisao_perdido" && body.jaEnviei === true;
+      if (body.acao === "decisao_perdido" && body.despedida) {
+        if (!base && !jaEnviei) {
+          return NextResponse.json({ error: "Este lead não tem WhatsApp cadastrado." }, { status: 409 });
+        }
+        if (
+          !ehUuid(body.despedida) ||
+          (body.texto != null && (typeof body.texto !== "string" || body.texto.length > TEXTO_MAX))
+        ) {
+          return NextResponse.json({ error: "Pedido inválido. Atualize a página." }, { status: 400 });
+        }
+        const final = await textoFinal(lead, user, {
+          templateId: body.despedida,
+          texto: body.texto,
+          // O que já saiu não volta: só registra.
+          confirmar: body.confirmar === true || jaEnviei,
+        });
+        if (!final.ok) return NextResponse.json(final.corpo, { status: final.status });
+        despedida = final.texto;
+        await registrarEnvio({
+          lead,
+          usuarioId: user.id,
+          templateId: body.despedida,
+          texto: despedida,
+          daTarefa: false,
+          jaEnviei,
+        });
+      }
       const motivo =
         (("motivo" in body && body.motivo) || "").trim() ||
         (novoStatus === "perdido" ? motivoPerdidoPadrao(lead.status) : "Outro");
@@ -256,23 +313,18 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         // (Heloísa se janela aberta + e-mail educado).
         after(() => aoEncerrarLead(updated, novoStatus as "perdido" | "desqualificado"));
       }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, waUrl: despedida && !jaEnviei ? urlWhatsapp(base, despedida) : null });
     }
 
     case "decisao_manter": {
-      const nota = (body.nota ?? "").trim();
-      if (!nota) {
-        return NextResponse.json(
-          { error: "manter exige uma nota curta (por que vale insistir?)" },
-          { status: 400 },
-        );
-      }
+      // A nota é opcional (owner, 25/12/2026): nunca exigir texto.
+      const nota = typeof body.nota === "string" ? body.nota.trim().slice(0, 500) : "";
       await manterMaisSete(id);
       await db.insert(interacoes).values({
         leadId: id,
         autorId: user.id,
         tipo: "anotacao",
-        conteudo: `Cadência estendida +7d: ${nota}`,
+        conteudo: nota ? `Mantido por mais 7 dias: ${nota}` : "Mantido por mais 7 dias.",
         metadata: { cadencia: true, manter: true } as never,
       });
       return NextResponse.json({ ok: true });

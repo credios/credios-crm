@@ -82,7 +82,8 @@ export async function minhaMesa(user: AppUser, produto: Produto | null) {
       produto: produtoLegivel(i.produto),
       valor_buscado: reais(i.valorCreditoCentavos),
       perfil: i.perfil,
-      mensagem_sugerida: livre(i.previa, 600),
+      // No fim da etapa o texto é a despedida, só para quem for encerrar.
+      mensagem_sugerida: i.acao.tipo === "decisao" ? null : livre(i.mensagem?.texto ?? null, 600),
       ultimo_registro: i.ultimoRegistro
         ? `${quando(i.ultimoRegistro.quando)}: ${livre(i.ultimoRegistro.texto, 200)}`
         : null,

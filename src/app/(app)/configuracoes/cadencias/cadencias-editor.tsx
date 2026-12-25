@@ -12,14 +12,16 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { nomeDaMensagem, situacaoDaMensagem, SITUACOES } from "@/lib/mensagens/catalogo";
 import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
-import { PRODUTO_LABEL, PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
+import { PRODUTO_LABEL, PRODUTO_LABEL_CURTO, PRODUTOS_ATIVOS, type Produto } from "@/lib/produtos";
 import { statusRotulo } from "@/lib/status/visual";
 
 // Editor das cadências (Admin). Um bloco por etapa; linhas de passo editáveis
 // (título, dias após o anterior, tipo, mensagem pronta, frase de energia).
 // Regras duras validadas no servidor: último passo = decisão; mensagem exige
-// uma mensagem pronta.
+// uma mensagem pronta. Na ligação e na decisão ela é opcional: a que vai quando
+// o cliente não atende, e a de despedida.
 
 type Passo = {
   titulo: string;
@@ -36,7 +38,14 @@ type Cadencia = {
   ativa: boolean;
 };
 
-type TemplateOpt = { id: string; nome: string };
+type TemplateOpt = { id: string; nome: string; statusAplicavel: string[] | null };
+
+/** O papel da mensagem em cada tipo de passo. */
+const ESCOLHA_DA_MENSAGEM: Record<Passo["tipo"], string> = {
+  mensagem: "Mensagem pronta…",
+  ligacao: "Se não atender… (opcional)",
+  decisao: "Despedida… (opcional)",
+};
 
 const CAMPO_NATIVO =
   "h-8 rounded-lg border border-line-strong bg-raised px-2 text-sm text-fg-primary outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-40";
@@ -79,7 +88,8 @@ export function CadenciasEditor() {
       <TabsList aria-label="Produto">
         {PRODUTOS_ATIVOS.map((p) => (
           <TabsTrigger key={p} value={p}>
-            {PRODUTO_LABEL[p]}
+            <span className="sm:hidden">{PRODUTO_LABEL_CURTO[p]}</span>
+            <span className="max-sm:hidden">{PRODUTO_LABEL[p]}</span>
           </TabsTrigger>
         ))}
       </TabsList>
@@ -185,7 +195,7 @@ export function CadenciasEditor() {
                 return (
                   <div
                     key={i}
-                    className="grid grid-cols-2 items-center gap-2 rounded-lg border border-line-subtle p-2 md:grid-cols-[3.5rem_1fr_6.5rem_7.5rem_1fr_1fr_2rem]"
+                    className="grid grid-cols-2 items-center gap-2 rounded-lg border border-line-subtle p-2 md:grid-cols-[4.25rem_minmax(0,1.2fr)_5.5rem_6.75rem_minmax(0,1fr)_minmax(0,1fr)_2rem]"
                   >
                     <span className="text-xs tabular-nums text-fg-secondary">
                       {i + 1}
@@ -231,21 +241,30 @@ export function CadenciasEditor() {
                     </select>
                     <select
                       value={p.templateId ?? ""}
-                      disabled={p.tipo !== "mensagem"}
                       onChange={(e) =>
                         mudar(c.statusKey, (x) =>
                           atualizaPasso(x, i, { templateId: e.target.value || null }),
                         )
                       }
-                      aria-label="Mensagem pronta do passo"
+                      aria-label={ESCOLHA_DA_MENSAGEM[p.tipo].replace("…", "")}
                       className={CAMPO_NATIVO}
                     >
-                      <option value="">Mensagem pronta…</option>
-                      {templates.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.nome}
-                        </option>
-                      ))}
+                      <option value="">{ESCOLHA_DA_MENSAGEM[p.tipo]}</option>
+                      {p.templateId && !templates.some((t) => t.id === p.templateId) && (
+                        <option value={p.templateId}>Mensagem desativada</option>
+                      )}
+                      {SITUACOES.map((s) => {
+                        const doGrupo = templates.filter((t) => situacaoDaMensagem(t) === s.id);
+                        return doGrupo.length === 0 ? null : (
+                          <optgroup key={s.id} label={s.nome}>
+                            {doGrupo.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {nomeDaMensagem(t.nome)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        );
+                      })}
                     </select>
                     <Input
                       value={p.energia ?? ""}

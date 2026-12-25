@@ -11,6 +11,7 @@ import {
   proximoPassoDaConversa,
   resumoDaConversa,
 } from "@/lib/leads/conversou";
+import { porCodigo } from "@/lib/mensagens/catalogo";
 import { rotuloReuniao } from "@/lib/sdr/agendar";
 import { renderTemplate, type TemplateLeadVars } from "@/lib/templates";
 import { condicaoContatoHumano } from "@/lib/whatsapp/handoff";
@@ -102,22 +103,31 @@ export async function conversasComHeloisa(leadIds: string[]): Promise<Map<string
 }
 
 /** O texto do playbook para quem já conversou (Configurações → Mensagens) ou o padrão. */
-export async function modeloDeQuemConversou(): Promise<string> {
+export async function modeloDeQuemConversou(): Promise<{ id: string; conteudo: string }> {
   const rows = await db
-    .select({ conteudo: mensagensTemplate.conteudo })
+    .select({ id: mensagensTemplate.id, conteudo: mensagensTemplate.conteudo })
     .from(mensagensTemplate)
     .where(and(eq(mensagensTemplate.ativa, true), eq(mensagensTemplate.produto, "CGI")))
     .orderBy(asc(mensagensTemplate.ordem))
     .catch(() => []);
-  return rows.find((r) => ehMensagemDeQuemConversou(r.conteudo))?.conteudo ?? MENSAGEM_JA_CONVERSOU;
+  return (
+    rows.find((r) => ehMensagemDeQuemConversou(r.conteudo)) ?? {
+      id: porCodigo("1").id,
+      conteudo: MENSAGEM_JA_CONVERSOU,
+    }
+  );
 }
 
 /** Mensagem pronta para UM lead, ou null quando vale o jeito de sempre. */
 export async function primeiraMensagemDoConsultor(
   lead: Omit<TemplateLeadVars, "consultor" | "sindico"> & { id: string },
   consultorNome: string | null,
-): Promise<string | null> {
+): Promise<{ id: string; texto: string } | null> {
   const conversa = (await conversasComHeloisa([lead.id])).get(lead.id);
   if (!conversa) return null;
-  return renderTemplate(await modeloDeQuemConversou(), { ...lead, consultor: consultorNome, ...conversa });
+  const modelo = await modeloDeQuemConversou();
+  return {
+    id: modelo.id,
+    texto: renderTemplate(modelo.conteudo, { ...lead, consultor: consultorNome, ...conversa }),
+  };
 }

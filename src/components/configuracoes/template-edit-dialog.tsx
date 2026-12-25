@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,6 +28,8 @@ import { useStatusConfig } from "@/components/shared/status-config-provider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { variaveisSemValor } from "@/lib/leads/mensagem-pronta";
+import { doCatalogo } from "@/lib/mensagens/catalogo";
 import { mensagemDeErro } from "@/lib/mensagens-erro";
 import {
   PRODUTO_LABEL,
@@ -36,7 +38,7 @@ import {
   type Produto,
 } from "@/lib/produtos";
 import { statusRotulo } from "@/lib/status/visual";
-import { renderTemplate, SAMPLE_CONDOMINIO, SAMPLE_LEAD } from "@/lib/templates";
+import { renderTemplate, SAMPLE_CONDOMINIO, SAMPLE_LEAD, VARIAVEIS } from "@/lib/templates";
 
 export type TemplateRow = {
   id: string;
@@ -52,10 +54,12 @@ type Props = {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   template: TemplateRow | null; // null = create
+  /** Produto da aba aberta, para a mensagem nova. */
+  produto?: string;
   onSaved: () => void;
 };
 
-export function TemplateEditDialog({ open, onOpenChange, template, onSaved }: Props) {
+export function TemplateEditDialog({ open, onOpenChange, template, produto, onSaved }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
@@ -63,6 +67,7 @@ export function TemplateEditDialog({ open, onOpenChange, template, onSaved }: Pr
           <TemplateForm
             key={template?.id ?? "new"}
             template={template}
+            produtoInicial={produto}
             onCancel={() => onOpenChange(false)}
             onSaved={() => {
               onSaved();
@@ -77,20 +82,20 @@ export function TemplateEditDialog({ open, onOpenChange, template, onSaved }: Pr
 
 function TemplateForm({
   template,
+  produtoInicial = PRODUTO_PADRAO,
   onCancel,
   onSaved,
 }: {
   template: TemplateRow | null;
+  produtoInicial?: string;
   onCancel: () => void;
   onSaved: () => void;
 }) {
   const [nome, setNome] = useState(template?.nome ?? "");
   const [conteudo, setConteudo] = useState(template?.conteudo ?? "");
-  const [statusAplicavel, setStatusAplicavel] = useState<string[]>(
-    template?.statusAplicavel ?? ["novo"],
-  );
+  const [statusAplicavel, setStatusAplicavel] = useState<string[]>(template?.statusAplicavel ?? []);
   const [ativa, setAtiva] = useState(template?.ativa ?? true);
-  const [produto, setProduto] = useState<string>(template?.produto ?? PRODUTO_PADRAO);
+  const [produto, setProduto] = useState<string>(template?.produto ?? produtoInicial);
   const [showPreview, setShowPreview] = useState(false);
   const statuses = useStatusConfig();
   // Etapas ativas, na ordem do funil. Etapas já marcadas na mensagem entram
@@ -99,6 +104,7 @@ function TemplateForm({
     .filter((s) => s.ativo !== false || statusAplicavel.includes(s.key))
     .sort((a, b) => a.ordem - b.ordem)
     .map((s) => s.key);
+  const campo = useRef<HTMLTextAreaElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,8 +125,10 @@ function TemplateForm({
       setError("Escreva o texto da mensagem.");
       return;
     }
-    if (statusAplicavel.length === 0) {
-      setError("Marque pelo menos uma etapa em que a mensagem aparece.");
+    if (desconhecidas.length > 0) {
+      setError(
+        `O CRM não conhece ${desconhecidas.join(" e ")}. Use os botões abaixo do texto ou escreva entre colchetes, como [data].`,
+      );
       return;
     }
 
@@ -156,26 +164,32 @@ function TemplateForm({
   const preview = renderTemplate(
     conteudo,
     produto === "CONDOMINIO" ? SAMPLE_CONDOMINIO : SAMPLE_LEAD,
+    { agenda: "[link da agenda]", docs: "[link dos documentos]" },
   );
+  /** `{{variável}}` escrita errada: a mensagem ficaria sempre bloqueada. */
+  const desconhecidas = variaveisSemValor(preview);
+  const catalogo = doCatalogo(template?.id);
+
+  function inserir(chave: string) {
+    const el = campo.current;
+    const trecho = `{{${chave}}}`;
+    const inicio = el?.selectionStart ?? conteudo.length;
+    const fim = el?.selectionEnd ?? conteudo.length;
+    setConteudo(conteudo.slice(0, inicio) + trecho + conteudo.slice(fim));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(inicio + trecho.length, inicio + trecho.length);
+    });
+  }
 
   return (
     <>
       <DialogHeader>
         <DialogTitle>{template ? "Editar mensagem" : "Nova mensagem"}</DialogTitle>
         <DialogDescription>
-          Palavras que o sistema troca pelos dados do lead:{" "}
-          <code className="text-xs">{"{{saudacao}}"}</code> (Bom dia, Boa tarde ou Boa noite, conforme a hora),{" "}
-          <code className="text-xs">{"{{nome}}"}</code>,{" "}
-          <code className="text-xs">{"{{primeiro_nome}}"}</code>,{" "}
-          <code className="text-xs">{"{{valor_credito}}"}</code>,{" "}
-          <code className="text-xs">{"{{valor_imovel}}"}</code>,{" "}
-          <code className="text-xs">{"{{cidade}}"}</code>,{" "}
-          <code className="text-xs">{"{{estado}}"}</code>. A mensagem com{" "}
-          <code className="text-xs">{"{{resumo_conversa}}"}</code> é a primeira do consultor para quem já conversou com a
-          Heloísa: retoma o que o cliente contou, e <code className="text-xs">{"{{proximo_passo}}"}</code> fala da
-          reunião marcada ou oferece ligação. Em condomínio,{" "}
-          <code className="text-xs">{"{{nome}}"}</code> é o nome do condomínio e{" "}
-          <code className="text-xs">{"{{sindico}}"}</code> o primeiro nome do síndico.
+          {catalogo
+            ? `Quando usar: ${catalogo.quandoUsar}`
+            : "O CRM troca as palavras entre chaves pelos dados do lead. O que estiver entre colchetes, como [data], o consultor completa antes de enviar."}
         </DialogDescription>
       </DialogHeader>
 
@@ -223,6 +237,9 @@ function TemplateForm({
 
         <div className="space-y-1.5">
           <Label>Etapas em que aparece</Label>
+          <p className="text-xs text-fg-secondary">
+            Sem etapa marcada, ela aparece só em “Outras situações” e nas tarefas que a usam.
+          </p>
           <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 rounded-lg border border-line-subtle bg-sunken p-3 sm:grid-cols-2">
             {opcoesStatus.map((s) => (
               <label
@@ -256,16 +273,31 @@ function TemplateForm({
             </Button>
           </div>
           <Textarea
+            ref={campo}
             id="t-conteudo"
-            rows={6}
+            rows={8}
             value={conteudo}
             onChange={(e) => setConteudo(e.currentTarget.value)}
             placeholder="{{saudacao}}, {{primeiro_nome}}! …"
             disabled={pending}
           />
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Inserir dado do lead">
+            {VARIAVEIS.filter((v) => !v.so || v.so === produto).map((v) => (
+              <Button
+                key={v.chave}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => inserir(v.chave)}
+                disabled={pending}
+              >
+                {v.rotulo}
+              </Button>
+            ))}
+          </div>
           {showPreview && (
             <div className="rounded-lg border border-line bg-card p-3 text-sm">
-              <p className="mb-1.5 text-2xs font-medium uppercase tracking-wider text-fg-tertiary">
+              <p className="mb-1.5 text-xs font-medium text-fg-secondary">
                 Exemplo com um lead fictício
               </p>
               <pre className="whitespace-pre-wrap font-sans">{preview}</pre>

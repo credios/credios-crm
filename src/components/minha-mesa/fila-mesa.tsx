@@ -18,7 +18,8 @@ type Props = {
 /**
  * A fila da Minha mesa: três grupos (Agora · Hoje · Decidir). Guarda quais
  * linhas já foram resolvidas ou estão encerrando (com "Desfazer" pendente) para
- * sumirem na hora, antes de o servidor responder.
+ * sumirem na hora, antes de o servidor responder. É a linha que some, não o
+ * cliente: se ele escrever de novo, a linha nova aparece.
  */
 export function FilaMesa({ grupos, faxina, somenteLeitura }: Props) {
   // A ficha mostra "Minha mesa /" na migalha e volta para cá (com os filtros).
@@ -28,24 +29,24 @@ export function FilaMesa({ grupos, faxina, somenteLeitura }: Props) {
   const [, startTransition] = useTransition();
   const [ocultos, setOcultos] = useState<ReadonlySet<string>>(new Set());
 
-  function ocultar(leadId: string) {
-    setOcultos((prev) => new Set(prev).add(leadId));
+  function ocultar(chave: string) {
+    setOcultos((prev) => new Set(prev).add(chave));
   }
-  function reexibir(leadId: string) {
+  function reexibir(chave: string) {
     setOcultos((prev) => {
       const next = new Set(prev);
-      next.delete(leadId);
+      next.delete(chave);
       return next;
     });
   }
-  function resolvido(leadId: string) {
-    ocultar(leadId);
+  function resolvido(chave: string) {
+    ocultar(chave);
     startTransition(() => router.refresh());
   }
 
   const vazia = GRUPOS.every((g) => {
     const { itens, total } = grupos[g];
-    const escondidos = itens.filter((i) => ocultos.has(i.leadId)).length;
+    const escondidos = itens.filter((i) => ocultos.has(i.chave)).length;
     return total - escondidos <= 0;
   });
 

@@ -8,7 +8,7 @@ import {
   type DadosDoResumo,
   type FatosDaConversa,
 } from "@/lib/leads/conversou";
-import { motivoMensagemBloqueada, ordenarMensagens } from "@/lib/leads/mensagem-pronta";
+import { motivoMensagemBloqueada } from "@/lib/leads/mensagem-pronta";
 import { calcularProximoPasso } from "@/lib/leads/proximo-passo";
 import { renderTemplate } from "@/lib/templates";
 
@@ -100,19 +100,10 @@ describe("o que a mensagem retoma", () => {
   });
 });
 
-describe("menu de mensagens da ficha", () => {
-  const m = [
-    { id: "a", ordem: 0, conteudo: "Li a conversa: {{resumo_conversa}}" },
-    { id: "b", ordem: 1, conteudo: "Só pra confirmar os dados" },
-    { id: "c", ordem: 2, conteudo: "Posso ligar?" },
-  ];
-  it("quem conversou vê primeiro a que retoma; para os demais ela vai para o fim e fica indisponível", () => {
-    expect(ordenarMensagens(m, true).map((x) => x.id)).toEqual(["a", "b", "c"]);
-    expect(ordenarMensagens(m, false).map((x) => x.id)).toEqual(["b", "c", "a"]);
-    const pode = { podeGerarLinkDocs: true };
-    expect(motivoMensagemBloqueada(m[0].conteudo, pode)).toMatch(/Heloísa/);
-    expect(motivoMensagemBloqueada(m[0].conteudo, { ...pode, conversouComHeloisa: true })).toBeNull();
-  });
+it("a mensagem que retoma a conversa só serve para quem conversou", () => {
+  const conteudo = "Li a conversa: {{resumo_conversa}}";
+  expect(motivoMensagemBloqueada(conteudo, { podeGerarLinks: true, conversouComHeloisa: false })).toMatch(/Heloísa/);
+  expect(motivoMensagemBloqueada(conteudo, { podeGerarLinks: true, conversouComHeloisa: true })).toBeNull();
 });
 
 it("cliente esperando que já conversou: o botão abre o WhatsApp com a mensagem", () => {

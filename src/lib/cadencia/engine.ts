@@ -1,10 +1,11 @@
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { leads } from "../../../db/schema";
 import { cadenciaDoStatus } from "@/lib/cadencia/config";
 import { proximaDataAposExecutar } from "@/lib/cadencia/tipos";
+import { startOfDayBrt, todayYmdBrt } from "@/lib/datetime/brt";
 import { db } from "@/lib/db";
 
 export { proximaDataAposExecutar };
@@ -46,21 +47,18 @@ export async function iniciarCadencia(
   const agora = new Date();
   let primeira = opts?.primeiraEm ?? emDias(cad.passos[0]!.deltaDias, agora);
   if (!opts?.primeiraEm) {
-    // Contato manual RECENTE (últimas 24h) → o 1º passo nasce reagendado
-    // (+2d do contato, mesma convenção do reagendarPorInteracao). Sem isso,
-    // registrar contato e mudar o status em seguida fazia a Mesa cobrar
-    // "mande mensagem AGORA" pra um lead contactado minutos antes (caso
-    // Heron). Fluxos que precisam do passo imediato (desfecho de reunião)
-    // passam primeiraEm explícito.
+    // Quem acabou de falar com o cliente e mudou a etapa não é cobrado no mesmo
+    // dia: com contato nas últimas 24h, a primeira tarefa é no mínimo amanhã
+    // (caso Heron). Quem precisa da tarefa na hora (registro de reunião) manda
+    // `primeiraEm`.
     const [l] = await db
       .select({ ultimoContato: leads.ultimoContato })
       .from(leads)
       .where(eq(leads.id, leadId))
       .limit(1);
-    const DIA_MS = 24 * 60 * 60 * 1000;
     if (l?.ultimoContato && agora.getTime() - l.ultimoContato.getTime() < DIA_MS) {
-      const aposContato = new Date(l.ultimoContato.getTime() + 2 * DIA_MS);
-      if (aposContato > primeira) primeira = aposContato;
+      const amanha = emDias(1, agora);
+      if (amanha > primeira) primeira = amanha;
     }
   }
   await db
@@ -131,43 +129,73 @@ type LeadCadencia = {
   status: string;
   produto?: string | null;
   cadenciaPasso: number | null;
+  cadenciaInicioEm?: Date | null;
 };
 
-/** Avança pro próximo passo (após executar OU pular). */
+/** A tarefa ainda é a mesma que foi lida (ninguém concluiu nem mudou a etapa). */
+function mesmaTarefa(lead: LeadCadencia) {
+  return and(
+    eq(leads.id, lead.id),
+    eq(leads.status, lead.status),
+    eq(leads.cadenciaPasso, lead.cadenciaPasso!),
+    lead.cadenciaInicioEm
+      ? sql`date_trunc('milliseconds', ${leads.cadenciaInicioEm}) = ${lead.cadenciaInicioEm.toISOString()}::timestamptz`
+      : undefined,
+  );
+}
+
+/**
+ * Avança pro próximo passo (após executar OU pular). Só avança a tarefa que foi
+ * lida: dois cliques, duas abas ou o clique mais a cópia do celular contam uma
+ * vez. Devolve se avançou.
+ */
 export async function avancarPasso(
   lead: LeadCadencia,
   motivo: "executou" | "pulou",
-): Promise<void> {
+): Promise<boolean> {
   const cad = await cadenciaDoStatus(lead.status, lead.produto);
-  if (!cad || lead.cadenciaPasso == null) return;
+  if (!cad || lead.cadenciaPasso == null) return false;
   const prox = proximaDataAposExecutar(cad.passos, lead.cadenciaPasso);
-  if (!prox && cad.passos[lead.cadenciaPasso]?.tipo !== "decisao") {
+  let patch: Record<string, unknown>;
+  if (prox) {
+    patch = { cadenciaPasso: prox.proximoPasso, cadenciaProximaEm: prox.proximaEm };
+    if (motivo === "pulou") patch.cadenciaPulos = sql`${leads.cadenciaPulos} + 1`;
+  } else if (cad.passos[lead.cadenciaPasso]?.tipo !== "decisao") {
     // Cadência sem passo de decisão no fim (admin pode montar assim): o
     // último passo executado encerra — senão ele voltaria pra Mesa todo dia.
-    await encerrarCadencia(lead.id);
-    return;
+    patch = { cadenciaPasso: null, cadenciaProximaEm: null, cadenciaInicioEm: null };
+  } else {
+    // A decisão não avança: sai com "Manter", "Adiar" ou "Encerrar".
+    return false;
   }
-  const patch: Record<string, unknown> = prox
-    ? { cadenciaPasso: prox.proximoPasso, cadenciaProximaEm: prox.proximaEm }
-    : // executou o penúltimo e não há próximo — mantém no passo (decisão é o último)
-      {};
-  if (motivo === "pulou") patch.cadenciaPulos = sql`${leads.cadenciaPulos} + 1`;
-  if (Object.keys(patch).length === 0) return;
-  await db.update(leads).set(patch).where(eq(leads.id, lead.id));
+  const mudou = await db
+    .update(leads)
+    .set(patch)
+    .where(mesmaTarefa(lead))
+    .returning({ id: leads.id });
+  return mudou.length > 0;
 }
 
-/** Adia o passo atual em 1 dia (contado — visível pro gestor). */
-export async function adiarPasso(leadId: string): Promise<void> {
+/**
+ * Adia a tarefa atual (contado — visível pro gestor): N dias a partir de hoje,
+ * ou o dia que o cliente deu ("o habite-se sai dia 20"). Vence no começo do dia,
+ * para já aparecer de manhã.
+ */
+export async function adiarPasso(
+  leadId: string,
+  ate: { dias: number } | { dia: string } = { dias: 1 },
+): Promise<Date> {
+  const inicio =
+    "dia" in ate ? startOfDayBrt(ate.dia) : emDias(ate.dias, startOfDayBrt(todayYmdBrt()));
+  const quando = new Date(inicio.getTime() + 8 * 60 * 60 * 1000);
   await db
     .update(leads)
-    .set({
-      cadenciaProximaEm: sql`greatest(${leads.cadenciaProximaEm}, now()) + interval '1 day'`,
-      cadenciaAdiamentos: sql`${leads.cadenciaAdiamentos} + 1`,
-    })
-    .where(eq(leads.id, leadId));
+    .set({ cadenciaProximaEm: quando, cadenciaAdiamentos: sql`${leads.cadenciaAdiamentos} + 1` })
+    .where(and(eq(leads.id, leadId), sql`${leads.cadenciaPasso} is not null`));
+  return quando;
 }
 
-/** "Manter +7d" na decisão de fim de cadência (exige nota — cobrada na rota). */
+/** "Manter por mais 7 dias" na última tarefa da etapa. */
 export async function manterMaisSete(leadId: string): Promise<void> {
   await db
     .update(leads)

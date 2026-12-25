@@ -5,6 +5,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gte,
   inArray,
   isNull,
@@ -18,6 +19,7 @@ import {
 import {
   duplicidadesPendentes,
   interacoes,
+  leadCondominio,
   leads as leadsTable,
   mensagensTemplate,
   promessasContato,
@@ -29,16 +31,25 @@ import {
 import { db } from "@/lib/db";
 import { endOfDayBrt, startOfDayBrt, todayYmdBrt } from "@/lib/datetime/brt";
 import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
-import { prepararMensagemPasso } from "@/lib/cadencia/render";
-import type { CadenciaStatus } from "@/lib/cadencia/tipos";
+import { prepararMensagem } from "@/lib/cadencia/render";
+import { chaveDaTarefa, type CadenciaStatus } from "@/lib/cadencia/tipos";
 import { condicoesAtalhoSaude } from "@/lib/leads/busca";
-import { conversasComHeloisa, modeloDeQuemConversou } from "@/lib/leads/conversa-heloisa";
 import { NAO_CONTATO_TIPOS } from "@/lib/leads/interacao-tipos";
+import { levaLink } from "@/lib/leads/mensagem-pronta";
+import { nomeDaMensagem } from "@/lib/mensagens/catalogo";
+import { fatosDosLeads } from "@/lib/mensagens/fatos";
+import {
+  ETAPAS_DE_ANALISE,
+  mensagemDaAcao,
+  sugerirMensagem,
+  type AcaoComMensagem,
+} from "@/lib/mensagens/sugestao";
 import {
   ALTO_VALOR_CENTAVOS,
   DIAS_CADENCIA_PARADA,
   DIAS_SEM_CONTATO,
   cadenciaParada,
+  chaveDaLinha,
   classificar,
   diasCorridos,
   montarGrupos,
@@ -52,8 +63,7 @@ import {
 import type { Produto } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, quandoFalado } from "@/lib/reunioes/desfecho";
 import { seguro } from "@/lib/promessas/registrar";
-import { cabeRetomarConversa } from "@/lib/promessas/regras";
-import { renderTemplate } from "@/lib/templates";
+import { clientesSemResposta } from "@/lib/whatsapp/inbox/consultas";
 
 export type {
   FilaAcao,
@@ -97,44 +107,6 @@ const TETO = 500;
 
 const MS_DIA = 24 * 60 * 60 * 1000;
 
-function primeiroNome(nome: string): string {
-  return nome.trim().split(/\s+/)[0] ?? nome;
-}
-
-function brl(centavos: number | null): string | null {
-  if (!centavos) return null;
-  return (centavos / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    maximumFractionDigits: 0,
-  });
-}
-
-// Mensagens default das linhas fora da cadência (1º contato / reativação /
-// update). Sem emoji fora do BMP — pré-preenchidas via wa.me.
-function msgPrimeiroContato(
-  nome: string,
-  valorCentavos: number | null,
-  produto: string,
-): string {
-  const v = brl(valorCentavos);
-  // Condomínio: `nome` é o do condomínio e o contato é o síndico — sem
-  // primeiro nome, e o produto é outro.
-  if (produto === "CONDOMINIO") {
-    return `Olá! Aqui é da Credios — sou o consultor responsável pela solicitação de crédito do ${nome.trim()}${v ? ` (${v})` : ""}. Posso te ligar rapidinho pra entender a necessidade do condomínio e já encaminhar a análise?`;
-  }
-  return `Olá, ${primeiroNome(nome)}! Aqui é da Credios — sou o consultor responsável pela sua solicitação de crédito com garantia de imóvel${v ? ` de ${v}` : ""}. Posso te ligar rapidinho pra entender o seu caso e já acelerar a análise?`;
-}
-
-function msgUpdateNegociacao(nome: string): string {
-  return `Oi, ${primeiroNome(nome)}! Passando pra te dar um retorno: a sua operação segue em análise e estou acompanhando de perto com os bancos. Qualquer novidade te aviso na hora. Precisa de algo enquanto isso?`;
-}
-
-function msgReativacao(nome: string, valorCentavos: number | null): string {
-  const v = brl(valorCentavos);
-  return `Oi, ${primeiroNome(nome)}! Não quero deixar o seu crédito${v ? ` de ${v}` : ""} parado. Me diz um horário bom hoje que eu te chamo e a gente define o próximo passo?`;
-}
-
 // ============================================================================
 // FILA DA MESA — grupos Agora · Hoje · Decidir
 // ============================================================================
@@ -169,9 +141,9 @@ function novoItem(
   fato: Fato,
   agora: Date,
   acao: FilaAcao,
-  previa: string | null = null,
 ): FilaItem {
   return {
+    chave: chaveDaLinha(base.leadId, fato, acao, agora),
     leadId: base.leadId,
     leadNome: base.leadNome,
     whatsapp: base.whatsapp,
@@ -184,7 +156,9 @@ function novoItem(
     perfil: null,
     ...classificar(fato, agora),
     acao,
-    previa,
+    // Preenchidos depois, só nas linhas que vão ao navegador.
+    mensagem: null,
+    tarefa: null,
     ultimoRegistro: null,
   };
 }
@@ -204,7 +178,11 @@ export async function getFilaMesa(
   const agora = new Date();
   // docs_paradas e esfriando foram substituídos pela CADÊNCIA (playbook
   // executável): cada linha já é uma ação pronta com data pra acontecer.
-  const cadencias = await listCadencias();
+  const [cadencias, esperando] = await Promise.all([
+    listCadencias(),
+    // Só o lead e a hora: o conteúdo da conversa não vem para cá.
+    clientesSemResposta({ consultorId }),
+  ]);
   const comCadencia = paresComCadencia(cadencias);
 
   const [
@@ -213,29 +191,34 @@ export async function getFilaMesa(
     primeiroContato,
     docsNovos,
     cadencia,
-    negociacaoParada,
+    semNoticia,
     altoValorParado,
     faxina,
+    responderam,
   ] = await Promise.all([
     qPromessas(consultorId, produto, agora),
     qReuniaoSemDesfecho(consultorId, produto, agora),
     qPrimeiroContato(consultorId, produto, agora),
     qDocsNovos(consultorId, produto, agora),
-    qCadenciaDue(consultorId, produto, agora, cadencias, consultorNome),
-    qNegociacaoParada(consultorId, produto, agora),
+    qCadenciaDue(consultorId, produto, agora, cadencias),
+    qSemNoticia(consultorId, produto, agora),
     qAltoValorParado(consultorId, comCadencia, produto, agora),
     qFaxina(consultorId, produto, agora, cadencias),
+    qResponderam(consultorId, produto, agora, esperando),
   ]);
 
-  await retomarConversas([...promessas, ...primeiroContato, ...cadencia], consultorNome);
+  // No prazo, o primeiro contato já cobra a resposta. Depois que envelhece, quem
+  // escreveu volta como "Respondeu".
+  const noPrazo = new Set(primeiroContato.filter((i) => i.grupo === "agora").map((i) => i.leadId));
 
   const candidatos: FilaItem[] = [
     ...promessas,
+    ...responderam.filter((i) => !noPrazo.has(i.leadId)),
     ...reunioesSemDesfecho,
     ...primeiroContato,
     ...docsNovos,
     ...cadencia,
-    ...negociacaoParada,
+    ...semNoticia,
     ...altoValorParado,
     ...faxina.itens,
   ];
@@ -243,9 +226,12 @@ export async function getFilaMesa(
   await anexarPerfil(candidatos);
   const grupos = montarGrupos(candidatos);
 
-  // Só as linhas que vão ao navegador ganham o último registro.
+  // Só as linhas que vão ao navegador ganham o último registro e a mensagem.
   const enviados = [...grupos.agora.itens, ...grupos.hoje.itens, ...grupos.decidir.itens];
-  await anexarUltimoRegistro(enviados);
+  await Promise.all([
+    anexarUltimoRegistro(enviados),
+    anexarMensagens(enviados, cadencias, esperando, consultorNome),
+  ]);
 
   const faxinaHoje = grupos.decidir.itens.filter((i) => i.motivoTipo === "faxina").length;
   return {
@@ -257,37 +243,110 @@ export async function getFilaMesa(
   };
 }
 
+/** O que cada linha faz com mensagem; null = a linha não manda nada. */
+function acaoComMensagem(i: FilaItem): AcaoComMensagem | null {
+  switch (i.acao.tipo) {
+    case "promessa":
+    case "mensagem":
+    case "ligacao":
+    case "decisao":
+      return i.acao.tipo;
+    case "faxina":
+      return "retomar";
+    case "contato_direto":
+      return i.motivoTipo === "dar_noticia"
+        ? "dar_noticia"
+        : i.motivoTipo === "alto_valor_parado"
+          ? "retomar"
+          : "primeiro_contato";
+    default:
+      return null;
+  }
+}
+
+/** O corpo bruto do webhook é grande e a mesa não usa. */
+const CADASTRO_SEM_PAYLOAD = (() => {
+  const { rawPayload, ...colunas } = getTableColumns(leadsTable);
+  void rawPayload;
+  return colunas;
+})();
+
 /**
- * Quem já contou tudo à Heloísa e ainda não falou com o consultor recebe a
- * mensagem que retoma a conversa, em vez de "posso te ligar pra entender o seu
- * caso?". No passo da cadência, o servidor manda o mesmo texto (rota cadencia).
+ * A mensagem de cada linha: a mesma sugestão da ficha (`sugerirMensagem`), já com
+ * os dados do cliente e sem criar link nenhum. Best-effort: sem ela, a linha
+ * ainda abre a conversa.
  */
-async function retomarConversas(itens: FilaItem[], consultorNome: string | null): Promise<void> {
-  const alvo = itens.filter(
-    (i) =>
-      (i.acao.tipo === "promessa" && i.acao.retoma) ||
-      i.acao.tipo === "contato_direto" ||
-      i.acao.tipo === "mensagem",
-  );
-  const conversas = await conversasComHeloisa(alvo.map((i) => i.leadId));
-  if (conversas.size === 0) return;
-  const modelo = await modeloDeQuemConversou();
-  for (const item of alvo) {
-    const conversa = conversas.get(item.leadId);
-    if (!conversa) continue;
-    const mensagem = renderTemplate(modelo, {
-      nome: item.leadNome,
-      cidade: item.cidade,
-      estado: item.estado,
-      valorCreditoCentavos: item.valorCreditoCentavos,
-      valorImovelCentavos: null,
-      consultor: consultorNome,
-      ...conversa,
-    });
-    item.previa = mensagem;
-    if (item.acao.tipo === "promessa" || item.acao.tipo === "contato_direto") {
-      item.acao = { ...item.acao, mensagem };
-    }
+async function anexarMensagens(
+  itens: FilaItem[],
+  cadencias: CadenciaStatus[],
+  esperando: Map<string, Date>,
+  consultorNome: string | null,
+): Promise<void> {
+  const ids = itens.map((i) => i.leadId);
+  if (ids.length === 0) return;
+  try {
+    const [linhas, sindicos, modelos] = await Promise.all([
+      db.select(CADASTRO_SEM_PAYLOAD).from(leadsTable).where(inArray(leadsTable.id, ids)),
+      db
+        .select({ leadId: leadCondominio.leadId, nome: leadCondominio.sindicoNome })
+        .from(leadCondominio)
+        .where(inArray(leadCondominio.leadId, ids)),
+      db
+        .select({
+          id: mensagensTemplate.id,
+          nome: mensagensTemplate.nome,
+          conteudo: mensagensTemplate.conteudo,
+          ativa: mensagensTemplate.ativa,
+          produto: mensagensTemplate.produto,
+        })
+        .from(mensagensTemplate),
+    ]);
+    const cadastros = linhas.map((l) => ({ ...l, rawPayload: null }));
+    const sindicoDe = new Map(sindicos.map((c) => [c.leadId, c.nome]));
+    const fatos = await fatosDosLeads(cadastros, { cadencias, esperando });
+    const conteudos = new Map(modelos.map((m) => [m.id, m.conteudo]));
+    const porId = new Map(cadastros.map((l) => [l.id, l]));
+    await Promise.all(
+      itens.map(async (item) => {
+        const lead = porId.get(item.leadId);
+        const doLead = fatos.get(item.leadId);
+        const acao = acaoComMensagem(item);
+        if (!lead || !doLead) return;
+        item.tarefa = chaveDaTarefa(lead);
+        if (!acao) return;
+        // Desligada em Configurações, a mensagem não sai daqui.
+        const emUso = (idDaMensagem: string) =>
+          modelos.find((m) => m.id === idDaMensagem && m.ativa && m.produto === lead.produto);
+        const sugestao = sugerirMensagem(doLead.fatos);
+        const id = mensagemDaAcao({
+          acao,
+          produto: lead.produto,
+          sugestao: sugestao?.mensagemId && !emUso(sugestao.mensagemId) ? null : sugestao,
+          tarefaId:
+            cadenciaDoLead(cadencias, lead)?.passos[lead.cadenciaPasso ?? -1]?.templateId ?? null,
+        });
+        const modelo = id ? emUso(id) : undefined;
+        if (!modelo) return;
+        const texto = await prepararMensagem(lead, modelo.id, consultorNome, {
+          previa: true,
+          conteudos,
+          dados: {
+            reuniao: doLead.reuniao,
+            conversa: doLead.conversa,
+            sindico: sindicoDe.get(lead.id) ?? null,
+          },
+        });
+        if (!texto) return;
+        item.mensagem = {
+          id: modelo.id,
+          nome: nomeDaMensagem(modelo.nome),
+          texto,
+          levaLink: levaLink(modelo.conteudo),
+        };
+      }),
+    );
+  } catch (e) {
+    console.error("[mesa] mensagens da fila:", e);
   }
 }
 
@@ -366,7 +425,7 @@ async function qPromessas(
         r,
         { tipo: "promessa", para: r.para, pedida: r.pedida, dita: r.dita, motivo: r.motivo, assunto: r.assunto },
         agora,
-        { tipo: "promessa", retoma: cabeRetomarConversa(r.motivo) },
+        { tipo: "promessa" },
       ),
     );
   });
@@ -474,16 +533,41 @@ async function qPrimeiroContato(
     mapa.set(r.leadId, { base: r, atribuidoEm: r.atribuidoEm, perfil: r.perfilLead, alerta: true });
   }
 
-  return Array.from(mapa.values()).map(({ base, atribuidoEm, perfil, alerta }) => {
-    const mensagem = msgPrimeiroContato(base.leadNome, base.valorCreditoCentavos, base.produto);
-    return novoItem(
+  return Array.from(mapa.values()).map(({ base, atribuidoEm, perfil, alerta }) =>
+    novoItem(
       base,
       { tipo: "primeiro_contato", atribuidoEm, perfil, alertaAberto: alerta },
       agora,
-      { tipo: "contato_direto", canal: "whatsapp", mensagem },
-      mensagem,
+      { tipo: "contato_direto", canal: "whatsapp" },
+    ),
+  );
+}
+
+/** Clientes que escreveram por último, em qualquer número da caixa de entrada. */
+async function qResponderam(
+  consultorId: string,
+  produto: Produto | null,
+  agora: Date,
+  esperando: Map<string, Date>,
+): Promise<FilaItem[]> {
+  const ids = Array.from(esperando.keys());
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select(colunasLead)
+    .from(leadsTable)
+    .where(
+      and(
+        eq(leadsTable.consultorId, consultorId),
+        doProduto(produto),
+        notInArray(leadsTable.status, STATUS_TERMINAIS),
+        inArray(leadsTable.id, ids),
+      ),
     );
-  });
+  return rows.map((r) =>
+    novoItem(r, { tipo: "respondeu", desde: esperando.get(r.leadId)! }, agora, {
+      tipo: "respondeu",
+    }),
+  );
 }
 
 async function qDocsNovos(
@@ -538,7 +622,6 @@ async function qCadenciaDue(
   produto: Produto | null,
   agora: Date,
   cadencias: CadenciaStatus[],
-  consultorNome: string | null,
 ): Promise<FilaItem[]> {
   // Passos da cadência vencendo HOJE (ou atrasados) — o coração da Mesa:
   // cada linha já diz o que fazer, com que mensagem, e tem botão de 1 toque.
@@ -547,7 +630,6 @@ async function qCadenciaDue(
   const rows = await db
     .select({
       ...colunasLead,
-      valorImovelCentavos: leadsTable.valorImovelCentavos,
       cadenciaPasso: leadsTable.cadenciaPasso,
       cadenciaProximaEm: leadsTable.cadenciaProximaEm,
       ultimoContato: leadsTable.ultimoContato,
@@ -566,23 +648,6 @@ async function qCadenciaDue(
     .limit(TETO);
   if (rows.length === 0) return [];
 
-  // Os textos dos modelos, de uma vez só (a prévia não busca um a um).
-  const idsModelo = Array.from(
-    new Set(
-      cadencias.flatMap((c) =>
-        c.passos.map((p) => p.templateId).filter((t): t is string => !!t),
-      ),
-    ),
-  );
-  const conteudos = new Map<string, string>();
-  if (idsModelo.length > 0) {
-    const modelos = await db
-      .select({ id: mensagensTemplate.id, conteudo: mensagensTemplate.conteudo })
-      .from(mensagensTemplate)
-      .where(inArray(mensagensTemplate.id, idsModelo));
-    for (const m of modelos) conteudos.set(m.id, m.conteudo);
-  }
-
   const out: FilaItem[] = [];
   for (const r of rows) {
     const cad = cadenciaDoLead(cadencias, r);
@@ -596,24 +661,6 @@ async function qCadenciaDue(
     // Cadência parada há uma semana ou mais: não é tarefa de hoje, é decisão
     // (a faxina, em `qFaxina`, pega esse lead com Manter/Encerrar).
     if (cadenciaParada({ passoTipo: passo.tipo, atrasoDias, diasSemContato })) continue;
-
-    // Prévia: a mensagem do passo (ou a de apoio da ligação), sem criar link nenhum.
-    const previa = passo.templateId
-      ? await prepararMensagemPasso(
-          {
-            id: r.leadId,
-            nome: r.leadNome,
-            cidade: r.cidade,
-            estado: r.estado,
-            valorCreditoCentavos: r.valorCreditoCentavos,
-            valorImovelCentavos: r.valorImovelCentavos,
-            produto: r.produto,
-          },
-          { ...passo, tipo: "mensagem" },
-          consultorNome,
-          { previa: true, conteudos },
-        ).catch(() => null)
-      : null;
 
     out.push(
       novoItem(
@@ -631,47 +678,57 @@ async function qCadenciaDue(
         agora,
         {
           tipo: passo.tipo,
-          temMensagem: passo.tipo === "ligacao" && !!passo.templateId,
           passoIdx: r.cadenciaPasso ?? 0,
           totalPassos: cad.passos.length,
           passoTitulo: passo.titulo,
           energia: passo.energia,
           atrasoDias,
         },
-        previa,
       ),
     );
   }
   return out;
 }
 
-async function qNegociacaoParada(
+/**
+ * "Dar notícia": em análise e em negociação ninguém cobra o cliente, a Credios é
+ * que deve notícia. Conta do último CONTATO (antes contava qualquer alteração do
+ * cadastro, e a linha sumia sem ninguém ter falado com ele).
+ */
+async function qSemNoticia(
   consultorId: string,
   produto: Produto | null,
   agora: Date,
 ): Promise<FilaItem[]> {
+  const referencia = sql`coalesce(${leadsTable.ultimoContato}, ${leadsTable.atribuidoEm}, ${leadsTable.createdAt})`;
   const rows = await db
-    .select({ ...colunasLead, updatedAt: leadsTable.updatedAt })
+    .select({
+      ...colunasLead,
+      ultimoContato: leadsTable.ultimoContato,
+      atribuidoEm: leadsTable.atribuidoEm,
+      createdAt: leadsTable.createdAt,
+    })
     .from(leadsTable)
     .where(
       and(
         eq(leadsTable.consultorId, consultorId),
         doProduto(produto),
-        eq(leadsTable.status, "em_negociacao"),
-        lt(leadsTable.updatedAt, sql`now() - ${SEM_CONTATO}`),
+        inArray(leadsTable.status, ETAPAS_DE_ANALISE),
+        sql`${referencia} < now() - ${SEM_CONTATO}`,
       ),
     )
     .limit(TETO);
-  return rows.map((r) => {
-    const mensagem = msgUpdateNegociacao(r.leadNome);
-    return novoItem(
+  return rows.map((r) =>
+    novoItem(
       r,
-      { tipo: "negociacao_parada", diasParado: diasCorridos(r.updatedAt, agora) },
+      {
+        tipo: "dar_noticia",
+        diasSemContato: diasCorridos(r.ultimoContato ?? r.atribuidoEm ?? r.createdAt, agora),
+      },
       agora,
-      { tipo: "contato_direto", canal: "ligacao", mensagem },
-      mensagem,
-    );
-  });
+      { tipo: "contato_direto", canal: "whatsapp" },
+    ),
+  );
 }
 
 async function qAltoValorParado(
@@ -695,7 +752,13 @@ async function qAltoValorParado(
         // Estágios com cadência ficam de fora: quem tem cadência ativa aparece
         // na linha de cadência; quem não tem, na FAXINA. Duplicar aqui só
         // afogava a fila com linhas antigas sem ação pronta.
-        notInArray(leadsTable.status, STATUS_TERMINAIS),
+        // Análise e negociação têm a linha própria ("Sem notícia há X dias").
+        notInArray(leadsTable.status, [...STATUS_TERMINAIS, ...ETAPAS_DE_ANALISE]),
+        // Com reunião marcada, o próximo contato já tem dia e hora.
+        sql`not exists (
+          select 1 from ${reunioes} r
+          where r.lead_id = ${leadsTable.id} and r.status = 'agendada' and r.inicio > now()
+        )`,
         ...(comCadencia.length > 0 ? [not(leadTemCadencia(comCadencia))] : []),
         or(
           and(
@@ -709,7 +772,6 @@ async function qAltoValorParado(
     .limit(TETO);
   return rows.map((r) => {
     const referencia = r.ultimoContato ?? r.atribuidoEm;
-    const mensagem = msgReativacao(r.leadNome, r.valorCreditoCentavos);
     return novoItem(
       r,
       {
@@ -717,8 +779,7 @@ async function qAltoValorParado(
         diasSemContato: referencia ? diasCorridos(referencia, agora) : DIAS_SEM_CONTATO,
       },
       agora,
-      { tipo: "contato_direto", canal: "whatsapp", mensagem },
-      mensagem,
+      { tipo: "contato_direto", canal: "whatsapp" },
     );
   });
 }

@@ -21,11 +21,11 @@ type Props = {
   total: number;
   itens: FilaItem[];
   somenteLeitura: boolean;
-  /** Leads escondidos agora (encerrados com "Desfazer" pendente). */
+  /** `chave` das linhas escondidas agora (resolvidas ou com "Desfazer" pendente). */
   ocultos: ReadonlySet<string>;
-  onResolvido: (leadId: string) => void;
-  onOcultar: (leadId: string) => void;
-  onReexibir: (leadId: string) => void;
+  onResolvido: (chave: string) => void;
+  onOcultar: (chave: string) => void;
+  onReexibir: (chave: string) => void;
   /** Texto de apoio sob as linhas (a faxina é dosada por dia). */
   rodape?: ReactNode;
 };
@@ -77,7 +77,7 @@ export function QueueGroup({
 }: Props) {
   const [todos, alternar] = useVerTodos(chave);
 
-  const visiveis = itens.filter((i) => !ocultos.has(i.leadId));
+  const visiveis = itens.filter((i) => !ocultos.has(i.chave));
   // Os escondidos saem da contagem também.
   const totalAtual = Math.max(visiveis.length, total - (itens.length - visiveis.length));
   if (totalAtual === 0) return null;
@@ -106,12 +106,12 @@ export function QueueGroup({
       >
         {mostradas.map((item) => (
           <QueueRow
-            key={item.leadId}
+            key={item.chave}
             item={item}
             somenteLeitura={somenteLeitura}
-            onResolvido={() => onResolvido(item.leadId)}
-            onOcultar={() => onOcultar(item.leadId)}
-            onReexibir={() => onReexibir(item.leadId)}
+            onResolvido={() => onResolvido(item.chave)}
+            onOcultar={() => onOcultar(item.chave)}
+            onReexibir={() => onReexibir(item.chave)}
           />
         ))}
       </div>

@@ -9,7 +9,6 @@ import {
   leadBancos,
   leadDocumentos,
   leads as leadsTable,
-  mensagensTemplate,
   parceiros as parceirosTable,
   reunioes,
   scoreSolicitacoes,
@@ -59,10 +58,9 @@ import type { SimulacaoFundoDefaults } from "@/components/leads/simulacao-fundo-
 import { ValoresSuspeitosBanner } from "@/components/leads/valores-suspeitos-banner";
 import { Section } from "@/components/shared/section";
 import { SkeletonTimeline } from "@/components/shared/skeletons";
-import { getAppUser } from "@/lib/auth/get-app-user";
+import { getAppUser, type AppUser } from "@/lib/auth/get-app-user";
 import { maskLeadForPerfil, maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
-import type { Perfil } from "@/lib/auth/types";
 import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
 import { buscarCondominio } from "@/lib/condominio/persist";
@@ -72,11 +70,17 @@ import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { minutosUteisEntre } from "@/lib/horario-comercial";
 import { calcularProximoPasso, formatarDiaMes } from "@/lib/leads/proximo-passo";
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
-import { conversasComHeloisa, primeiraMensagemDoConsultor } from "@/lib/leads/conversa-heloisa";
-import { motivoMensagemIndisponivel } from "@/lib/leads/mensagem-pronta";
 import { montarSituacao } from "@/lib/leads/situacao";
+import { porCodigo } from "@/lib/mensagens/catalogo";
+import { painelDaFicha } from "@/lib/mensagens/painel";
+import {
+  DIAS_SEM_NOTICIA,
+  ETAPAS_DE_ANALISE,
+  mensagemDaAcao,
+  type AcaoComMensagem,
+} from "@/lib/mensagens/sugestao";
+import type { MensagemDaAcao } from "@/lib/mensagens/tipos";
 import { promessaAberta } from "@/lib/promessas/registrar";
-import { cabeRetomarConversa } from "@/lib/promessas/regras";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
@@ -87,7 +91,6 @@ import { ultimaConsultaScore } from "@/lib/score/directd";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { listAllStatuses } from "@/lib/status/queries";
-import { renderTemplate, type TemplateLeadVars } from "@/lib/templates";
 import { consultorFezContato } from "@/lib/whatsapp/handoff";
 
 type Props = { params: Promise<{ id: string }> };
@@ -102,7 +105,7 @@ type Contexto = {
   lead: LeadDetailData;
   condominio: CondominioDetailData | null;
   cgi: boolean;
-  usuario: { id: string; nome: string; perfil: Perfil };
+  usuario: AppUser;
   isAdmin: boolean;
   isGerente: boolean;
   isMarketing: boolean;
@@ -278,7 +281,7 @@ export default async function LeadDetailPage({ params }: Props) {
     lead,
     condominio,
     cgi,
-    usuario: { id: user.id, nome: user.nome, perfil: user.perfil },
+    usuario: user,
     isAdmin: user.perfil === "admin",
     isGerente: user.perfil === "gerente",
     isMarketing,
@@ -364,9 +367,8 @@ function rotuloDoStatus(chave: string, statuses: { key: string; label: string }[
 async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
   const { row, lead, condominio, cgi, isMarketing, canEdit, canAssign, isAdmin } = ctx;
 
-  const [statuses, consultores, consultorRow, templatesRows, parceirosLista, simConfig, mensagensParadas, conversas] =
+  const [consultores, consultorRow, mensagens, parceirosLista, simConfig, mensagensParadas] =
     await Promise.all([
-      listAllStatuses().catch(() => []),
       canAssign ? listConsultoresAtivos().catch(() => []) : Promise.resolve([]),
       row.consultorId
         ? db
@@ -377,21 +379,8 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
             .then((r) => r[0] ?? null)
             .catch(() => null)
         : Promise.resolve(null),
-      // Mensagens prontas do status atual (playbook editado pelo admin).
-      isMarketing
-        ? Promise.resolve([])
-        : db
-            .select()
-            .from(mensagensTemplate)
-            .where(
-              and(
-                eq(mensagensTemplate.ativa, true),
-                eq(mensagensTemplate.produto, row.produto),
-                sql`${mensagensTemplate.statusAplicavel} @> ARRAY[${row.status}]::text[]`,
-              ),
-            )
-            .orderBy(mensagensTemplate.ordem)
-            .catch(() => []),
+      // Mensagens prontas: a sugerida agora, as desta etapa e as outras.
+      isMarketing ? Promise.resolve(null) : painelDaFicha(row, ctx.usuario),
       // Parceiro que indicou: só admin e gerente definem.
       canAssign
         ? db
@@ -410,19 +399,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
         : Promise.resolve([]),
       cgi && !isMarketing ? getSimulacaoConfig().catch(() => null) : Promise.resolve(null),
       canEdit ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
-      cgi && !isMarketing ? conversasComHeloisa([row.id]) : Promise.resolve(null),
     ]);
-
-  const vars: TemplateLeadVars = {
-    nome: lead.nome,
-    cidade: lead.cidade,
-    estado: lead.estado,
-    valorCreditoCentavos: lead.valorCreditoCentavos,
-    valorImovelCentavos: lead.valorImovelCentavos,
-    consultor: consultorRow?.nome ?? ctx.usuario.nome,
-    sindico: condominio?.sindicoNome ?? null,
-    ...conversas?.get(row.id),
-  };
 
   // Simulação do fundo: CGI e condomínio, quem opera o lead (não marketing).
   const simulacaoFundo: SimulacaoFundoDefaults | null =
@@ -487,16 +464,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
       portalDocs={cgi && !isMarketing && canEdit}
       mensagensParadas={mensagensParadas}
       consultarScore={cgi && isAdmin}
-      whatsappMenu={{
-        vars,
-        templates: templatesRows.map((t) => ({
-          id: t.id,
-          nome: t.nome,
-          ordem: t.ordem,
-          conteudo: t.conteudo,
-        })),
-        statusRotulo: rotuloDoStatus(row.status, statuses),
-      }}
+      painelMensagens={mensagens?.painel ?? null}
     />
   );
 }
@@ -537,6 +505,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     simConfig,
     promessa,
     mensagensParadas,
+    mensagens,
   ] = await Promise.all([
     emAndamento ? listCadencias().catch(() => []) : Promise.resolve([]),
     row.consultorId
@@ -722,6 +691,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     operacional ? promessaAberta(row.id) : Promise.resolve(null),
     // Pediu para não receber mensagens automáticas.
     operacional ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
+    // A mesma leitura do cabeçalho (uma por página).
+    operacional ? painelDaFicha(row, ctx.usuario) : Promise.resolve(null),
   ]);
 
   // Quem fez a última consulta de score (null = automática, ao agendar reunião).
@@ -751,17 +722,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       ? minutosUteisEntre(row.atribuidoEm, agora)
       : null;
 
-  // Já contou tudo à Heloísa e nenhum consultor falou com ele: a primeira
-  // mensagem retoma a conversa, em qualquer passo que abra o WhatsApp.
-  const primeiraMensagem =
-    cgi && emAndamento && ctx.ehDono && lead.whatsapp
-      ? await primeiraMensagemDoConsultor(
-          { ...lead, id: row.id },
-          consultorRow?.nome ?? ctx.usuario.nome,
-        )
-      : null;
-
-  const retoma = Boolean(primeiraMensagem) && (!promessa || cabeRetomarConversa(promessa.motivo));
+  const sugeridaId = mensagens?.painel.sugestao?.mensagemId ?? null;
+  const diasSemContato = mensagens?.fatos.fatos.diasSemContato ?? null;
 
   const passo = operacional
     ? calcularProximoPasso({
@@ -788,7 +750,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         },
         heloisa: { conduzindo: heloisaConduzindo, mensagens: contagens?.conversaTotal ?? 0 },
         consultorFezContato: fezContato,
-        retomaConversa: retoma,
+        retomaConversa: sugeridaId === porCodigo("1").id,
         minutosUteisDesdeAtribuicao: minutosUteis,
         minutosDesdeAtribuicao: minutosDesde,
         reuniaoSemDesfecho: reuniaoSemDesfecho
@@ -813,10 +775,17 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
                 titulo: passoCad.titulo,
                 tipo: passoCad.tipo,
                 venceEm: row.cadenciaProximaEm,
-                temMensagem: passoCad.tipo === "ligacao" && Boolean(passoCad.templateId),
+                temMensagem: passoCad.tipo !== "mensagem" && Boolean(passoCad.templateId),
               }
             : null,
         documentosNovos,
+        esperandoDesde: mensagens?.fatos.esperandoDesde ?? null,
+        diasSemNoticia:
+          ETAPAS_DE_ANALISE.includes(row.status) &&
+          diasSemContato != null &&
+          diasSemContato >= DIAS_SEM_NOTICIA
+            ? diasSemContato
+            : null,
         promessa: promessa && {
           para: promessa.prometidaPara,
           pedida: promessa.horaPedida,
@@ -834,51 +803,25 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       })
     : null;
 
-  // Prévia da mensagem do passo: o texto do playbook, sem gerar link por lead.
-  let previa: string | null = null;
-  if (passo && ctx.ehDono && lead.whatsapp) {
-    const vars: TemplateLeadVars = {
-      nome: lead.nome,
-      cidade: lead.cidade,
-      estado: lead.estado,
-      valorCreditoCentavos: lead.valorCreditoCentavos,
-      valorImovelCentavos: lead.valorImovelCentavos,
-      consultor: consultorRow?.nome ?? ctx.usuario.nome,
-      sindico: condominio?.sindicoNome ?? null,
-    };
-    if (retoma && ["primeiro_contato", "promessa", "cadencia"].includes(passo.tipo)) {
-      if (passo.cadencia?.tipo !== "ligacao") previa = primeiraMensagem;
-    } else if (passo.cadencia?.tipo === "mensagem" && passoCad?.templateId) {
-      const [t] = await db
-        .select({ conteudo: mensagensTemplate.conteudo })
-        .from(mensagensTemplate)
-        .where(eq(mensagensTemplate.id, passoCad.templateId))
-        .limit(1)
-        .catch(() => []);
-      if (t) {
-        previa = renderTemplate(t.conteudo, vars)
-          .replace(/\{\{link_agenda\}\}/g, "[link da agenda]")
-          .replace(/\{\{link_docs\}\}/g, "[link do portal de documentos]");
-      }
-    } else if (passo.tipo === "primeiro_contato") {
-      const templates = await db
-        .select({ conteudo: mensagensTemplate.conteudo })
-        .from(mensagensTemplate)
-        .where(
-          and(
-            eq(mensagensTemplate.ativa, true),
-            eq(mensagensTemplate.produto, row.produto),
-            sql`${mensagensTemplate.statusAplicavel} @> ARRAY['novo']::text[]`,
-          ),
-        )
-        .orderBy(mensagensTemplate.ordem)
-        .catch(() => []);
-      const t = templates.find(
-        (x) => !motivoMensagemIndisponivel(x.conteudo, vars, { podeGerarLinkDocs: false }),
-      );
-      if (t) previa = renderTemplate(t.conteudo, vars);
-    }
-  }
+  // A mensagem que o botão do passo manda: a mesma sugestão do menu do WhatsApp.
+  const acaoComMensagem: AcaoComMensagem | null = !passo
+    ? null
+    : passo.cadencia
+      ? passo.cadencia.tipo
+      : passo.tipo === "primeiro_contato" || passo.tipo === "promessa" || passo.tipo === "dar_noticia"
+        ? passo.tipo
+        : null;
+  const mensagemId =
+    acaoComMensagem && ctx.ehDono && lead.whatsapp
+      ? mensagemDaAcao({
+          acao: acaoComMensagem,
+          produto: row.produto,
+          sugestao: mensagens?.painel.sugestao ?? null,
+          tarefaId: passoCad?.templateId ?? null,
+        })
+      : null;
+  const mensagemDoPasso: MensagemDaAcao | null =
+    mensagens?.painel.mensagens.find((m) => m.id === mensagemId && !m.bloqueio) ?? null;
 
   // ── Situação ──────────────────────────────────────────────────────────────
   const bancosPorStatus: Record<string, number> = {};
@@ -1141,9 +1084,12 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       {passo && (
         <ProximoPasso
           leadId={row.id}
+          leadNome={row.nome}
           passo={passo}
           whatsapp={lead.whatsapp}
-          mensagem={previa}
+          mensagem={mensagemDoPasso}
+          tarefa={mensagens?.painel.tarefa?.chave ?? null}
+          painel={mensagens?.painel ?? null}
           reuniao={
             reuniaoSemDesfecho
               ? {
