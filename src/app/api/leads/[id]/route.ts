@@ -21,6 +21,7 @@ import {
 import { db } from "@/lib/db";
 import { formatProperName } from "@/lib/formatters/proper-name";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
+import { revisaoPorCorrecao } from "@/lib/leads/valores-suspeitos";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { condominioEnviado } from "@/lib/validators/condominio";
 import { updateLeadSchema } from "@/lib/validators/lead";
@@ -234,6 +235,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       );
     }
   }
+
+  // Corrigiu o valor que o formulário marcou como suspeito: o alerta se resolve.
+  Object.assign(updates, revisaoPorCorrecao(existing, updates, user.id));
 
   // Só condomínio mudou: ainda assim marca o lead como atualizado.
   if (Object.keys(updates).length === 0) updates.updatedAt = new Date();

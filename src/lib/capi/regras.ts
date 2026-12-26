@@ -9,7 +9,7 @@
 //   R$ 2 – 4 mi ......... 1.000
 //   ≥ R$ 4 mi ........... 1.500 (teto)
 
-import { IMOVEL_ATIPICO_CENTAVOS } from "@/lib/leads/valores-suspeitos";
+import { IMOVEL_ATIPICO_CENTAVOS, type ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { SCORE_MINIMO_REUNIAO, scoreLiberaConversao } from "@/lib/politica-credito";
 import { dividaLoteadoraConfirmada } from "@/lib/sdr/qualificacao";
 import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
@@ -88,8 +88,15 @@ export function imovelForaDaPolitica(
 export function imovelAConferir(lead: {
   valorImovelCentavos?: number | null;
   valoresRevisadoEm?: Date | null;
+  valoresRevisadoAcao?: string | null;
+  valoresSuspeitos?: unknown;
 }): boolean {
-  return (lead.valorImovelCentavos ?? 0) >= IMOVEL_ATIPICO_CENTAVOS && !lead.valoresRevisadoEm;
+  if ((lead.valorImovelCentavos ?? 0) < IMOVEL_ATIPICO_CENTAVOS) return false;
+  if (!lead.valoresRevisadoEm) return true;
+  // Corrigir só a renda (por exemplo) não confirma o imóvel.
+  const soCorrigiu =
+    lead.valoresRevisadoAcao === "dividido_por_1000" || lead.valoresRevisadoAcao === "corrigido";
+  return soCorrigiu && !(lead.valoresSuspeitos as ValoresSuspeitos | null)?.campos.imovel;
 }
 
 export type LeadParaMidia = {
@@ -98,6 +105,8 @@ export type LeadParaMidia = {
   valorImovelCentavos?: number | null;
   /** Equipe conferiu os valores (banner da ficha ou relatórios). */
   valoresRevisadoEm?: Date | null;
+  valoresRevisadoAcao?: string | null;
+  valoresSuspeitos?: unknown;
   valorCreditoCentavos?: number | null;
   tipoImovel?: string | null;
   tipoImovelDetalhes?: string | null;

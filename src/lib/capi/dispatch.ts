@@ -60,6 +60,8 @@ export type CapiLeadFields = {
   valorImovelCentavos?: number | null;
   /** Obrigatório de propósito: sem ele um valor já conferido sairia sem valor. */
   valoresRevisadoEm: Date | null;
+  valoresRevisadoAcao?: string | null;
+  valoresSuspeitos?: unknown;
   valorCreditoCentavos?: number | null;
   tipoImovel?: string | null;
   tipoImovelDetalhes?: string | null;

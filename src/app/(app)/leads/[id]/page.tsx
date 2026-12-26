@@ -82,7 +82,7 @@ import {
 import type { MensagemDaAcao } from "@/lib/mensagens/tipos";
 import { promessaAberta } from "@/lib/promessas/registrar";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
-import type { ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
+import { suspeitosPendentes, type ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
 import { ehCgi } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, nivelDaPendencia, quandoFalado } from "@/lib/reunioes/desfecho";
@@ -475,6 +475,11 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
 
 async function CorpoBlock({ ctx }: { ctx: Contexto }) {
   const { row, lead, condominio, cgi, isAdmin, isGerente, isMarketing } = ctx;
+  // O que já foi corrigido (pela Heloísa ou na ficha) não volta no alerta.
+  const valoresARevisar =
+    (isAdmin || isGerente) && row.valoresSuspeitos != null && row.valoresRevisadoEm == null
+      ? suspeitosPendentes(row.valoresSuspeitos as ValoresSuspeitos, row)
+      : null;
   const operacional = !isMarketing;
   const agora = new Date();
 
@@ -1106,14 +1111,9 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         />
       )}
 
-      {(isAdmin || isGerente) &&
-        row.valoresSuspeitos != null &&
-        row.valoresRevisadoEm == null && (
-          <ValoresSuspeitosBanner
-            leadId={row.id}
-            valoresSuspeitos={row.valoresSuspeitos as ValoresSuspeitos}
-          />
-        )}
+      {valoresARevisar && (
+        <ValoresSuspeitosBanner leadId={row.id} valoresSuspeitos={valoresARevisar} />
+      )}
 
       {duplicidade && (
         <DuplicidadeAviso

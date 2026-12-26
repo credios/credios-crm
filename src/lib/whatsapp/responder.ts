@@ -28,6 +28,7 @@ import { ultimaConsultaScore } from "@/lib/score/directd";
 import { registrarSupressaoPorScore, scoreBloqueiaReuniao } from "@/lib/score/gate";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { validarLead } from "@/lib/leads/validacao";
+import { revisaoPorCorrecao } from "@/lib/leads/valores-suspeitos";
 import { capiEvento } from "@/lib/capi/dispatch";
 import { liberarLeadSegurado } from "@/lib/capi/liberar";
 import { imovelAConferir } from "@/lib/capi/regras";
@@ -570,6 +571,8 @@ async function persistirQualificacao(
     set.qualifWhatsappStatus = turn.encerrar ? "concluida" : "em_andamento";
     if (turn.encerrar) set.qualifWhatsappEm = new Date();
   }
+  // O cliente corrigiu o valor que o formulário marcou: o alerta se resolve.
+  Object.assign(set, revisaoPorCorrecao(lead, set, null));
   // `db.update().set({})` LANÇA no Drizzle ("No values to set") — sem nada a
   // gravar, não toca no banco (já derrubou o bot pro fallback a cada mensagem).
   if (Object.keys(set).length === 0) return;

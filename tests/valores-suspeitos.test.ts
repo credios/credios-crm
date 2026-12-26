@@ -4,6 +4,8 @@ import {
   calcularValoresCorrigidos,
   detectarValoresSuspeitos,
   listarCamposSuspeitos,
+  revisaoPorCorrecao,
+  suspeitosPendentes,
   THRESHOLD_CREDITO_REAIS,
   THRESHOLD_IMOVEL_REAIS,
   THRESHOLD_RENDA_REAIS,
@@ -163,5 +165,53 @@ describe("listarCamposSuspeitos", () => {
       { campo: "imovel", valor: 110_000_000 },
       { campo: "saldo", valor: 71_374_000 },
     ]);
+  });
+});
+
+describe("valor que já foi corrigido", () => {
+  // Caso real de 25/12/2026: R$ 420 mil declarados como R$ 40 milhões.
+  const suspeitos = detectarValoresSuspeitos({ valorImovel: 40_000_000, valorCredito: 250_000 })!;
+  const lead = {
+    rendaMensalCentavos: 1_200_000,
+    valorImovelCentavos: 4_000_000_000,
+    saldoDevedorCentavos: null,
+    valorCreditoCentavos: 25_000_000,
+    valoresSuspeitos: suspeitos as unknown,
+    valoresRevisadoEm: null as Date | null,
+  };
+
+  it("continua pendente enquanto o valor é o do formulário", () => {
+    expect(suspeitosPendentes(suspeitos, lead)).toEqual(suspeitos);
+  });
+
+  it("sai da lista depois de corrigido: não há o que dividir por 1000", () => {
+    expect(suspeitosPendentes(suspeitos, { ...lead, valorImovelCentavos: 42_000_000 })).toBeNull();
+  });
+
+  it("com dois campos marcados, só o que falta corrigir fica no alerta", () => {
+    const dois = detectarValoresSuspeitos({ valorImovel: 40_000_000, rendaMensal: 15_000_000 })!;
+    const pendente = suspeitosPendentes(dois, {
+      ...lead,
+      rendaMensalCentavos: 1_500_000_000,
+      valorImovelCentavos: 42_000_000,
+    })!;
+    expect(pendente.campos).toEqual({ renda: true });
+    expect(pendente.valoresOriginais).toEqual({ renda: 15_000_000 });
+  });
+
+  it("a correção resolve o alerta, com quem corrigiu", () => {
+    const heloisa = revisaoPorCorrecao(lead, { valorImovelCentavos: 42_000_000 }, null);
+    expect(heloisa).toMatchObject({ valoresRevisadoPor: null, valoresRevisadoAcao: "corrigido" });
+    expect(heloisa.valoresRevisadoEm).toBeInstanceOf(Date);
+    expect(revisaoPorCorrecao(lead, { valorImovelCentavos: 42_000_000 }, "u1").valoresRevisadoPor).toBe("u1");
+  });
+
+  it("não resolve: outro campo, mesmo valor, lead sem alerta ou já revisado", () => {
+    expect(revisaoPorCorrecao(lead, { valorCreditoCentavos: 20_000_000 }, null)).toEqual({});
+    expect(revisaoPorCorrecao(lead, { valorImovelCentavos: 4_000_000_000 }, null)).toEqual({});
+    expect(revisaoPorCorrecao(lead, {}, null)).toEqual({});
+    const novo = { valorImovelCentavos: 42_000_000 };
+    expect(revisaoPorCorrecao({ ...lead, valoresSuspeitos: null }, novo, null)).toEqual({});
+    expect(revisaoPorCorrecao({ ...lead, valoresRevisadoEm: new Date() }, novo, null)).toEqual({});
   });
 });

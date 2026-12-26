@@ -348,7 +348,7 @@ export const leads = pgTable(
       () => users.id,
       { onDelete: "set null" },
     ),
-    /** 'mantido' (admin/gerente confirmou valores) ou 'dividido_por_1000'. */
+    /** 'mantido' (admin/gerente confirmou), 'dividido_por_1000' ou 'corrigido' (o valor foi trocado na ficha ou pela Heloísa). */
     valoresRevisadoAcao: text("valores_revisado_acao"),
 
     // --- Auditoria ---

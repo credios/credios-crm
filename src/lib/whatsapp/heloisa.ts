@@ -388,7 +388,7 @@ export function buildLeadContext(lead: Lead, opts: OpcoesTurno = {}): string {
     jaSabe.push(`saldo devedor: ${brl(lead.saldoDevedorCentavos)}`);
 
   const imovelCadastro = [lead.tipoImovel, lead.situacaoImovel].filter(Boolean).join(", ");
-  const suspeito = lead.valoresSuspeitos
+  const suspeito = lead.valoresSuspeitos && !lead.valoresRevisadoEm
     ? "\n- ATENÇÃO: os valores do cadastro parecem fora do comum — confirme com cuidado na abertura."
     : "";
 

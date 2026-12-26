@@ -127,6 +127,60 @@ export function detectarValoresSuspeitos(
   };
 }
 
+/** Os valores do lead como estão agora, em CENTAVOS (colunas de `leads`). */
+export type ValoresAtuais = {
+  rendaMensalCentavos: number | null;
+  valorImovelCentavos: number | null;
+  saldoDevedorCentavos: number | null;
+  valorCreditoCentavos: number | null;
+};
+
+const COLUNA: Record<CampoSuspeito, keyof ValoresAtuais> = {
+  renda: "rendaMensalCentavos",
+  imovel: "valorImovelCentavos",
+  saldo: "saldoDevedorCentavos",
+  credito: "valorCreditoCentavos",
+};
+
+/**
+ * Só os campos marcados que AINDA têm o valor digitado no formulário. O que já
+ * foi corrigido (pela Heloísa ou na ficha) sai da lista: dividir por 1000 o
+ * valor original apagaria a correção (caso real: R$ 40 milhões corrigidos para
+ * R$ 420 mil virariam R$ 40 mil). Null = não sobrou nada a revisar.
+ */
+export function suspeitosPendentes(
+  suspeitos: ValoresSuspeitos,
+  atuais: ValoresAtuais,
+): ValoresSuspeitos | null {
+  const campos: CamposSuspeitos = {};
+  const valoresOriginais: ValoresSuspeitos["valoresOriginais"] = {};
+  for (const campo of Object.keys(COLUNA) as CampoSuspeito[]) {
+    const original = suspeitos.valoresOriginais[campo];
+    if (!suspeitos.campos[campo] || original == null) continue;
+    if (atuais[COLUNA[campo]] !== Math.round(original * 100)) continue;
+    campos[campo] = true;
+    valoresOriginais[campo] = original;
+  }
+  return Object.keys(campos).length > 0 ? { ...suspeitos, campos, valoresOriginais } : null;
+}
+
+/**
+ * Quem corrige o último valor suspeito também resolve o alerta: devolve as
+ * colunas de revisão para gravar junto com a correção (vazio = nada muda).
+ * `por` null = foi o cliente, pela Heloísa.
+ */
+export function revisaoPorCorrecao(
+  lead: ValoresAtuais & { valoresSuspeitos: unknown; valoresRevisadoEm: Date | null },
+  mudancas: { [K in keyof ValoresAtuais]?: number | null },
+  por: string | null,
+): { valoresRevisadoEm?: Date; valoresRevisadoPor?: string | null; valoresRevisadoAcao?: string } {
+  if (!lead.valoresSuspeitos || lead.valoresRevisadoEm) return {};
+  if (!Object.values(COLUNA).some((c) => c in mudancas)) return {};
+  const depois = { ...lead, ...mudancas };
+  if (suspeitosPendentes(lead.valoresSuspeitos as ValoresSuspeitos, depois)) return {};
+  return { valoresRevisadoEm: new Date(), valoresRevisadoPor: por, valoresRevisadoAcao: "corrigido" };
+}
+
 /**
  * Calcula valores corrigidos (÷1000) apenas pros campos suspeitos.
  * Campos não suspeitos são preservados intactos. Saída em REAIS.

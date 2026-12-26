@@ -66,6 +66,11 @@ describe("faixa de valor e decisão de mídia", () => {
     expect(decidirMidia({ ...lead, valoresRevisadoEm: new Date() }, 668)).toEqual(vale);
     // Corrigido para R$ 420 mil: nunca foi Lead.
     expect(decidirMidia({ ...lead, valorImovelCentavos: 420 * mil }, 668)).toEqual(nada);
+    // Corrigir só a renda não confirma o imóvel; dizer que está tudo certo, sim.
+    const revisado = { ...lead, valoresRevisadoEm: new Date(), valoresSuspeitos: { campos: { renda: true } } };
+    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "dividido_por_1000" }, 668)).toEqual(nada);
+    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "corrigido" }, 668)).toEqual(nada);
+    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "mantido" }, 668)).toEqual(vale);
     // Confirmar o valor não passa por cima do score.
     expect(decidirMidia(lead, 540, { clienteConfirmou: true })).toEqual(nada);
   });

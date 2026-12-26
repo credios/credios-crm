@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -15,10 +15,13 @@ import { db } from "@/lib/db";
 import {
   CAMPO_LABEL,
   calcularValoresCorrigidos,
+  suspeitosPendentes,
   type ValoresSuspeitos,
 } from "@/lib/leads/valores-suspeitos";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+const JA_CORRIGIDO = "Esses valores já foram corrigidos. Atualize a página para ver os atuais.";
 
 const revisarSchema = z.object({
   acao: z.enum(["aceitar", "manter"]),
@@ -28,7 +31,8 @@ const revisarSchema = z.object({
  * POST /api/leads/[id]/revisar-valores
  *
  * Resolve flag `valores_suspeitos` num lead. Duas ações:
- *   - `aceitar`: aplica correção sugerida (÷1000 nos campos estourados).
+ *   - `aceitar`: aplica correção sugerida (÷1000 nos campos estourados que
+ *     ainda têm o valor digitado; o que já foi corrigido fica como está).
  *     Reverte valores em centavos no banco.
  *   - `manter`: confirma que os valores originais estão corretos
  *     (cliente realmente é high-net-worth). Não altera valores.
@@ -86,7 +90,10 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
   const { acao } = parsed.data;
 
-  const suspeitos = lead.valoresSuspeitos as ValoresSuspeitos;
+  // Só o que ainda tem o valor digitado no formulário: o que já foi corrigido
+  // não pode ser trocado pelo original dividido por 1000.
+  const suspeitos = suspeitosPendentes(lead.valoresSuspeitos as ValoresSuspeitos, lead);
+  if (!suspeitos) return NextResponse.json({ error: JA_CORRIGIDO }, { status: 409 });
   const now = new Date();
 
   // Monta o update conforme ação escolhida.
@@ -156,11 +163,14 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
 
   // Update atomic: lead + interação.
-  await db.transaction(async (tx) => {
-    await tx
+  const gravou = await db.transaction(async (tx) => {
+    // Corrigido ou revisado entre a leitura e aqui: vale o que chegou antes.
+    const [linha] = await tx
       .update(leadsTable)
       .set(updateData)
-      .where(eq(leadsTable.id, id));
+      .where(and(eq(leadsTable.id, id), isNull(leadsTable.valoresRevisadoEm)))
+      .returning({ id: leadsTable.id });
+    if (!linha) return false;
     await tx.insert(interacoes).values({
       leadId: id,
       autorId: user.id,
@@ -173,7 +183,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         valores_originais: suspeitos.valoresOriginais,
       } as never,
     });
+    return true;
   });
+  if (!gravou) return NextResponse.json({ error: JA_CORRIGIDO }, { status: 409 });
 
   // O valor foi conferido: solta o aviso à Meta que ficou parado.
   if (imovelAConferir(lead)) after(() => liberarLeadSegurado(id));
