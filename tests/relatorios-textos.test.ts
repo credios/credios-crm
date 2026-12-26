@@ -4,8 +4,29 @@ import { resumoPeriodoAtividades } from "@/lib/atividades/filters";
 import { totaisDaEquipe } from "@/lib/atividades/totais";
 import { carimboDados, formatarDuracaoHoras } from "@/lib/reports/formatacao";
 import { hrefVerLista, toneSaude } from "@/lib/reports/saude";
-import { variacaoStat } from "@/lib/reports/variacao";
+import { variacaoDoComparativo, variacaoStat } from "@/lib/reports/variacao";
 import { listLeadsQuerySchema } from "@/lib/validators/lead";
+
+describe("coluna Variação do comparativo de períodos", () => {
+  it("período anterior quase sem leads: não mostra percentual (2 → 876 era +43.700%)", () => {
+    const semBase = { comparavel: false };
+    expect(variacaoDoComparativo(876, 2, semBase)).toEqual({ texto: "—", tone: "neutral" });
+    expect(variacaoDoComparativo(1.2, 50, semBase).texto).toBe("—");
+    expect(variacaoDoComparativo(5, 5, semBase).texto).toBe("—");
+  });
+
+  it("com base, mostra a variação, ou estável abaixo de 2%", () => {
+    const comBase = { comparavel: true };
+    expect(variacaoDoComparativo(61, 38, comBase)).toEqual({ texto: "▲ 60,5%", tone: "success" });
+    expect(variacaoDoComparativo(101, 100, comBase)).toEqual({ texto: "estável", tone: "neutral" });
+    expect(variacaoDoComparativo(0, 0, comBase).texto).toBe("estável");
+    expect(variacaoDoComparativo(3, 0, comBase).texto).toBe("—");
+    expect(variacaoDoComparativo(30, 60, { comparavel: true, menorEMelhor: true })).toEqual({
+      texto: "▼ 50,0%",
+      tone: "success",
+    });
+  });
+});
 
 describe("variação do número (seta e cor no texto, sem pílula)", () => {
   it("alta é verde, queda é vermelha", () => {

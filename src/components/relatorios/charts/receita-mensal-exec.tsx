@@ -24,7 +24,8 @@ type Props = {
 };
 
 const MARGEM = { top: 8, right: 4, bottom: 0, left: 0 };
-const LARGURA_EIXO_Y = 56;
+/** Cabe o rótulo mais largo ("R$ 888,8 mil", 65 px) e os 8 px de folga do Recharts. */
+const LARGURA_EIXO_Y = 74;
 
 type Ponto = { mes: string; valor: number; fechados: number };
 

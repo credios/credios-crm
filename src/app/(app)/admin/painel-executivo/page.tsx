@@ -339,12 +339,17 @@ async function ComparativoSection({
   compMode: ComparacaoMode;
 }) {
   return renderSection(ROTA, "Comparativo de períodos", async () => {
-    const rows = await fetchComparativoPeriodos(filters, period, compPeriod);
+    // fetchKpis já roda nos números do topo com os mesmos argumentos: sai do cache.
+    const [rows, kpisPrev] = await Promise.all([
+      fetchComparativoPeriodos(filters, period, compPeriod),
+      fetchKpis(filters, compPeriod),
+    ]);
     if (rows.length === 0) return null;
     return (
       <ComparativoPeriodos
         rows={rows}
         comparisonLabel={COMPARACAO_LABEL[compMode]}
+        comparavel={isComparisonReliable(kpisPrev.leadsNovosCount)}
       />
     );
   });

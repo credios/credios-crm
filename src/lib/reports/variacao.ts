@@ -1,3 +1,5 @@
+import { pctDelta } from "./comparativos";
+
 /**
  * Variação de um número em relação ao período anterior, no formato do `Stat`
  * (plano de design, 5.6): seta e cor no texto, sem pílula.
@@ -43,4 +45,25 @@ export function variacaoStat(
     texto: `${subiu ? "▲" : "▼"} ${numero}${sufixo}`,
     tone: bom ? "success" : "danger",
   };
+}
+
+/** Menos de 2% de variação conta como estável: não ganha seta nem cor. */
+export const LIMITE_ESTAVEL = 2;
+
+/**
+ * Célula "Variação" do comparativo de períodos. Sem base para comparar — o
+ * período anterior mal tinha leads (`isComparisonReliable`) ou a métrica era
+ * zero — mostra "—": 2 leads contra 876 virava "▲ 43.700,0%".
+ */
+export function variacaoDoComparativo(
+  atual: number,
+  anterior: number,
+  opts: { comparavel: boolean; menorEMelhor?: boolean },
+): VariacaoStat {
+  const delta = opts.comparavel ? pctDelta(atual, anterior) : null;
+  if (delta == null) return { texto: "—", tone: "neutral" };
+  if (Math.abs(delta) < LIMITE_ESTAVEL) return { texto: "estável", tone: "neutral" };
+  return (
+    variacaoStat(delta, { menorEMelhor: opts.menorEMelhor }) ?? { texto: "—", tone: "neutral" }
+  );
 }
