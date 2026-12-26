@@ -2,6 +2,8 @@
 // (decisão do owner, 26/11/2026: vai pra todo cliente que responde). Sem
 // banco nem rede — testado em tests/simulacao-indicativa.test.ts.
 
+import { suspeitosPendentes, type ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
+
 import type { PropostaFaixaResult } from "./faixa";
 import { taxaAPartirDe } from "./faixa-config";
 import {
@@ -21,20 +23,37 @@ export type LeadSimulavel = {
   valorImovelCentavos: number | null;
   /** Flag do webhook pra valores fora do comum (imóvel > R$ 30M etc.). */
   valoresSuspeitos?: unknown;
+  /** Preenchido quando o cliente ou a equipe corrige (ou a equipe confirma). */
+  valoresRevisadoEm?: Date | null;
 };
 
 /**
  * Dá pra montar uma simulação que faça sentido? Precisa dos dois valores e
  * do LTV dentro da política — a mesma trava do botão do consultor (acima de
- * 60% o CRM não gera proposta). Valores marcados como suspeitos não geram:
- * um PDF com imóvel de R$ 20 milhões só confunde.
+ * 60% o CRM não gera proposta). Valores marcados como suspeitos não geram
+ * enquanto ninguém corrige ou confirma: um PDF com imóvel de R$ 20 milhões só
+ * confunde. Resolvido o alerta, a simulação volta (owner, 26/12/2026).
  */
 export function elegivelSimulacaoIndicativa(l: LeadSimulavel): boolean {
   const credito = l.valorCreditoCentavos ?? 0;
   const imovel = l.valorImovelCentavos ?? 0;
   if (credito <= 0 || imovel <= 0) return false;
-  if (l.valoresSuspeitos) return false;
+  if (l.valoresSuspeitos && !l.valoresRevisadoEm) return false;
   return credito / imovel <= LTV_MAX;
+}
+
+/**
+ * A simulação só está parada porque o imóvel ou o crédito parece digitado
+ * errado? No roteiro a Heloísa confirma esses dois valores com o cliente: se
+ * ele corrigir, o PDF sai ali mesmo. Renda e saldo ela não confirma nessa hora.
+ */
+export function simulacaoEsperaCorrecao(
+  l: LeadSimulavel & { rendaMensalCentavos: number | null; saldoDevedorCentavos: number | null },
+): boolean {
+  if (!l.valoresSuspeitos || l.valoresRevisadoEm) return false;
+  if ((l.valorCreditoCentavos ?? 0) <= 0 || (l.valorImovelCentavos ?? 0) <= 0) return false;
+  const campos = suspeitosPendentes(l.valoresSuspeitos as ValoresSuspeitos, l)?.campos;
+  return !!campos && !campos.renda && !campos.saldo;
 }
 
 /**

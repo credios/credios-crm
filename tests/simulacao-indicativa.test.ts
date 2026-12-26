@@ -1,6 +1,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 
+import { detectarValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { buildProposta } from "@/lib/simulador/faixa";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import {
@@ -15,6 +16,7 @@ import {
   elegivelSimulacaoIndicativa,
   legendaSimulacao,
   resumoSimulacao,
+  simulacaoEsperaCorrecao,
   valoresMudaram,
 } from "@/lib/simulador/indicativa";
 
@@ -78,6 +80,38 @@ describe("elegivelSimulacaoIndicativa", () => {
         valoresSuspeitos: { imovel: true },
       }),
     ).toBe(false);
+  });
+
+  it("corrigido ou confirmado, volta a gerar; o limite de 60% continua valendo", () => {
+    const l = { valorCreditoCentavos: 25_000_000, valoresSuspeitos: { imovel: true }, valoresRevisadoEm: new Date() };
+    expect(elegivelSimulacaoIndicativa({ ...l, valorImovelCentavos: 42_000_000 })).toBe(true);
+    expect(elegivelSimulacaoIndicativa({ ...l, valorImovelCentavos: 40_000_000 })).toBe(false);
+  });
+});
+
+describe("simulação à espera da correção do cliente", () => {
+  // Caso real de 25/12/2026: R$ 420 mil declarados como R$ 40 milhões.
+  const lead = (reais: { rendaMensal?: number; valorImovel: number; saldoDevedor?: number; valorCredito: number }) => ({
+    rendaMensalCentavos: (reais.rendaMensal ?? 12_000) * 100,
+    valorImovelCentavos: reais.valorImovel * 100,
+    saldoDevedorCentavos: reais.saldoDevedor == null ? null : reais.saldoDevedor * 100,
+    valorCreditoCentavos: reais.valorCredito * 100,
+    valoresSuspeitos: detectarValoresSuspeitos(reais) as unknown,
+    valoresRevisadoEm: null as Date | null,
+  });
+  const italo = lead({ valorImovel: 40_000_000, valorCredito: 250_000 });
+
+  it("imóvel ou crédito suspeito: espera (a Heloísa confirma os dois)", () => {
+    expect(simulacaoEsperaCorrecao(italo)).toBe(true);
+    expect(simulacaoEsperaCorrecao(lead({ valorImovel: 800_000, valorCredito: 25_000_000 }))).toBe(true);
+  });
+
+  it("não espera: sem alerta, já resolvido, ou renda e saldo suspeitos", () => {
+    expect(simulacaoEsperaCorrecao(lead({ valorImovel: 800_000, valorCredito: 250_000 }))).toBe(false);
+    expect(simulacaoEsperaCorrecao({ ...italo, valoresRevisadoEm: new Date() })).toBe(false);
+    expect(simulacaoEsperaCorrecao(lead({ rendaMensal: 8_000_000, valorImovel: 800_000, valorCredito: 250_000 }))).toBe(false);
+    expect(simulacaoEsperaCorrecao(lead({ rendaMensal: 8_000_000, valorImovel: 40_000_000, valorCredito: 250_000 }))).toBe(false);
+    expect(simulacaoEsperaCorrecao(lead({ saldoDevedor: 9_000_000, valorImovel: 800_000, valorCredito: 250_000 }))).toBe(false);
   });
 });
 

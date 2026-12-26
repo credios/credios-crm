@@ -13,6 +13,7 @@ import {
   legendaSimulacao,
   MAX_SIMULACOES_POR_LEAD,
   resumoSimulacao,
+  simulacaoEsperaCorrecao,
   valoresMudaram,
 } from "@/lib/simulador/indicativa";
 import { generateSimulationId } from "@/lib/simulador/simulation-id";
@@ -104,13 +105,12 @@ export async function heloisaJaFalou(leadId: string): Promise<boolean> {
 
 type LeadRow = typeof leads.$inferSelect;
 
+function recebeSimulacao(lead: LeadRow): boolean {
+  return ehCgi(lead) && aceitaContatoAutomatizado(lead) && lead.status !== "desqualificado";
+}
+
 function podeTerSimulacao(lead: LeadRow): boolean {
-  return (
-    ehCgi(lead) &&
-    aceitaContatoAutomatizado(lead) &&
-    lead.status !== "desqualificado" &&
-    elegivelSimulacaoIndicativa(lead)
-  );
+  return recebeSimulacao(lead) && elegivelSimulacaoIndicativa(lead);
 }
 
 /**
@@ -120,6 +120,21 @@ function podeTerSimulacao(lead: LeadRow): boolean {
 export async function estadoSimulacao(lead: LeadRow): Promise<"enviada" | "prevista" | "nao_prevista"> {
   if (await simulacaoJaEnviada(lead.id)) return "enviada";
   return podeTerSimulacao(lead) ? "prevista" : "nao_prevista";
+}
+
+/**
+ * O mesmo estado, visto do roteiro (onde o cliente confirma os valores): com
+ * imóvel ou crédito que parece digitado errado, a simulação fica prevista à
+ * espera da correção. Se ele não corrigir, `talvezEnviarSimulacao` não manda e
+ * a conversa segue com a próxima pergunta.
+ */
+export function estadoNoRoteiro(
+  lead: LeadRow,
+  estado: Awaited<ReturnType<typeof estadoSimulacao>>,
+): Awaited<ReturnType<typeof estadoSimulacao>> {
+  return estado === "nao_prevista" && recebeSimulacao(lead) && simulacaoEsperaCorrecao(lead)
+    ? "prevista"
+    : estado;
 }
 
 /**

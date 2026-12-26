@@ -105,6 +105,7 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
   avaliacaoDaSimulacao,
+  estadoNoRoteiro,
   estadoSimulacao,
   heloisaJaFalou,
   talvezEnviarSimulacao,
@@ -1732,6 +1733,7 @@ async function decidirResposta(
 
   const mensagens = await montarMensagens(lead.id, pendentes);
   const simEstado = await estadoSimulacao(lead);
+  const simRoteiro = estadoNoRoteiro(lead, simEstado);
   const docs = await situacaoDocumentos(lead.id);
   // Documento cita companheiro(a)/cônjuge e o cadastro não indica união →
   // a Heloísa pergunta (pode precisar assinar e mandar documentos).
@@ -1753,7 +1755,7 @@ async function decidirResposta(
     conjugeCitado,
     ...daSimulacao,
     contatoCombinado: await contatoCombinado(lead.id),
-    simulacao: simEstado,
+    simulacao: simRoteiro,
     avaliacaoSimulacao: simEstado === "enviada" ? await avaliacaoDaSimulacao(lead.id) : null,
     documentos: {
       ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
@@ -1867,7 +1869,7 @@ async function decidirResposta(
     !turn.valoresConfirmados &&
     !turn.agendar &&
     !turn.pedirDocumentos &&
-    simEstado !== "prevista";
+    simRoteiro !== "prevista";
   const dito = await tratarSinais(lead, turn, textoCliente, semProximoPasso);
   if (dito?.sozinha) return { texto: dito.frase, tag: dito.tag, simulacao: "nao" };
   if (turn.sinais.includes("desistiu")) {
@@ -1897,11 +1899,11 @@ async function decidirResposta(
   //  - já enviada (valor mudou) ou ficou elegível agora → sai ANTES, com a pergunta.
   // Se a "depois" não sair, vai a próxima pergunta do roteiro no lugar.
   const objetivoSabido = !!(lead.qualifObjetivo || turn.qualificacao.objetivo);
-  const jaFalou = simEstado === "prevista" ? await heloisaJaFalou(lead.id) : true;
+  const jaFalou = simRoteiro === "prevista" ? await heloisaJaFalou(lead.id) : true;
   const confirmou =
     turn.valoresConfirmados || (!turn.silenciar && !!turn.resposta && !turn.resposta.includes("?"));
   const simulacao: Saida["simulacao"] =
-    simEstado !== "prevista"
+    simRoteiro !== "prevista"
       ? "antes"
       : !jaFalou
         ? "nao"
