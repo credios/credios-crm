@@ -1684,20 +1684,8 @@ async function fetchSparkRevenueUncached(
   ticketMedio: SparklinePoint[];
   cicloMedio: SparklinePoint[];
 }> {
-  // Lê da MV quando não há produto (a MV não tem a coluna); com produto,
-  // agrega direto de leads com a mesma fórmula da MV. Ticket médio e ciclo
-  // médio são médias ponderadas: SUM(soma) / SUM(qtd).
-  const fonte = produto
-    ? `(
-        SELECT data_fechamento AS dia_fechamento,
-          1 AS qtd,
-          COALESCE(valor_liberado_centavos, 0) AS soma_valor_liberado,
-          COALESCE(comissao_centavos, 0) AS soma_comissao,
-          EXTRACT(EPOCH FROM (data_fechamento::timestamp - created_at)) AS soma_segundos_ciclo
-        FROM public.leads
-        WHERE status = 'fechado' AND data_fechamento IS NOT NULL${produtoSqlRaw(produto)}
-      ) f`
-    : "public.mv_fechados_diarios";
+  // Lê de `leads` com ou sem produto. Ticket médio e ciclo médio são médias
+  // por operação fechada no mês.
   const rows = await db.execute<{
     mes: string;
     comissao: string;
@@ -1706,15 +1694,16 @@ async function fetchSparkRevenueUncached(
     ciclo: string | null;
   }>(sql.raw(`
     SELECT
-      to_char(date_trunc('month', dia_fechamento), 'YYYY-MM') AS mes,
-      COALESCE(SUM(soma_comissao), 0)::text AS comissao,
-      COALESCE(SUM(soma_valor_liberado), 0)::text AS liberado,
-      (COALESCE(SUM(soma_valor_liberado), 0)::numeric / NULLIF(SUM(qtd), 0))::text AS ticket,
-      (SUM(soma_segundos_ciclo)::numeric / NULLIF(SUM(qtd) * 86400.0, 0))::text AS ciclo
-    FROM ${fonte}
-    WHERE dia_fechamento >= date_trunc('month', NOW() - INTERVAL '${meses - 1} months')::date
-    GROUP BY date_trunc('month', dia_fechamento)
-    ORDER BY date_trunc('month', dia_fechamento)
+      to_char(date_trunc('month', data_fechamento), 'YYYY-MM') AS mes,
+      COALESCE(SUM(comissao_centavos), 0)::text AS comissao,
+      COALESCE(SUM(valor_liberado_centavos), 0)::text AS liberado,
+      (COALESCE(SUM(valor_liberado_centavos), 0)::numeric / COUNT(*))::text AS ticket,
+      (SUM(EXTRACT(EPOCH FROM (data_fechamento::timestamp - created_at)))::numeric / (COUNT(*) * 86400.0))::text AS ciclo
+    FROM public.leads
+    WHERE status = 'fechado'
+      AND data_fechamento >= date_trunc('month', NOW() - INTERVAL '${meses - 1} months')::date${produtoSqlRaw(produto)}
+    GROUP BY date_trunc('month', data_fechamento)
+    ORDER BY date_trunc('month', data_fechamento)
   `));
 
   return {
