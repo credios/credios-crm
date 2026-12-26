@@ -9,6 +9,8 @@ import {
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
+import { liberarLeadSegurado } from "@/lib/capi/liberar";
+import { imovelAConferir } from "@/lib/capi/regras";
 import { db } from "@/lib/db";
 import {
   CAMPO_LABEL,
@@ -172,6 +174,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       } as never,
     });
   });
+
+  // O valor foi conferido: solta o aviso à Meta que ficou parado.
+  if (imovelAConferir(lead)) after(() => liberarLeadSegurado(id));
 
   // Audit log (após resposta).
   after(() =>

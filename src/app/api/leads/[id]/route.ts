@@ -10,6 +10,8 @@ import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { maskLeadForPerfil, maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
+import { liberarLeadSegurado } from "@/lib/capi/liberar";
+import { imovelAConferir } from "@/lib/capi/regras";
 import {
   buscarCondominio,
   nomeDoParceiro,
@@ -247,6 +249,11 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     await registrarDuplicidadeCpf(id, updated.cpf).catch((e) =>
       console.error("[leads PATCH] duplicidade por CPF falhou:", e),
     );
+  }
+
+  // Corrigiu um imóvel que parecia digitado errado: solta o aviso à Meta.
+  if ("valorImovelCentavos" in updates && imovelAConferir(existing)) {
+    after(() => liberarLeadSegurado(id));
   }
 
   // Não-crítico: edit comum vai pra after().

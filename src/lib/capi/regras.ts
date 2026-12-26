@@ -9,6 +9,7 @@
 //   R$ 2 – 4 mi ......... 1.000
 //   ≥ R$ 4 mi ........... 1.500 (teto)
 
+import { IMOVEL_ATIPICO_CENTAVOS } from "@/lib/leads/valores-suspeitos";
 import { SCORE_MINIMO_REUNIAO, scoreLiberaConversao } from "@/lib/politica-credito";
 import { dividaLoteadoraConfirmada } from "@/lib/sdr/qualificacao";
 import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
@@ -78,10 +79,25 @@ export function imovelForaDaPolitica(
   return false;
 }
 
+/**
+ * Valor de imóvel que parece digitado errado e ninguém confirmou ainda (caso
+ * real: R$ 420 mil declarados como R$ 40 milhões, dez/2026). Enquanto for assim
+ * o `Lead` não sai e nenhum evento leva valor; quando a pessoa ou a equipe
+ * confirma, `liberarLeadSegurado` manda o que ficou parado.
+ */
+export function imovelAConferir(lead: {
+  valorImovelCentavos?: number | null;
+  valoresRevisadoEm?: Date | null;
+}): boolean {
+  return (lead.valorImovelCentavos ?? 0) >= IMOVEL_ATIPICO_CENTAVOS && !lead.valoresRevisadoEm;
+}
+
 export type LeadParaMidia = {
   produto?: string | null;
   status?: string | null;
   valorImovelCentavos?: number | null;
+  /** Equipe conferiu os valores (banner da ficha ou relatórios). */
+  valoresRevisadoEm?: Date | null;
   valorCreditoCentavos?: number | null;
   tipoImovel?: string | null;
   tipoImovelDetalhes?: string | null;
@@ -100,9 +116,17 @@ export type DecisaoMidia = {
  * `Lead`: imóvel ≥ R$ 500 mil e score liberado (sem score = libera, como no
  * gate de sempre). `LeadPlus`: exige Perfil A, imóvel dentro da política e
  * score ≥ 650 CONHECIDO — é a única prova que a pessoa não digita.
+ * Imóvel a conferir segura os dois; `clienteConfirmou` = confirmou pelo WhatsApp.
  */
-export function decidirMidia(lead: LeadParaMidia, score: number | null): DecisaoMidia {
-  const elegivel = (lead.produto ?? "CGI") === "CGI" && lead.status !== "desqualificado";
+export function decidirMidia(
+  lead: LeadParaMidia,
+  score: number | null,
+  { clienteConfirmou = false }: { clienteConfirmou?: boolean } = {},
+): DecisaoMidia {
+  const elegivel =
+    (lead.produto ?? "CGI") === "CGI" &&
+    lead.status !== "desqualificado" &&
+    (clienteConfirmou || !imovelAConferir(lead));
   const valor = elegivel ? valorFaixaReais(lead.valorImovelCentavos) : null;
   const liberaLead = valor != null && scoreLiberaConversao(score);
   const leadPlus =

@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { interacoes, leads, users as usersTable } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { IMOVEL_ATIPICO_CENTAVOS } from "@/lib/leads/valores-suspeitos";
 import { PRODUTOS, type Produto } from "@/lib/produtos";
 import { listActiveStatuses } from "@/lib/status/queries";
 import {
@@ -2146,7 +2147,7 @@ export type LeadDadoAtipico = {
 // do webhook, que só pega absurdos): renda ≥ 150k/mês, imóvel ≥ 20M,
 // crédito ≥ 5M, ou crédito > valor do imóvel (LTV impossível).
 const ATIPICO_RENDA = 15_000_000; // centavos = R$ 150k/mês
-const ATIPICO_IMOVEL = 2_000_000_000; // R$ 20M
+const ATIPICO_IMOVEL = IMOVEL_ATIPICO_CENTAVOS; // R$ 20M
 const ATIPICO_CREDITO = 500_000_000; // R$ 5M
 
 /** Leads do período com valores possivelmente errados e ainda NÃO revisados —

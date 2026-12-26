@@ -47,6 +47,29 @@ describe("faixa de valor e decisão de mídia", () => {
     expect(decidirMidia({ ...lead, valorImovelCentavos: 80_000_000 }, 800).leadPlus).toBe(false);
   });
 
+  it("imóvel que parece digitado errado espera confirmação", () => {
+    // Caso real de 25/12/2026: R$ 420 mil declarados como R$ 40 milhões.
+    const lead = {
+      produto: "CGI",
+      valorImovelCentavos: 40 * mi,
+      valorCreditoCentavos: 250 * mil,
+      tipoImovel: "Apartamento",
+    };
+    const nada = { lead: false, leadPlus: false, valor: null };
+    expect(decidirMidia(lead, 668)).toEqual(nada);
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 20 * mi }, 668)).toEqual(nada);
+    // Abaixo do corte segue como sempre.
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 20 * mi - 1 }, 668).lead).toBe(true);
+    // Confirmado pelo cliente ou pela equipe: vale.
+    const vale = { lead: true, leadPlus: true, valor: 1500 };
+    expect(decidirMidia(lead, 668, { clienteConfirmou: true })).toEqual(vale);
+    expect(decidirMidia({ ...lead, valoresRevisadoEm: new Date() }, 668)).toEqual(vale);
+    // Corrigido para R$ 420 mil: nunca foi Lead.
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 420 * mil }, 668)).toEqual(nada);
+    // Confirmar o valor não passa por cima do score.
+    expect(decidirMidia(lead, 540, { clienteConfirmou: true })).toEqual(nada);
+  });
+
   it("terreno só dentro de condomínio", () => {
     expect(imovelForaDaPolitica("Terreno")).toBe(true);
     expect(imovelForaDaPolitica("Terreno em condomínio")).toBe(false);

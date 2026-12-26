@@ -24,6 +24,13 @@ export const THRESHOLD_IMOVEL_REAIS = 30_000_000; // R$ 30M
 export const THRESHOLD_SALDO_REAIS = 5_000_000; // R$ 5M
 export const THRESHOLD_CREDITO_REAIS = 10_000_000; // R$ 10M
 
+/**
+ * Corte de "a conferir", mais baixo que o do detector do formulário: imóvel
+ * declarado a partir daqui quase sempre é erro de digitação. Vale para os
+ * relatórios (dados atípicos) e para o aviso à Meta (src/lib/capi/regras.ts).
+ */
+export const IMOVEL_ATIPICO_CENTAVOS = 2_000_000_000; // R$ 20M
+
 export type ValoresInput = {
   /** Em reais (não centavos). */
   rendaMensal?: number | null;

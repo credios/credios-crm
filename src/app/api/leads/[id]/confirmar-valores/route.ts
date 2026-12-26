@@ -5,6 +5,8 @@ import { interacoes, leads as leadsTable } from "../../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdminOrGerente } from "@/lib/auth/permissions";
+import { liberarLeadSegurado } from "@/lib/capi/liberar";
+import { imovelAConferir } from "@/lib/capi/regras";
 import { db } from "@/lib/db";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,7 +26,11 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
   const { id } = await params;
   const [lead] = await db
-    .select({ id: leadsTable.id, valoresRevisadoEm: leadsTable.valoresRevisadoEm })
+    .select({
+      id: leadsTable.id,
+      valoresRevisadoEm: leadsTable.valoresRevisadoEm,
+      valorImovelCentavos: leadsTable.valorImovelCentavos,
+    })
     .from(leadsTable)
     .where(eq(leadsTable.id, id))
     .limit(1);
@@ -49,6 +55,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     conteudo: `Valores do lead confirmados como corretos por ${user.nome} (revisão de qualidade dos relatórios).`,
     metadata: { kind: "valores_confirmados", via: "relatorios" } as never,
   });
+
+  // O valor foi conferido: solta o aviso à Meta que ficou parado.
+  if (imovelAConferir(lead)) after(() => liberarLeadSegurado(id));
 
   const meta = extractRequestMeta(request);
   after(() =>

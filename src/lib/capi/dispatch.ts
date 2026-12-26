@@ -6,8 +6,10 @@
 // Sem env vars configuradas o adapter devolve `skipped` (não é erro).
 // ============================================================================
 
+import { clienteConfirmouValores } from "@/lib/leads/confirmacao-valores";
+
 import { metaCapiAdapter } from "./meta";
-import { decidirMidia, valorDoEvento, type EventoMeta } from "./regras";
+import { decidirMidia, imovelAConferir, valorDoEvento, type EventoMeta } from "./regras";
 import { enviarEventoUmaVez } from "./registro";
 import type { CapiAdapter, CapiResult, LeadConversionInput } from "./types";
 
@@ -56,6 +58,8 @@ export type CapiLeadFields = {
   paginaEntrada?: string | null;
   objetivoCredito?: string | null;
   valorImovelCentavos?: number | null;
+  /** Obrigatório de propósito: sem ele um valor já conferido sairia sem valor. */
+  valoresRevisadoEm: Date | null;
   valorCreditoCentavos?: number | null;
   tipoImovel?: string | null;
   tipoImovelDetalhes?: string | null;
@@ -77,7 +81,9 @@ export async function capiEvento(
   if (lead.origem === "Teste Interno") return;
 
   const eventId = opts.eventId?.trim() || `${lead.id}:${evento}`;
-  const value = valorDoEvento(evento, lead.valorImovelCentavos);
+  // Imóvel que parece digitado errado: o evento sai, mas sem valor.
+  const aConferir = imovelAConferir(lead) && !(await clienteConfirmouValores(lead.id));
+  const value = valorDoEvento(evento, aConferir ? null : lead.valorImovelCentavos);
   await enviarEventoUmaVez(lead.id, evento, eventId, value, () =>
     dispatchCapi({
       event: evento,

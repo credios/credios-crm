@@ -6,7 +6,7 @@ import { consultorAgendaEmail, elegivelAgendaPublica } from "@/lib/agenda/prequa
 import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import { diasAgendaPublica, validarSlotPublico } from "@/lib/agenda/slots";
 import { capiEvento } from "@/lib/capi/dispatch";
-import { valorDoEvento } from "@/lib/capi/regras";
+import { imovelAConferir, valorDoEvento } from "@/lib/capi/regras";
 import { validarAgendaToken } from "@/lib/agenda/token";
 import { aoMudarStatusCadencia } from "@/lib/cadencia/engine";
 import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
@@ -301,7 +301,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       // Par do evento no navegador (mesmo id = o Meta deduplica).
       metaEvent: {
         eventId: `${lead.id}:Schedule`,
-        valor: valorDoEvento("Schedule", lead.valorImovelCentavos),
+        valor: valorDoEvento("Schedule", imovelAConferir(lead) ? null : lead.valorImovelCentavos),
       },
     },
     { status: 201, headers },

@@ -29,6 +29,8 @@ import { registrarSupressaoPorScore, scoreBloqueiaReuniao } from "@/lib/score/ga
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { validarLead } from "@/lib/leads/validacao";
 import { capiEvento } from "@/lib/capi/dispatch";
+import { liberarLeadSegurado } from "@/lib/capi/liberar";
+import { imovelAConferir } from "@/lib/capi/regras";
 import {
   sendReuniaoConfirmadaEmail,
   sendReuniaoConsultorEmail,
@@ -1399,6 +1401,7 @@ async function conversaPosQualificacao(
   // simulação, que sai de novo com o valor atualizado). Status não muda.
   await persistirQualificacao(lead, turn, false);
   await registrarExtrasDoTurno(lead, turn);
+  if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
 
   if (querPessoa(turn)) {
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
@@ -1840,6 +1843,7 @@ async function decidirResposta(
   await checar();
   await persistirQualificacao(lead, turn, !sdrOn && !antesDaReuniao);
   await registrarExtrasDoTurno(lead, turn);
+  if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
   console.log(
     "[whatsapp] heloisa:",
     sdrOn ? "(sdr)" : turn.encerrar ? "ENCERROU" : "em andamento",
