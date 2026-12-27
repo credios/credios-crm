@@ -60,6 +60,7 @@ export function montarFatos(lead: Lead, q: Qualificacao): FatosQualificacao {
     temImovelGarantia: simNao(q.tem_imovel_garantia ?? lead.qualifTemImovelGarantia),
     imovelRegularizado: reg,
     pendenciaBloqueante: simNao(q.pendencia_bloqueante ?? lead.qualifPendenciaBloqueante),
+    pendenciaNaoSabe: (q.pendencia_bloqueante ?? lead.qualifPendenciaBloqueante) === "nao_sei",
     classeImovel: q.classe_imovel ?? null,
     dividaLoteadora: q.divida_loteadora ?? null,
     imovelFinanciado: simNao(q.imovel_financiado),
@@ -194,9 +195,34 @@ export function msgConfirmacao(rotulo: string, meetLink: string | null, pergunta
  * avança (valor, LTV, renda) — pedir documento e recusar depois irritava o
  * cliente (auditoria 26/11/2026).
  */
-export function msgManual(primeiroNome: string, ofertarDocs: boolean, contato: string): string {
-  const saud = `Obrigada${primeiroNome ? `, ${primeiroNome}` : ""}! Já tenho os seus dados. ${contato}`;
+export function msgManual(primeiroNome: string, ofertarDocs: boolean, contato: string, resposta = ""): string {
+  const saud = resposta
+    ? `${resposta}\n\nJá tenho os seus dados. ${contato}`
+    : `Obrigada${primeiroNome ? `, ${primeiroNome}` : ""}! Já tenho os seus dados. ${contato}`;
   return ofertarDocs ? [saud, perguntaAdiantarDocumentos(false)].join("\n\n") : saud;
+}
+
+const RE_PERGUNTA =
+  /\?|(^|\n)\s*(e |mas |ent[ãa]o |s[óo] )?(qual|quais|quanto|quantos|quando|como|onde|quem|por ?que|o que|posso|pode|d[áa] (pra|para)|precisa|tem como|ser[áa] que)\b/i;
+const RE_SO_AGRADECE = /^(muito )?(obrigad[ao]|certo|perfeito|entendi|combinado|anotei|anotado|j[áa] (anotei|tenho))\b[^?]{0,60}$/i;
+
+/**
+ * No fim da qualificação o sistema escreve o próximo passo no lugar da resposta
+ * da Heloísa. Se o cliente perguntou algo ou mandou arquivo na última mensagem,
+ * o que ela respondeu vem antes: sem isso a pergunta sumia (conversas simuladas
+ * de 27/12/2026). Agradecimento solto e oferta do link ficam de fora: o texto do
+ * sistema já traz os dois.
+ */
+export function respostaAntesDoFecho(
+  resposta: string,
+  p: { mensagemCliente: string; mandouArquivo?: boolean },
+): string {
+  if (!p.mandouArquivo && !RE_PERGUNTA.test(p.mensagemCliente)) return "";
+  return resposta
+    .split(/(?<=[.!?…])\s+/)
+    .filter((f) => !RE_SO_AGRADECE.test(f.trim()) && !(f.includes("?") && /\blink\b/i.test(f)))
+    .join(" ")
+    .trim();
 }
 
 /** Reprovações que documento não resolve → fecho manual SEM pedir documentos. */
@@ -211,7 +237,7 @@ const MOTIVO_RECUSA: Record<RecusaImovel, string> = {
   terreno_fora_condominio:
     "hoje a Credios só aceita terreno como garantia quando ele fica dentro de um condomínio",
   lote_divida_loteadora:
-    "hoje a Credios não trabalha com lote que ainda tem dívida com a loteadora",
+    "hoje a Credios não trabalha com lote que ainda tem dívida com a loteadora. Até a quitação, ele continua vinculado a ela, e isso vale também quando o crédito seria para quitar essa dívida",
 };
 
 /** Recusa educada pra imóvel fora da política (ver RecusaImovel). */
@@ -222,7 +248,7 @@ export function msgRecusaImovel(primeiroNome: string, recusa: RecusaImovel): str
       ? "Quando o lote estiver quitado, ou se você tiver outro imóvel"
       : "Se você tiver outro imóvel";
   return [
-    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente ${motivo}, então neste momento não vamos conseguir seguir com o seu pedido.`,
+    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente, ${motivo}. Por isso, neste momento não vamos conseguir seguir com o seu pedido.`,
     `${volta}, como casa, apartamento ou imóvel comercial, é só me escrever por aqui que uma pessoa da equipe avalia. Obrigada pela confiança!`,
   ].join("\n\n");
 }

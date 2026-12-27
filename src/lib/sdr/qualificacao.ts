@@ -121,6 +121,8 @@ export type FatosQualificacao = {
   temImovelGarantia: boolean | null; // cliente tem imóvel pra dar em garantia?
   imovelRegularizado: "sim" | "nao" | "nao_sei" | null;
   pendenciaBloqueante: boolean | null; // inventário/penhora/disputa/bloqueio?
+  /** Perguntado sobre pendência, ele respondeu que não sabe. */
+  pendenciaNaoSabe?: boolean;
   classeImovel?: ClasseImovel | null;
   /** Só para lote/terreno. Sem valor = vale a marca gravada em `detalhesImovel`. */
   dividaLoteadora?: DividaLoteadora | null;
@@ -133,6 +135,13 @@ export type ResultadoQualificacao = {
   reprovados: string[]; // critérios que falharam (→ manual)
   faltando: string[]; // dados a confirmar (→ IA pergunta)
   recusaDefinitiva: RecusaImovel | null;
+  /**
+   * Preenchido só quando TUDO o que pesa contra é algo que o cliente não sabe
+   * e a matrícula responde. No atendimento por IA esse caso segue para os
+   * documentos (nas conversas simuladas de 27/12/2026, "acho que tem matrícula"
+   * tirava o cliente da Heloísa); fora dele, vai para o consultor.
+   */
+  aConferir: string[];
 };
 
 function ehFinanciado(f: FatosQualificacao): boolean {
@@ -162,9 +171,18 @@ export function classeEfetiva(
   return null;
 }
 
+/** No atendimento por IA segue para os documentos: aprovado, ou só com o que a matrícula responde. */
+export function podeSeguirNoPiloto(r: ResultadoQualificacao): boolean {
+  return r.qualificado || r.aConferir.length > 0;
+}
+
+const NAO_SABE_MATRICULA = "cliente não sabe se a matrícula está em dia (conferir no documento)";
+const FALTA_PENDENCIA = "se há pendência jurídica no imóvel";
+
 export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao {
   const reprovados: string[] = [];
   const faltando: string[] = [];
+  const aConferir: string[] = [];
   let recusaDefinitiva: RecusaImovel | null = null;
 
   // 0. Tipo de imóvel aceito como garantia (owner, 26/11/2026): rural nunca;
@@ -219,10 +237,16 @@ export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao
 
   // 4. Imóvel regularizado
   if (f.imovelRegularizado == null) faltando.push("se o imóvel está regularizado");
-  else if (f.imovelRegularizado !== "sim") reprovados.push("imóvel não regularizado");
+  else if (f.imovelRegularizado === "nao_sei") {
+    reprovados.push(NAO_SABE_MATRICULA);
+    aConferir.push(NAO_SABE_MATRICULA);
+  } else if (f.imovelRegularizado !== "sim") reprovados.push("imóvel não regularizado");
 
   // 5. Sem pendência bloqueante
-  if (f.pendenciaBloqueante == null) faltando.push("se há pendência jurídica no imóvel");
+  if (f.pendenciaBloqueante == null) {
+    faltando.push(FALTA_PENDENCIA);
+    if (f.pendenciaNaoSabe) aConferir.push(FALTA_PENDENCIA);
+  }
   else if (f.pendenciaBloqueante === true) reprovados.push("pendência jurídica no imóvel");
 
   // 6. Se financiado: saldo devedor abaixo de 50% do valor do imóvel — mesma
@@ -257,6 +281,7 @@ export function avaliarQualificacao(f: FatosQualificacao): ResultadoQualificacao
     qualificado: reprovados.length === 0 && faltando.length === 0,
     reprovados,
     faltando,
+    aConferir: [...reprovados, ...faltando].every((p) => aConferir.includes(p)) ? aConferir : [],
     recusaDefinitiva,
   };
 }

@@ -7,6 +7,7 @@ import {
   msgConferencia,
   msgDocumentosCompletos,
   msgExplicacao,
+  problemaEmPalavras,
   resumoFaltando,
   textoAndamento,
   textoLembreteDocumentos,
@@ -101,8 +102,8 @@ describe("lembretes de documentos", () => {
 
 describe("textos ao cliente", () => {
   const textos = [
-    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", docsCompletos: false }),
-    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", docsCompletos: true }),
+    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", envio: "comecar" }),
+    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", envio: "completo", quem: "o Gabriel" }),
     msgDocumentosCompletos({ nome: "Ana", quem: "o Gabriel", url: "https://x/portal/t", dentroDoHorario: false }),
     ...([1, 2, 3] as const).map((n) => textoLembreteDocumentos(n, { nome: "Ana", faltando: "matrícula" })),
     textoAndamento({ nome: "Ana", novidade: "chegou uma proposta de Inter" }),
@@ -121,6 +122,25 @@ describe("textos ao cliente", () => {
   it("a explicação faz uma pergunta só", () => {
     expect(textos[0]!.match(/\?/g)).toHaveLength(1);
     expect(textos[1]!.match(/\?/g)).toHaveLength(1);
+  });
+  it("a explicação não pede de novo o que o cliente já fez", () => {
+    const com = (envio: "junto" | "andamento" | "completo") =>
+      msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", envio, quem: "o Gabriel" });
+    expect(com("completo")).toMatch(/já chegaram/);
+    expect(com("completo")).not.toMatch(/você envia os documentos/);
+    expect(com("andamento")).toMatch(/termina de enviar/);
+    expect(com("andamento")).not.toMatch(/te mandar o seu link/);
+    expect(com("junto")).not.toMatch(/\?/);
+  });
+  it("a resposta da Heloísa sai antes da explicação, sem agradecer duas vezes", () => {
+    const t = msgExplicacao({ nome: "Ana", taxa: "x", envio: "comecar", resposta: "A sua mãe manda o RG e a matrícula." });
+    expect(t.startsWith("A sua mãe manda o RG e a matrícula.")).toBe(true);
+    expect(t).not.toMatch(/Obrigada/);
+  });
+  it("explica a troca de escritura por matrícula", () => {
+    const t = problemaEmPalavras("parece ser outro documento: a escritura do imóvel");
+    expect(t).toMatch(/outro documento/);
+    expect(t).toMatch(/Cartório de Registro de Imóveis/);
   });
   it("variáveis do modelo sem quebra de linha e sem ficar vazias", () => {
     const faltando = resumoFaltando([

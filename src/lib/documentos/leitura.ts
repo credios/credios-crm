@@ -94,6 +94,7 @@ O arquivo pode ser uma FOTO de celular e pode ser só UMA PÁGINA de um document
 
 Tipos:
 - matricula: matrícula do imóvel, certidão de matrícula ou de ônus reais (cartório de registro de imóveis). Vale também a cópia para simples conferência ou de visualização, e a antiga.
+- escritura: escritura pública do imóvel (compra e venda, doação), lavrada em tabelionato de notas. É outro documento: não é a matrícula.
 - iptu: carnê ou capa do IPTU / espelho do cadastro imobiliário da prefeitura.
 - identidade: RG, CNH, RNE ou documento de identidade.
 - irpf_declaracao: páginas da declaração de Imposto de Renda Pessoa Física.

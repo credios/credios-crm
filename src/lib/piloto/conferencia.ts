@@ -173,7 +173,7 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
     const janela = await janela24hAberta(leadId);
     if (!janela && !s.completo) return false;
 
-    const chegaram = s.itens.filter((i) => i.ok).length;
+    const chegaram = s.itens.filter((i) => i.ok && !i.dispensado).length;
     const conteudo = s.completo
       ? "A Heloísa avisou o cliente de que a documentação está completa."
       : `A Heloísa contou ao cliente o resultado da conferência: ${chegaram} de ${s.itens.length} documentos.`;

@@ -6,6 +6,7 @@ import {
   dividaLoteadoraConfirmada,
   marcaClasseImovel,
   marcaDividaLoteadora,
+  podeSeguirNoPiloto,
   type FatosQualificacao,
 } from "@/lib/sdr/qualificacao";
 
@@ -290,5 +291,28 @@ describe("avaliarQualificacao — lote com dívida na loteadora", () => {
     expect(
       avaliarQualificacao({ ...lote, classeImovel: "rural", dividaLoteadora: "sim" }).recusaDefinitiva,
     ).toBe("rural");
+  });
+});
+
+describe("o que só a matrícula responde (atendimento por IA)", () => {
+  it("não saber da matrícula reprova na régua normal, mas deixa seguir para os documentos", () => {
+    const r = avaliarQualificacao({ ...base, imovelRegularizado: "nao_sei" });
+    expect(r.qualificado).toBe(false);
+    expect(r.aConferir).toHaveLength(1);
+    expect(podeSeguirNoPiloto(r)).toBe(true);
+  });
+  it("não saber de pendência também segue", () => {
+    const r = avaliarQualificacao({ ...base, pendenciaBloqueante: null, pendenciaNaoSabe: true });
+    expect(podeSeguirNoPiloto(r)).toBe(true);
+  });
+  it("com outro problema junto, ou ainda faltando perguntar, não segue", () => {
+    for (const f of [
+      { ...base, imovelRegularizado: "nao_sei" as const, valorCreditoCentavos: 5_000_000 },
+      { ...base, imovelRegularizado: "nao_sei" as const, pendenciaBloqueante: null },
+      { ...base, imovelRegularizado: "nao_sei" as const, pendenciaBloqueante: true },
+      { ...base, imovelRegularizado: "nao" as const },
+    ]) {
+      expect(podeSeguirNoPiloto(avaliarQualificacao(f))).toBe(false);
+    }
   });
 });

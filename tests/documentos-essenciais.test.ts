@@ -96,6 +96,24 @@ describe("pedido de documentos", () => {
     expect(nada).toMatch(/acompanha o andamento/);
     const comRg = msgLinkDocumentos(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), url, true);
     expect(comRg).not.toMatch(/RG/);
+    expect(nada).toMatch(/Depois, sem pressa e um de cada vez: .*extratos/);
+  });
+  it("no atendimento por IA, a lista na conversa também vai por partes, do mais fácil", () => {
+    const m = msgListaWhatsApp(statusEssenciais(solteiro, []), true);
+    expect(m).toMatch(/basta uma foto do seu RG ou da CNH/);
+    expect(m.indexOf("Matrícula")).toBeGreaterThan(m.indexOf("extratos"));
+    expect(m).toMatch(/declaração e recibo/);
+    const comRg = msgListaWhatsApp(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), true);
+    expect(comRg).toMatch(/O próximo pode ser/);
+  });
+  it("IR dispensado não conta como recebido", () => {
+    const s = statusEssenciais(solteiro, [], { irDispensado: { titular: true } });
+    expect(s.find((i) => i.key === "irpf")).toMatchObject({ ok: true, dispensado: true });
+    expect(msgLinkDocumentos(s, url)).not.toMatch(/já chegou/);
+    expect(msgListaWhatsApp(s)).toMatch(/são estes/);
+  });
+  it("escritura no lugar da matrícula é apontada", () => {
+    expect(documentoTrocado("matricula", "escritura")).toBe("a escritura do imóvel");
   });
   it("quem prefere o WhatsApp recebe só a lista inicial, sem certidão nem comprovante de residência", () => {
     const m = msgListaWhatsApp(statusEssenciais(casado, []));
@@ -119,6 +137,8 @@ describe("semAnuncioDaLista (a lista saía com a introdução repetida)", () => 
     expect(
       semAnuncioDaLista("Perfeito, Renan! Já te mostro o que falta enviar. Pode mandar por aqui mesmo, em foto nítida ou PDF."),
     ).toBe("Perfeito, Renan!");
+    expect(semAnuncioDaLista("Tudo bem, com calma. Dá para enviar aos poucos, sem pressa.")).toBe("Tudo bem, com calma.");
+    expect(semAnuncioDaLista("Certo, Teresa. Pode começar só pelo RG ou CNH.")).toBe("Certo, Teresa.");
   });
 
   it("mantém respostas e perguntas", () => {

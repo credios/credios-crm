@@ -53,6 +53,7 @@ import {
   dividaLoteadoraConfirmada,
   marcaClasseImovel,
   marcaDividaLoteadora,
+  podeSeguirNoPiloto,
 } from "@/lib/sdr/qualificacao";
 import {
   consultorDaAgenda,
@@ -69,6 +70,7 @@ import {
   msgReoferta,
   proximaPerguntaRoteiro,
   reprovacaoDispensaDocumentos,
+  respostaAntesDoFecho,
   sdrAtivo,
 } from "@/lib/sdr/fluxo";
 import {
@@ -112,7 +114,7 @@ import {
   pilotoLigado,
   sairDoPiloto,
 } from "@/lib/piloto/ia";
-import { msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
+import { type EnvioNaExplicacao, msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
 import { DIAS_LINK_PILOTO, escolheuHeloisa, tocouFalarComPessoa } from "@/lib/piloto/regras";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
@@ -525,6 +527,17 @@ const fmtBrl = (centavos: number | null | undefined) =>
     ? "—"
     : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
 
+const DONO_IMOVEL: Record<string, string> = {
+  proprio: "no nome do cliente",
+  familiar: "no nome de outra pessoa",
+  empresa_holding: "no nome de empresa",
+};
+
+/** O que o cliente disse na conversa, no código do cadastro (leads.imovel_titular). */
+function imovelTitularDaConversa(titularidade: string | undefined): string | null {
+  return Object.keys(DONO_IMOVEL).find((k) => DONO_IMOVEL[k] === titularidade) ?? null;
+}
+
 /** Muda de verdade? (ignora diferença de arredondamento, < 1%) */
 function mudouValor(novo: number, atual: number | null): boolean {
   if (atual == null || atual <= 0) return true;
@@ -581,6 +594,12 @@ async function persistirQualificacao(
     mudancas.push(
       `situação ${lead.situacaoImovel ?? "—"} → Quitado${lead.saldoDevedorCentavos ? ` (saldo de ${fmtBrl(lead.saldoDevedorCentavos)} removido)` : ""}`,
     );
+  }
+  // De quem é o imóvel muda a lista de documentos (o dono também se identifica).
+  const dono = imovelTitularDaConversa(q.titularidade);
+  if (dono && dono !== (lead.imovelTitular ?? "proprio")) {
+    set.imovelTitular = dono;
+    mudancas.push(`imóvel ${DONO_IMOVEL[lead.imovelTitular ?? "proprio"] ?? "—"} → ${DONO_IMOVEL[dono]}`);
   }
   // Tipo de imóvel dito na conversa: persiste (sem coluna nova) no detalhe do
   // imóvel, que o consultor também lê. A IA só devolve o campo no turno em que
@@ -691,6 +710,7 @@ async function tratarSinais(
   turn: HeloisaTurn,
   mensagemCliente: string,
   prometer: boolean,
+  reuniao: ReuniaoConversa | null = null,
 ): Promise<{ frase: string; tag: Record<string, unknown>; sozinha?: boolean } | null> {
   let dito: { frase: string; tag: Record<string, unknown>; sozinha?: boolean } | null = null;
   for (const s of turn.sinais) {
@@ -700,6 +720,15 @@ async function tratarSinais(
       lead = c.lead;
       await alertarEquipe(lead, s, mensagemCliente, turn.notaConsultor, c);
       dito = { frase: c.frase, tag: TAG_CONTATO, sozinha: true };
+      continue;
+    }
+    // Já tem hora para falar com o consultor: outra hora confundia ("qual dos
+    // dois vale?", conversa simulada de 27/12/2026).
+    if (s === "precisa_consultor" && prometer && reuniao && !reuniao.comecou) {
+      await alertarEquipe(lead, s, mensagemCliente, turn.notaConsultor, {
+        ouviu: `Ele ouviu que o assunto ficou anotado para a reunião de ${reuniao.rotulo}.`,
+      });
+      dito = { frase: `Deixei isso anotado para a sua conversa de ${reuniao.rotulo}.`, tag: {} };
       continue;
     }
     if (s === "precisa_consultor" && prometer) {
@@ -733,7 +762,7 @@ async function tratarSinais(
       mensagemCliente,
       turn.notaConsultor,
       s === "precisa_consultor"
-        ? { ouviu: "A conversa continua com a Heloísa; no fim ela passa o caso para você." }
+        ? { ouviu: "A conversa continua com a Heloísa. Se preferir responder você mesmo, fale com ele e registre: ela passa a vez." }
         : null,
     );
   }
@@ -1051,20 +1080,38 @@ async function garantirConsultor(
  * explicação da operação. As dúvidas e o link dos documentos seguem na conversa
  * pós-qualificação.
  */
-async function seguirComHeloisa(lead: Lead, docsCompletos: boolean): Promise<Saida> {
+async function seguirComHeloisa(
+  lead: Lead,
+  docsCompletos: boolean,
+  p: { resposta?: string; aConferir?: string[]; pedirDocumentos?: boolean } = {},
+): Promise<Saida> {
   const consultor = await consultorParaLead(lead);
   if (consultor) await garantirConsultor(lead, consultor, "lead qualificado");
   await concluirQualif(lead.id);
+  const pontos = p.aConferir?.length ? ` Para conferir nos documentos: ${p.aConferir.join("; ")}.` : "";
   await registrarEvento(
     lead.id,
-    "Qualificado. No atendimento por IA, a Heloísa explicou a operação e ofereceu o link dos documentos, sem oferecer reunião.",
-    { kind: "piloto_explicacao" },
+    `Qualificado. No atendimento por IA, a Heloísa explicou a operação e ofereceu o link dos documentos, sem oferecer reunião.${pontos}`,
+    { kind: "piloto_explicacao", ...(p.aConferir?.length ? { aConferir: p.aConferir } : {}) },
   );
+  const envio: EnvioNaExplicacao = docsCompletos
+    ? "completo"
+    : p.pedirDocumentos
+      ? "junto"
+      : (await jaPedimosDocumentos(lead.id))
+        ? "andamento"
+        : "comecar";
   const taxa = await getSimulacaoConfig()
     .then((c) => textoTaxaAPartirDe(c))
     .catch(() => "a partir de 1,09% a.m. + IPCA");
   return {
-    texto: msgExplicacao({ nome: primeiroNome(lead), taxa, docsCompletos }),
+    texto: msgExplicacao({
+      nome: primeiroNome(lead),
+      taxa,
+      envio,
+      quem: consultor ? comArtigo(quemFala(consultor)) : null,
+      resposta: p.resposta,
+    }),
     tag: { piloto_explicacao: true, ...(docsCompletos ? {} : { oferta_documentos: true }) },
   };
 }
@@ -1102,6 +1149,24 @@ async function pessoaNoPiloto(lead: Lead, turn: HeloisaTurn, mensagemCliente: st
       horarios: slots.map((s) => s.label),
     }),
     simulacao: "nao",
+  };
+}
+
+/** Quer uma pessoa. Se pediu os documentos na mesma mensagem, eles vão junto. */
+async function atenderPedidoDePessoa(
+  lead: Lead,
+  turn: HeloisaTurn,
+  mensagemCliente: string,
+  piloto: boolean,
+): Promise<Saida> {
+  const saida =
+    (piloto ? await pessoaNoPiloto(lead, turn, mensagemCliente) : null) ??
+    (await passarParaConsultor(lead, mensagemCliente, turn.notaConsultor, turn.horarioContato || null));
+  if (!turn.pedirDocumentos || !saida.texto) return saida;
+  return {
+    ...saida,
+    texto: await anexarPedidoDocumentos(lead, turn, saida.texto),
+    tag: { ...(saida.tag ?? {}), oferta_documentos: true },
   };
 }
 
@@ -1179,12 +1244,15 @@ async function fluxoSdr(
   textoCliente: string,
   reuniaoMarcada: ReuniaoConversa | null = null,
   piloto = false,
+  mandouArquivo = false,
 ): Promise<Saida> {
   const nome = primeiroNome(lead);
   // Passo 5 do atendimento: no fim da qualificação, pergunta se o cliente quer
   // adiantar a documentação essencial (em vez de soltar o link do portal).
-  const ofertaDocs = !docsCompletos;
+  // Se ele já pediu nesta mensagem, o link vai junto: não perguntar.
+  const ofertaDocs = !docsCompletos && !turn.pedirDocumentos;
   const tagDocs = ofertaDocs ? { oferta_documentos: true } : undefined;
+  const respostaDela = respostaAntesDoFecho(turn.resposta, { mensagemCliente: textoCliente, mandouArquivo });
   const fase = lead.qualifWhatsappStatus;
 
   // Já existe reunião (inclusive marcada pelo site no meio desta rodada): nunca
@@ -1266,6 +1334,8 @@ async function fluxoSdr(
   }
 
   const aval = avaliarQualificacao(montarFatos(lead, turn.qualificacao));
+  // No atendimento por IA, o que só a matrícula responde não para o cliente.
+  const segueParaDocumentos = piloto && aval.aConferir.length > 0;
 
   // ── Imóvel fora da política → recusa + desqualifica ──
   if (aval.recusaDefinitiva) {
@@ -1277,7 +1347,7 @@ async function fluxoSdr(
   }
 
   // ── Ainda faltam dados ──
-  if (aval.faltando.length > 0) {
+  if (aval.faltando.length > 0 && !segueParaDocumentos) {
     // (link do portal, se pedido, é anexado uma vez só em decidirResposta)
     if (!turn.encerrar) return { texto: turn.resposta };
     // A IA considerou a conversa encerrada mas o motor não tem tudo → não
@@ -1291,14 +1361,16 @@ async function fluxoSdr(
       pedido: turn.horarioContato || null,
       atribuirPor: "qualificação terminou com dado faltando",
     });
-    return { texto: msgManual(nome, ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
+    return { texto: msgManual(nome, ofertaDocs, c.frase, respostaDela), tag: { ...tagDocs, contato_prometido: true } };
   }
 
   // ── Qualificado → roteia por valor e oferta horários ──
-  if (aval.qualificado) {
+  if (aval.qualificado || segueParaDocumentos) {
     // Valores confirmados na conversa + critérios aprovados → tenta marcar o
     // lead como validado (só marca com score ≥ 650). Não bloqueia a resposta.
-    await validarLead(lead, null).catch((e) => console.error("[sdr] validação falhou:", e));
+    if (aval.qualificado) {
+      await validarLead(lead, null).catch((e) => console.error("[sdr] validação falhou:", e));
+    }
     // GATE DE SCORE: score consultado < corte → NÃO oferece reunião. A
     // qualificação conclui normalmente e o caso vai pra análise manual do
     // consultor (regra do owner; sem score = fail-open, oferta normal).
@@ -1316,10 +1388,16 @@ async function fluxoSdr(
         pedido: turn.horarioContato || null,
         atribuirPor: "qualificado — análise manual",
       });
-      return { texto: msgManual(nome, ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
+      return { texto: msgManual(nome, ofertaDocs, c.frase, respostaDela), tag: { ...tagDocs, contato_prometido: true } };
     }
 
-    if (piloto) return seguirComHeloisa(lead, docsCompletos);
+    if (piloto) {
+      return seguirComHeloisa(lead, docsCompletos, {
+        resposta: respostaDela,
+        aConferir: aval.aConferir,
+        pedirDocumentos: !!turn.pedirDocumentos,
+      });
+    }
 
     const consultor = await consultorParaLead(lead);
     if (consultor) {
@@ -1344,7 +1422,7 @@ async function fluxoSdr(
             automatico: true,
           } as never,
         });
-        return { texto: msgOfertaHorarios(nome, slots) };
+        return { texto: [respostaDela, msgOfertaHorarios(nome, slots)].filter(Boolean).join("\n\n") };
       }
     }
     console.warn("[sdr] qualificado mas sem consultor/horário disponível → manual");
@@ -1364,7 +1442,7 @@ async function fluxoSdr(
     atribuirPor: "qualificação concluída",
   });
   return {
-    texto: msgManual(nome, perguntar, c.frase),
+    texto: msgManual(nome, perguntar, c.frase, respostaDela),
     tag: { ...(perguntar ? { oferta_documentos: true } : {}), contato_prometido: true },
   };
 }
@@ -1543,11 +1621,9 @@ async function conversaPosQualificacao(
   if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
 
   if (querPessoa(turn, textoCliente)) {
-    const comHorarios = extra.piloto ? await pessoaNoPiloto(lead, turn, textoCliente) : null;
-    if (comHorarios) return comHorarios;
-    return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
+    return atenderPedidoDePessoa(lead, turn, textoCliente, !!extra.piloto);
   }
-  const dito = await tratarSinais(lead, turn, textoCliente, true);
+  const dito = await tratarSinais(lead, turn, textoCliente, true, reuniao);
   if (turn.sinais.includes("consultor_ausente") && reuniao) {
     // Marca na reunião também — quem lançar o desfecho depois vê que o cliente
     // estava lá (não é no-show do cliente).
@@ -1769,6 +1845,17 @@ async function jaMandouLink(leadId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** O link ou a lista já foi, ou ele já mandou algum arquivo. */
+async function jaPedimosDocumentos(leadId: string): Promise<boolean> {
+  if (await jaMandouLink(leadId)) return true;
+  const rows = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(and(eq(interacoes.leadId, leadId), eq(interacoes.tipo, "documento_recebido")))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /** Interrompe a rodada sem enviar nada (veio mensagem nova, ou um humano assumiu). */
 class RodadaSuperada extends Error {
   constructor(readonly motivo: "mais_nova" | "humano") {
@@ -1922,7 +2009,7 @@ async function decidirResposta(
     documentos: {
       ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
       ...(piloto ? { linkEnviado: await jaMandouLink(lead.id) } : {}),
-      recebidos: docs.itens.filter((i) => i.ok).map((i) => i.rotulo),
+      recebidos: docs.itens.filter((i) => i.ok && !i.dispensado).map((i) => i.rotulo),
       faltando: docs.faltando.map((i) => (i.pendencia ? `${i.rotulo} (${i.pendencia})` : i.rotulo)),
       chegaramAgora: lidos.map((l) => `${l.destino}${l.legivel ? "" : " — ILEGÍVEL"}: ${l.resumo}`),
     },
@@ -1950,14 +2037,15 @@ async function decidirResposta(
 
   if (posQualificacao) {
     // Já estava qualificado quando escolheu a Heloísa: começa pela explicação.
+    const jaAvaliado = avaliarQualificacao(montarFatos(lead, {}));
     if (
       piloto &&
       pendentes.every((p) => escolheuHeloisa(p.conteudo)) &&
       !(await jaEnviouComTag(lead.id, "piloto_explicacao")) &&
-      avaliarQualificacao(montarFatos(lead, {})).qualificado &&
+      podeSeguirNoPiloto(jaAvaliado) &&
       !(await scoreBloqueiaReuniao(lead.id))
     ) {
-      return seguirComHeloisa(lead, docs.completo);
+      return seguirComHeloisa(lead, docs.completo, { aConferir: jaAvaliado.aConferir });
     }
     return conversaPosQualificacao(lead, mensagens, textoCliente, checar, extraForaDoRoteiro);
   }
@@ -2033,9 +2121,7 @@ async function decidirResposta(
   );
 
   if (querPessoa(turn, textoCliente)) {
-    const comHorarios = piloto ? await pessoaNoPiloto(lead, turn, textoCliente) : null;
-    if (comHorarios) return comHorarios;
-    return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
+    return atenderPedidoDePessoa(lead, turn, textoCliente, piloto);
   }
   // No meio do roteiro o caso ainda é da Heloísa: só promete contato se ela não
   // tem mais nada a perguntar (senão a conversa terminaria no ar).
@@ -2101,7 +2187,7 @@ async function decidirResposta(
     // Relê o lead: valores que o cliente corrigiu neste turno (crédito,
     // imóvel) já valem pro roteamento por valor e pros e-mails.
     const atual = (await carregarLead(lead.id)) ?? lead;
-    saida = await fluxoSdr(atual, turn, docs.completo, textoCliente, antesDaReuniao, piloto);
+    saida = await fluxoSdr(atual, turn, docs.completo, textoCliente, antesDaReuniao, piloto, lidos.length > 0);
     // Silêncio de cortesia só vale enquanto a Heloísa não tem nada a dizer.
     if (turn.silenciar && saida.texto === turn.resposta) saida = { texto: null };
   } else if (turn.silenciar) {
@@ -2238,15 +2324,15 @@ async function anexarPedidoDocumentos(lead: Lead, turn: HeloisaTurn, texto: stri
   if (!turn.pedirDocumentos) return texto;
   const { itens, faltando } = await situacaoDocumentos(lead.id);
   const juntar = (corpo: string, abertura = "Claro!") => `${semAnuncioDaLista(texto) || abertura}\n\n${corpo}`;
-  if (turn.pedirDocumentos === "whatsapp" && faltando.length) return juntar(msgListaWhatsApp(itens));
   const piloto = await noPiloto(lead);
+  if (turn.pedirDocumentos === "whatsapp" && faltando.length) return juntar(msgListaWhatsApp(itens, piloto));
   let url: string | null = null;
   try {
     url = await gerarPortalUrl(lead.id, piloto ? DIAS_LINK_PILOTO : undefined);
   } catch (e) {
     console.error("[whatsapp] link de documentos falhou:", e);
   }
-  if (!url?.startsWith("http")) return faltando.length ? juntar(msgListaWhatsApp(itens)) : texto;
+  if (!url?.startsWith("http")) return faltando.length ? juntar(msgListaWhatsApp(itens, piloto)) : texto;
   return faltando.length
     ? juntar(msgLinkDocumentos(itens, url, piloto))
     : juntar(`Já recebemos o que precisamos para começar. Se quiser incluir mais alguma coisa, o seu link é este:\n${url}`);

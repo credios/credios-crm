@@ -6,6 +6,7 @@ import {
   proximaPerguntaRoteiro,
   msgManual,
   msgRecusaImovel,
+  respostaAntesDoFecho,
   reprovacaoDispensaDocumentos,
 } from "@/lib/sdr/fluxo";
 import { avaliarQualificacao } from "@/lib/sdr/qualificacao";
@@ -143,5 +144,25 @@ describe("proximaPerguntaRoteiro (quando o PDF previsto não sai)", () => {
   });
   it("nada faltando no motor → urgência (último passo do roteiro)", () => {
     expect(proximaPerguntaRoteiro(true, [])).toMatch(/Em quanto tempo/);
+  });
+});
+
+describe("respostaAntesDoFecho (pergunta do cliente no fim da qualificação)", () => {
+  const r = (resposta: string, mensagemCliente: string, mandouArquivo = false) =>
+    respostaAntesDoFecho(resposta, { mensagemCliente, mandouArquivo });
+  it("a resposta a uma pergunta sai antes do texto do sistema", () => {
+    expect(r("Obrigada, Carlos. A sua mãe manda o RG dela.", "não tem nada\nquais documentos pego com minha mãe")).toBe(
+      "A sua mãe manda o RG dela.",
+    );
+    expect(r("Dá para quitar antes, com desconto dos juros.", "não. e posso quitar antes?")).toMatch(/quitar antes/);
+  });
+  it("arquivo que precisa vir de novo não se perde", () => {
+    expect(r("A foto chegou difícil de ler: consegue mandar de novo?", "pendência nenhuma", true)).toMatch(/mandar de novo/);
+  });
+  it("sem pergunta, só o texto do sistema", () => {
+    expect(r("Obrigada, já anotei.", "não, nenhuma")).toBe("");
+  });
+  it("agradecimento solto e oferta do link ficam de fora", () => {
+    expect(r("Obrigada, já anotei. Posso te mandar o link?", "quanto tempo demora?")).toBe("");
   });
 });

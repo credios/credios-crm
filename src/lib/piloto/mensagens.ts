@@ -30,17 +30,46 @@ export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): st
 
 // ── Explicação da operação ───────────────────────────────────────────────────
 
+/**
+ * Em que pé está o envio quando a explicação sai: `comecar` = ainda não falamos
+ * disso; `junto` = o link ou a lista vai nesta mesma mensagem; `andamento` = ele
+ * já tem o link ou já mandou algum; `completo` = chegou tudo.
+ */
+export type EnvioNaExplicacao = "comecar" | "junto" | "andamento" | "completo";
+
 /** Depois da qualificação: como funciona, antes de pedir qualquer documento. */
-export function msgExplicacao(p: { nome: string; taxa: string; docsCompletos: boolean }): string {
+export function msgExplicacao(p: {
+  nome: string;
+  taxa: string;
+  envio: EnvioNaExplicacao;
+  /** Quem confere e envia ("o Rodrigo"). */
+  quem?: string | null;
+  /** Resposta da Heloísa ao que ele perguntou por último: vem antes. */
+  resposta?: string;
+}): string {
+  const quem = p.quem ?? "um consultor";
+  const proximo =
+    p.envio === "completo"
+      ? `os seus documentos já chegaram, então essa parte está resolvida. Agora ${quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você. Eu te aviso por aqui a cada etapa.`
+      : `${
+          p.envio === "andamento" ? "você termina de enviar os documentos, do jeito que já começou" : "você envia os documentos por um link só seu"
+        }, ${quem} confere e o seu caso segue para os nossos bancos parceiros, em busca da melhor proposta para você.`;
   return [
-    `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho o que preciso 🙂 Antes de seguir, deixa eu te explicar como funciona, para você decidir com calma.`,
-    `*Garantia:* o seu imóvel garante o crédito e você continua usando ele normalmente. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel. Por isso vale escolher uma parcela confortável.`,
-    `*Taxa e custos:* a taxa é ${p.taxa}, e a sua sai depois da análise. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de você assinar. A Credios não cobra nada de você.`,
-    `*Próximo passo:* você envia os documentos por um link só seu, eu organizo, um consultor confere e o seu caso segue para os nossos bancos parceiros, em busca da melhor proposta para você.`,
-    p.docsCompletos
-      ? "Os seus documentos já chegaram, então essa parte está resolvida. Ficou alguma dúvida?"
-      : "Ficou alguma dúvida, ou já posso te mandar o seu link?",
-  ].join("\n\n");
+    p.resposta || null,
+    p.resposta
+      ? "Já tenho o que preciso para começar 🙂 Veja como funciona, para você decidir com calma:"
+      : `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho o que preciso 🙂 Veja como funciona, para você decidir com calma:`,
+    "*Garantia:* o seu imóvel garante o crédito e você continua usando ele normalmente. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel, por isso vale escolher uma parcela confortável.",
+    `*Custos:* a Credios não cobra nada de você. A sua taxa (${p.taxa}), a avaliação do imóvel, o cartório e o IOF vêm por escrito na proposta, antes de você assinar.`,
+    `*Próximo passo:* ${proximo}`,
+    p.envio === "junto"
+      ? null
+      : p.envio === "comecar"
+        ? "Ficou alguma dúvida, ou já posso te mandar o seu link?"
+        : "Ficou alguma dúvida?",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** Pediu uma pessoa: horários para conversar com o consultor. */
@@ -59,6 +88,9 @@ export function problemaEmPalavras(pendencia: string): string {
   if (/tem senha/.test(pendencia)) return "o arquivo tem senha. Pode mandar sem a senha, ou uma foto de cada página?";
   if (/ler o arquivo/.test(pendencia)) return "não deu para ler. Pode mandar de novo, com boa luz e a folha inteira?";
   const outro = /^parece ser outro documento: (.+)$/.exec(pendencia)?.[1];
+  if (outro === "a escritura do imóvel") {
+    return "o que chegou foi a escritura, que é outro documento. A matrícula é emitida pelo Cartório de Registro de Imóveis, em geral pela internet, e pode ficar por último.";
+  }
   if (outro) return `o que chegou parece ser ${outro}.`;
   const pessoa = /^parece estar em nome de (.+)$/.exec(pendencia)?.[1];
   if (pessoa) return `o que chegou está em nome de ${pessoa}. Se foi engano, pode mandar o certo?`;
@@ -71,9 +103,9 @@ export function problemaEmPalavras(pendencia: string): string {
  */
 export function msgConferencia(p: {
   nome: string;
-  itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia">[];
+  itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia" | "dispensado">[];
 }): string {
-  const ok = p.itens.filter((i) => i.ok);
+  const ok = p.itens.filter((i) => i.ok && !i.dispensado);
   const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
   // Na mesma ordem da página: do mais fácil de achar ao mais demorado.
   const faltam = doMaisFacil(p.itens.filter((i) => !i.ok && !i.pendencia));

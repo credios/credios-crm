@@ -155,7 +155,7 @@ describe("textos da simulação", () => {
     for (const prazo of CONFIG.prazos) expect(r).toContain(`em ${prazo} meses`);
     expect(r).toContain("CET estimado em 240 meses: 1,19% a 1,70% a.m. + IPCA");
     // A SAC saiu do PDF da Heloísa: ela sabe o número, e sabe que o cliente não o viu.
-    expect(r).toContain("fora do PDF, só se o cliente perguntar: pela SAC, em 240 meses");
+    expect(r).toContain("fora do PDF, só se o cliente perguntar: pela SAC a parcela diminui com o tempo");
     expect(r.endsWith("]")).toBe(true);
   });
 });

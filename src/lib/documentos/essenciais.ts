@@ -11,6 +11,8 @@ import {
   type ItemLista,
   type PerfilDocs,
 } from "@/lib/documentos/lista";
+import { resumoFaltando } from "@/lib/piloto/mensagens";
+import { doMaisFacil } from "@/lib/portal/ajuda";
 import { mesmoNome } from "@/lib/pre-analise/politica";
 
 export type { PerfilDocs } from "@/lib/documentos/lista";
@@ -51,6 +53,8 @@ export type StatusItem = ItemEssencial & {
   pendencia: string | null;
   /** Aceito, com algo para o consultor saber (não vai para o cliente). */
   observacao?: string | null;
+  /** Não precisa vir ("não declaro IR"): está ok, mas não chegou nada. */
+  dispensado?: boolean;
 };
 
 const RE_IR_DECLARACAO = /declara/i;
@@ -114,7 +118,7 @@ export function statusEssenciais(
     if (item.key === "irpf" || item.key === "conjuge_irpf") {
       const dispensado =
         item.key === "irpf" ? opts.irDispensado?.titular : opts.irDispensado?.conjuge;
-      if (dispensado) return { ...item, ok: true, pendencia: null };
+      if (dispensado) return { ...item, ok: true, pendencia: null, dispensado: true };
       const partes = legiveis.map(partesDoIr);
       const declaracao = partes.some((p) => p.declaracao);
       const recibo = partes.some((p) => p.recibo);
@@ -149,7 +153,7 @@ export function statusEssenciais(
 // Frases da IA que só anunciam a lista ou explicam como mandar — a mensagem
 // anexada pelo sistema já diz isso (saía repetido; caso de 26/11/2026).
 const RE_ANUNCIO_LISTA =
-  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf)/i;
+  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf|(mandar|enviar|mandando|enviando)[^.!?]* aos poucos|começar[^.!?]*\b(RG|CNH)\b)/i;
 
 /** Tira da resposta da IA o que repetiria a mensagem da lista. Perguntas ficam. */
 export function semAnuncioDaLista(texto: string): string {
@@ -168,6 +172,18 @@ export function semAnuncioDaLista(texto: string): string {
 
 const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 
+/** Quantos já chegaram de verdade ("não declaro IR" dispensa, mas não chega). */
+const recebidos = (situacao: StatusItem[]) => situacao.filter((i) => i.ok && !i.dispensado).length;
+
+/** Como o item aparece no pedido por partes: curto, sem perder o que evita refazer. */
+const PEDIDO_CURTO: Record<string, string> = {
+  irpf: "Seu Imposto de Renda (declaração e recibo)",
+  conjuge_irpf: "Imposto de Renda do cônjuge (declaração e recibo)",
+  matricula: "Matrícula do imóvel (pode ser a que você já tem)",
+};
+const pedidoCurto = (i: StatusItem) =>
+  `${PEDIDO_CURTO[i.key] ?? i.rotulo}${i.pendencia ? `: ${i.pendencia}` : ""}`;
+
 /**
  * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
  * dele, em vez de uma lista comprida na conversa. `comAndamento` = atendimento
@@ -177,7 +193,7 @@ const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
  */
 export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndamento = false): string {
   const faltam = situacao.filter((i) => !i.ok);
-  const chegou = situacao.length - faltam.length;
+  const chegou = recebidos(situacao);
   const lista = chegou
     ? `Por lá você vê o que já chegou e o que falta: ${faltam.length === 1 ? "é só mais 1 item" : `faltam ${itens(faltam.length)}`}.`
     : `A lista já está pronta para o seu caso, com ${itens(faltam.length)}.`;
@@ -188,24 +204,43 @@ export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndame
       `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
     ].join("\n\n");
   }
-  const comeco = faltam.some((i) => i.key === "identidade")
-    ? "Para começar, basta uma foto do seu RG ou da CNH. O resto pode vir aos poucos, pelo celular mesmo, e arquivos que você já separou para outro banco também servem."
-    : "Pode vir aos poucos, pelo celular mesmo.";
+  const depois = doMaisFacil(faltam).filter((i) => i.key !== "identidade");
+  const comeco =
+    depois.length < faltam.length
+      ? `Para começar, basta uma foto do seu RG ou da CNH.${
+          depois.length ? ` Depois, sem pressa e um de cada vez: ${resumoFaltando(depois, 4)}.` : ""
+        }`
+      : `${lista} Pode vir aos poucos, pelo celular mesmo.`;
   return [
     abertura,
-    `${lista} ${comeco}`,
+    comeco,
+    ...(chegou ? [] : ["Arquivos que você já separou para outro banco também servem."]),
     "É por ele também que você acompanha o andamento do seu pedido. Qualquer dúvida, me chame por aqui 🙂",
   ].join("\n\n");
 }
 
 /** O cliente prefere o WhatsApp: aí sim a lista, numerada e curta. */
-export function msgListaWhatsApp(situacao: StatusItem[]): string {
+export function msgListaWhatsApp(situacao: StatusItem[], porPartes = false): string {
   const faltam = situacao.filter((i) => !i.ok);
+  if (porPartes && faltam.length) {
+    const [primeiro, ...depois] = doMaisFacil(faltam);
+    return [
+      primeiro!.key === "identidade" && !primeiro!.pendencia
+        ? "Vamos por partes: para começar, basta uma foto do seu RG ou da CNH, aqui mesmo na conversa."
+        : `${depois.length ? "Vamos por partes. O próximo pode ser" : "Falta só este"}: ${pedidoCurto(primeiro!)}.`,
+      depois.length
+        ? ["Depois, sem pressa e um de cada vez:", ...depois.map((i) => `• ${pedidoCurto(i)}`)].join("\n")
+        : null,
+      "Eu confiro cada um e te digo se ficou faltando alguma coisa 🙂",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
   const lista = faltam
     .map((i, n) => `${n + 1}. ${i.pedido}${i.pendencia ? ` (${i.pendencia})` : ""}`)
     .join("\n");
   return [
-    faltam.length < situacao.length ? "Para o seu caso, ainda faltam:" : "Para o seu caso, são estes:",
+    recebidos(situacao) ? "Para o seu caso, ainda faltam:" : "Para o seu caso, são estes:",
     lista,
     "Pode ser foto nítida ou PDF, na ordem que preferir e aos poucos.",
   ].join("\n\n");
@@ -222,6 +257,7 @@ export function perguntaAdiantarDocumentos(antesDaReuniao: boolean): string {
 
 export const TIPOS_LIDOS = [
   "matricula",
+  "escritura",
   "iptu",
   "identidade",
   "irpf_declaracao",
@@ -272,6 +308,7 @@ const ACEITA_NO_ITEM: Record<string, readonly TipoLido[]> = {
 
 const NOME_LIDO: Partial<Record<TipoLido, string>> = {
   matricula: "a matrícula do imóvel",
+  escritura: "a escritura do imóvel",
   iptu: "o IPTU",
   identidade: "um RG ou CNH",
   irpf_declaracao: "a declaração de Imposto de Renda",
