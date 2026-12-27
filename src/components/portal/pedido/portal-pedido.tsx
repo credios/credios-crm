@@ -58,7 +58,7 @@ export function PortalPedido({ token, dados, andamento }: Props) {
       baixo
       topo={
         <Topo
-          titulo={comNome(dados.primeiroNome, momento.titulo, !andamento.encerrado && passo > 0)}
+          titulo={comNome(dados.primeiroNome, momento.titulo, !andamento.encerrado && passo > 0, andamento.bancos)}
           detalhe={momento.detalhe}
           vez={momento.vez}
           passo={passo}
@@ -81,9 +81,11 @@ type Comum = {
   total: number;
 };
 
-/** "Ana, faltam 4 documentos…" */
-function comNome(nome: string, titulo: string, usar: boolean): string {
-  return nome && usar ? `${nome}, ${titulo.charAt(0).toLowerCase()}${titulo.slice(1)}` : titulo;
+/** "Ana, faltam 4 documentos…" (nome de banco no começo continua com maiúscula). */
+function comNome(nome: string, titulo: string, usar: boolean, bancos: { nome: string }[]): string {
+  if (!nome || !usar) return titulo;
+  const nomeProprio = bancos.some((b) => titulo.startsWith(b.nome));
+  return `${nome}, ${nomeProprio ? titulo : `${titulo.charAt(0).toLowerCase()}${titulo.slice(1)}`}`;
 }
 
 function useAtualizarAoVoltar(ocupado: boolean) {
