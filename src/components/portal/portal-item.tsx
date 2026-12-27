@@ -9,7 +9,7 @@ import type { Envio } from "./envio";
 import { BOTAO_TEXTO, FOCO } from "./estilos";
 import { tamanhoLegivel } from "./textos";
 
-const ACEITOS = "image/*,application/pdf,.pdf,.heic,.heif";
+export const ACEITOS = "image/*,application/pdf,.pdf,.heic,.heif";
 
 type Props = {
   item: ItemPagina;
@@ -24,6 +24,14 @@ type Props = {
   onRemover: (arquivo: ArquivoDaPagina) => Promise<boolean>;
   onDispensar: (valor: boolean) => Promise<boolean>;
 };
+
+/** Dos escolhidos, os que ainda cabem no item, e o recado quando sobra. */
+export function oQueCabe(files: File[], max: number, total: number): { cabem: File[]; recado: string } {
+  const cabem = files.slice(0, Math.max(0, max - total));
+  if (cabem.length === files.length) return { cabem, recado: "" };
+  const foram = cabem.length ? `Enviamos ${cabem.length === 1 ? "o primeiro" : `os ${cabem.length} primeiros`}.` : "";
+  return { cabem, recado: `Cabem ${max} arquivos aqui. ${foram}` };
+}
 
 /** Um documento da lista: o que é, o que já chegou e o botão de enviar. */
 export function PortalItem(p: Props) {
@@ -41,12 +49,8 @@ export function PortalItem(p: Props) {
   function escolher(lista: FileList | null) {
     const files = Array.from(lista ?? []);
     if (!files.length) return;
-    const cabem = files.slice(0, Math.max(0, item.maxArquivos - total));
-    setRecado(
-      cabem.length < files.length
-        ? `Cabem ${item.maxArquivos} arquivos aqui. ${cabem.length ? `Enviamos ${cabem.length === 1 ? "o primeiro" : `os ${cabem.length} primeiros`}.` : ""}`
-        : "",
-    );
+    const { cabem, recado: aviso } = oQueCabe(files, item.maxArquivos, total);
+    setRecado(aviso);
     if (cabem.length) p.onEnviar(cabem);
   }
 
@@ -207,7 +211,7 @@ function Guardado({ arquivo, onRemover }: { arquivo: ArquivoDaPagina; onRemover:
   );
 }
 
-function Remover({
+export function Remover({
   passo,
   nome,
   onPasso,
@@ -275,7 +279,7 @@ function EmEnvio({ envio, onRepetir, onDescartar }: { envio: Envio } & Pick<Prop
   );
 }
 
-function Barra({ valor, rotulo }: { valor: number; rotulo: string }) {
+export function Barra({ valor, rotulo }: { valor: number; rotulo: string }) {
   return (
     <div role="progressbar" aria-label={rotulo} aria-valuenow={valor} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 overflow-hidden rounded-full bg-ivory-subtle">
       <div className="h-full rounded-full bg-blue-700 motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${Math.max(3, valor)}%` }} />
@@ -284,7 +288,15 @@ function Barra({ valor, rotulo }: { valor: number; rotulo: string }) {
 }
 
 /** Grade das fotos do imóvel. Fotos de outra visita aparecem pelo nome. */
-function Fotos({ arquivos, envios, emAndamento, onRemover, onRepetir, onDescartar, item }: Props & { emAndamento: Envio[] }) {
+export function Fotos({
+  arquivos,
+  envios,
+  emAndamento,
+  onRemover,
+  onRepetir,
+  onDescartar,
+  item,
+}: Pick<Props, "arquivos" | "envios" | "onRemover" | "onRepetir" | "onDescartar" | "item"> & { emAndamento: Envio[] }) {
   if (!arquivos.length && !emAndamento.length) return null;
   const previa = new Map(envios.filter((e) => e.doc && e.previa).map((e) => [e.doc!.id, e.previa!]));
   return (

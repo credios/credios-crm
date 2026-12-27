@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { nomeDeOutraPessoa, statusEssenciais } from "@/lib/documentos/essenciais";
-import { montarAndamento, novidadesDosBancos, type DadosAndamento } from "@/lib/piloto/andamento";
+import { momentoDocumentos, montarAndamento, novidadesDosBancos, type DadosAndamento } from "@/lib/piloto/andamento";
 import {
   fraseNovidade,
   msgConferencia,
@@ -215,6 +215,34 @@ describe("andamento na página do cliente", () => {
     expect(montarAndamento(base).vezDoCliente).toBe(true);
     expect(montarAndamento({ ...base, bancos: [banco("em_analise")] }).vezDoCliente).toBe(false);
     expect(montarAndamento({ ...base, bancos: [banco("pendencia")] }).vezDoCliente).toBe(true);
+    const prontos = { ...base, documentos: { recebidos: 5, total: 5, completo: true, completoEm: dia(1) } };
+    expect(montarAndamento(base).vez).toBe("Agora é com você");
+    expect(montarAndamento({ ...prontos, artigo: "o" }).vez).toBe("Agora é com o Gabriel");
+    expect(montarAndamento({ ...prontos, consultor: null }).vez).toBe("Agora é com o consultor");
+    expect(montarAndamento({ ...prontos, bancos: [banco("em_analise")] }).vez).toBe("Agora é com o banco");
+    expect(montarAndamento({ ...prontos, status: "fechado" }).vez).toBeNull();
+  });
+  it("conta o que falta e só fala em conferência quando chegou tudo", () => {
+    expect(momentoDocumentos(0, 6).titulo).toBe("Agora faltam os seus documentos");
+    expect(momentoDocumentos(2, 6).titulo).toBe("Faltam 4 documentos para a análise começar");
+    expect(momentoDocumentos(5, 6).titulo).toBe("Falta 1 documento para a análise começar");
+    expect(momentoDocumentos(6, 6)).toMatchObject({ vezDoCliente: false, vez: "Agora é com a gente" });
+  });
+  it("apresenta o consultor e diz que é ele quem envia aos bancos", () => {
+    const m = montarAndamento({ ...base, documentos: { recebidos: 5, total: 5, completo: true, completoEm: dia(1) } });
+    expect(m.detalhe).toMatch(/^Gabriel, consultor da Credios, confere o seu caso e envia aos bancos/);
+  });
+  it("conta só os bancos que ainda analisam e não repete o título na linha do banco", () => {
+    const bancos = [banco("em_analise"), banco("enviado", "Creditas"), banco("recusado", "C6")];
+    expect(montarAndamento({ ...base, bancos }).titulo).toBe("O seu pedido está em análise em 2 bancos");
+    const proposta = montarAndamento({ ...base, bancos: [banco("proposta_emitida"), banco("recusado", "C6")] });
+    expect(proposta.bancos.map((b) => b.detalhe)).toEqual([null, "O consultor fala com você sobre o resultado."]);
+  });
+  it("contrato assinado não mostra a situação antiga dos bancos", () => {
+    expect(montarAndamento({ ...base, status: "fechado", bancos: [banco("aprovado")] })).toMatchObject({
+      titulo: "Contrato assinado",
+      bancos: [],
+    });
   });
   it("recusa e encerramento sem motivo nem status interno", () => {
     const recusa = montarAndamento({ ...base, bancos: [banco("recusado")] });
