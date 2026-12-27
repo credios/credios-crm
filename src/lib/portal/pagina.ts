@@ -101,11 +101,14 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
           documentos: {
             recebidos: situacao.itens.filter((i) => i.ok).length,
             total: situacao.itens.length,
-            completo: situacao.completo && situacao.algumRecebido,
+            // Com arquivo ainda na fila de leitura, "completo" pode voltar atrás. Depois
+            // da primeira vez, mandar um documento a mais não faz a página recuar.
+            completo: situacao.completo && situacao.algumRecebido && (!situacao.lendo || !!piloto.completoEm),
             completoEm: piloto.completoEm,
           },
           bancos: piloto.bancos,
           consultor: quem?.nome ?? null,
+          artigo: quem?.artigo,
         })
       : null,
     comHeloisa: piloto?.ativo ?? false,

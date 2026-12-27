@@ -42,6 +42,8 @@ export type Andamento = {
   /** O momento, em uma frase. */
   titulo: string;
   detalhe: string;
+  /** De quem é a vez, em poucas palavras. Null = não se aplica. */
+  vez: string | null;
   /** O próximo passo é do cliente (mandar documento ou complemento)? */
   vezDoCliente: boolean;
   etapas: EtapaAndamento[];
@@ -56,6 +58,8 @@ export type DadosAndamento = {
   documentos: { recebidos: number; total: number; completo: boolean; completoEm: Date | null };
   bancos: { banco: string; status: SituacaoBanco; enviadoEm: Date; atualizadoEm: Date }[];
   consultor: string | null;
+  /** "o" | "a" quando sabemos, para "Agora é com o Gabriel". */
+  artigo?: string;
 };
 
 const BANCO: Record<SituacaoBanco, Pick<BancoAndamento, "situacao" | "detalhe" | "tom">> = {
@@ -63,7 +67,7 @@ const BANCO: Record<SituacaoBanco, Pick<BancoAndamento, "situacao" | "detalhe" |
   em_analise: { situacao: "Em análise", detalhe: null, tom: "andamento" },
   pendencia: {
     situacao: "Pediu um complemento",
-    detalhe: "O consultor explica o que falta. Dá para mandar por aqui, em “Outros documentos”.",
+    detalhe: "O consultor explica o que falta.",
     tom: "atencao",
   },
   aprovado: { situacao: "Proposta disponível", detalhe: "O consultor apresenta as condições para você.", tom: "proposta" },
@@ -78,8 +82,41 @@ const BANCO: Record<SituacaoBanco, Pick<BancoAndamento, "situacao" | "detalhe" |
 const temProposta = (s: SituacaoBanco) => s === "aprovado" || s === "proposta_emitida";
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
 
+type Momento = Pick<Andamento, "titulo" | "detalhe" | "vez" | "vezDoCliente">;
+
+/**
+ * O momento enquanto os documentos chegam. A página refaz a conta a cada
+ * arquivo enviado, sem esperar o servidor.
+ */
+export function momentoDocumentos(recebidos: number, total: number): Momento {
+  const faltam = total - recebidos;
+  if (faltam <= 0) {
+    return {
+      titulo: "Chegou tudo, e agora vamos conferir",
+      detalhe: "Vemos se dá para ler cada arquivo. Se algum precisar vir de novo, ele aparece nesta página.",
+      vez: "Agora é com a gente",
+      vezDoCliente: false,
+    };
+  }
+  return {
+    titulo: !recebidos
+      ? "Agora faltam os seus documentos"
+      : faltam === 1
+        ? "Falta 1 documento para a análise começar"
+        : `Faltam ${faltam} documentos para a análise começar`,
+    detalhe: recebidos
+      ? "O que você já mandou está guardado. O resto pode vir aos poucos, por este mesmo link."
+      : "Comece pelo RG ou pela CNH. O resto pode vir outro dia, por este mesmo link.",
+    vez: "Agora é com você",
+    vezDoCliente: true,
+  };
+}
+
 export function montarAndamento(d: DadosAndamento): Andamento {
   const quem = d.consultor ?? "O consultor";
+  // Quem só conversou com a Heloísa ainda não sabe quem é a pessoa citada.
+  const quemEh = d.consultor ? `${d.consultor}, consultor da Credios,` : "O consultor";
+  const comQuem = `Agora é com ${d.consultor ? `${d.artigo ? `${d.artigo} ` : ""}${d.consultor}` : "o consultor"}`;
   const bancos: BancoAndamento[] = d.bancos.map((b) => ({
     nome: b.banco,
     ...BANCO[b.status],
@@ -91,6 +128,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
       encerrado: true,
       titulo: "Este pedido não está em andamento agora",
       detalhe: "Se quiser retomar ou tirar uma dúvida, fale com a gente pelo WhatsApp.",
+      vez: null,
       vezDoCliente: false,
       etapas: [],
       bancos: [],
@@ -155,56 +193,68 @@ export function montarAndamento(d: DadosAndamento): Andamento {
     em: feitas[e.id] ? e.em : null,
   }));
 
-  const momento = ((): Pick<Andamento, "titulo" | "detalhe" | "vezDoCliente"> => {
-    if (fechado) return { titulo: "Contrato assinado", detalhe: "O seu crédito foi concluído. Parabéns!", vezDoCliente: false };
+  const momento = ((): Momento => {
+    if (fechado) {
+      return {
+        titulo: "Contrato assinado",
+        detalhe: "O seu crédito foi concluído. Parabéns!",
+        vez: null,
+        vezDoCliente: false,
+      };
+    }
     if (pendencia) {
       return {
         titulo: "Um banco pediu um complemento",
-        detalhe: `${quem} explica o que falta. Você pode mandar por esta página, em “Outros documentos”.`,
+        detalhe: `${quem} explica o que falta, e você manda por esta página.`,
+        vez: "Agora é com você",
         vezDoCliente: true,
       };
     }
     if (proposta.length) {
       return {
         titulo: proposta.length === 1 ? "Chegou uma proposta para você" : `Chegaram ${proposta.length} propostas para você`,
-        detalhe: `${quem} apresenta as condições. Você decide sem compromisso.`,
+        detalhe: `${quemEh} apresenta as condições. Você decide sem compromisso.`,
+        vez: comQuem,
         vezDoCliente: false,
       };
     }
     if (soRecusas) {
       return {
         titulo: "As análises foram concluídas",
-        detalhe: `${quem} fala com você sobre o resultado e os próximos passos.`,
+        detalhe: `${quemEh} fala com você sobre o resultado e os próximos passos.`,
+        vez: comQuem,
         vezDoCliente: false,
       };
     }
     if (d.bancos.length) {
+      const emAnalise = d.bancos.filter((b) => b.status === "enviado" || b.status === "em_analise").length;
       return {
-        titulo: d.bancos.length === 1 ? "O seu pedido está em análise" : `O seu pedido está em análise em ${d.bancos.length} bancos`,
-        detalhe: "A Heloísa avisa pelo WhatsApp quando houver novidade.",
+        titulo: emAnalise === 1 ? "O seu pedido está em análise" : `O seu pedido está em análise em ${emAnalise} bancos`,
+        detalhe: "Você não precisa fazer nada agora. Avisamos pelo WhatsApp quando houver novidade.",
+        vez: emAnalise === 1 ? "Agora é com o banco" : "Agora é com os bancos",
         vezDoCliente: false,
       };
     }
     if (d.documentos.completo) {
       return {
         titulo: "Recebemos tudo para começar",
-        detalhe: `${quem} confere o seu caso e envia aos bancos parceiros, de segunda a sexta, das 8h às 18h.`,
+        detalhe: `${quemEh} confere o seu caso e envia aos bancos parceiros, de segunda a sexta, das 8h às 18h.`,
+        vez: comQuem,
         vezDoCliente: false,
       };
     }
-    const faltam = total - recebidos;
-    return {
-      titulo: recebidos
-        ? faltam === 1
-          ? "Falta 1 documento para a análise começar"
-          : `Faltam ${faltam} documentos para a análise começar`
-        : "Envie os documentos para a análise começar",
-      detalhe: "Você manda uma vez só, e eles servem para todos os bancos parceiros.",
-      vezDoCliente: true,
-    };
+    return momentoDocumentos(recebidos, total);
   })();
 
-  return { encerrado: false, ...momento, etapas, bancos };
+  // O que o título já explica não se repete na linha do banco.
+  const dito = pendencia ? "atencao" : proposta.length ? "proposta" : soRecusas ? "concluida" : null;
+  return {
+    encerrado: false,
+    ...momento,
+    etapas,
+    // Contrato assinado: a situação antiga de cada banco só confundiria.
+    bancos: fechado ? [] : bancos.map((b) => (b.tom === dito ? { ...b, detalhe: null } : b)),
+  };
 }
 
 // ── Aviso ao cliente ─────────────────────────────────────────────────────────
