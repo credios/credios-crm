@@ -998,3 +998,22 @@ Substitui os textos da §6.7 e as cadências antigas. Textos em `src/lib/mensage
 - **Primeiro contato × "Respondeu":** no prazo (até 2 dias úteis), lead novo aparece como primeiro contato; depois disso, quem escreveu volta como "Respondeu", na Mesa e na ficha (`primeiroContatoEnvelheceu`).
 - **Encerramento automático** (`cadencia-gc`): no máximo 25 por dia, só decisão parada há 7 dias e sem contato há 7, e **só a partir de 01/02/2027**. Cliente que escreveu nos últimos 90 dias e ficou sem resposta não é encerrado; se essa consulta falha, a rodada para sem encerrar ninguém. Até lá registra `cadencia_encerraria` na Auditoria, sem encerrar.
 - **Recomeço da fila** (`scripts/mensagens-2027.ts`): clientes com tarefa vencida voltaram a partir de **05/01/2027**, 5 por dia útil por consultor, sem trocar o responsável nem a etapa. Valores anteriores na Auditoria (`mensagens_2027_aplicadas`). Encerrar parados em lote exige o ok do owner na lista com nomes: em 25/12/2026 ele liberou 41, encerrados como perdido sem mensagem ao cliente (Auditoria, `lote: parados-2026-12-25`).
+
+---
+
+## 23. Piloto de atendimento por IA (decisões do owner, 27/12/2026)
+
+Beta, **só CGI**, só para quem escolhe a Heloísa na tela final da simulação (`/lp-cgi` versão B) ou escreve "Quero seguir com a Heloísa". Quem escolhe o consultor segue as regras de sempre. Código em `src/lib/piloto/`; ficha pronta em `ficha-inter.ts`. Lead de parceiro e condomínio nunca entram.
+
+- **Chaves:** `PILOTO_IA` na Vercel do CRM (`on` | `off`/vazia | lista de telefones para teste) e `LP_IA_TESTE` na do site (vazia/`off` = todos na versão A; 0 a 100 = % na B). Desligar `PILOTO_IA` devolve quem está no meio do caminho às regras de sempre.
+- **Três exceções às regras do CRM, só no piloto:** (1) no fim da qualificação não oferece reunião: explica a operação (`msgExplicacao`) e oferece o link dos documentos; se o cliente pedir uma pessoa, oferece os horários do consultor e sai do piloto; (2) o consultor é avisado da escolha, sem a cobrança do primeiro contato (nem a de 15 minutos do Perfil A); (3) até **3 lembretes** de documentos (1º, 3º e 7º dia, seg–sex das 9h às 17h) e, no dia seguinte ao último, passa ao consultor.
+- **O cliente é induzido a chamar** pelo WhatsApp; se não chamar em 10 minutos, a Heloísa manda o convite (`ESPERA_CLIENTE_CHAMAR_MIN`).
+- **Só reúne os documentos.** Quem confere e envia aos bancos é uma **pessoa**. Nenhuma integração com o agente de documentos nem com o portal do Inter (owner: pode vir depois; o ponto de encaixe é `avisarSeDocumentosCompletos`). A "Ficha para o Inter", na aba Crédito, só organiza os dados para o consultor digitar.
+- **Sem voz e sem áudio.** **SCR não trava** o envio de documentos: a página informa a autorização e o primeiro envio fica registrado (`autorizacao_documentos`, com o texto exibido).
+- **O que a Credios diz:** "Atendimento integrado a todos os nossos bancos parceiros" e "Buscamos sempre a melhor proposta para você". Não dizer que a IA está conectada aos sistemas dos bancos nem que a melhor proposta é garantida.
+- **Estado na timeline, sem tabela nova:** `piloto_ia` (entrou) e `piloto_ia_saiu` (com `motivo`), lidos pelo **telefone**; vale por 90 dias. Com dois cadastros no mesmo número, a conversa segue na simulação em que ele escolheu a Heloísa. Contato do consultor encerra o piloto (§16).
+- **Conferência que volta ao cliente** (`conferencia.ts`): quando ele para de enviar (8 minutos, pelo cron `piloto-ia`, ou "Terminei por agora"), recebe **uma** mensagem com o que chegou, o que refazer e o que falta. Só repete se algo mudou (`retrato`). Documento em nome de outra pessoa vira pergunta ao cliente.
+- **Andamento:** o link do cliente vale 90 dias e mostra as etapas e os bancos. Marcar "Enviado" ou uma proposta em Bancos e propostas avisa o cliente em 10 minutos, em horário comercial, uma vez por novidade; recusa nunca é avisada pela Heloísa. Se o consultor já conversa com ele, a notícia é do consultor.
+- **Ninguém fica esquecido:** parou no meio da qualificação por 24 horas, não mandou documentos depois dos 3 lembretes ou está completo há um dia útil sem envio a banco → e-mail ao consultor.
+- **Modelos na Meta** (cadastrados em 27/12/2026): `documentos_lembrete_1`, `_2`, `_3` e `andamento_pedido`, com o mesmo texto de `mensagens.ts`. Mudou o texto, cadastre um modelo novo.
+- **Medida do teste:** documentação inicial completa em até 14 dias, versão A contra B.
