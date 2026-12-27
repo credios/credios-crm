@@ -192,18 +192,19 @@ export type ResultadoAcompanhamento = "lembrete" | "sem_documentos" | "sem_respo
 /** Decide e faz o próximo passo de um lead do piloto. */
 export async function acompanhar(lead: Lead, m: Marcos, agora = new Date()): Promise<ResultadoAcompanhamento> {
   if (!(await podeEscrever(lead)) || (await reuniaoAtivaDoLead(lead.id))) return null;
+  // O pedido já está em algum banco: o que ainda faltar, quem pede é o consultor.
+  const [banco] = await db
+    .select({ id: leadBancos.id })
+    .from(leadBancos)
+    .where(eq(leadBancos.leadId, lead.id))
+    .limit(1);
+  if (banco) return null;
   const docs = await situacaoDocumentos(lead.id);
 
   // Pronto para o banco e ninguém enviou: a promessa de rapidez é nossa.
   if (docs.completo && docs.algumRecebido) {
     if (!m.completoEm || m.prontoParadoAvisado || !dentroHorarioComercial(agora)) return null;
     if (minutosUteisEntre(m.completoEm, agora) < DIA_UTIL_MIN) return null;
-    const [banco] = await db
-      .select({ id: leadBancos.id })
-      .from(leadBancos)
-      .where(eq(leadBancos.leadId, lead.id))
-      .limit(1);
-    if (banco) return null;
     await alertarEquipe(lead, "piloto_pronto_parado", "", "", {
       ouviu: m.sabeQueCompletou
         ? "O cliente já sabe que a documentação está completa e espera a notícia do envio aos bancos."
