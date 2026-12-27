@@ -16,6 +16,7 @@ import {
   escolheuHeloisa,
   FRASE_ESCOLHA_IA,
   horaDeLembrar,
+  podeTentarDeNovo,
   proximoPassoLembrete,
   veioDaVarianteIa,
 } from "@/lib/piloto/regras";
@@ -65,6 +66,21 @@ describe("lembretes de documentos", () => {
     expect(proximoPassoLembrete({ ...p, agora: dia(3.5) }).tipo).toBe("esperar");
     expect(proximoPassoLembrete({ ...p, agora: dia(4) }).tipo).toBe("passar_ao_consultor");
     expect(proximoPassoLembrete({ ...p, falhas: 2, agora: dia(4) })).toEqual({ tipo: "lembrar", numero: 1 });
+  });
+
+  it("lembrete que não saiu é tentado no dia seguinte, sem esperar o prazo todo", () => {
+    const p = { enviados: 2, ultimoSinal: dia(0), ultimoLembrete: dia(7), falhas: 1, agora: dia(8) };
+    expect(proximoPassoLembrete({ ...p, ultimoFalhou: true })).toEqual({ tipo: "lembrar", numero: 3 });
+    expect(proximoPassoLembrete({ ...p, ultimoFalhou: false }).tipo).toBe("esperar");
+  });
+
+  it("aviso recusado: três tentativas, com uma hora entre elas", () => {
+    const agora = dia(1);
+    const ha = (min: number) => new Date(agora.getTime() - min * 60_000);
+    expect(podeTentarDeNovo([], agora)).toBe(true);
+    expect(podeTentarDeNovo([ha(59)], agora)).toBe(false);
+    expect(podeTentarDeNovo([ha(61)], agora)).toBe(true);
+    expect(podeTentarDeNovo([ha(300), ha(200), ha(100)], agora)).toBe(false);
   });
   it("quem responde ganha tempo, sem ganhar lembrete a mais", () => {
     expect(passo(1, dia(2.5), dia(1), dia(3)).tipo).toBe("esperar");

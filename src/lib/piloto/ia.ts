@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 
-import { interacoes, leads } from "../../../db/schema";
+import { interacoes, leads, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import {
   MOTIVO_SAIDA_ROTULO,
@@ -10,13 +10,14 @@ import {
 } from "@/lib/piloto/regras";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
-import { chaveTelefone } from "@/lib/whatsapp/bloqueio";
+import { pilotoIaLigado } from "@/lib/piloto/sql";
+import { chaveTelefone, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { chaveLigadaPara } from "@/lib/whatsapp/chaves";
 
 // Quem está no piloto de atendimento por IA. O estado mora na timeline, sem
 // tabela nova: `piloto_ia` = escolheu a Heloísa; `piloto_ia_saiu` = voltou para
 // o caminho de sempre. Vale o evento mais recente do TELEFONE (o cliente pode
-// ter dois cadastros no mesmo número).
+// ter dois cadastros no mesmo número), sem contar cadastro já encerrado.
 
 type LeadDoPiloto = {
   id: string;
@@ -38,6 +39,7 @@ export function ofereceAtendimentoIa(lead: LeadDoPiloto & { rawPayload: unknown 
 }
 
 const KINDS = ["piloto_ia", "piloto_ia_saiu"];
+const ENCERRADOS = ["fechado", "perdido", "desqualificado"];
 
 /** Desde quando o cliente está no piloto; null = não está (ou a chave está desligada). */
 export async function noPilotoDesde(lead: LeadDoPiloto): Promise<Date | null> {
@@ -51,6 +53,7 @@ export async function noPilotoDesde(lead: LeadDoPiloto): Promise<Date | null> {
     .where(
       and(
         sql`public.wa_chave(${leads.whatsapp}) = ${chave}`,
+        notInArray(leads.status, ENCERRADOS),
         eq(interacoes.tipo, "evento_sistema"),
         inArray(sql`${interacoes.metadata} ->> 'kind'`, KINDS),
         gte(interacoes.criadoEm, new Date(Date.now() - VALIDADE_ESCOLHA_DIAS * 86_400_000)),
@@ -61,6 +64,25 @@ export async function noPilotoDesde(lead: LeadDoPiloto): Promise<Date | null> {
   return ultimo?.kind === "piloto_ia" ? ultimo.em : null;
 }
 
+/** Há reunião por vir em algum cadastro deste telefone? */
+async function temReuniaoMarcada(lead: LeadDoPiloto): Promise<boolean> {
+  const chave = chaveTelefone(lead.whatsapp);
+  if (!chave) return false;
+  const [r] = await db
+    .select({ id: reunioes.id })
+    .from(reunioes)
+    .innerJoin(leads, eq(leads.id, reunioes.leadId))
+    .where(
+      and(
+        sql`public.wa_chave(${leads.whatsapp}) = ${chave}`,
+        eq(reunioes.status, "agendada"),
+        gte(reunioes.fim, new Date()),
+      ),
+    )
+    .limit(1);
+  return !!r;
+}
+
 export async function noPiloto(lead: LeadDoPiloto): Promise<boolean> {
   return (await noPilotoDesde(lead)) != null;
 }
@@ -68,10 +90,14 @@ export async function noPiloto(lead: LeadDoPiloto): Promise<boolean> {
 /**
  * O cliente escolheu a Heloísa (botão da tela final ou mensagem). Devolve true
  * só na primeira vez, para o consultor ser avisado uma vez. A cobrança de
- * primeiro contato para (exceção 2 do piloto).
+ * primeiro contato para (exceção 2 do piloto). Quem pediu para parar as
+ * mensagens não entra: a Heloísa não pode escrever, então o caso é do consultor.
+ * Quem já tem reunião marcada também não: a reunião vale, e a Heloísa atende
+ * como atende hoje quem marcou pelo site.
  */
 export async function entrarNoPiloto(lead: LeadDoPiloto, via: "site" | "whatsapp"): Promise<boolean> {
   if (!pilotoLigado(lead.whatsapp) || !aceitaContatoAutomatizado(lead)) return false;
+  if ((await contatoBloqueado(lead.whatsapp)) || (await temReuniaoMarcada(lead))) return false;
   const entrou = await db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`piloto:${chaveTelefone(lead.whatsapp) ?? lead.id}`}))`,
@@ -111,14 +137,30 @@ export async function entrarNoPiloto(lead: LeadDoPiloto, via: "site" | "whatsapp
 /** Volta para o caminho de sempre. No-op para quem não está no piloto. */
 export async function sairDoPiloto(lead: LeadDoPiloto, motivo: MotivoSaida): Promise<boolean> {
   if (!(await noPiloto(lead))) return false;
+  await registrarSaida(lead.id, motivo);
+  return true;
+}
+
+/** Grava a saída neste cadastro, sem conferir. Fora do cron do piloto, use `sairDoPiloto`. */
+export async function registrarSaida(leadId: string, motivo: MotivoSaida): Promise<void> {
   await db.insert(interacoes).values({
-    leadId: lead.id,
+    leadId,
     autorId: null,
     tipo: "evento_sistema",
     conteudo: `Saiu do atendimento por IA: ${MOTIVO_SAIDA_ROTULO[motivo]}.`,
     metadata: { kind: "piloto_ia_saiu", motivo, automatico: true } as never,
   });
-  return true;
+}
+
+/** Reunião marcada, por qualquer caminho: quem conduz passa a ser o consultor. Nunca lança. */
+export async function sairAoMarcarReuniao(leadId: string): Promise<void> {
+  if (!pilotoIaLigado()) return;
+  try {
+    const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+    if (lead) await sairDoPiloto(lead, "marcou_reuniao");
+  } catch (e) {
+    console.error("[piloto] saída por reunião não gravada:", e);
+  }
 }
 
 export type EstadoPiloto = { ativo: boolean; desde: Date; motivoSaida: string | null };
@@ -150,21 +192,24 @@ export async function estadoDoPiloto(lead: LeadDoPiloto): Promise<EstadoPiloto |
   };
 }
 
-/** Entre os cadastros do mesmo telefone, aquele em que o cliente escolheu a Heloísa por último. */
+/**
+ * Entre os cadastros do mesmo telefone, aquele em que o cliente está com a
+ * Heloísa. Null se o último passo foi sair do piloto (reunião, pessoa, parada).
+ */
 export async function leadDaEscolha(ids: string[]): Promise<string | null> {
   if (!ids.length) return null;
   const [r] = await db
-    .select({ id: interacoes.leadId })
+    .select({ id: interacoes.leadId, kind: sql<string>`${interacoes.metadata} ->> 'kind'` })
     .from(interacoes)
     .where(
       and(
         inArray(interacoes.leadId, ids),
         eq(interacoes.tipo, "evento_sistema"),
-        sql`${interacoes.metadata} ->> 'kind' = 'piloto_ia'`,
+        inArray(sql`${interacoes.metadata} ->> 'kind'`, KINDS),
         gte(interacoes.criadoEm, new Date(Date.now() - VALIDADE_ESCOLHA_DIAS * 86_400_000)),
       ),
     )
     .orderBy(desc(interacoes.criadoEm))
     .limit(1);
-  return r?.id ?? null;
+  return r?.kind === "piloto_ia" ? r.id : null;
 }

@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { leads } from "../../../../../db/schema";
 import { db } from "@/lib/db";
 import { devolverConferencia } from "@/lib/piloto/conferencia";
-import { acompanhar, leadsNoPiloto, marcosDoPiloto } from "@/lib/piloto/lembretes";
+import { acompanhar, aindaNoPiloto, leadsNoPiloto, marcosDoPiloto } from "@/lib/piloto/lembretes";
 import { avisarNovidades } from "@/lib/piloto/novidades";
 import { pilotoIaLigado } from "@/lib/piloto/sql";
 
@@ -38,6 +38,10 @@ export async function GET(request: NextRequest) {
     try {
       const [lead] = await db.select().from(leads).where(eq(leads.id, id)).limit(1);
       if (!lead) continue;
+      if (!(await aindaNoPiloto(lead))) {
+        feito.saiu = (feito.saiu ?? 0) + 1;
+        continue;
+      }
       const m = await marcosDoPiloto(id);
       const novidade = m.ultimoArquivo && (!m.ultimaConferencia || m.ultimoArquivo > m.ultimaConferencia);
       if (novidade && Date.now() - m.ultimoArquivo!.getTime() >= SILENCIO_MS && (await devolverConferencia(id))) {

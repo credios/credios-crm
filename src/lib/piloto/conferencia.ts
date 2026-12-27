@@ -14,12 +14,12 @@ import {
   MODELO_ANDAMENTO,
   textoAndamento,
 } from "@/lib/piloto/mensagens";
-import { DIAS_LINK_PILOTO } from "@/lib/piloto/regras";
+import { DIAS_LINK_PILOTO, MAX_TENTATIVAS_AVISO, podeTentarDeNovo } from "@/lib/piloto/regras";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
 import { comArtigo } from "@/lib/promessas/texto";
 import { consultorDoLead } from "@/lib/sdr/fluxo";
 import { isSystemTerminal } from "@/lib/status/canonical";
-import { registrarEvento } from "@/lib/whatsapp/alertas";
+import { alertarEquipe, registrarEvento } from "@/lib/whatsapp/alertas";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { consultorFezContato } from "@/lib/whatsapp/handoff";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
@@ -82,12 +82,39 @@ export function retrato(itens: { key: string; ok: boolean; pendencia: string | n
   return itens.map((i) => `${i.key}:${i.ok ? "ok" : (i.pendencia ?? "falta")}`).join("|");
 }
 
-/** Reserva o envio deste retrato. False = já foi dito (ou outra execução pegou). */
-async function reservar(leadId: string, foto: string, conteudo: string): Promise<boolean> {
+/**
+ * O aviso não saiu: o registro na ficha passa a dizer isso e o cron tenta de
+ * novo em 1 hora. Na terceira falha, quem avisa o cliente é o consultor.
+ */
+export async function marcarFalha(lead: Lead, eventoId: string, falhasAntes: number, oQue: string): Promise<void> {
+  await db
+    .update(interacoes)
+    .set({
+      conteudo: `Mensagem da Heloísa que não saiu: ${oQue}`,
+      metadata: sql`${interacoes.metadata} || '{"falhou": true}'::jsonb`,
+    })
+    .where(eq(interacoes.id, eventoId));
+  if (falhasAntes + 1 < MAX_TENTATIVAS_AVISO) return;
+  await alertarEquipe(lead, "piloto_aviso_falhou", "", `Era para contar: ${oQue}`, {
+    ouviu: "Ele ainda não sabe disso. Fale com ele pelo seu WhatsApp.",
+  });
+}
+
+/** Reserva o envio deste retrato. Null = já foi dito, outra execução pegou ou falhou há pouco. */
+async function reservar(
+  leadId: string,
+  foto: string,
+  conteudo: string,
+  completo: boolean,
+): Promise<{ id: string; falhas: number } | null> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`piloto-conferencia:${leadId}`}))`);
-    const [ultima] = await tx
-      .select({ foto: sql<string>`${interacoes.metadata} ->> 'retrato'` })
+    const eventos = await tx
+      .select({
+        foto: sql<string>`${interacoes.metadata} ->> 'retrato'`,
+        falhou: sql<boolean>`${interacoes.metadata} ->> 'falhou' is not null`,
+        em: interacoes.criadoEm,
+      })
       .from(interacoes)
       .where(
         and(
@@ -97,17 +124,38 @@ async function reservar(leadId: string, foto: string, conteudo: string): Promise
         ),
       )
       .orderBy(desc(interacoes.criadoEm))
-      .limit(1);
-    if (ultima?.foto === foto) return false;
-    await tx.insert(interacoes).values({
-      leadId,
-      autorId: null,
-      tipo: "evento_sistema",
-      conteudo,
-      metadata: { kind: "piloto_conferencia", retrato: foto, automatico: true } as never,
-    });
-    return true;
+      .limit(20);
+    if (eventos.find((e) => !e.falhou)?.foto === foto) return null;
+    const falhas = eventos.filter((e) => e.falhou && e.foto === foto).map((e) => e.em);
+    if (!podeTentarDeNovo(falhas)) return null;
+    const [novo] = await tx
+      .insert(interacoes)
+      .values({
+        leadId,
+        autorId: null,
+        tipo: "evento_sistema",
+        conteudo,
+        metadata: { kind: "piloto_conferencia", retrato: foto, completo, automatico: true } as never,
+      })
+      .returning({ id: interacoes.id });
+    return novo ? { id: novo.id, falhas: falhas.length } : null;
   });
+}
+
+/** O cliente foi avisado agora: conta o prazo para aceitar o documento como está. */
+async function contarPrazoDoAviso(leadId: string, s: Awaited<ReturnType<typeof situacaoDocumentos>>): Promise<void> {
+  if (s.deOutraPessoa.length) {
+    await registrarEvento(leadId, "Documento em nome de outra pessoa: a Heloísa perguntou ao cliente se foi engano.", {
+      kind: "piloto_outra_pessoa_avisada",
+      doc_ids: s.deOutraPessoa,
+    });
+  }
+  const matricula = s.itens.find((i) => i.key === "matricula");
+  if (!s.paginasJaPedidas && matricula?.pendencia?.startsWith("parece que falta")) {
+    await registrarEvento(leadId, `Matrícula: ${matricula.pendencia}. A Heloísa pediu o restante ao cliente.`, {
+      kind: "matricula_paginas_pedidas",
+    });
+  }
 }
 
 /**
@@ -129,21 +177,8 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
     const conteudo = s.completo
       ? "A Heloísa avisou o cliente de que a documentação está completa."
       : `A Heloísa contou ao cliente o resultado da conferência: ${chegaram} de ${s.itens.length} documentos.`;
-    if (!(await reservar(leadId, retrato(s.itens), conteudo))) return false;
-
-    // A partir daqui o cliente está avisado: conta o prazo para aceitar como está.
-    if (s.deOutraPessoa.length) {
-      await registrarEvento(leadId, "Documento em nome de outra pessoa: a Heloísa perguntou ao cliente se foi engano.", {
-        kind: "piloto_outra_pessoa_avisada",
-        doc_ids: s.deOutraPessoa,
-      });
-    }
-    const matricula = s.itens.find((i) => i.key === "matricula");
-    if (!s.paginasJaPedidas && matricula?.pendencia?.startsWith("parece que falta")) {
-      await registrarEvento(leadId, `Matrícula: ${matricula.pendencia}. A Heloísa pediu o restante ao cliente.`, {
-        kind: "matricula_paginas_pedidas",
-      });
-    }
+    const reserva = await reservar(leadId, retrato(s.itens), conteudo, s.completo);
+    if (!reserva) return false;
 
     const nome = primeiroNome(lead);
     const consultor = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
@@ -152,13 +187,17 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
 
     if (!s.completo) {
       const texto = msgConferencia({ nome, itens: s.itens });
-      await gravarEnvio(leadId, texto, await enviarTextoWhatsApp(fone, texto), {
-        piloto_conferencia: true,
-        oferta_documentos: true,
-      });
+      const env = await enviarTextoWhatsApp(fone, texto);
+      await gravarEnvio(leadId, texto, env, { piloto_conferencia: true, oferta_documentos: true });
+      if (!env.ok) {
+        await marcarFalha(lead, reserva.id, reserva.falhas, `chegaram ${chegaram} de ${s.itens.length} documentos.`);
+        return false;
+      }
+      await contarPrazoDoAviso(leadId, s);
       return true;
     }
     const link = await linkDoCliente(leadId);
+    let env: Awaited<ReturnType<typeof enviarTextoWhatsApp>>;
     if (janela) {
       const texto = msgDocumentosCompletos({
         nome,
@@ -166,14 +205,16 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
         url: link.url.startsWith("http") ? link.url : null,
         dentroDoHorario: dentroHorarioComercial(),
       });
-      await gravarEnvio(leadId, texto, await enviarTextoWhatsApp(fone, texto), { piloto_conferencia: true });
-      return true;
+      env = await enviarTextoWhatsApp(fone, texto);
+      await gravarEnvio(leadId, texto, env, { piloto_conferencia: true });
+    } else {
+      const vars = { nome: nome || "tudo bem", novidade: "a sua documentação está completa, e o consultor já pode conferir e enviar o pedido aos bancos" };
+      env = await enviarTemplateWhatsApp(fone, MODELO_ANDAMENTO, "pt_BR", [vars.nome, vars.novidade], {
+        botaoUrlSufixo: link.token,
+      });
+      await gravarEnvio(leadId, textoAndamento(vars), env, { piloto_conferencia: true });
     }
-    const vars = { nome: nome || "tudo bem", novidade: "a sua documentação está completa, e o consultor já pode conferir e enviar o pedido aos bancos" };
-    const env = await enviarTemplateWhatsApp(fone, MODELO_ANDAMENTO, "pt_BR", [vars.nome, vars.novidade], {
-      botaoUrlSufixo: link.token,
-    });
-    await gravarEnvio(leadId, textoAndamento(vars), env, { piloto_conferencia: true });
+    if (!env.ok) await marcarFalha(lead, reserva.id, reserva.falhas, "a documentação está completa.");
     return env.ok;
   } catch (e) {
     console.error("[piloto] conferência não enviada:", e);

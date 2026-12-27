@@ -7,17 +7,19 @@ import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { dentroHorarioComercial, minutosUteisEntre, obterHoraBrt, semExpediente } from "@/lib/horario-comercial";
 import { gravarEnvio, linkDoCliente, podeEscrever, primeiroNome } from "@/lib/piloto/conferencia";
-import { sairDoPiloto } from "@/lib/piloto/ia";
+import { noPiloto, pilotoLigado, registrarSaida, sairDoPiloto } from "@/lib/piloto/ia";
 import {
   MODELO_LEMBRETE,
   resumoFaltando,
   textoLembreteDocumentos,
   variaveisLembreteDocumentos,
 } from "@/lib/piloto/mensagens";
+import { consultorConversou } from "@/lib/piloto/novidades";
 import { horaDeLembrar, MAX_LEMBRETES, proximoPassoLembrete } from "@/lib/piloto/regras";
 import { sqlNoPiloto } from "@/lib/piloto/sql";
 import { reuniaoAtivaDoLead } from "@/lib/sdr/agendar";
 import { alertarEquipe } from "@/lib/whatsapp/alertas";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
 import { enviarTemplateWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 
@@ -43,7 +45,8 @@ export async function leadsNoPiloto(limite: number): Promise<string[]> {
     )
       AND ${sql.raw(sqlNoPiloto("l.id"))}
       AND l.status NOT IN ('fechado', 'perdido', 'desqualificado')
-    ORDER BY l.created_at DESC
+    -- Acima do limite, ninguém fica sempre de fora: cada rodada pega um grupo.
+    ORDER BY random()
     LIMIT ${limite}
   `)) as unknown as { id: string }[];
   return rows.map((r) => r.id);
@@ -58,7 +61,10 @@ type Marcos = {
   lembretes: number;
   falhas: number;
   ultimoLembrete: Date | null;
+  ultimoFalhou: boolean;
   prontoParadoAvisado: boolean;
+  /** O cliente recebeu a mensagem de documentação completa. */
+  sabeQueCompletou: boolean;
 };
 
 const paraData = (v: unknown) => (v ? new Date(v as string) : null);
@@ -72,11 +78,15 @@ export async function marcosDoPiloto(leadId: string): Promise<Marcos> {
         OR metadata ->> 'piloto_explicacao' = 'true')::text AS sinal,
       max(criado_em) FILTER (WHERE tipo::text = 'documento_recebido'
         OR metadata ->> 'kind' IN ('documento_lido', 'irpf_nao_declara', 'portal_terminou'))::text AS arquivo,
-      max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_conferencia')::text AS conferencia,
+      max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_conferencia' AND metadata ->> 'falhou' IS NULL)::text AS conferencia,
+      bool_or(COALESCE(metadata ->> 'kind' = 'piloto_conferencia' AND metadata ->> 'completo' = 'true'
+        AND metadata ->> 'falhou' IS NULL, false)) AS sabe_completo,
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'alerta_documentos_completos')::text AS completo,
       count(*) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete' AND metadata ->> 'falhou' IS NULL)::int AS lembretes,
       count(*) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete' AND metadata ->> 'falhou' IS NOT NULL)::int AS falhas,
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete')::text AS ultimo_lembrete,
+      (array_agg(metadata ->> 'falhou' ORDER BY criado_em DESC)
+        FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete'))[1] AS ultimo_falhou,
       bool_or(COALESCE(metadata ->> 'kind' = 'alerta_piloto_pronto_parado', false)) AS pronto_parado
     FROM public.interacoes
     WHERE lead_id = ${leadId}
@@ -90,7 +100,9 @@ export async function marcosDoPiloto(leadId: string): Promise<Marcos> {
     lembretes: Number(r?.lembretes ?? 0),
     falhas: Number(r?.falhas ?? 0),
     ultimoLembrete: paraData(r?.ultimo_lembrete),
+    ultimoFalhou: r?.ultimo_falhou != null,
     prontoParadoAvisado: r?.pronto_parado === true,
+    sabeQueCompletou: r?.sabe_completo === true,
   };
 }
 
@@ -147,6 +159,34 @@ async function enviarLembrete(lead: Lead, numero: 1 | 2 | 3, faltando: string): 
   return env.ok;
 }
 
+/**
+ * O cadastro marcado como piloto ainda está mesmo com a Heloísa? Se a chave foi
+ * desligada para ele, se ele pediu para parar, se o consultor já conversa com
+ * ele ou se o atendimento seguiu em outro cadastro, grava a saída: a cobrança e
+ * a Minha mesa voltam a valer, e ninguém fica sem dono.
+ */
+export async function aindaNoPiloto(lead: Lead): Promise<boolean> {
+  if (!(await noPiloto(lead))) {
+    const desligado = !pilotoLigado(lead.whatsapp);
+    await registrarSaida(lead.id, desligado ? "desligado" : "outro_caminho");
+    if (desligado) {
+      await alertarEquipe(lead, "piloto_desligado", "", "", {
+        ouviu: "O cliente tinha escolhido a Heloísa e não foi avisado da mudança. Fale com ele.",
+      });
+    }
+    return false;
+  }
+  if (await contatoBloqueado(lead.whatsapp)) {
+    await registrarSaida(lead.id, "pediu_parada");
+    return false;
+  }
+  if (await consultorConversou(lead.id)) {
+    await registrarSaida(lead.id, "consultor_assumiu");
+    return false;
+  }
+  return true;
+}
+
 export type ResultadoAcompanhamento = "lembrete" | "sem_documentos" | "sem_resposta" | "pronto_parado" | null;
 
 /** Decide e faz o próximo passo de um lead do piloto. */
@@ -165,7 +205,9 @@ export async function acompanhar(lead: Lead, m: Marcos, agora = new Date()): Pro
       .limit(1);
     if (banco) return null;
     await alertarEquipe(lead, "piloto_pronto_parado", "", "", {
-      ouviu: "O cliente já sabe que a documentação está completa e espera a notícia do envio aos bancos.",
+      ouviu: m.sabeQueCompletou
+        ? "O cliente já sabe que a documentação está completa e espera a notícia do envio aos bancos."
+        : "O cliente ainda não recebeu a confirmação de que está tudo completo: conte isso a ele também.",
     });
     return "pronto_parado";
   }
@@ -188,6 +230,7 @@ export async function acompanhar(lead: Lead, m: Marcos, agora = new Date()): Pro
     ultimoSinal: m.ultimoSinal ?? m.explicacao,
     ultimoLembrete: m.ultimoLembrete,
     falhas: m.falhas,
+    ultimoFalhou: m.ultimoFalhou,
     agora,
   });
   if (passo.tipo === "esperar") return null;

@@ -10,6 +10,7 @@ import {
 import { db } from "@/lib/db";
 import { marcadaEmCimaDaHora } from "./lembrete-texto";
 import { avisarConsultorReuniao } from "@/lib/notifications/aviso-reuniao-consultor";
+import { sairAoMarcarReuniao } from "@/lib/piloto/ia";
 import { INICIO_OBRIGATORIO } from "@/lib/reunioes/desfecho";
 import { consultarScoreLead } from "@/lib/score/directd";
 
@@ -96,6 +97,7 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
       marcada_por: d.marcadaPor ?? "heloisa",
     } as never,
   });
+  await sairAoMarcarReuniao(d.leadId); // piloto de IA; não lança
   // Quem marcou foi o próprio consultor: não precisa ser avisado.
   if (d.marcadaPor !== "consultor") await avisarConsultorReuniao(r!.id); // não lança
 

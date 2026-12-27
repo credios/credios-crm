@@ -57,7 +57,11 @@ export type MotivoSaida =
   | "escolheu_consultor"
   | "sem_resposta"
   | "pediu_parada"
-  | "desistiu";
+  | "desistiu"
+  | "marcou_reuniao"
+  | "consultor_assumiu"
+  | "desligado"
+  | "outro_caminho";
 
 export const MOTIVO_SAIDA_ROTULO: Record<MotivoSaida, string> = {
   pediu_pessoa: "o cliente pediu para falar com uma pessoa",
@@ -67,7 +71,22 @@ export const MOTIVO_SAIDA_ROTULO: Record<MotivoSaida, string> = {
   sem_resposta: "o cliente parou de responder antes de receber o link dos documentos",
   pediu_parada: "o cliente pediu para parar as mensagens",
   desistiu: "o cliente disse que não tem interesse",
+  marcou_reuniao: "a reunião com o consultor foi marcada",
+  consultor_assumiu: "o consultor já conversa com o cliente",
+  desligado: "o atendimento por IA foi desligado",
+  outro_caminho: "o atendimento seguiu por outro caminho",
 };
+
+// ── Aviso que a Meta recusou ─────────────────────────────────────────────────
+
+export const MAX_TENTATIVAS_AVISO = 3;
+const ESPERA_TENTATIVA_MS = 3_600_000;
+
+/** Pode tentar de novo um aviso que falhou? Três tentativas, com 1 hora entre elas. */
+export function podeTentarDeNovo(falhas: Date[], agora = new Date()): boolean {
+  if (falhas.length >= MAX_TENTATIVAS_AVISO) return false;
+  return falhas.every((f) => agora.getTime() - f.getTime() >= ESPERA_TENTATIVA_MS);
+}
 
 // ── Lembretes de documentos ──────────────────────────────────────────────────
 
@@ -93,6 +112,8 @@ export function proximoPassoLembrete(p: {
   ultimoLembrete: Date | null;
   /** Lembretes que a Meta recusou. Com 3, quem fala com ele é o consultor. */
   falhas?: number;
+  /** O último não saiu: tenta de novo no dia seguinte, sem esperar o prazo todo. */
+  ultimoFalhou?: boolean;
   agora: Date;
 }): PassoLembrete {
   const desde = Math.max(p.ultimoSinal.getTime(), p.ultimoLembrete?.getTime() ?? 0);
@@ -100,7 +121,7 @@ export function proximoPassoLembrete(p: {
   if (p.enviados >= MAX_LEMBRETES) {
     return passou >= ESPERA_FINAL_DIAS * DIA_MS ? { tipo: "passar_ao_consultor" } : { tipo: "esperar" };
   }
-  if (passou < ESPERA_DIAS[p.enviados]! * DIA_MS) return { tipo: "esperar" };
+  if (passou < (p.ultimoFalhou ? 1 : ESPERA_DIAS[p.enviados]!) * DIA_MS) return { tipo: "esperar" };
   return (p.falhas ?? 0) >= MAX_LEMBRETES
     ? { tipo: "passar_ao_consultor" }
     : { tipo: "lembrar", numero: (p.enviados + 1) as 1 | 2 | 3 };

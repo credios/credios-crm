@@ -31,6 +31,14 @@ export async function lerEConferir(leadId: string): Promise<number> {
  */
 async function marcarPedidoDePaginas(leadId: string): Promise<void> {
   const s = await situacaoDocumentos(leadId);
+  // Piloto de IA: a página também aponta documento em nome de outra pessoa.
+  if (s.deOutraPessoa.length) {
+    await registrarEvento(leadId, "Documento em nome de outra pessoa: a página perguntou ao cliente se foi engano.", {
+      kind: "piloto_outra_pessoa_avisada",
+      doc_ids: s.deOutraPessoa,
+      canal: "portal",
+    });
+  }
   const matricula = s.itens.find((i) => i.key === "matricula");
   if (s.paginasJaPedidas || !matricula?.pendencia?.startsWith("parece que falta")) return;
   await registrarEvento(leadId, `Matrícula: ${matricula.pendencia}. A página de documentos pediu o restante ao cliente.`, {
@@ -92,8 +100,8 @@ export async function leadsComArquivoSemLeitura(limite: number): Promise<string[
 }
 
 /**
- * Leads em que já passou o prazo de espera pelas páginas da matrícula e a
- * documentação ainda não foi dada como completa. Sem isto, só um arquivo novo
+ * Leads em que já passou o prazo de espera pelas páginas da matrícula (ou pela
+ * troca do documento em nome de outra pessoa, no piloto de IA) e a documentação ainda não foi dada como completa. Sem isto, só um arquivo novo
  * faria a conferência rodar de novo.
  */
 export async function leadsComEsperaDePaginasVencida(limite: number): Promise<string[]> {
@@ -102,7 +110,7 @@ export async function leadsComEsperaDePaginasVencida(limite: number): Promise<st
     SELECT DISTINCT p.lead_id
     FROM public.interacoes p
     WHERE p.tipo::text = 'evento_sistema'
-      AND p.metadata ->> 'kind' = 'matricula_paginas_pedidas'
+      AND p.metadata ->> 'kind' IN ('matricula_paginas_pedidas', 'piloto_outra_pessoa_avisada')
       AND p.criado_em < ${new Date(agora - ESPERA_PAGINAS_MS).toISOString()}::timestamptz
       AND p.criado_em > ${new Date(agora - ESPERA_PAGINAS_MS - 24 * 3_600_000).toISOString()}::timestamptz
       AND NOT EXISTS (

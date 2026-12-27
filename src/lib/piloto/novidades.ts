@@ -7,9 +7,10 @@ import { db } from "@/lib/db";
 import { dentroHorarioComercial } from "@/lib/horario-comercial";
 import { quemFala } from "@/lib/leads/numero-consultor";
 import { novidadesDosBancos } from "@/lib/piloto/andamento";
-import { gravarEnvio, linkDoCliente, primeiroNome } from "@/lib/piloto/conferencia";
+import { gravarEnvio, linkDoCliente, marcarFalha, primeiroNome } from "@/lib/piloto/conferencia";
 import { noPiloto } from "@/lib/piloto/ia";
 import { fraseNovidade, MODELO_ANDAMENTO, textoAndamento } from "@/lib/piloto/mensagens";
+import { podeTentarDeNovo } from "@/lib/piloto/regras";
 import { comArtigo } from "@/lib/promessas/texto";
 import { consultorDoLead } from "@/lib/sdr/fluxo";
 import { isSystemTerminal } from "@/lib/status/canonical";
@@ -24,7 +25,7 @@ type Lead = typeof leads.$inferSelect;
 const ESPERA_MS = 10 * 60_000;
 
 /** O consultor já conversou com o cliente? Mudar a etapa não é conversa. */
-async function consultorConversou(leadId: string): Promise<boolean> {
+export async function consultorConversou(leadId: string): Promise<boolean> {
   const [r] = await db
     .select({ id: interacoes.id })
     .from(interacoes)
@@ -43,7 +44,7 @@ export async function avisarNovidades(lead: Lead): Promise<boolean> {
   const bancos = await db.select().from(leadBancos).where(eq(leadBancos.leadId, lead.id));
   if (!bancos.length || bancos.some((b) => Date.now() - b.atualizadoEm.getTime() < ESPERA_MS)) return false;
 
-  const ditos = await jaDitos(lead.id);
+  const { ditos } = await jaDitos(lead.id);
   const novas = novidadesDosBancos(bancos, ditos);
   if (!novas.length) return false;
   if (!(await noPiloto(lead)) || (await contatoBloqueado(lead.whatsapp)) || (await consultorConversou(lead.id))) {
@@ -51,20 +52,24 @@ export async function avisarNovidades(lead: Lead): Promise<boolean> {
   }
 
   const chaves = novas.map((n) => `${n.banco}:${n.fato}`);
-  const reservou = await db.transaction(async (tx) => {
+  const listadas = novas.map((n) => `${n.banco} (${n.fato === "proposta" ? "proposta" : "enviado"})`).join(", ");
+  const reserva = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`piloto-andamento:${lead.id}`}))`);
     const agora = await jaDitos(lead.id, tx);
-    if (chaves.some((c) => agora.has(c))) return false;
-    await tx.insert(interacoes).values({
-      leadId: lead.id,
-      autorId: null,
-      tipo: "evento_sistema",
-      conteudo: `A Heloísa avisou o cliente: ${novas.map((n) => `${n.banco} (${n.fato === "proposta" ? "proposta" : "enviado"})`).join(", ")}.`,
-      metadata: { kind: "piloto_andamento", novidades: chaves, automatico: true } as never,
-    });
-    return true;
+    if (chaves.some((c) => agora.ditos.has(c))) return null;
+    const [novo] = await tx
+      .insert(interacoes)
+      .values({
+        leadId: lead.id,
+        autorId: null,
+        tipo: "evento_sistema",
+        conteudo: `A Heloísa avisou o cliente: ${listadas}.`,
+        metadata: { kind: "piloto_andamento", novidades: chaves, automatico: true } as never,
+      })
+      .returning({ id: interacoes.id });
+    return novo ? { id: novo.id, falhas: Math.max(...chaves.map((c) => agora.falhas.get(c)?.length ?? 0)) } : null;
   });
-  if (!reservou) return false;
+  if (!reserva) return false;
 
   const consultor = lead.consultorId ? await consultorDoLead(lead.consultorId) : null;
   const vars = {
@@ -81,12 +86,14 @@ export async function avisarNovidades(lead: Lead): Promise<boolean> {
         botaoUrlSufixo: link.token,
       });
   await gravarEnvio(lead.id, corpo, env, { piloto_andamento: true });
+  if (!env.ok) await marcarFalha(lead, reserva.id, reserva.falhas, `${listadas}.`);
   return env.ok;
 }
 
-async function jaDitos(leadId: string, exec: Pick<typeof db, "select"> = db): Promise<Set<string>> {
+/** O que o cliente já ouviu. O que falhou só volta a ser tentado depois do intervalo. */
+async function jaDitos(leadId: string, exec: Pick<typeof db, "select"> = db) {
   const rows = await exec
-    .select({ metadata: interacoes.metadata })
+    .select({ metadata: interacoes.metadata, em: interacoes.criadoEm })
     .from(interacoes)
     .where(
       and(
@@ -95,5 +102,15 @@ async function jaDitos(leadId: string, exec: Pick<typeof db, "select"> = db): Pr
         sql`${interacoes.metadata} ->> 'kind' = 'piloto_andamento'`,
       ),
     );
-  return new Set(rows.flatMap((r) => (r.metadata as { novidades?: string[] } | null)?.novidades ?? []));
+  const ditos = new Set<string>();
+  const falhas = new Map<string, Date[]>();
+  for (const r of rows) {
+    const m = (r.metadata ?? {}) as { novidades?: string[]; falhou?: boolean };
+    for (const c of m.novidades ?? []) {
+      if (m.falhou) falhas.set(c, [...(falhas.get(c) ?? []), r.em]);
+      else ditos.add(c);
+    }
+  }
+  for (const [c, quando] of falhas) if (!podeTentarDeNovo(quando)) ditos.add(c);
+  return { ditos, falhas };
 }

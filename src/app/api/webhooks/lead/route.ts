@@ -658,7 +658,8 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const atendimentoIaEnriched = !!agendaTokenEnriched && ofereceAtendimentoIa(enrichedLead);
+      const atendimentoIaEnriched =
+        !!agendaTokenEnriched && ofereceAtendimentoIa(enrichedLead) && !(await contatoBloqueado(enrichedLead.whatsapp));
       agendarProativoSeCompleto({
         leadId: existing.id,
         nome: enrichedLead.nome,
@@ -1187,7 +1188,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const atendimentoIaCriacao = !!agendaTokenCreated && ofereceAtendimentoIa(newLead);
+  const atendimentoIaCriacao =
+    !!agendaTokenCreated && ofereceAtendimentoIa(newLead) && !(await contatoBloqueado(newLead.whatsapp));
   agendarProativoSeCompleto({
     leadId: newLead.id,
     nome: newLead.nome,

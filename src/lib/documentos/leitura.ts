@@ -534,9 +534,11 @@ export async function situacaoDocumentos(leadId: string): Promise<{
   }
   // Só no piloto de atendimento por IA: documento pessoal de outra pessoa é
   // apontado ao cliente uma vez. Passado o prazo sem troca, vale como está e o
-  // consultor fica sabendo (mesma regra das páginas da matrícula).
+  // consultor fica sabendo (mesma regra das páginas da matrícula). Quem saiu do
+  // piloto já está com o consultor: vale como está, com a observação para ele.
+  const saiuDoPiloto = piloto?.kind === "piloto_ia_saiu";
   const conferePessoa =
-    !!lead && piloto?.kind === "piloto_ia" && chaveLigadaPara(process.env.PILOTO_IA, lead.whatsapp ?? "");
+    !!lead && !!piloto && chaveLigadaPara(process.env.PILOTO_IA, lead.whatsapp ?? "");
   const deOutraPessoa: string[] = [];
   const recebidos: DocRecebido[] = docs.map((d) => {
     const l = porDoc.get(d.id);
@@ -544,8 +546,9 @@ export async function situacaoDocumentos(leadId: string): Promise<{
       ? nomeDeOutraPessoa({ tipoLido: l?.tipo_lido, pessoa: l?.pessoa, nome: l?.nome_no_documento }, lead)
       : null;
     const avisado = avisadoEm.get(d.id);
-    const aceito = !!outro && !!avisado && Date.now() - avisado.getTime() > ESPERA_PAGINAS_MS;
-    if (outro && !avisado) deOutraPessoa.push(d.id);
+    const aceito =
+      !!outro && (saiuDoPiloto || (!!avisado && Date.now() - avisado.getTime() > ESPERA_PAGINAS_MS));
+    if (outro && !avisado && !saiuDoPiloto) deOutraPessoa.push(d.id);
     return {
       outraPessoa: aceito ? null : outro,
       outraPessoaAceita: aceito ? outro : null,

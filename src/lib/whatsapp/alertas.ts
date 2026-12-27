@@ -6,6 +6,8 @@ import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { sendAlertaHeloisaEmail } from "@/lib/notifications/email";
 import { noPiloto } from "@/lib/piloto/ia";
 import { consultorDoLead } from "@/lib/sdr/fluxo";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
+import { consultorFezContato } from "@/lib/whatsapp/handoff";
 import type { Sinal } from "@/lib/whatsapp/heloisa";
 
 // Alertas da Heloísa para a equipe (timeline + e-mail), usados na conversa do
@@ -78,7 +80,9 @@ export type TipoAlerta =
   | "piloto_escolheu_ia"
   | "piloto_sem_resposta"
   | "piloto_sem_documentos"
-  | "piloto_pronto_parado";
+  | "piloto_pronto_parado"
+  | "piloto_desligado"
+  | "piloto_aviso_falhou";
 
 const ALERTA: Record<
   TipoAlerta,
@@ -210,6 +214,20 @@ const ALERTA: Record<
     email: true,
     urgente: true,
   },
+  piloto_desligado: {
+    evento: () => "💬 O atendimento por IA foi desligado. O cliente volta para o consultor.",
+    assunto: "💬 Cliente volta para você",
+    titulo: "O atendimento por IA foi desligado",
+    janelaMs: 24 * 3_600_000,
+    email: true,
+  },
+  piloto_aviso_falhou: {
+    evento: (_m, nota) => `⚠️ A mensagem da Heloísa não chegou ao cliente depois de 3 tentativas. ${nota}`,
+    assunto: "⚠️ Avise o cliente: a mensagem não chegou",
+    titulo: "A Heloísa não conseguiu avisar o cliente",
+    janelaMs: 0,
+    email: true,
+  },
   desqualificado_voltou: {
     evento: (m) => `Cliente desqualificado voltou a escrever no WhatsApp: "${m}"`,
     assunto: "Cliente desqualificado voltou a escrever",
@@ -311,15 +329,19 @@ export async function avisarSeDocumentosCompletos(lead: Lead): Promise<boolean> 
     // quem terminar de ler confere de novo.
     if (!completo || !algumRecebido || lendo) return false;
     const obs = itens.filter((i) => i.observacao).map((i) => `${i.rotulo}: ${i.observacao}.`);
+    const piloto = await noPiloto(lead);
+    const heloisaAvisa =
+      piloto && !(await consultorFezContato(lead.id)) && !(await contatoBloqueado(lead.whatsapp));
     return await alertarEquipe(
       lead,
       "documentos_completos",
       "",
       obs.length ? `Para conferir — ${obs.join(" ")}` : "",
-      (await noPiloto(lead))
+      piloto
         ? {
-            ouviu:
-              "A Heloísa avisou o cliente de que você confere o caso e envia aos bancos. Registre cada envio em Bancos e propostas: o cliente acompanha pelo link e recebe o aviso no WhatsApp.",
+            ouviu: heloisaAvisa
+              ? "A Heloísa conta ao cliente que você confere o caso e envia aos bancos. Registre cada envio em Bancos e propostas: ele acompanha pelo link e recebe o aviso no WhatsApp."
+              : "Como o cliente já está com você, a Heloísa não avisa nada a ele: conte que está tudo certo. Registre cada envio em Bancos e propostas, que ele acompanha pelo link.",
           }
         : null,
     );
