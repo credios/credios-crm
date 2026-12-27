@@ -6,6 +6,7 @@
 
 import type { StatusItem } from "@/lib/documentos/essenciais";
 import type { Novidade } from "@/lib/piloto/andamento";
+import { doMaisFacil } from "@/lib/portal/ajuda";
 
 const ola = (nome: string) => `Oi${nome ? `, ${nome}` : ""}!`;
 
@@ -70,11 +71,12 @@ export function problemaEmPalavras(pendencia: string): string {
  */
 export function msgConferencia(p: {
   nome: string;
-  itens: Pick<StatusItem, "rotulo" | "ok" | "pendencia">[];
+  itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia">[];
 }): string {
   const ok = p.itens.filter((i) => i.ok);
   const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
-  const faltam = p.itens.filter((i) => !i.ok && !i.pendencia);
+  // Na mesma ordem da página: do mais fácil de achar ao mais demorado.
+  const faltam = doMaisFacil(p.itens.filter((i) => !i.ok && !i.pendencia));
   const partes = [`Já organizei o que você mandou${p.nome ? `, ${p.nome}` : ""}. Obrigada!`];
   if (ok.length) partes.push(`*Recebido:* ${juntar(ok.map((i) => noMeio(i.rotulo)))}.`);
   if (refazer.length) {
@@ -86,7 +88,7 @@ export function msgConferencia(p: {
     );
   }
   if (faltam.length) partes.push(["*Ainda falta:*", ...faltam.map((i) => `• ${i.rotulo}`)].join("\n"));
-  partes.push("Pode mandar aos poucos, pelo mesmo link. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂");
+  partes.push("Pode ser um de cada vez, pelo mesmo link. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂");
   return partes.join("\n\n");
 }
 

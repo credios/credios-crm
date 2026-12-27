@@ -170,7 +170,10 @@ const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 
 /**
  * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
- * dele, em vez de uma lista comprida na conversa.
+ * dele, em vez de uma lista comprida na conversa. `comAndamento` = atendimento
+ * por IA: a mesma página mostra o andamento, e o pedido começa pelo mais fácil
+ * (nas conversas de jul–dez/2026, a identidade foi o 1º envio de 25 em 30
+ * clientes, e a matrícula, o que mais atrasou).
  */
 export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndamento = false): string {
   const faltam = situacao.filter((i) => !i.ok);
@@ -178,13 +181,20 @@ export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndame
   const lista = chegou
     ? `Por lá você vê o que já chegou e o que falta: ${faltam.length === 1 ? "é só mais 1 item" : `faltam ${itens(faltam.length)}`}.`
     : `A lista já está pronta para o seu caso, com ${itens(faltam.length)}.`;
+  const abertura = `Este é o seu link para enviar os documentos:\n${url}`;
+  if (!comAndamento) {
+    return [
+      abertura,
+      `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
+    ].join("\n\n");
+  }
+  const comeco = faltam.some((i) => i.key === "identidade")
+    ? "Para começar, basta uma foto do seu RG ou da CNH. O resto pode vir aos poucos, pelo celular mesmo, e arquivos que você já separou para outro banco também servem."
+    : "Pode vir aos poucos, pelo celular mesmo.";
   return [
-    `Este é o seu link para enviar os documentos:\n${url}`,
-    `${lista} Dá para mandar aos poucos, pelo celular mesmo. ${
-      comAndamento
-        ? "É por ele também que você acompanha o andamento do seu pedido. Qualquer dúvida, me chame por aqui 🙂"
-        : "Se preferir mandar por aqui, é só me dizer 🙂"
-    }`,
+    abertura,
+    `${lista} ${comeco}`,
+    "É por ele também que você acompanha o andamento do seu pedido. Qualquer dúvida, me chame por aqui 🙂",
   ].join("\n\n");
 }
 

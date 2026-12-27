@@ -2,7 +2,7 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 
-import { formatoFalhou, MODELO_HELOISA } from "@/lib/ia/modelos";
+import { comReserva, formatoFalhou, MODELO_RESERVA } from "@/lib/ia/modelos";
 
 import { conferirLeitura, type LeituraDoResumo } from "./mensagem-texto";
 
@@ -65,9 +65,9 @@ export async function lerResumoDaReuniao(
   agora: Date = new Date(),
 ): Promise<LeituraDoResumo | null> {
   try {
-    const pedir = () =>
+    const pedir = (modelo: string, pedido?: Anthropic.RequestOptions) =>
       client().messages.create({
-        model: MODELO_HELOISA,
+        model: modelo,
         max_tokens: 4096,
         output_config: {
           effort: "low",
@@ -80,9 +80,9 @@ export async function lerResumoDaReuniao(
             content: `Hoje é ${FMT_HOJE.format(agora)}.\n\n<resumo>\n${resumo.replace(/<\/?resumo>/gi, "")}\n</resumo>`,
           },
         ],
-      });
-    let resp = await pedir();
-    if (formatoFalhou(resp.stop_reason)) resp = await pedir();
+      }, pedido);
+    let resp = await comReserva(pedir);
+    if (formatoFalhou(resp.stop_reason)) resp = await pedir(MODELO_RESERVA);
     if (resp.stop_reason !== "end_turn") {
       console.error("[reuniao-mensagem] resposta sem uso:", resp.stop_reason);
       return null;

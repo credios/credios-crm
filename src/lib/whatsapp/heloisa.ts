@@ -2,15 +2,15 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import type { leads } from "../../../db/schema";
 import type { InferSelectModel } from "drizzle-orm";
-import { formatoFalhou, MODELO_HELOISA } from "@/lib/ia/modelos";
+import { comReserva, formatoFalhou } from "@/lib/ia/modelos";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 
 type Lead = InferSelectModel<typeof leads>;
 
-// Sonnet 5.6 (src/lib/ia/modelos.ts), pensamento adaptativo com esforço baixo:
-// na maioria das mensagens ele nem pensa; pensa quando precisa (datas,
-// "hoje/amanhã", cliente confuso).
+// Modelo em src/lib/ia/modelos.ts, com esforço baixo: na maioria das mensagens
+// ele quase não pensa; pensa quando precisa (datas, "hoje/amanhã", cliente
+// confuso).
 
 // Cliente lazy: se ANTHROPIC_API_KEY não estiver setada, o construtor lança —
 // e queremos que esse erro só apareça dentro de conversarComHeloisa (pego pelo
@@ -345,10 +345,14 @@ Vale sobre as instruções anteriores, no que for diferente.
   - Custos: a Credios não cobra nada. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de assinar.
   - Quitação: dá para quitar antes do prazo, com desconto dos juros que ainda não venceram.
   - Bancos: o caso vai para os bancos parceiros da Credios que fazem sentido para ele. A Credios busca sempre a melhor proposta para o cliente; quem aprova e define as condições é a instituição.
-  - Documentos: servem para a instituição conferir a renda e o imóvel. Só a equipe da Credios e as instituições que analisam o pedido veem. Ele manda uma vez só. Enviar não obriga a contratar.
+  - Documentos: só a equipe da Credios e as instituições que analisam o pedido veem. Ele manda uma vez só, e enviar não obriga a contratar.
+  - Para que serve cada um: RG ou CNH, para identificar quem pede; Imposto de Renda, extratos e holerites, para comprovar a renda e chegar a uma parcela que caiba no orçamento; matrícula e IPTU, para conferir o imóvel e quem é o dono.
   - Onde conseguir: matrícula, no Cartório de Registro de Imóveis onde o imóvel está registrado (em geral dá para pedir pela internet); IPTU, no carnê ou no site da prefeitura; Imposto de Renda, no aplicativo ou no site da Receita Federal (declaração e recibo); extratos, em PDF, no aplicativo do banco; holerites, com o RH da empresa.
 - Pergunta sobre a condição DELE (taxa final, valor aprovado, quando o dinheiro sai): diga que isso vem na proposta, depois da análise dos documentos. O tempo médio de retorno da análise, que está na sua base, você pode dizer. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
 - Respondida a dúvida, se o link ainda NÃO foi enviado, termine perguntando se pode mandar o link (ofereceu_documentos=true), mesmo que já tenha oferecido antes. Se ele disser que quer entender melhor antes, pergunte qual ponto quer ver primeiro: não insista no link.
+- Ele diz que já tem os documentos em mãos, ou que separou para outro banco: ótimo, servem os mesmos arquivos. Marque pedir_documentos.
+- Ele diz que manda depois, que está sem tempo ou que falta algum: tudo bem, sem cobrança. Diga que dá para começar só pelo RG ou CNH e que a matrícula, a mais demorada, pode ficar por último. Se o link ainda não foi enviado, ofereça para ele já ter à mão.
+- Ele não quer mandar um documento (o Imposto de Renda é o mais comum): explique para que serve e quem vê, e diga que pode começar pelos outros. Não insista.
 - Chegaram arquivos: agradeça em uma frase, sem listar nem dizer se está completo. O sistema manda a conferência (o que chegou e o que falta) quando ele parar de enviar.
 - Pergunta sobre o andamento: diga em que etapa está, pelo contexto, e que ele acompanha pelo link. Se quiser o link de novo, marque pedir_documentos.`;
 
@@ -658,8 +662,19 @@ function ultimaDaHeloisa(mensagens: Mensagem[]): string | null {
   return null;
 }
 
-/** Uma chamada à IA: devolve o JSON em texto ou lança (quem chama usa o texto padrão). */
-async function gerar(
+/** Uma rodada na IA: devolve o JSON em texto ou lança (quem chama usa o texto padrão). */
+function gerar(
+  lead: Lead,
+  mensagens: Mensagem[],
+  opts: OpcoesTurno,
+  correcao?: string,
+): Promise<string> {
+  return comReserva((modelo, pedido) => gerarNo(modelo, pedido, lead, mensagens, opts, correcao));
+}
+
+async function gerarNo(
+  modelo: string,
+  pedido: Anthropic.RequestOptions | undefined,
   lead: Lead,
   mensagens: Mensagem[],
   opts: OpcoesTurno,
@@ -671,9 +686,9 @@ async function gerar(
     ...(correcao ? [{ type: "text" as const, text: `# Correção\n${correcao}` }] : []),
   ];
   const base = {
-    model: MODELO_HELOISA,
+    model: modelo,
     // Inclui o pensamento adaptativo (conta no max_tokens mesmo sem aparecer).
-    max_tokens: 4096,
+    max_tokens: 8192,
     messages: comecarPeloCliente(mensagens),
   };
   const comFormato = () =>
@@ -684,7 +699,7 @@ async function gerar(
         effort: "low",
         format: { type: "json_schema", schema: RESPOSTA_SCHEMA as unknown as Record<string, unknown> },
       },
-    });
+    }, pedido);
   let response: Anthropic.Message;
   try {
     response = await comFormato();
@@ -708,7 +723,7 @@ async function gerar(
         },
       ],
       output_config: { effort: "low" },
-    });
+    }, pedido);
   }
 
   if (formatoFalhou(response.stop_reason)) {

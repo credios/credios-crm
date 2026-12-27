@@ -18,7 +18,7 @@ import {
   type TipoLido,
 } from "@/lib/documentos/essenciais";
 import { CHAVE_OUTROS } from "@/lib/documentos/lista";
-import { formatoFalhou, MODELO_HELOISA } from "@/lib/ia/modelos";
+import { comReserva, formatoFalhou, MODELO_RESERVA } from "@/lib/ia/modelos";
 import { chaveLigadaPara } from "@/lib/whatsapp/chaves";
 import { abrirMidiaParaIA } from "@/lib/whatsapp/midia";
 
@@ -193,8 +193,8 @@ async function lerArquivo(
     return aberto.falha === "tamanho" ? "nao_conferido" : "nao_abre";
   }
   const { bloco } = aberto;
-  const pedir = () => client().messages.create({
-    model: MODELO_HELOISA,
+  const pedir = (modelo: string, pedido?: Anthropic.RequestOptions) => client().messages.create({
+    model: modelo,
     max_tokens: 2048,
     output_config: {
       effort: "low",
@@ -202,9 +202,9 @@ async function lerArquivo(
     },
     system: instrucoes(titular, conjuge),
     messages: [{ role: "user", content: [bloco, { type: "text", text: "Identifique este arquivo." }] }],
-  });
-  let resp = await pedir();
-  if (formatoFalhou(resp.stop_reason)) resp = await pedir();
+  }, pedido);
+  let resp = await comReserva(pedir);
+  if (resp.stop_reason === "refusal" || formatoFalhou(resp.stop_reason)) resp = await pedir(MODELO_RESERVA);
   if (resp.stop_reason === "refusal" || formatoFalhou(resp.stop_reason)) return "nao_conferido";
   const texto = resp.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")

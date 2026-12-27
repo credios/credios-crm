@@ -88,6 +88,15 @@ describe("pedido de documentos", () => {
     expect(m.split("\n").filter((l) => /^[-•\d]/.test(l.trim())).length).toBe(0);
   });
 
+  it("no atendimento por IA, o link pede só a identidade para começar", () => {
+    const url = "https://crm.exemplo/portal/abc";
+    const nada = msgLinkDocumentos(statusEssenciais(solteiro, []), url, true);
+    expect(nada).toMatch(/basta uma foto do seu RG ou da CNH/);
+    expect(nada).toMatch(/outro banco também servem/);
+    expect(nada).toMatch(/acompanha o andamento/);
+    const comRg = msgLinkDocumentos(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), url, true);
+    expect(comRg).not.toMatch(/RG/);
+  });
   it("quem prefere o WhatsApp recebe só a lista inicial, sem certidão nem comprovante de residência", () => {
     const m = msgListaWhatsApp(statusEssenciais(casado, []));
     expect(m).toMatch(/matr[íi]cula/i);

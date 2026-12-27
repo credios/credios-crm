@@ -144,14 +144,16 @@ describe("conferência que volta ao cliente", () => {
     const t = msgConferencia({
       nome: "Ana",
       itens: [
-        { rotulo: "Seu RG ou CNH", ok: true, pendencia: null },
-        { rotulo: "IPTU", ok: false, pendencia: "não consegui ler o arquivo" },
-        { rotulo: "Matrícula do imóvel", ok: false, pendencia: null },
+        { key: "identidade", rotulo: "Seu RG ou CNH", ok: true, pendencia: null },
+        { key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null },
+        { key: "iptu", rotulo: "IPTU", ok: false, pendencia: "não consegui ler o arquivo" },
+        { key: "irpf", rotulo: "Seu Imposto de Renda", ok: false, pendencia: null },
       ],
     });
     expect(t).toMatch(/\*Recebido:\* seu RG ou CNH\./);
     expect(t).toMatch(/• IPTU: não deu para ler/);
-    expect(t).toMatch(/\*Ainda falta:\*\n• Matrícula do imóvel/);
+    // Do mais fácil ao mais demorado: a matrícula por último.
+    expect(t).toMatch(/\*Ainda falta:\*\n• Seu Imposto de Renda\n• Matrícula do imóvel/);
   });
 });
 
