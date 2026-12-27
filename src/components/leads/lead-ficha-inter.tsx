@@ -11,6 +11,10 @@ const QUEM: Record<NonNullable<CampoFicha["falta"]>, string> = {
   consultor: "Definir com o cliente",
 };
 
+/** No meio da frase: "Habite-se" vira "habite-se", "CPF" continua "CPF". */
+const noMeio = (rotulo: string) =>
+  /^[A-Z]{2}/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1);
+
 function campo(c: CampoFicha): CampoDef {
   if (c.valor === null) {
     return {
@@ -40,7 +44,7 @@ export function LeadFichaInter({ ficha }: { ficha: FichaInter }) {
       </p>
       {ficha.perguntar.length > 0 && (
         <p className="mt-2 text-sm text-warning-fg">
-          Perguntar ao cliente: {ficha.perguntar.join(", ").toLowerCase()}.
+          Perguntar ao cliente: {ficha.perguntar.map(noMeio).join(", ")}.
         </p>
       )}
       <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2">
