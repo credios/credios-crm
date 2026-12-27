@@ -1,5 +1,8 @@
+/** WhatsApp da Credios, onde a Heloísa atende. */
+export const NUMERO_HELOISA = "554720171026";
+
 /** WhatsApp da Credios (número da Heloísa), com a mensagem já escrita. */
-export const LINK_WHATSAPP_CREDIOS = `https://wa.me/554720171026?text=${encodeURIComponent(
+export const LINK_WHATSAPP_CREDIOS = `https://wa.me/${NUMERO_HELOISA}?text=${encodeURIComponent(
   "Olá! Preciso de um link novo para enviar os meus documentos.",
 )}`;
 

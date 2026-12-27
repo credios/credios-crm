@@ -1,97 +1,33 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-import type { ArquivoDaPagina, DadosDaPagina } from "@/lib/portal/pagina";
 import type { BlocoPagina, ItemPagina } from "@/lib/portal/checklist";
+import type { DadosDaPagina } from "@/lib/portal/pagina";
 
-import { useEnvios } from "./envio";
 import { FOCO } from "./estilos";
+import { PortalPedido } from "./pedido/portal-pedido";
 import { PortalItem } from "./portal-item";
 import { PortalPerguntas } from "./portal-perguntas";
 import { PortalShell } from "./portal-shell";
 import { linkWhatsApp, numeroLegivel } from "./textos";
+import { usePortal } from "./use-portal";
 
-/** Depois do último envio, quando buscar o resultado da conferência. */
-const CONFERIR_DEPOIS_MS = [45_000, 120_000];
-
+/** Quem escolheu a Heloísa acompanha o pedido aqui; os outros só mandam os documentos. */
 export function PortalPagina({ token, dados }: { token: string; dados: DadosDaPagina }) {
-  const router = useRouter();
-  const [removidos, setRemovidos] = useState<ReadonlySet<string>>(new Set());
-  const [terminou, setTerminou] = useState(false);
-  const relogios = useRef<number[]>([]);
+  return dados.andamento ? (
+    <PortalPedido token={token} dados={dados} andamento={dados.andamento} />
+  ) : (
+    <PortalDocumentos token={token} dados={dados} />
+  );
+}
 
-  const limpar = useCallback(() => {
-    relogios.current.forEach((t) => window.clearTimeout(t));
-    relogios.current = [];
-  }, []);
-  // Acabou de enviar: a conferência roda no servidor; a página busca o
-  // resultado sozinha (ex.: "não deu para ler esta foto").
-  const aoEsvaziar = useCallback(() => {
-    limpar();
-    relogios.current = CONFERIR_DEPOIS_MS.map((ms) => window.setTimeout(() => router.refresh(), ms));
-  }, [limpar, router]);
-  useEffect(() => limpar, [limpar]);
-
-  const { envios, adicionar, repetir, descartar } = useEnvios(token, dados.agora, aoEsvaziar);
-  const enviando = envios.filter((e) => e.estado === "enviando").length;
-  const comErro = envios.filter((e) => e.estado === "erro").length;
-
-  // Fechar a aba no meio de um envio perde o arquivo: o navegador avisa.
-  useEffect(() => {
-    if (!enviando) return;
-    const avisar = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", avisar);
-    return () => window.removeEventListener("beforeunload", avisar);
-  }, [enviando]);
-
-  // Guardados = os do servidor + os que acabaram de subir (até ele devolver).
-  const arquivos = useMemo(() => {
-    const vistos = new Set(dados.arquivos.map((a) => a.id));
-    const novos = envios.flatMap((e): ArquivoDaPagina[] =>
-      e.doc && !vistos.has(e.doc.id)
-        ? [{ id: e.doc.id, item: e.item, nome: e.doc.nome, tamanho: e.doc.tamanho, removivel: true }]
-        : [],
-    );
-    return [...dados.arquivos, ...novos].filter((a) => !removidos.has(a.id));
-  }, [dados.arquivos, envios, removidos]);
-
-  const doItem = (key: string) => arquivos.filter((a) => a.item === key);
-  // Vale a conferência do servidor (`ok`); arquivo recém-chegado conta até ela rodar.
-  const chegou = (i: ItemPagina) => i.dispensado || i.ok || (doItem(i.key).length > 0 && !i.aviso);
+function PortalDocumentos({ token, dados }: { token: string; dados: DadosDaPagina }) {
+  const portal = usePortal(token, dados);
+  const { envios, adicionar, repetir, descartar, enviando, comErro, arquivos, doItem, chegou } = portal;
+  const { remover, dispensar, terminou, terminar } = portal;
 
   const iniciais = dados.blocos.find((b) => b.id === "inicial")?.grupos.flatMap((g) => g.itens) ?? [];
   const recebidos = iniciais.filter(chegou).length;
   const faltam = iniciais.filter((i) => !chegou(i)).map((i) => i.rotulo);
-
-  async function remover(a: ArquivoDaPagina): Promise<boolean> {
-    const ok = await fetch(`/api/portal/${token}/upload?docId=${a.id}`, { method: "DELETE" })
-      .then((r) => r.ok || r.status === 404)
-      .catch(() => false);
-    if (ok) {
-      setRemovidos((s) => new Set(s).add(a.id));
-      router.refresh();
-    }
-    return ok;
-  }
-
-  async function dispensar(key: string, valor: boolean): Promise<boolean> {
-    const ok = await fetch(`/api/portal/${token}/perfil`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ naoDeclaraIr: key, valor }),
-    })
-      .then((r) => r.ok)
-      .catch(() => false);
-    if (ok) router.refresh();
-    return ok;
-  }
-
-  function terminar() {
-    setTerminou(true);
-    void fetch(`/api/portal/${token}/pronto`, { method: "POST" }).catch(() => {});
-  }
 
   const situacao = enviando
     ? `Enviando ${enviando === 1 ? "1 arquivo" : `${enviando} arquivos`}…`

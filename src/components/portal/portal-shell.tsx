@@ -6,7 +6,16 @@ import type { ReactNode } from "react";
  * AAA no texto). Quem usa está no celular, muitas vezes com pressa e sem
  * intimidade com tecnologia: nada de brilho, vidro ou letra pequena.
  */
-export function PortalShell({ topo, children }: { topo: ReactNode; children: ReactNode }) {
+export function PortalShell({
+  topo,
+  baixo,
+  children,
+}: {
+  topo: ReactNode;
+  /** Topo mais baixo no celular: o primeiro botão sobe para a primeira tela. */
+  baixo?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="min-h-dvh w-full bg-ivory-base font-sans text-base text-blue-950">
       <header className="bg-blue-950 text-white">
@@ -24,7 +33,7 @@ export function PortalShell({ topo, children }: { topo: ReactNode; children: Rea
               <Cadeado /> Página segura
             </p>
           </div>
-          <div className="max-w-2xl pt-6 pb-10 sm:pt-10 sm:pb-14">{topo}</div>
+          <div className={`max-w-2xl ${baixo ? "pt-2 pb-7" : "pt-6 pb-10"} sm:pt-10 sm:pb-14`}>{topo}</div>
         </div>
       </header>
       {children}
