@@ -1,0 +1,156 @@
+// O que a Heloísa (o sistema) escreve no piloto de atendimento por IA. Os
+// textos com data e link são daqui, nunca da IA. Puro: tests/piloto-ia.test.ts.
+//
+// Os modelos `documentos_lembrete_*` e `andamento_pedido` estão cadastrados na
+// Meta com o MESMO texto: mudou aqui, cadastre um modelo novo lá.
+
+import type { StatusItem } from "@/lib/documentos/essenciais";
+import type { Novidade } from "@/lib/piloto/andamento";
+
+const ola = (nome: string) => `Oi${nome ? `, ${nome}` : ""}!`;
+
+/** "a, b e c" */
+export function juntar(itens: string[]): string {
+  if (itens.length <= 1) return itens[0] ?? "";
+  return `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`;
+}
+
+/** Nome do documento no meio da frase ("Seu RG ou CNH" → "seu RG ou CNH"). */
+const noMeio = (rotulo: string) =>
+  /^(RG|CNH|IPTU|INSS)\b/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1);
+
+/** Os que faltam, numa linha só (a Meta não aceita quebra de linha na variável). */
+export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): string {
+  const nomes = itens.map((i) => noMeio(i.rotulo));
+  if (nomes.length <= max) return juntar(nomes);
+  const resto = nomes.length - max;
+  return `${nomes.slice(0, max).join(", ")} e mais ${resto} ${resto === 1 ? "item" : "itens"}`;
+}
+
+// ── Explicação da operação ───────────────────────────────────────────────────
+
+/** Depois da qualificação: como funciona, antes de pedir qualquer documento. */
+export function msgExplicacao(p: { nome: string; taxa: string; docsCompletos: boolean }): string {
+  return [
+    `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho o que preciso 🙂 Antes de seguir, deixa eu te explicar como funciona, para você decidir com calma.`,
+    `*Garantia:* o seu imóvel garante o crédito e você continua usando ele normalmente. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel. Por isso vale escolher uma parcela confortável.`,
+    `*Taxa e custos:* a taxa é ${p.taxa}, e a sua sai depois da análise. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de você assinar. A Credios não cobra nada de você.`,
+    `*Próximo passo:* você envia os documentos por um link só seu, eu organizo, um consultor confere e o seu caso segue para os nossos bancos parceiros, em busca da melhor proposta para você.`,
+    p.docsCompletos
+      ? "Os seus documentos já chegaram, então essa parte está resolvida. Ficou alguma dúvida?"
+      : "Ficou alguma dúvida, ou já posso te mandar o seu link?",
+  ].join("\n\n");
+}
+
+/** Pediu uma pessoa: horários para conversar com o consultor. */
+export function msgPessoaComHorarios(p: { nome: string; quem: string; horarios: string[] }): string {
+  return [
+    `Claro${p.nome ? `, ${p.nome}` : ""}! Você pode conversar com ${p.quem} por vídeo, de 10 a 15 minutos. Tenho estes horários:`,
+    p.horarios.map((h) => `• ${h}`).join("\n"),
+    "Qual fica melhor para você? Se preferir que ele fale com você por mensagem, é só me dizer.",
+  ].join("\n\n");
+}
+
+// ── Conferência dos documentos ───────────────────────────────────────────────
+
+/** O problema de um arquivo, dito ao cliente. */
+export function problemaEmPalavras(pendencia: string): string {
+  if (/tem senha/.test(pendencia)) return "o arquivo tem senha. Pode mandar sem a senha, ou uma foto de cada página?";
+  if (/ler o arquivo/.test(pendencia)) return "não deu para ler. Pode mandar de novo, com boa luz e a folha inteira?";
+  const outro = /^parece ser outro documento: (.+)$/.exec(pendencia)?.[1];
+  if (outro) return `o que chegou parece ser ${outro}.`;
+  const pessoa = /^parece estar em nome de (.+)$/.exec(pendencia)?.[1];
+  if (pessoa) return `o que chegou está em nome de ${pessoa}. Se foi engano, pode mandar o certo?`;
+  return `${pendencia}.`;
+}
+
+/**
+ * Retorno da conferência: o que chegou, o que precisa vir de novo e o que
+ * falta. Uma mensagem só, depois que o cliente para de enviar.
+ */
+export function msgConferencia(p: {
+  nome: string;
+  itens: Pick<StatusItem, "rotulo" | "ok" | "pendencia">[];
+}): string {
+  const ok = p.itens.filter((i) => i.ok);
+  const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
+  const faltam = p.itens.filter((i) => !i.ok && !i.pendencia);
+  const partes = [`Já organizei o que você mandou${p.nome ? `, ${p.nome}` : ""}. Obrigada!`];
+  if (ok.length) partes.push(`*Recebido:* ${juntar(ok.map((i) => noMeio(i.rotulo)))}.`);
+  if (refazer.length) {
+    partes.push(
+      [
+        refazer.length === 1 ? "*Um detalhe:*" : "*Alguns detalhes:*",
+        ...refazer.map((i) => `• ${i.rotulo}: ${problemaEmPalavras(i.pendencia!)}`),
+      ].join("\n"),
+    );
+  }
+  if (faltam.length) partes.push(["*Ainda falta:*", ...faltam.map((i) => `• ${i.rotulo}`)].join("\n"));
+  partes.push("Pode mandar aos poucos, pelo mesmo link. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂");
+  return partes.join("\n\n");
+}
+
+/** Documentação completa: o que acontece agora e onde acompanhar. */
+export function msgDocumentosCompletos(p: {
+  nome: string;
+  quem: string | null;
+  url: string | null;
+  dentroDoHorario: boolean;
+}): string {
+  const quem = p.quem ? p.quem.charAt(0).toUpperCase() + p.quem.slice(1) : "O consultor";
+  return [
+    `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! A documentação para começar a sua análise está completa 🙂`,
+    `${quem} confere o seu caso e envia para os bancos parceiros.${p.dentroDoHorario ? "" : " Essa parte acontece de segunda a sexta, das 8h às 18h."} Eu te aviso por aqui quando o pedido for enviado e quando chegar uma proposta.`,
+    p.url ? `Você também acompanha cada etapa pelo seu link:\n${p.url}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// ── Lembretes ────────────────────────────────────────────────────────────────
+
+export const MODELO_LEMBRETE = {
+  1: "documentos_lembrete_1",
+  2: "documentos_lembrete_2",
+  3: "documentos_lembrete_3",
+} as const;
+
+export function textoLembreteDocumentos(modelo: 1 | 2 | 3, vars: { nome: string; faltando: string }): string {
+  switch (modelo) {
+    case 1:
+      return `${ola(vars.nome)} Aqui é a Heloísa, assistente virtual da Credios. O seu link para enviar os documentos continua aberto, com a lista pronta para o seu caso. Dá para começar só com o RG ou a CNH, pelo celular mesmo. Se precisar de ajuda com algum documento, é só responder por aqui.`;
+    case 2:
+      return `${ola(vars.nome)} Aqui é a Heloísa, da Credios. Para a análise do seu pedido começar, ainda falta: ${vars.faltando}. Você reúne os documentos uma vez só, e eles servem para todos os bancos parceiros. Se algum estiver difícil de encontrar, me diga qual que eu explico.`;
+    case 3:
+      return `${ola(vars.nome)} Aqui é a Heloísa, da Credios. Esta é a minha última mensagem sobre os documentos do seu pedido, para não incomodar. O seu link continua aberto se quiser retomar. E, se preferir falar com uma pessoa da equipe, é só responder por aqui.`;
+  }
+}
+
+/** Variáveis do modelo na ordem cadastrada na Meta. */
+export function variaveisLembreteDocumentos(modelo: 1 | 2 | 3, vars: { nome: string; faltando: string }): string[] {
+  const nome = vars.nome || "tudo bem";
+  return modelo === 2 ? [nome, vars.faltando] : [nome];
+}
+
+// ── Andamento nos bancos ─────────────────────────────────────────────────────
+
+export const MODELO_ANDAMENTO = "andamento_pedido";
+
+/** "O seu pedido foi enviado para análise de Inter e Creditas." */
+export function fraseNovidade(novidades: Novidade[], quem: string | null): string {
+  const dos = (fato: Novidade["fato"]) => [...new Set(novidades.filter((n) => n.fato === fato).map((n) => n.banco))];
+  const enviados = dos("enviado");
+  const propostas = dos("proposta");
+  const partes: string[] = [];
+  if (propostas.length) {
+    partes.push(
+      `${propostas.length === 1 ? "chegou uma proposta" : "chegaram propostas"} de ${juntar(propostas)}, e ${quem ?? "o consultor"} vai te apresentar as condições`,
+    );
+  }
+  if (enviados.length) partes.push(`o seu pedido foi enviado para análise de ${juntar(enviados)}`);
+  return partes.join(". Além disso, ");
+}
+
+export function textoAndamento(vars: { nome: string; novidade: string }): string {
+  return `${ola(vars.nome)} Aqui é a Heloísa, da Credios, com uma novidade do seu pedido de crédito: ${vars.novidade}. Você acompanha cada etapa pelo seu link.`;
+}

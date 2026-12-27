@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { ESPERA_PAGINAS_MS, lerDocumentosPendentes, situacaoDocumentos } from "@/lib/documentos/leitura";
+import { devolverConferencia } from "@/lib/piloto/conferencia";
 import { preAnaliseAutomatica } from "@/lib/pre-analise/gerar";
 import { avisarSeDocumentosCompletos, registrarEvento } from "@/lib/whatsapp/alertas";
 
@@ -16,7 +17,10 @@ export async function lerEConferir(leadId: string): Promise<number> {
   const lidos = await lerDocumentosPendentes(leadId, "portal");
   if (lidos) await marcarPedidoDePaginas(leadId);
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
-  if (lead && (await avisarSeDocumentosCompletos(lead))) await preAnaliseAutomatica(leadId);
+  if (lead && (await avisarSeDocumentosCompletos(lead))) {
+    await devolverConferencia(leadId);
+    await preAnaliseAutomatica(leadId);
+  }
   return lidos;
 }
 

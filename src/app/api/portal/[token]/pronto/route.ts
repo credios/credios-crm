@@ -1,9 +1,12 @@
 import { and, eq, gte, sql } from "drizzle-orm";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
 import { interacoes } from "../../../../../../db/schema";
 import { db } from "@/lib/db";
+import { devolverConferencia } from "@/lib/piloto/conferencia";
 import { resolvePortalToken } from "@/lib/portal/token";
+
+export const maxDuration = 120;
 
 type Ctx = { params: Promise<{ token: string }> };
 
@@ -33,5 +36,12 @@ export async function POST(_request: NextRequest, { params }: Ctx) {
       metadata: { kind: "portal_terminou", canal: "portal" } as never,
     });
   }
+  // Atendimento por IA: ele parou de enviar, então já recebe a conferência no
+  // WhatsApp (depois de a leitura do último arquivo terminar). Se ainda houver
+  // arquivo na fila, o cron do piloto manda em seguida.
+  after(async () => {
+    await new Promise((r) => setTimeout(r, 45_000));
+    await devolverConferencia(leadId);
+  });
   return NextResponse.json({ ok: true });
 }

@@ -4,6 +4,7 @@ import { interacoes, type leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { sendAlertaHeloisaEmail } from "@/lib/notifications/email";
+import { noPiloto } from "@/lib/piloto/ia";
 import { consultorDoLead } from "@/lib/sdr/fluxo";
 import type { Sinal } from "@/lib/whatsapp/heloisa";
 
@@ -31,7 +32,7 @@ export async function registrarEvento(
  * execuções ao mesmo tempo (envio e cron, por exemplo) registrem as duas.
  * False = já existia.
  */
-async function registrarEventoUnico(
+export async function registrarEventoUnico(
   leadId: string,
   kind: string,
   conteudo: string,
@@ -73,7 +74,11 @@ export type TipoAlerta =
   | "desqualificado_voltou"
   | "documentos_completos"
   | "escreveu_ao_consultor"
-  | "escreveu_na_reuniao";
+  | "escreveu_na_reuniao"
+  | "piloto_escolheu_ia"
+  | "piloto_sem_resposta"
+  | "piloto_sem_documentos"
+  | "piloto_pronto_parado";
 
 const ALERTA: Record<
   TipoAlerta,
@@ -172,6 +177,36 @@ const ALERTA: Record<
     assunto: "⚠️ Cliente escreveu na hora da reunião",
     titulo: "Cliente escreveu na hora da reunião",
     janelaMs: 30 * 60_000,
+    email: true,
+    urgente: true,
+  },
+  // Piloto de atendimento por IA (src/lib/piloto/).
+  piloto_escolheu_ia: {
+    evento: () => "🤖 Consultor avisado: o cliente escolheu ser atendido pela Heloísa.",
+    assunto: "🤖 Cliente escolheu a Heloísa",
+    titulo: "Atendimento por IA (piloto)",
+    janelaMs: 24 * 3_600_000,
+    email: true,
+  },
+  piloto_sem_resposta: {
+    evento: () => "💬 O cliente escolheu a Heloísa e parou de responder. O caso passou para o consultor.",
+    assunto: "💬 Cliente parou de responder à Heloísa",
+    titulo: "Decida o próximo passo",
+    janelaMs: 24 * 3_600_000,
+    email: true,
+  },
+  piloto_sem_documentos: {
+    evento: () => "📭 Três lembretes de documentos sem resposta. O caso passou para o consultor.",
+    assunto: "📭 Cliente não mandou os documentos",
+    titulo: "A Heloísa parou de lembrar. Decida o próximo passo",
+    janelaMs: 24 * 3_600_000,
+    email: true,
+  },
+  piloto_pronto_parado: {
+    evento: () => "⏰ Documentação completa há mais de um dia útil, sem envio a banco registrado.",
+    assunto: "⏰ Caso pronto esperando envio ao banco",
+    titulo: "Documentos completos, falta enviar",
+    janelaMs: 24 * 3_600_000,
     email: true,
     urgente: true,
   },
@@ -278,6 +313,12 @@ export async function avisarSeDocumentosCompletos(lead: Lead): Promise<boolean> 
       "documentos_completos",
       "",
       obs.length ? `Para conferir — ${obs.join(" ")}` : "",
+      (await noPiloto(lead))
+        ? {
+            ouviu:
+              "A Heloísa avisou o cliente de que você confere o caso e envia aos bancos. Registre cada envio em Bancos e propostas: o cliente acompanha pelo link e recebe o aviso no WhatsApp.",
+          }
+        : null,
     );
   } catch (e) {
     console.error("[documentos] checagem de completude falhou:", e);

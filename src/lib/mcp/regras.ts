@@ -99,6 +99,12 @@ export const EVENTOS_PERMITIDOS = [
   "alerta_documentos_completos",
   "reuniao_cliente_aguardou",
   "irpf_nao_declara",
+  "piloto_ia",
+  "piloto_ia_saiu",
+  "piloto_escolheu_consultor",
+  "piloto_explicacao",
+  "piloto_conferencia",
+  "piloto_lembrete",
 ] as const;
 
 /** Assunto que não sai, em texto gerado pelo sistema: "Banco/proposta atualizado: X (aprovado)", "análise manual por score". */

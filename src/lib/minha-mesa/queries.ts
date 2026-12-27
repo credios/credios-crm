@@ -60,6 +60,7 @@ import {
   type GrupoFila,
   type GrupoMesa,
 } from "@/lib/minha-mesa/grupos";
+import { pilotoIaLigado, sqlNoPiloto } from "@/lib/piloto/sql";
 import type { Produto } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, quandoFalado } from "@/lib/reunioes/desfecho";
 import { seguro } from "@/lib/promessas/registrar";
@@ -512,6 +513,8 @@ async function qPrimeiroContato(
           doProduto(produto),
           eq(leadsTable.status, "novo"),
           gte(leadsTable.atribuidoEm, new Date(agora.getTime() - 3 * MS_DIA)),
+          // Escolheu ser atendido pela Heloísa: sem cobrança de primeiro contato.
+          pilotoIaLigado() ? sql`NOT ${sql.raw(sqlNoPiloto('"leads"."id"'))}` : undefined,
           // Sem primeiro contato: nenhum contato depois que o lead foi atribuído.
           or(
             isNull(leadsTable.ultimoContato),

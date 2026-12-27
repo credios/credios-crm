@@ -101,6 +101,12 @@ import { comArtigo } from "@/lib/promessas/texto";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
 import { textoTaxaAPartirDe } from "@/lib/simulador/faixa-config";
 import { oQueAParcelaInclui } from "@/lib/simulador/faixa-texto";
+import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
+import { avisarEscolhaIa } from "@/lib/piloto/avisos";
+import { devolverConferencia } from "@/lib/piloto/conferencia";
+import { entrarNoPiloto, noPiloto, sairDoPiloto } from "@/lib/piloto/ia";
+import { msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
+import { DIAS_LINK_PILOTO, escolheuHeloisa } from "@/lib/piloto/regras";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
@@ -177,6 +183,15 @@ export function msgNaoIdentificado(textoCliente = ""): string {
       "Oi! Sou a Heloísa, assistente virtual da Credios 👋 Obrigada por conferir com a gente antes.",
       "Mande por aqui o número que falou com você e, se puder, o print da conversa. Uma pessoa da equipe confere e responde em horário comercial.",
       "Até lá, não pague nada e não mande documento, senha nem código. Os nossos números oficiais estão em credios.com.br/e-a-credios",
+    ].join("\n\n");
+  }
+  // Veio do botão da simulação, mas escreveu de outro número.
+  if (escolheuHeloisa(textoCliente)) {
+    return [
+      "Oi! Sou a Heloísa, assistente virtual da Credios 👋 Que bom que você quer seguir comigo.",
+      "Só não encontrei a sua simulação com este número. Se você preencheu com outro WhatsApp, me chame por ele que eu continuo de onde parou.",
+      `Se ainda não simulou, é gratuito e leva poucos minutos:\n${SIMULADOR_URL}`,
+      "Se preferir, escreva por aqui mesmo que uma pessoa da equipe lê e responde em horário comercial.",
     ].join("\n\n");
   }
   return [
@@ -478,8 +493,8 @@ async function montarMensagens(leadId: string, pendentes: Pendente[]): Promise<M
 // ── Utilidades de estado ─────────────────────────────────────────────────────
 
 /** Gera um token fresco e devolve a URL pública do portal de documentos do lead. */
-async function gerarPortalUrl(leadId: string): Promise<string> {
-  const { token } = await generatePortalToken(leadId);
+async function gerarPortalUrl(leadId: string, dias?: number): Promise<string> {
+  const { token } = await generatePortalToken(leadId, null, dias);
   return portalUrl(token);
 }
 
@@ -707,8 +722,9 @@ async function tratarSinais(
         : null,
     );
   }
-  if (turn.sinais.includes("desistiu") && lead.qualifWhatsappStatus !== "concluida") {
-    await concluirQualif(lead.id);
+  if (turn.sinais.includes("desistiu")) {
+    await sairDoPiloto(lead, "desistiu");
+    if (lead.qualifWhatsappStatus !== "concluida") await concluirQualif(lead.id);
   }
   return dito;
 }
@@ -731,6 +747,8 @@ async function entregarAoConsultor(
     atribuirPor: string;
   },
 ): Promise<ContatoPrometido> {
+  // Daqui em diante quem conduz é uma pessoa: sem lembretes da Heloísa.
+  await sairDoPiloto(lead, "analise_consultor");
   const c = await prometerContato(lead, {
     motivo: p.motivo,
     assunto: p.nota,
@@ -900,6 +918,8 @@ type Saida = {
  */
 async function pedirPaginasDaMatricula(lead: Lead, lidos: ArquivoLido[], saida: Saida): Promise<Saida> {
   if (!lidos.length || !saida.texto || saida.tag?.desqualificado_aviso) return saida;
+  // No piloto a conferência vai inteira numa mensagem só (piloto/conferencia.ts).
+  if (await noPiloto(lead)) return saida;
   const docs = await situacaoDocumentos(lead.id);
   const matricula = docs.itens.find((i) => i.key === "matricula");
   if (docs.paginasJaPedidas || !matricula?.pendencia?.startsWith("parece que falta")) return saida;
@@ -916,7 +936,14 @@ async function pedirPaginasDaMatricula(lead: Lead, lidos: ArquivoLido[], saida: 
 /** Contexto que vale pra qualquer fase: simulação e documentos. */
 type ContextoExtra = Pick<
   OpcoesTurno,
-  "simulacao" | "avaliacaoSimulacao" | "documentos" | "conjugeCitado" | "taxa" | "parcelaInclui" | "contatoCombinado"
+  | "simulacao"
+  | "avaliacaoSimulacao"
+  | "documentos"
+  | "conjugeCitado"
+  | "taxa"
+  | "parcelaInclui"
+  | "contatoCombinado"
+  | "piloto"
 >;
 
 /**
@@ -972,6 +999,94 @@ async function fluxoAntesDaReuniao(
   return {
     texto: perguntar ? `${fecho}\n\n${perguntaAdiantarDocumentos(true)}` : fecho,
     tag: perguntar ? { oferta_documentos: true } : undefined,
+  };
+}
+
+// ── Piloto de atendimento por IA (src/lib/piloto/) ───────────────────────────
+
+/** O consultor do lead passa a ser este (registra só se mudou). */
+async function garantirConsultor(
+  lead: Lead,
+  consultor: { id: string; nome: string },
+  porque: string,
+  campos: Partial<typeof leads.$inferInsert> = {},
+): Promise<void> {
+  const mudou = lead.consultorId !== consultor.id;
+  if (mudou || Object.keys(campos).length) {
+    await db
+      .update(leads)
+      .set({
+        ...campos,
+        ...(mudou ? { consultorId: consultor.id, atribuidoEm: new Date() } : {}),
+      })
+      .where(eq(leads.id, lead.id));
+  }
+  if (!mudou) return;
+  await db.insert(interacoes).values({
+    leadId: lead.id,
+    autorId: null,
+    tipo: "mudanca_atribuicao",
+    conteudo: `Atribuído a ${consultor.nome} pela Heloísa (${porque}).`,
+    metadata: { canal: "whatsapp_ia", consultorId: consultor.id, automatico: true } as never,
+  });
+}
+
+/**
+ * Qualificado e escolheu a Heloísa: em vez dos horários de reunião, a
+ * explicação da operação. As dúvidas e o link dos documentos seguem na conversa
+ * pós-qualificação.
+ */
+async function seguirComHeloisa(lead: Lead, docsCompletos: boolean): Promise<Saida> {
+  const consultor = await consultorParaLead(lead);
+  if (consultor) await garantirConsultor(lead, consultor, "lead qualificado");
+  await concluirQualif(lead.id);
+  await registrarEvento(
+    lead.id,
+    "Qualificado. No atendimento por IA, a Heloísa explicou a operação e ofereceu o link dos documentos, sem oferecer reunião.",
+    { kind: "piloto_explicacao" },
+  );
+  const taxa = await getSimulacaoConfig()
+    .then((c) => textoTaxaAPartirDe(c))
+    .catch(() => "a partir de 1,09% a.m. + IPCA");
+  return {
+    texto: msgExplicacao({ nome: primeiroNome(lead), taxa, docsCompletos }),
+    tag: { piloto_explicacao: true, ...(docsCompletos ? {} : { oferta_documentos: true }) },
+  };
+}
+
+/**
+ * Escolheu a Heloísa e agora quer uma pessoa: sai do piloto e recebe os
+ * horários do consultor. Null = sem horário para oferecer (ou ele já disse
+ * quando quer ser chamado) → quem chamou promete o contato, como sempre.
+ */
+async function pessoaNoPiloto(lead: Lead, turn: HeloisaTurn, mensagemCliente: string): Promise<Saida | null> {
+  await sairDoPiloto(lead, "pediu_pessoa");
+  if (turn.horarioContato || !elegivelAgendaPublica(lead) || (await scoreBloqueiaReuniao(lead.id))) return null;
+  if (avaliarQualificacao(montarFatos(lead, turn.qualificacao)).reprovados.length) return null;
+  const consultor = await consultorParaLead(lead);
+  if (!consultor) return null;
+  const slots = await horariosDisponiveis(consultor.email).catch((e) => {
+    console.error("[piloto] agenda indisponível:", e);
+    return [];
+  });
+  if (!slots.length) return null;
+  await garantirConsultor(lead, consultor, "o cliente pediu para falar com uma pessoa", {
+    qualifWhatsappStatus: "agendando",
+  });
+  await alertarEquipe(
+    { ...lead, consultorId: consultor.id },
+    "pediu_atendente",
+    mensagemCliente,
+    turn.notaConsultor,
+    { ouviu: "A Heloísa ofereceu os seus horários de reunião. Se ele preferir mensagem, você recebe outro aviso.", consultor },
+  );
+  return {
+    texto: msgPessoaComHorarios({
+      nome: primeiroNome(lead),
+      quem: comArtigo(quemFala(consultor)),
+      horarios: slots.map((s) => s.label),
+    }),
+    simulacao: "nao",
   };
 }
 
@@ -1048,6 +1163,7 @@ async function fluxoSdr(
   docsCompletos: boolean,
   textoCliente: string,
   reuniaoMarcada: ReuniaoConversa | null = null,
+  piloto = false,
 ): Promise<Saida> {
   const nome = primeiroNome(lead);
   // Passo 5 do atendimento: no fim da qualificação, pergunta se o cliente quer
@@ -1062,7 +1178,8 @@ async function fluxoSdr(
   if (reuniaoExistente) return fluxoAntesDaReuniao(lead, turn, ofertaDocs, reuniaoExistente);
 
   // ── Fase de agendamento: o cliente escolheu um horário? ──
-  if (fase === "agendando") {
+  // (escolheu a Heloísa depois de ver os horários → segue o caminho do piloto)
+  if (fase === "agendando" && !piloto) {
     const consultor = lead.consultorId ? await consultorDaAgenda(lead.consultorId) : null;
     if (consultor && turn.agendar?.inicio) {
       const chk = await horarioEstaLivre(consultor.email, turn.agendar.inicio);
@@ -1186,6 +1303,8 @@ async function fluxoSdr(
       });
       return { texto: msgManual(nome, ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
     }
+
+    if (piloto) return seguirComHeloisa(lead, docsCompletos);
 
     const consultor = await consultorParaLead(lead);
     if (consultor) {
@@ -1409,6 +1528,8 @@ async function conversaPosQualificacao(
   if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
 
   if (querPessoa(turn)) {
+    const comHorarios = extra.piloto ? await pessoaNoPiloto(lead, turn, textoCliente) : null;
+    if (comHorarios) return comHorarios;
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
   }
   const dito = await tratarSinais(lead, turn, textoCliente, true);
@@ -1710,6 +1831,13 @@ async function decidirResposta(
     return respostaComConsultor(lead, textoCliente);
   }
 
+  // Piloto: o cliente escolheu ser atendido pela Heloísa. Quem já tem reunião
+  // marcada continua com ela.
+  if (sdrOn && pendentes.some((p) => escolheuHeloisa(p.conteudo)) && (await entrarNoPiloto(lead, "whatsapp"))) {
+    await avisarEscolhaIa(lead, textoCliente);
+  }
+  const piloto = sdrOn && (await noPiloto(lead)) && !(await reuniaoDaConversa(lead.id));
+
   let status = lead.qualifWhatsappStatus;
   // Marcou reunião pelo site e ainda deve a qualificação. Sem reunião (passou
   // ou foi cancelada) a fase acabou; na hora dela não é hora de questionário.
@@ -1753,6 +1881,7 @@ async function decidirResposta(
     }))
     .catch(() => ({}));
   const extra: ContextoExtra = {
+    piloto,
     conjugeCitado,
     ...daSimulacao,
     contatoCombinado: await contatoCombinado(lead.id),
@@ -1787,6 +1916,16 @@ async function decidirResposta(
   }
 
   if (posQualificacao) {
+    // Já estava qualificado quando escolheu a Heloísa: começa pela explicação.
+    if (
+      piloto &&
+      pendentes.every((p) => escolheuHeloisa(p.conteudo)) &&
+      !(await jaEnviouComTag(lead.id, "piloto_explicacao")) &&
+      avaliarQualificacao(montarFatos(lead, {})).qualificado &&
+      !(await scoreBloqueiaReuniao(lead.id))
+    ) {
+      return seguirComHeloisa(lead, docs.completo);
+    }
     return conversaPosQualificacao(lead, mensagens, textoCliente, checar, extraForaDoRoteiro);
   }
 
@@ -1803,6 +1942,7 @@ async function decidirResposta(
           or(isNull(leads.qualifWhatsappStatus), eq(leads.qualifWhatsappStatus, "template_enviado")),
         ),
       );
+    await sairDoPiloto(lead, "desistiu");
     console.log("[whatsapp] opt-out (Agora não)");
     return {
       texto:
@@ -1832,7 +1972,7 @@ async function decidirResposta(
 
   // Na fase de agendamento, injeta os horários livres do consultor no contexto.
   let slots: Slot[] | undefined;
-  if (sdrOn && status === "agendando" && lead.consultorId) {
+  if (sdrOn && status === "agendando" && lead.consultorId && !piloto) {
     const c = await consultorDaAgenda(lead.consultorId);
     if (c) slots = await horariosDisponiveis(c.email);
   }
@@ -1860,6 +2000,8 @@ async function decidirResposta(
   );
 
   if (querPessoa(turn)) {
+    const comHorarios = piloto ? await pessoaNoPiloto(lead, turn, textoCliente) : null;
+    if (comHorarios) return comHorarios;
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
   }
   // No meio do roteiro o caso ainda é da Heloísa: só promete contato se ela não
@@ -1926,7 +2068,7 @@ async function decidirResposta(
     // Relê o lead: valores que o cliente corrigiu neste turno (crédito,
     // imóvel) já valem pro roteamento por valor e pros e-mails.
     const atual = (await carregarLead(lead.id)) ?? lead;
-    saida = await fluxoSdr(atual, turn, docs.completo, textoCliente, antesDaReuniao);
+    saida = await fluxoSdr(atual, turn, docs.completo, textoCliente, antesDaReuniao, piloto);
     // Silêncio de cortesia só vale enquanto a Heloísa não tem nada a dizer.
     if (turn.silenciar && saida.texto === turn.resposta) saida = { texto: null };
   } else if (turn.silenciar) {
@@ -2064,15 +2206,16 @@ async function anexarPedidoDocumentos(lead: Lead, turn: HeloisaTurn, texto: stri
   const { itens, faltando } = await situacaoDocumentos(lead.id);
   const juntar = (corpo: string, abertura = "Claro!") => `${semAnuncioDaLista(texto) || abertura}\n\n${corpo}`;
   if (turn.pedirDocumentos === "whatsapp" && faltando.length) return juntar(msgListaWhatsApp(itens));
+  const piloto = await noPiloto(lead);
   let url: string | null = null;
   try {
-    url = await gerarPortalUrl(lead.id);
+    url = await gerarPortalUrl(lead.id, piloto ? DIAS_LINK_PILOTO : undefined);
   } catch (e) {
     console.error("[whatsapp] link de documentos falhou:", e);
   }
   if (!url?.startsWith("http")) return faltando.length ? juntar(msgListaWhatsApp(itens)) : texto;
   return faltando.length
-    ? juntar(msgLinkDocumentos(itens, url))
+    ? juntar(msgLinkDocumentos(itens, url, piloto))
     : juntar(`Já recebemos o que precisamos para começar. Se quiser incluir mais alguma coisa, o seu link é este:\n${url}`);
 }
 
@@ -2252,6 +2395,7 @@ export async function processarConversa(
   // Pré-análise na hora (antes só no cron de 30 min — saía em cima da reunião).
   // Quem chamou gera depois de terminar o resto (a leitura leva minutos).
   if ((leDocs || incompletaAntes) && (await avisarSeDocumentosCompletos(lead))) {
+    await devolverConferencia(lead.id);
     return { preAnalise: lead.id };
   }
 }

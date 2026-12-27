@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { conferirPromessa } from "@/lib/promessas/registrar";
 import { dentroHorarioComercial, minutosUteisEntre } from "@/lib/horario-comercial";
 import { ehPerfilA, SLA_PERFIL_A_MINUTOS_UTEIS } from "@/lib/leads/perfil";
+import { pilotoIaLigado, sqlNoPiloto } from "@/lib/piloto/sql";
 
 const SLA_PRIMEIRO_CONTATO_MINUTES = 30;
 
@@ -77,6 +78,7 @@ export async function checkSlaPrimeiroContato(
     FROM public.leads l
     WHERE l.status = 'novo'
       AND l.consultor_id IS NOT NULL
+      ${pilotoIaLigado() ? `AND NOT ${sqlNoPiloto("l.id")}` : ""}
       AND (
         (
           COALESCE(l.perfil_lead, 'padrao') NOT IN ('A1', 'A2')

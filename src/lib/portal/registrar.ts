@@ -10,9 +10,12 @@ import { db } from "@/lib/db";
 import { CAMPOS_PERFIL_DOCS } from "@/lib/documentos/leitura";
 import { CHAVES_CONHECIDAS } from "@/lib/documentos/lista";
 import { sendDocsIniciadosEmail } from "@/lib/notifications/email";
+import { TEXTO_AUTORIZACAO } from "@/lib/piloto/andamento";
+import { pilotoDaPagina } from "@/lib/piloto/pagina";
 import { ARQUIVO_GRANDE, extensaoDoMime, FORMATO_NAO_ACEITO, mimeAceito, TAMANHO_MAXIMO } from "@/lib/portal/arquivos";
 import { dadosDoItem } from "@/lib/portal/checklist";
 import { lerDepoisDoEnvio } from "@/lib/portal/leitura";
+import { registrarEventoUnico } from "@/lib/whatsapp/alertas";
 
 /** Teto por lead: nenhum caso real chega perto. */
 const MAX_ARQUIVOS_POR_LEAD = 200;
@@ -155,12 +158,28 @@ export async function registrarDocumento(d: {
   if (novo) {
     after(async () => {
       if (novo.comeco) {
+        await registrarAutorizacao(d.leadId).catch((e) => console.error("[portal] autorização não registrada:", e));
         await avisarConsultor(d.leadId, rotulo).catch((e) => console.error("[portal] aviso ao consultor falhou:", e));
       }
       await lerDepoisDoEnvio(d.leadId, novo.eventoId);
     });
   }
   return { id: r.id, tipo: d.tipo, nome, tamanho: d.tamanho };
+}
+
+/**
+ * A página do atendimento por IA diz que, ao enviar, o cliente autoriza o
+ * compartilhamento com as instituições: guarda quando e com que texto.
+ */
+async function registrarAutorizacao(leadId: string): Promise<void> {
+  const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+  if (!lead || !(await pilotoDaPagina(lead))) return;
+  await registrarEventoUnico(
+    leadId,
+    "autorizacao_documentos",
+    `Primeiro envio pela página do cliente, com o aviso: “${TEXTO_AUTORIZACAO}”`,
+    { canal: "portal", texto: TEXTO_AUTORIZACAO },
+  );
 }
 
 async function avisarConsultor(leadId: string, rotulo: string): Promise<void> {

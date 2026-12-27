@@ -7,6 +7,8 @@ import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { CHAVE_OUTROS } from "@/lib/documentos/lista";
 import { quemFala } from "@/lib/leads/numero-consultor";
+import { montarAndamento, type Andamento } from "@/lib/piloto/andamento";
+import { pilotoDaPagina } from "@/lib/piloto/pagina";
 import {
   itemDoArquivo,
   montarPagina,
@@ -32,6 +34,10 @@ export type DadosDaPagina = {
   blocos: BlocoPagina[];
   perguntas: Pergunta[];
   arquivos: ArquivoDaPagina[];
+  /** O caminho do pedido, para quem escolheu o atendimento por IA. */
+  andamento: Andamento | null;
+  /** Dúvidas primeiro com a Heloísa (o consultor é a segunda opção). */
+  comHeloisa: boolean;
   /** Quem cuida do caso (nome e WhatsApp de trabalho). */
   consultor: { nome: string; numero: string } | null;
 };
@@ -40,7 +46,7 @@ export type DadosDaPagina = {
 export async function carregarPagina(leadId: string): Promise<DadosDaPagina | null> {
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
   if (!lead) return null;
-  const [situacao, docs, [dono]] = await Promise.all([
+  const [situacao, docs, [dono], piloto] = await Promise.all([
     situacaoDocumentos(leadId),
     db
       .select({
@@ -61,6 +67,7 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
           .where(eq(users.id, lead.consultorId))
           .limit(1)
       : Promise.resolve([]),
+    pilotoDaPagina(lead),
   ]);
 
   const dispensados = new Set<string>();
@@ -86,6 +93,22 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
     blocos: montarPagina(lead, situacao.itens, dispensados),
     perguntas: perguntasDaLista(lead),
     arquivos,
+    andamento: piloto
+      ? montarAndamento({
+          status: lead.status,
+          criadoEm: lead.createdAt,
+          conversaEm: piloto.conversaEm,
+          documentos: {
+            recebidos: situacao.itens.filter((i) => i.ok).length,
+            total: situacao.itens.length,
+            completo: situacao.completo && situacao.algumRecebido,
+            completoEm: piloto.completoEm,
+          },
+          bancos: piloto.bancos,
+          consultor: quem?.nome ?? null,
+        })
+      : null,
+    comHeloisa: piloto?.ativo ?? false,
     consultor: quem?.numero ? { nome: quem.nome, numero: quem.numero } : null,
   };
 }

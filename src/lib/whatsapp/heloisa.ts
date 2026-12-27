@@ -307,6 +307,8 @@ export type OpcoesTurno = {
   reuniaoMarcada?: { consultor: string | null; rotulo: string };
   /** Cônjuge/companheiro citado em documento, com cadastro sem união. */
   conjugeCitado?: string | null;
+  /** O cliente escolheu ser atendido pela Heloísa (piloto de atendimento por IA). */
+  piloto?: boolean;
   /** Documentação essencial deste cliente. */
   documentos?: {
     ofertada: boolean;
@@ -323,6 +325,29 @@ function brl(centavos: number | null | undefined): string | null {
     centavos / 100,
   );
 }
+
+/**
+ * O cliente escolheu a Heloísa: ela tira as dúvidas sobre a operação antes de
+ * pedir documento e não oferece reunião. Os fatos da lista são o que ela pode
+ * afirmar: incluir outro só com o ok do owner.
+ */
+const BLOCO_PILOTO = `
+
+# O CLIENTE ESCOLHEU SER ATENDIDO POR VOCÊ
+Vale sobre as instruções anteriores, no que for diferente.
+- Ele escolheu seguir com você, sem marcar reunião. Se for a sua primeira mensagem, agradeça a escolha em poucas palavras. Nunca sugira reunião nem ligação.
+- O caminho é: qualificação, explicação de como funciona (o sistema escreve), dúvidas, link dos documentos, conferência, e um consultor confere e envia aos bancos parceiros.
+- Dúvida sobre como a operação funciona VOCÊ responde, com calma e em até 3 frases curtas. Isso NÃO é precisa_consultor. Use só estes fatos:
+  - Garantia: o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
+  - Taxa: a de partida está no contexto. A dele depende da análise e vem na proposta. Costuma ser menor do que a de crédito sem garantia, justamente porque há um imóvel em garantia.
+  - Custos: a Credios não cobra nada. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de assinar.
+  - Quitação: dá para quitar antes do prazo, com desconto dos juros que ainda não venceram.
+  - Bancos: o caso vai para os bancos parceiros da Credios que fazem sentido para ele. A Credios busca sempre a melhor proposta para o cliente; quem aprova e define as condições é a instituição.
+  - Documentos: servem para a instituição conferir a renda e o imóvel. Só a equipe da Credios e as instituições que analisam o pedido veem. Ele manda uma vez só. Enviar não obriga a contratar.
+- Pergunta sobre a condição DELE (taxa final, valor aprovado, prazo da resposta): diga que isso vem na proposta, depois da análise dos documentos. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
+- Respondida a dúvida, se os documentos não estão completos e ele ainda não recebeu o link, termine perguntando se pode mandar o link (ofereceu_documentos=true). Se ele disser que quer entender melhor antes, pergunte qual ponto quer ver primeiro: não insista no link.
+- Chegaram arquivos: agradeça em uma frase, sem listar nem dizer se está completo. O sistema manda a conferência (o que chegou e o que falta) quando ele parar de enviar.
+- Pergunta sobre o andamento: diga em que etapa está, pelo contexto, e que ele acompanha pelo link. Se quiser o link de novo, marque pedir_documentos.`;
 
 function blocoDocumentos(d: OpcoesTurno["documentos"]): string {
   if (!d) return "";
@@ -457,7 +482,7 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
         : opts.simulacao === "enviando_agora"
           ? "o sistema envia o PDF junto desta mensagem, com legenda própria — NÃO fale da simulação nem diga que enviou; não peça confirmação de valores"
           : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
-  }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}`;
+  }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}${opts.piloto ? BLOCO_PILOTO : ""}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────

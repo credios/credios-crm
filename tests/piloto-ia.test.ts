@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+
+import { nomeDeOutraPessoa, statusEssenciais } from "@/lib/documentos/essenciais";
+import { montarAndamento, novidadesDosBancos, type DadosAndamento } from "@/lib/piloto/andamento";
+import {
+  fraseNovidade,
+  msgConferencia,
+  msgDocumentosCompletos,
+  msgExplicacao,
+  resumoFaltando,
+  textoAndamento,
+  textoLembreteDocumentos,
+  variaveisLembreteDocumentos,
+} from "@/lib/piloto/mensagens";
+import {
+  escolheuHeloisa,
+  FRASE_ESCOLHA_IA,
+  horaDeLembrar,
+  proximoPassoLembrete,
+  veioDaVarianteIa,
+} from "@/lib/piloto/regras";
+
+const dia = (n: number) => new Date(Date.UTC(2027, 0, 5 + n, 15));
+
+describe("escolha pela Heloísa", () => {
+  it("reconhece a frase do botão e variações", () => {
+    for (const t of [
+      FRASE_ESCOLHA_IA,
+      "quero seguir com a heloisa",
+      "Oi! Quero continuar com a Heloísa, por favor",
+      "quero ser atendida pela Heloísa",
+    ]) {
+      expect(escolheuHeloisa(t), t).toBe(true);
+    }
+  });
+  it("não confunde com outra coisa", () => {
+    for (const t of ["Oi Heloísa", "Não quero seguir com a Heloísa", "quero falar com o consultor", "obrigada, Heloísa"]) {
+      expect(escolheuHeloisa(t), t).toBe(false);
+    }
+  });
+  it("lê a variante no cadastro de uma etapa e no de duas", () => {
+    expect(veioDaVarianteIa({ variante: "B" })).toBe(true);
+    expect(veioDaVarianteIa({ parcial: { variante: "A" }, completo: { variante: "B" } })).toBe(true);
+    expect(veioDaVarianteIa({ completo: {} })).toBe(false);
+    expect(veioDaVarianteIa(null)).toBe(false);
+  });
+});
+
+describe("lembretes de documentos", () => {
+  const passo = (enviados: number, ultimoSinal: Date, ultimoLembrete: Date | null, agora: Date) =>
+    proximoPassoLembrete({ enviados, ultimoSinal, ultimoLembrete, agora });
+
+  it("1º, 3º e 7º dia, e depois passa ao consultor", () => {
+    expect(passo(0, dia(0), null, dia(0.9)).tipo).toBe("esperar");
+    expect(passo(0, dia(0), null, dia(1))).toEqual({ tipo: "lembrar", numero: 1 });
+    expect(passo(1, dia(0), dia(1), dia(2)).tipo).toBe("esperar");
+    expect(passo(1, dia(0), dia(1), dia(3))).toEqual({ tipo: "lembrar", numero: 2 });
+    expect(passo(2, dia(0), dia(3), dia(7))).toEqual({ tipo: "lembrar", numero: 3 });
+    expect(passo(3, dia(0), dia(7), dia(7.5)).tipo).toBe("esperar");
+    expect(passo(3, dia(0), dia(7), dia(8)).tipo).toBe("passar_ao_consultor");
+  });
+  it("quem responde ganha tempo, sem ganhar lembrete a mais", () => {
+    expect(passo(1, dia(2.5), dia(1), dia(3)).tipo).toBe("esperar");
+    expect(passo(1, dia(2.5), dia(1), dia(4.5))).toEqual({ tipo: "lembrar", numero: 2 });
+    expect(passo(3, dia(9), dia(7), dia(9.5)).tipo).toBe("esperar");
+  });
+  it("só em dia de expediente, das 9h às 17h", () => {
+    const h = (diaSemana: number, hora: number, sem = false) =>
+      horaDeLembrar({ semExpediente: sem, diaSemana, hora });
+    expect(h(1, 9)).toBe(true);
+    expect(h(5, 16)).toBe(true);
+    expect(h(5, 17)).toBe(false);
+    expect(h(1, 8)).toBe(false);
+    expect(h(6, 10)).toBe(false);
+    expect(h(1, 10, true)).toBe(false);
+  });
+});
+
+describe("textos ao cliente", () => {
+  const textos = [
+    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", docsCompletos: false }),
+    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", docsCompletos: true }),
+    msgDocumentosCompletos({ nome: "Ana", quem: "o Gabriel", url: "https://x/portal/t", dentroDoHorario: false }),
+    ...([1, 2, 3] as const).map((n) => textoLembreteDocumentos(n, { nome: "Ana", faltando: "matrícula" })),
+    textoAndamento({ nome: "Ana", novidade: "chegou uma proposta de Inter" }),
+  ];
+  it("sem travessão e sem promessa que não é nossa", () => {
+    for (const t of textos) {
+      expect(t).not.toMatch(/—|–/);
+      expect(t).not.toMatch(/garantimos|aprovação garantida|aprovado|automaticamente/i);
+    }
+  });
+  it("diz que quem confere e envia é uma pessoa", () => {
+    expect(textos[0]).toMatch(/consultor confere/);
+    expect(textos[2]).toMatch(/O Gabriel confere o seu caso e envia/);
+    expect(textos[2]).toMatch(/segunda a sexta/);
+  });
+  it("a explicação faz uma pergunta só", () => {
+    expect(textos[0]!.match(/\?/g)).toHaveLength(1);
+    expect(textos[1]!.match(/\?/g)).toHaveLength(1);
+  });
+  it("variáveis do modelo sem quebra de linha e sem ficar vazias", () => {
+    const faltando = resumoFaltando([
+      { rotulo: "Seu RG ou CNH" },
+      { rotulo: "Matrícula do imóvel" },
+      { rotulo: "IPTU" },
+      { rotulo: "Seus extratos" },
+    ]);
+    expect(faltando).toBe("seu RG ou CNH, matrícula do imóvel, IPTU e mais 1 item");
+    for (const n of [1, 2, 3] as const) {
+      for (const v of variaveisLembreteDocumentos(n, { nome: "", faltando })) {
+        expect(v.trim()).not.toBe("");
+        expect(v).not.toMatch(/\n/);
+      }
+    }
+  });
+});
+
+describe("conferência que volta ao cliente", () => {
+  it("separa o que chegou, o que refazer e o que falta", () => {
+    const t = msgConferencia({
+      nome: "Ana",
+      itens: [
+        { rotulo: "Seu RG ou CNH", ok: true, pendencia: null },
+        { rotulo: "IPTU", ok: false, pendencia: "não consegui ler o arquivo" },
+        { rotulo: "Matrícula do imóvel", ok: false, pendencia: null },
+      ],
+    });
+    expect(t).toMatch(/\*Recebido:\* seu RG ou CNH\./);
+    expect(t).toMatch(/• IPTU: não deu para ler/);
+    expect(t).toMatch(/\*Ainda falta:\*\n• Matrícula do imóvel/);
+  });
+});
+
+describe("documento de outra pessoa", () => {
+  const cliente = { nome: "Ana Maria Souza", conjugeNome: "Pedro Lima" };
+  const lido = (nome: string, tipoLido = "identidade", pessoa = "outra") => ({ nome, tipoLido, pessoa });
+  it("aponta o nome de quem não é o cliente nem o cônjuge", () => {
+    expect(nomeDeOutraPessoa(lido("CARLOS DA SILVA"), cliente)).toBe("Carlos da Silva");
+  });
+  it("não aponta o cônjuge, o próprio cliente, matrícula ou sócio de empresa", () => {
+    expect(nomeDeOutraPessoa(lido("PEDRO HENRIQUE LIMA"), cliente)).toBeNull();
+    expect(nomeDeOutraPessoa(lido("Ana Souza"), cliente)).toBeNull();
+    expect(nomeDeOutraPessoa(lido("Carlos Silva", "matricula"), cliente)).toBeNull();
+    expect(nomeDeOutraPessoa(lido("Carlos Silva"), { ...cliente, tipoPessoa: "Pessoa Jurídica" })).toBeNull();
+    expect(nomeDeOutraPessoa(lido("Carlos Silva"), { ...cliente, imovelTitular: "familiar" })).toBeNull();
+    expect(nomeDeOutraPessoa(lido("Carlos Silva", "identidade", "titular"), cliente)).toBeNull();
+  });
+  it("não conta até ser aceito, e depois avisa o consultor", () => {
+    const perfil = { estadoCivil: "Solteiro(a)", conjugeCompoeRenda: false };
+    const doc = { tipo: "identidade", legivel: true };
+    const item = (extra: object) =>
+      statusEssenciais(perfil, [{ ...doc, ...extra } as never]).find((i) => i.key === "identidade")!;
+    expect(item({ outraPessoa: "Carlos Silva" })).toMatchObject({
+      ok: false,
+      pendencia: "parece estar em nome de Carlos Silva",
+    });
+    expect(item({ outraPessoaAceita: "Carlos Silva" })).toMatchObject({
+      ok: true,
+      observacao: "em nome de Carlos Silva",
+    });
+  });
+});
+
+describe("andamento na página do cliente", () => {
+  const base: DadosAndamento = {
+    status: "novo",
+    criadoEm: dia(0),
+    conversaEm: dia(0),
+    documentos: { recebidos: 0, total: 5, completo: false, completoEm: null },
+    bancos: [],
+    consultor: "Gabriel",
+  };
+  const banco = (status: DadosAndamento["bancos"][number]["status"], nome = "Inter") => ({
+    banco: nome,
+    status,
+    enviadoEm: dia(2),
+    atualizadoEm: dia(3),
+  });
+  const atual = (d: DadosAndamento) => montarAndamento(d).etapas.find((e) => e.estado === "atual")?.id;
+
+  it("caminha etapa a etapa", () => {
+    expect(atual({ ...base, conversaEm: null })).toBe("conversa");
+    expect(atual(base)).toBe("documentos");
+    const prontos = { ...base, documentos: { recebidos: 5, total: 5, completo: true, completoEm: dia(1) } };
+    expect(atual(prontos)).toBe("envio");
+    expect(atual({ ...prontos, bancos: [banco("em_analise")] })).toBe("analise");
+    expect(atual({ ...prontos, bancos: [banco("proposta_emitida")] })).toBe("proposta");
+    expect(atual({ ...prontos, status: "fechado", bancos: [banco("aprovado")] })).toBeUndefined();
+  });
+  it("diz de quem é a vez", () => {
+    expect(montarAndamento(base).vezDoCliente).toBe(true);
+    expect(montarAndamento({ ...base, bancos: [banco("em_analise")] }).vezDoCliente).toBe(false);
+    expect(montarAndamento({ ...base, bancos: [banco("pendencia")] }).vezDoCliente).toBe(true);
+  });
+  it("recusa e encerramento sem motivo nem status interno", () => {
+    const recusa = montarAndamento({ ...base, bancos: [banco("recusado")] });
+    const fim = montarAndamento({ ...base, status: "desqualificado", bancos: [banco("recusado")] });
+    expect(JSON.stringify([recusa, fim])).not.toMatch(/recus|reprov|score|desqualific|negad/i);
+    expect(fim).toMatchObject({ encerrado: true, etapas: [], bancos: [] });
+  });
+  it("avisa cada novidade uma vez", () => {
+    const bancos = [banco("enviado"), banco("proposta_emitida", "Creditas"), banco("recusado", "C6")];
+    const novas = novidadesDosBancos(bancos, new Set());
+    expect(novas).toEqual([
+      { banco: "Inter", fato: "enviado" },
+      { banco: "Creditas", fato: "proposta" },
+    ]);
+    expect(fraseNovidade(novas, "o Gabriel")).toBe(
+      "chegou uma proposta de Creditas, e o Gabriel vai te apresentar as condições. Além disso, o seu pedido foi enviado para análise de Inter",
+    );
+    expect(novidadesDosBancos(bancos, new Set(["Inter:enviado", "Creditas:proposta"]))).toEqual([]);
+  });
+});

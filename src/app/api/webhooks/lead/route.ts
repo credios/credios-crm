@@ -34,6 +34,7 @@ import { aceitaContatoAutomatizado, ehCgi } from "@/lib/produtos";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { detectarValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { sendPortalEmail } from "@/lib/portal/email";
+import { ofereceAtendimentoIa } from "@/lib/piloto/ia";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
 import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
 import { gerarAgendaToken } from "@/lib/agenda/token";
@@ -657,6 +658,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const atendimentoIaEnriched = !!agendaTokenEnriched && ofereceAtendimentoIa(enrichedLead);
       agendarProativoSeCompleto({
         leadId: existing.id,
         nome: enrichedLead.nome,
@@ -664,8 +666,10 @@ export async function POST(request: NextRequest) {
         notify: payload.notify,
         completo: contatoEnriched && !!enrichedLead.objetivoCredito,
         qualifStatusAtual: existing.qualifWhatsappStatus,
-        // Perfil A não espera a agenda: a abertura sai na hora.
-        deferirParaCron: !!agendaTokenEnriched && !ehPerfilA(enrichedLead.perfilLead),
+        // Perfil A não espera a agenda: a abertura sai na hora. Exceção: a tela
+        // que oferece a Heloísa convida o cliente a chamar primeiro.
+        deferirParaCron:
+          !!agendaTokenEnriched && (atendimentoIaEnriched || !ehPerfilA(enrichedLead.perfilLead)),
       });
 
       const midiaEnriched =
@@ -688,6 +692,7 @@ export async function POST(request: NextRequest) {
           // Decisão dos eventos da Meta (o navegador obedece à mesma regra).
           ...(midiaEnriched ? { midia: midiaEnriched } : {}),
           atendimento: atendimentoEnriched,
+          atendimentoIa: atendimentoIaEnriched,
         },
         { status: 200 },
       );
@@ -1182,6 +1187,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const atendimentoIaCriacao = !!agendaTokenCreated && ofereceAtendimentoIa(newLead);
   agendarProativoSeCompleto({
     leadId: newLead.id,
     nome: newLead.nome,
@@ -1189,7 +1195,7 @@ export async function POST(request: NextRequest) {
     notify: payload.notify,
     completo: contato && !!newLead.objetivoCredito,
     qualifStatusAtual: newLead.qualifWhatsappStatus,
-    deferirParaCron: !!agendaTokenCreated && !ehPerfilA(newLead.perfilLead),
+    deferirParaCron: !!agendaTokenCreated && (atendimentoIaCriacao || !ehPerfilA(newLead.perfilLead)),
   });
 
   const completoCriacao = cgi && payload.notify !== false && !!newLead.objetivoCredito;
@@ -1209,6 +1215,7 @@ export async function POST(request: NextRequest) {
         : {}),
       ...(midiaCriacao ? { midia: midiaCriacao } : {}),
       atendimento: atendimentoCriacao,
+      atendimentoIa: atendimentoIaCriacao,
     },
     { status: 201 },
   );

@@ -5,6 +5,8 @@ import { leads } from "../../../../../db/schema";
 import { logAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { sendProativoFailureEmail } from "@/lib/notifications/email";
+import { ofereceAtendimentoIa } from "@/lib/piloto/ia";
+import { ESPERA_CLIENTE_CHAMAR_MIN } from "@/lib/piloto/regras";
 import { SYSTEM_TERMINAL_KEYS } from "@/lib/status/canonical";
 import { enviarProativoWhatsapp } from "@/lib/whatsapp/proativo";
 
@@ -36,8 +38,18 @@ export async function GET(request: NextRequest) {
   }
 
   const agora = Date.now();
-  const candidatos = await db
-    .select({ id: leads.id, nome: leads.nome, whatsapp: leads.whatsapp })
+  const elegiveis = await db
+    .select({
+      id: leads.id,
+      nome: leads.nome,
+      whatsapp: leads.whatsapp,
+      produto: leads.produto,
+      parceiroId: leads.parceiroId,
+      parceiroPortalId: leads.parceiroPortalId,
+      source: leads.source,
+      agendaOferecidaEm: leads.agendaOferecidaEm,
+      rawPayload: leads.rawPayload,
+    })
     .from(leads)
     .where(
       and(
@@ -65,6 +77,15 @@ export async function GET(request: NextRequest) {
       ),
     )
     .limit(LOTE);
+
+  // Tela que oferece a Heloísa: dá mais tempo para o cliente chamar primeiro
+  // (conversa aberta por ele não custa e entrega sempre).
+  const candidatos = elegiveis.filter(
+    (l) =>
+      !l.agendaOferecidaEm ||
+      !ofereceAtendimentoIa(l) ||
+      agora - l.agendaOferecidaEm.getTime() >= ESPERA_CLIENTE_CHAMAR_MIN * 60_000,
+  );
 
   let enviados = 0;
   let ultimoErro: string | undefined;

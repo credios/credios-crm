@@ -11,6 +11,7 @@ import {
   type ItemLista,
   type PerfilDocs,
 } from "@/lib/documentos/lista";
+import { mesmoNome } from "@/lib/pre-analise/politica";
 
 export type { PerfilDocs } from "@/lib/documentos/lista";
 export type ItemEssencial = ItemLista;
@@ -27,6 +28,10 @@ export type DocRecebido = {
   comSenha?: boolean;
   /** O cliente pôs outro documento neste item: o nome do que chegou. */
   outroDocumento?: string | null;
+  /** Documento pessoal em nome de quem não é o cliente nem o cônjuge (piloto). */
+  outraPessoa?: string | null;
+  /** Idem, já perguntado ao cliente: aceito, e o consultor fica sabendo. */
+  outraPessoaAceita?: string | null;
   /** Matrícula: páginas da matrícula neste arquivo (0/null = não sei). */
   paginas?: number | null;
   /** Matrícula: total impresso no documento, ex. 4 em "página 1 de 4". */
@@ -87,7 +92,9 @@ export function paginasFaltandoNaMatricula(legiveis: DocRecebido[]): string | nu
  *  - matrícula: só falta página com prova, e só pedimos uma vez — depois disso
  *    ela é aceita e o consultor fica sabendo;
  *  - IR lido pela IA precisa da declaração E do recibo;
- *  - IR dispensado quando o cliente diz que não declara.
+ *  - IR dispensado quando o cliente diz que não declara;
+ *  - documento em nome de outra pessoa não conta até o cliente ser avisado (só
+ *    no piloto de atendimento por IA).
  */
 export function statusEssenciais(
   perfil: PerfilDocs,
@@ -100,7 +107,9 @@ export function statusEssenciais(
 ): StatusItem[] {
   return itensEssenciais(perfil).map((item) => {
     const doTipo = docs.filter((d) => valePara(item, d.tipo));
-    const legiveis = doTipo.filter((d) => d.legivel !== false && !d.outroDocumento);
+    const legiveis = doTipo.filter((d) => d.legivel !== false && !d.outroDocumento && !d.outraPessoa);
+    const deOutro = legiveis.find((d) => d.outraPessoaAceita)?.outraPessoaAceita;
+    const observacao = deOutro ? `em nome de ${deOutro}` : null;
 
     if (item.key === "irpf" || item.key === "conjuge_irpf") {
       const dispensado =
@@ -109,7 +118,7 @@ export function statusEssenciais(
       const partes = legiveis.map(partesDoIr);
       const declaracao = partes.some((p) => p.declaracao);
       const recibo = partes.some((p) => p.recibo);
-      if (declaracao && recibo) return { ...item, ok: true, pendencia: null };
+      if (declaracao && recibo) return { ...item, ok: true, pendencia: null, observacao };
       if (declaracao) return { ...item, ok: false, pendencia: "falta o recibo de entrega" };
       if (recibo) return { ...item, ok: false, pendencia: "falta a declaração completa" };
     } else if (item.key === "matricula" && legiveis.length) {
@@ -119,14 +128,17 @@ export function statusEssenciais(
         ? { ...item, ok: true, pendencia: null, observacao: falta }
         : { ...item, ok: false, pendencia: falta };
     } else if (legiveis.length) {
-      return { ...item, ok: true, pendencia: null };
+      return { ...item, ok: true, pendencia: null, observacao };
     }
 
     const trocado = doTipo.find((d) => d.outroDocumento);
+    const deOutraPessoa = doTipo.find((d) => d.outraPessoa)?.outraPessoa;
     const pendencia = !doTipo.length
       ? null
       : trocado
         ? `parece ser outro documento: ${trocado.outroDocumento}`
+        : deOutraPessoa
+          ? `parece estar em nome de ${deOutraPessoa}`
         : doTipo.some((d) => d.comSenha)
           ? "o arquivo enviado tem senha"
           : "não consegui ler o arquivo enviado";
@@ -160,7 +172,7 @@ const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
  * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
  * dele, em vez de uma lista comprida na conversa.
  */
-export function msgLinkDocumentos(situacao: StatusItem[], url: string): string {
+export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndamento = false): string {
   const faltam = situacao.filter((i) => !i.ok);
   const chegou = situacao.length - faltam.length;
   const lista = chegou
@@ -168,7 +180,11 @@ export function msgLinkDocumentos(situacao: StatusItem[], url: string): string {
     : `A lista já está pronta para o seu caso, com ${itens(faltam.length)}.`;
   return [
     `Este é o seu link para enviar os documentos:\n${url}`,
-    `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
+    `${lista} Dá para mandar aos poucos, pelo celular mesmo. ${
+      comAndamento
+        ? "É por ele também que você acompanha o andamento do seu pedido. Qualquer dúvida, me chame por aqui 🙂"
+        : "Se preferir mandar por aqui, é só me dizer 🙂"
+    }`,
   ].join("\n\n");
 }
 
@@ -271,6 +287,38 @@ export function documentoTrocado(key: string, tipoLido: string | null | undefine
   const lido = tipoLido as TipoLido | null | undefined;
   if (!aceitos || !lido || aceitos.includes(lido)) return null;
   return NOME_LIDO[lido] ?? null;
+}
+
+/** Documentos que precisam estar no nome do cliente ou do cônjuge. */
+const PESSOAIS: readonly TipoLido[] = [
+  "identidade",
+  "irpf_declaracao",
+  "irpf_recibo",
+  "irpf_completo",
+  "extrato_bancario",
+  "comprovante_renda",
+];
+
+/**
+ * O arquivo é um documento pessoal de quem não é o cliente nem o cônjuge?
+ * Devolve o nome que está nele. Fora da regra: documento do dono, quando o
+ * imóvel é de familiar, e pedido em nome de empresa (os sócios são outros).
+ */
+export function nomeDeOutraPessoa(
+  lido: { tipoLido: string | null | undefined; pessoa: string | null | undefined; nome: string | null | undefined },
+  cliente: { nome: string; conjugeNome: string | null; imovelTitular?: string | null; tipoPessoa?: string | null },
+): string | null {
+  const nome = lido.nome?.trim();
+  if (lido.pessoa !== "outra" || !nome || !(PESSOAIS as readonly string[]).includes(lido.tipoLido ?? "")) return null;
+  if (cliente.tipoPessoa === "Pessoa Jurídica") return null;
+  if (lido.tipoLido === "identidade" && cliente.imovelTitular === "familiar") return null;
+  // A leitura pode errar o nome (abreviação, sobrenome de casada).
+  if (mesmoNome(nome, cliente.nome) || (cliente.conjugeNome && mesmoNome(nome, cliente.conjugeNome))) return null;
+  return nome
+    .toLowerCase()
+    .split(/\s+/)
+    .map((p) => (/^(d[aeo]s?|e)$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1)))
+    .join(" ");
 }
 
 type Destino = { tipo: string; categoria: CategoriaDoc; rotulo: string };

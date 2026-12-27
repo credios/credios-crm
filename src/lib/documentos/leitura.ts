@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import {
   destinoDocumento,
   documentoTrocado,
+  nomeDeOutraPessoa,
   PESSOAS_LIDAS,
   statusEssenciais,
   TIPOS_LIDOS,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/documentos/essenciais";
 import { CHAVE_OUTROS } from "@/lib/documentos/lista";
 import { formatoFalhou, MODELO_HELOISA } from "@/lib/ia/modelos";
+import { chaveLigadaPara } from "@/lib/whatsapp/chaves";
 import { abrirMidiaParaIA } from "@/lib/whatsapp/midia";
 
 // Leitura dos arquivos que o cliente manda (WhatsApp e página de documentos): a
@@ -455,9 +457,16 @@ export async function situacaoDocumentos(leadId: string): Promise<{
   irDispensado: { titular: boolean; conjuge: boolean };
   /** Tem arquivo da página ainda na fila de leitura. */
   lendo: boolean;
+  /** Arquivos em nome de outra pessoa que o cliente ainda não foi avisado (piloto). */
+  deOutraPessoa: string[];
 }> {
   const [lead] = await db
-    .select(CAMPOS_PERFIL_DOCS)
+    .select({
+      ...CAMPOS_PERFIL_DOCS,
+      nome: leads.nome,
+      conjugeNome: leads.conjugeNome,
+      whatsapp: leads.whatsapp,
+    })
     .from(leads)
     .where(eq(leads.id, leadId))
     .limit(1);
@@ -482,6 +491,9 @@ export async function situacaoDocumentos(leadId: string): Promise<{
           "documento_lido",
           "irpf_nao_declara",
           "matricula_paginas_pedidas",
+          "piloto_ia",
+          "piloto_ia_saiu",
+          "piloto_outra_pessoa_avisada",
         ]),
       ),
     );
@@ -496,14 +508,22 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     continua?: boolean | null;
     conjuge_citado?: string | null;
     pessoa?: string;
+    nome_no_documento?: string | null;
+    doc_ids?: string[];
   };
   const porDoc = new Map<string, Evento>();
   const irDispensado = { titular: false, conjuge: false };
   let conjugeCitado: string | null = null;
   let paginasPedidasEm: Date | null = null;
+  let piloto: { kind: string; em: Date } | null = null;
+  const avisadoEm = new Map<string, Date>();
   for (const e of eventos) {
     const m = (e.metadata ?? {}) as Evento;
-    if (m.kind === "documento_lido") {
+    if (m.kind === "piloto_ia" || m.kind === "piloto_ia_saiu") {
+      if (!piloto || e.criadoEm > piloto.em) piloto = { kind: m.kind, em: e.criadoEm };
+    } else if (m.kind === "piloto_outra_pessoa_avisada") {
+      for (const id of m.doc_ids ?? []) avisadoEm.set(id, e.criadoEm);
+    } else if (m.kind === "documento_lido") {
       if (m.doc_id) porDoc.set(m.doc_id, m);
       if (m.conjuge_citado) conjugeCitado = m.conjuge_citado;
     } else if (m.kind === "irpf_nao_declara") {
@@ -512,9 +532,23 @@ export async function situacaoDocumentos(leadId: string): Promise<{
       paginasPedidasEm = e.criadoEm;
     }
   }
+  // Só no piloto de atendimento por IA: documento pessoal de outra pessoa é
+  // apontado ao cliente uma vez. Passado o prazo sem troca, vale como está e o
+  // consultor fica sabendo (mesma regra das páginas da matrícula).
+  const conferePessoa =
+    !!lead && piloto?.kind === "piloto_ia" && chaveLigadaPara(process.env.PILOTO_IA, lead.whatsapp ?? "");
+  const deOutraPessoa: string[] = [];
   const recebidos: DocRecebido[] = docs.map((d) => {
     const l = porDoc.get(d.id);
+    const outro = conferePessoa
+      ? nomeDeOutraPessoa({ tipoLido: l?.tipo_lido, pessoa: l?.pessoa, nome: l?.nome_no_documento }, lead)
+      : null;
+    const avisado = avisadoEm.get(d.id);
+    const aceito = !!outro && !!avisado && Date.now() - avisado.getTime() > ESPERA_PAGINAS_MS;
+    if (outro && !avisado) deOutraPessoa.push(d.id);
     return {
+      outraPessoa: aceito ? null : outro,
+      outraPessoaAceita: aceito ? outro : null,
       tipo: d.tipo,
       rotulo: d.rotulo,
       legivel: l?.legivel ?? null,
@@ -548,6 +582,7 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     conjugeCitado,
     paginasJaPedidas: !!paginasPedidasEm,
     irDispensado,
+    deOutraPessoa,
     lendo: docs.some(
       (d) =>
         d.origem === "portal" &&

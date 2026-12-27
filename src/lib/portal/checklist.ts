@@ -54,6 +54,10 @@ export function avisoAoCliente(pendencia: string | null | undefined): string | n
   if (trocado) {
     return `O arquivo que chegou aqui parece ser ${trocado}. Se foi engano, é só mandar o certo. Se está certo, pode deixar assim, que o consultor confere.`;
   }
+  const pessoa = /^parece estar em nome de (.+)$/.exec(pendencia)?.[1];
+  if (pessoa) {
+    return `O arquivo que chegou aqui está em nome de ${pessoa}. Se foi engano, é só mandar o certo. Se está certo, pode deixar assim, que o consultor confere.`;
+  }
   if (/recibo de entrega/.test(pendencia)) {
     return "Recebemos a declaração. Falta o recibo de entrega, que sai junto dela no programa ou no site da Receita.";
   }

@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { interacoes, leads as leadsTable, users as usersTable } from "../../../../../../db/schema";
+import { corsAgenda } from "@/lib/agenda/cors";
 import { consultorAgendaEmail, elegivelAgendaPublica } from "@/lib/agenda/prequal";
 import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import { diasAgendaPublica, validarSlotPublico } from "@/lib/agenda/slots";
@@ -27,29 +28,10 @@ export const dynamic = "force-dynamic";
 // pré-qualificação determinística (src/lib/agenda/prequal.ts). CORS restrito
 // ao domínio do site.
 
-const ORIGENS_PERMITIDAS = new Set([
-  "https://credios.com.br",
-  "https://www.credios.com.br",
-  "http://localhost:3000",
-  "http://localhost:3001",
-]);
-
-function cors(request: NextRequest): Record<string, string> {
-  const origin = request.headers.get("origin") ?? "";
-  if (!ORIGENS_PERMITIDAS.has(origin)) return {};
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-  };
-}
-
 type Ctx = { params: Promise<{ token: string }> };
 
 export async function OPTIONS(request: NextRequest) {
-  return new NextResponse(null, { status: 204, headers: cors(request) });
+  return new NextResponse(null, { status: 204, headers: corsAgenda(request) });
 }
 
 async function resolverLead(token: string) {
@@ -109,7 +91,7 @@ async function resolverConsultor(lead: LeadRow) {
 
 /** GET → grade de horários (2 dias) do consultor certo pro lead. */
 export async function GET(request: NextRequest, { params }: Ctx) {
-  const headers = cors(request);
+  const headers = corsAgenda(request);
   const { token } = await params;
   const lead = await resolverLead(token);
   if (!lead) return NextResponse.json({ error: "not found" }, { status: 404, headers });
@@ -144,7 +126,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
 
 /** POST {inicio} → agenda a reunião (Meet + CRM + e-mails). */
 export async function POST(request: NextRequest, { params }: Ctx) {
-  const headers = cors(request);
+  const headers = corsAgenda(request);
   // 10 agendamentos/min por IP — cada POST cria evento no Google + e-mails.
   if (!rateLimit(`agenda:${clientIp(request.headers)}`, 10, 60_000)) {
     return NextResponse.json({ error: "rate limited" }, { status: 429, headers });
