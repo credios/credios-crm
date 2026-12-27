@@ -6,6 +6,7 @@ import type { StatusItem } from "@/lib/documentos/essenciais";
 import {
   CHAVE_OUTROS,
   listaDocumentos,
+  MAX_ARQUIVOS_DE_UMA_VEZ,
   MAX_ARQUIVOS_POR_ITEM,
   normEstadoCivil,
   normOcupacao,
@@ -159,7 +160,7 @@ export function montarPagina(
               key: CHAVE_OUTROS,
               rotulo: "Outro documento",
               descricao: "Pode mandar mais de um arquivo.",
-              maxArquivos: MAX_ARQUIVOS_POR_ITEM,
+              maxArquivos: MAX_ARQUIVOS_DE_UMA_VEZ,
               chaves: [CHAVE_OUTROS],
               ok: false,
               aviso: null,
@@ -178,7 +179,8 @@ export function montarPagina(
 export function dadosDoItem(perfil: PerfilDocs, key: string): { categoria: string; rotulo: string; max: number } {
   const item = listaDocumentos(perfil).find((i) => i.key === key) ?? null;
   if (item) return { categoria: item.categoria, rotulo: item.rotulo, max: item.maxArquivos ?? MAX_ARQUIVOS_POR_ITEM };
-  return { categoria: "titular", rotulo: "Outro documento", max: MAX_ARQUIVOS_POR_ITEM };
+  const max = key === CHAVE_OUTROS ? MAX_ARQUIVOS_DE_UMA_VEZ : MAX_ARQUIVOS_POR_ITEM;
+  return { categoria: "titular", rotulo: "Outro documento", max };
 }
 
 /** Item da lista em que um arquivo já guardado aparece; null = "Outros". */

@@ -100,7 +100,7 @@ export function htmlComHeloisa(nome: string, url: string): string {
         `Este é o ${forte("seu link")} para enviar os documentos. Você manda uma vez só, e eles servem para todos os nossos bancos parceiros.`,
       ),
       p(
-        "Dá para começar só com uma foto do RG ou da CNH. O resto pode vir depois, por este mesmo link. O que você enviar fica guardado.",
+        "Já tem tudo separado? Mande todos os arquivos de uma vez, em qualquer ordem: a página separa cada um. Se preferir, comece só com uma foto do RG ou da CNH e mande o resto depois, por este mesmo link. O que você enviar fica guardado.",
       ),
       p(
         "O atendimento é gratuito e sem compromisso. A Credios nunca pede senha, código nem pagamento.",

@@ -99,8 +99,14 @@ export async function gravarEnvio(
 }
 
 /** Retrato da conferência: enquanto não muda, o cliente não ouve de novo. */
-export function retrato(itens: { key: string; ok: boolean; pendencia: string | null }[]): string {
-  return itens.map((i) => `${i.key}:${i.ok ? "ok" : (i.pendencia ?? "falta")}`).join("|");
+export function retrato(
+  itens: { key: string; ok: boolean; pendencia: string | null }[],
+  semLugar: { id: string; motivo: string }[] = [],
+): string {
+  return [
+    ...itens.map((i) => `${i.key}:${i.ok ? "ok" : (i.pendencia ?? "falta")}`),
+    ...semLugar.map((a) => `${a.id}:${a.motivo}`),
+  ].join("|");
 }
 
 /**
@@ -198,7 +204,7 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
     const conteudo = s.completo
       ? "A Heloísa avisou o cliente de que a documentação está completa."
       : `A Heloísa contou ao cliente o resultado da conferência: ${chegaram} de ${s.itens.length} documentos.`;
-    const reserva = await reservar(leadId, retrato(s.itens), conteudo, s.completo);
+    const reserva = await reservar(leadId, retrato(s.itens, s.completo ? [] : s.semLugar), conteudo, s.completo);
     if (!reserva) return false;
 
     const nome = primeiroNome(lead);
@@ -207,7 +213,12 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
     const fone = lead.whatsapp!.replace(/\D/g, "");
 
     if (!s.completo) {
-      const texto = msgConferencia({ nome, itens: s.itens, temLink: await conheceOLink(leadId) });
+      const texto = msgConferencia({
+        nome,
+        itens: s.itens,
+        temLink: await conheceOLink(leadId),
+        semLugar: s.semLugar,
+      });
       const env = await enviarTextoWhatsApp(fone, texto);
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true, oferta_documentos: true });
       if (!env.ok) {

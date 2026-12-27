@@ -105,6 +105,8 @@ export function useFila(itens: ItemPagina[], portal: Portal) {
     adiados,
     proximo: naFila[0] ?? null,
     abrir: (key: string | null) => setEscolhido(key),
+    /** A página volta a escolher (depois de "mandar tudo", o que faltou). */
+    automatico: () => setEscolhido(undefined),
     seguir,
     depoisDe: (key: string) => naFila.find((i) => i.key !== key) ?? null,
     adiar: (key: string) => {

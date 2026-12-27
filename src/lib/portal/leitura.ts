@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { ESPERA_PAGINAS_MS, lerDocumentosPendentes, situacaoDocumentos } from "@/lib/documentos/leitura";
+import { ESPERA_PAGINAS_MS, lerDocumentosPendentes, MAX_POR_RODADA, situacaoDocumentos } from "@/lib/documentos/leitura";
 import { devolverConferencia } from "@/lib/piloto/conferencia";
 import { preAnaliseAutomatica } from "@/lib/pre-analise/gerar";
 import { avisarSeDocumentosCompletos, registrarEvento } from "@/lib/whatsapp/alertas";
@@ -14,7 +14,13 @@ const ESPERA_MS = 20_000;
 
 /** Lê o que chegou, avisa o consultor se completou e gera a pré-análise. */
 export async function lerEConferir(leadId: string): Promise<number> {
-  const lidos = await lerDocumentosPendentes(leadId, "portal");
+  // Quem manda tudo de uma vez pode passar de uma rodada de leitura.
+  let lidos = 0;
+  for (let rodada = 0; rodada < 3; rodada++) {
+    const n = await lerDocumentosPendentes(leadId, "portal");
+    lidos += n;
+    if (n < MAX_POR_RODADA) break;
+  }
   if (lidos) await marcarPedidoDePaginas(leadId);
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
   if (lead && (await avisarSeDocumentosCompletos(lead))) {

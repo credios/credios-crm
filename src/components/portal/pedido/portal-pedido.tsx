@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { juntar } from "@/lib/piloto/mensagens";
+import { CHAVE_OUTROS } from "@/lib/documentos/lista";
 import { momentoDocumentos, TEXTO_AUTORIZACAO, type Andamento } from "@/lib/piloto/andamento";
 import { doMaisFacil } from "@/lib/portal/ajuda";
 import type { BlocoPagina } from "@/lib/portal/checklist";
@@ -18,6 +19,7 @@ import { Ajuda } from "./ajuda";
 import { Bancos, Caminho } from "./caminho";
 import { BOTAO_CHEIO, BOTAO_LINHA, EnvioDoItem } from "./documento";
 import { ListaDoPedido, ListaDoResto, useFila } from "./lista";
+import { MandarTudo } from "./tudo";
 
 /** Quem volta para a aba depois deste tempo vê a situação de agora. */
 const ATUALIZAR_AO_VOLTAR_MS = 60_000;
@@ -39,7 +41,7 @@ export function PortalPedido({ token, dados, andamento }: Props) {
   const total = iniciais.length;
   const juntando = !andamento.encerrado && andamento.etapas.find((e) => e.id === "documentos")?.estado !== "feita";
 
-  const momento = juntando ? momentoDocumentos(recebidos, total) : andamento;
+  const momento = juntando ? momentoDocumentos(recebidos, total, portal.separando > 0) : andamento;
   // Os documentos ficaram prontos e o centro da página mudou: começa do topo.
   const antes = useRef(juntando);
   useEffect(() => {
@@ -150,6 +152,16 @@ function Juntando({ token, dados, portal, andamento, iniciais, resto, recebidos,
   const listaNaTela = useNaTela(secao);
   const { enviando, comErro, arquivos } = portal;
   const comecou = arquivos.length > 0 || enviando > 0 || comErro > 0;
+  // Com um só faltando, mandar tudo de uma vez é mandar aquele.
+  const mandarTudo = total - recebidos > 1 || portal.envios.some((e) => e.item === CHAVE_OUTROS) || arquivos.some((a) => a.separando || a.semLugar);
+
+  // Terminou de separar: abre o que ainda falta.
+  const separava = useRef(false);
+  const { automatico } = fila;
+  useEffect(() => {
+    if (separava.current && !portal.separando) automatico();
+    separava.current = portal.separando > 0;
+  }, [automatico, portal.separando]);
 
   return (
     <>
@@ -167,6 +179,14 @@ function Juntando({ token, dados, portal, andamento, iniciais, resto, recebidos,
                   </p>
                 )}
               </div>
+              {mandarTudo && (
+                <>
+                  <MandarTudo portal={portal} onEscolheu={() => fila.abrir(null)} />
+                  <p className="mt-7 mb-3 text-lg font-semibold">
+                    {portal.separando || recebidos ? "A sua lista" : "Ou mande um por um"}
+                  </p>
+                </>
+              )}
               <ListaDoPedido itens={iniciais} portal={portal} comHeloisa={dados.comHeloisa} fila={fila} registrar={fila.registrar} />
               <p className="mt-4 max-w-2xl leading-relaxed text-pretty text-charcoal-500">
                 Você manda uma vez só, e eles servem para todos os bancos parceiros.
@@ -304,9 +324,10 @@ function Barra({ portal, recebidos, total, onContinuar }: { portal: Portal; rece
   );
 }
 
-function resumoDoEnvio({ enviando, comErro }: Portal): string {
+function resumoDoEnvio({ enviando, comErro, separando }: Portal): string {
   if (enviando) return `Enviando ${enviando === 1 ? "1 arquivo" : `${enviando} arquivos`}…`;
   if (comErro) return comErro === 1 ? "1 arquivo não foi enviado" : `${comErro} arquivos não foram enviados`;
+  if (separando) return `Separando ${separando === 1 ? "1 arquivo" : `${separando} arquivos`}…`;
   return "Tudo salvo";
 }
 

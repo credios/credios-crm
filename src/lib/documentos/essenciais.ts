@@ -11,7 +11,6 @@ import {
   type ItemLista,
   type PerfilDocs,
 } from "@/lib/documentos/lista";
-import { resumoFaltando } from "@/lib/piloto/mensagens";
 import { doMaisFacil } from "@/lib/portal/ajuda";
 import { mesmoNome } from "@/lib/pre-analise/politica";
 
@@ -153,7 +152,7 @@ export function statusEssenciais(
 // Frases da IA que só anunciam a lista ou explicam como mandar — a mensagem
 // anexada pelo sistema já diz isso (saía repetido; caso de 26/11/2026).
 const RE_ANUNCIO_LISTA =
-  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf|(mandar|enviar|mandando|enviando)[^.!?]* aos poucos|começar (s[óo] )?(pel[oa]|com|por)[^.!?]*\b(RG|CNH)\b)/i;
+  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf|(mandar|enviar|mandando|enviando)[^.!?]* (aos poucos|de uma vez)|começar (s[óo] )?(pel[oa]|com|por)[^.!?]*\b(RG|CNH)\b)/i;
 
 /** Tira da resposta da IA o que repetiria a mensagem da lista. Perguntas ficam. */
 export function semAnuncioDaLista(texto: string): string {
@@ -190,12 +189,21 @@ const PEDIDO_CURTO: Record<string, string> = {
 const pedidoCurto = (i: StatusItem) =>
   `${PEDIDO_CURTO[i.key] ?? i.rotulo}${i.pendencia ? `: ${i.pendencia}` : ""}`;
 
+/** A lista inteira, do mais fácil ao mais demorado, um por linha. */
+const listaEmLinhas = (faltam: StatusItem[]) => doMaisFacil(faltam).map((i) => `• ${pedidoCurto(i)}`).join("\n");
+
+/** "Ou mandar aos poucos, começando só pelo RG": só para quem ainda não mandou a identidade. */
+const ouAosPoucos = (faltam: StatusItem[]) =>
+  faltam.some((i) => i.key === "identidade" && !i.pendencia)
+    ? "Ou mandar aos poucos, começando só por uma foto do RG ou da CNH."
+    : "Ou mandar um por vez.";
+
 /**
  * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
- * dele, em vez de uma lista comprida na conversa. `comAndamento` = atendimento
- * por IA: a mesma página mostra o andamento, e o pedido começa pelo mais fácil
- * (nas conversas de jul–dez/2026, a identidade foi o 1º envio de 25 em 30
- * clientes, e a matrícula, o que mais atrasou).
+ * dele. `comAndamento` = atendimento por IA: a mesma página mostra o andamento,
+ * e a mensagem já traz a lista inteira, para ele separar tudo de uma vez se
+ * quiser (owner, 27/12/2026). Quem prefere começa só pela identidade: nas
+ * conversas de jul–dez/2026, ela foi o 1º envio de 25 em 30 clientes.
  */
 export function msgLinkDocumentos(
   situacao: StatusItem[],
@@ -216,38 +224,39 @@ export function msgLinkDocumentos(
       `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
     ].join("\n\n");
   }
-  const depois = doMaisFacil(faltam).filter((i) => i.key !== "identidade");
-  const comeco =
-    depois.length < faltam.length
-      ? `Para começar, basta uma foto do seu RG ou da CNH.${
-          depois.length ? ` Depois, sem pressa e um de cada vez: ${resumoFaltando(depois, 6)}.` : ""
-        }`
-      : `${lista} Pode vir aos poucos, pelo celular mesmo.`;
+  const varios = faltam.length > 1;
   return [
     abertura,
-    comeco,
-    `${chegou ? "Se" : "Arquivos que você já separou para outro banco também servem. E, se"} for mais fácil, pode mandar por aqui mesmo, nesta conversa.`,
-    `É por ele também que você acompanha o andamento do seu pedido.${pergunta ? "" : " Qualquer dúvida, me chame por aqui 🙂"}`,
-    ...(pergunta ? [pergunta] : []),
-  ].join("\n\n");
+    faltam.length
+      ? `${chegou ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`
+      : null,
+    [
+      varios
+        ? `Você pode juntar tudo e mandar de uma vez, em qualquer ordem: a página separa cada arquivo. Só não junte documentos diferentes em um PDF só. ${ouAosPoucos(faltam)}`
+        : null,
+      chegou ? null : "O que você já separou para outro banco também serve.",
+    ]
+      .filter(Boolean)
+      .join(" ") || null,
+    `${faltam.length ? "Se for mais fácil, pode mandar por aqui mesmo, nesta conversa. " : ""}É pelo link que você acompanha o andamento do seu pedido.${pergunta ? "" : " Qualquer dúvida, me chame por aqui 🙂"}`,
+    pergunta || null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** O cliente prefere o WhatsApp: aí sim a lista, numerada e curta. */
 export function msgListaWhatsApp(situacao: StatusItem[], porPartes = false): string {
   const faltam = situacao.filter((i) => !i.ok);
   if (porPartes && faltam.length) {
-    const [primeiro, ...depois] = doMaisFacil(faltam);
+    if (faltam.length === 1) {
+      return `Falta só este: ${pedidoCurto(faltam[0]!)}.\n\nPode mandar aqui mesmo na conversa, em foto ou PDF 🙂`;
+    }
     return [
-      primeiro!.key === "identidade" && !primeiro!.pendencia
-        ? "Vamos por partes: para começar, basta uma foto do seu RG ou da CNH, aqui mesmo na conversa."
-        : `${depois.length ? "Vamos por partes. O próximo pode ser" : "Falta só este"}: ${pedidoCurto(primeiro!)}.`,
-      depois.length
-        ? ["Depois, sem pressa e um de cada vez:", ...depois.map((i) => `• ${pedidoCurto(i)}`)].join("\n")
-        : null,
-      "Eu confiro cada um e te digo se ficou faltando alguma coisa 🙂",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+      `${recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`,
+      `Você pode juntar tudo e mandar de uma vez aqui na conversa, em foto ou PDF e em qualquer ordem. Só não junte documentos diferentes em um PDF só. ${ouAosPoucos(faltam)}`,
+      "Eu separo e confiro cada um, e te digo se ficou faltando alguma coisa 🙂",
+    ].join("\n\n");
   }
   const lista = faltam
     .map((i, n) => `${n + 1}. ${i.pedido}${i.pendencia ? ` (${i.pendencia})` : ""}`)
@@ -365,12 +374,20 @@ const PESSOAIS: readonly TipoLido[] = [
  * imóvel é de familiar, e pedido em nome de empresa (os sócios são outros).
  */
 export function nomeDeOutraPessoa(
-  lido: { tipoLido: string | null | undefined; pessoa: string | null | undefined; nome: string | null | undefined },
+  lido: {
+    tipoLido: string | null | undefined;
+    pessoa: string | null | undefined;
+    nome: string | null | undefined;
+    /** Documento da lista em que o arquivo está. */
+    item?: string;
+  },
   cliente: { nome: string; conjugeNome: string | null; imovelTitular?: string | null; tipoPessoa?: string | null },
 ): string | null {
   const nome = lido.nome?.trim();
   if (lido.pessoa !== "outra" || !nome || !(PESSOAIS as readonly string[]).includes(lido.tipoLido ?? "")) return null;
   if (cliente.tipoPessoa === "Pessoa Jurídica") return null;
+  // Documento do cônjuge que não sabemos como se chama: não há com o que comparar.
+  if (lido.item?.startsWith("conjuge_") && !cliente.conjugeNome) return null;
   if (lido.tipoLido === "identidade" && cliente.imovelTitular === "familiar") return null;
   // A leitura pode errar o nome (abreviação, sobrenome de casada).
   if (mesmoNome(nome, cliente.nome) || (cliente.conjugeNome && mesmoNome(nome, cliente.conjugeNome))) return null;
@@ -448,7 +465,10 @@ const DESTINOS: Partial<Record<TipoLido, [Destino, Destino?]>> = {
 export function destinoDocumento(
   tipo: TipoLido,
   pessoa: PessoaLida,
-  perfil: Pick<PerfilDocs, "estadoCivil" | "imovelTitular"> = { estadoCivil: null },
+  perfil: Pick<PerfilDocs, "estadoCivil" | "imovelTitular"> & {
+    conjugeNome?: string | null;
+    conjugeCompoeRenda?: boolean | null;
+  } = { estadoCivil: null },
 ): Destino | null {
   if (tipo === "certidao_estado_civil") {
     const chave =
@@ -463,5 +483,14 @@ export function destinoDocumento(
   }
   const d = DESTINOS[tipo];
   if (!d) return null;
-  return (pessoa === "conjuge" && d[1]) || d[0];
+  // Casado, e o cadastro não tem o nome do cônjuge (o comum): o RG de outra
+  // pessoa é o dele. Os de renda, só quando a renda dele entra no pedido.
+  const civil = normEstadoCivil(perfil.estadoCivil);
+  const deveSerOConjuge =
+    pessoa === "outra" &&
+    !perfil.conjugeNome &&
+    (civil === "casado" || civil === "uniao") &&
+    PESSOAIS.includes(tipo) &&
+    (tipo === "identidade" || perfil.conjugeCompoeRenda === true);
+  return ((pessoa === "conjuge" || deveSerOConjuge) && d[1]) || d[0];
 }

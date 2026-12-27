@@ -77,6 +77,14 @@ describe("destinoDocumento", () => {
     expect(destinoDocumento("irpf_recibo", "titular", solteiro)?.rotulo).toMatch(/recibo/);
     expect(destinoDocumento("extrato_bancario", "conjuge", casado)?.tipo).toBe("conjuge_extratos");
     expect(destinoDocumento("outro", "titular", solteiro)).toBeNull();
+    // Mandou tudo junto: o RG de outra pessoa, de quem é casado, é o do cônjuge.
+    const semNome = { ...casado, conjugeNome: null };
+    expect(destinoDocumento("identidade", "outra", semNome)?.tipo).toBe("conjuge_identidade");
+    expect(destinoDocumento("identidade", "outra", { ...casado, conjugeNome: "Pedro Lima" })?.tipo).toBe("identidade");
+    expect(destinoDocumento("identidade", "outra", solteiro)?.tipo).toBe("identidade");
+    // Renda de outra pessoa, só quando a do cônjuge entra no pedido.
+    expect(destinoDocumento("extrato_bancario", "outra", { ...semNome, conjugeCompoeRenda: true })?.tipo).toBe("conjuge_extratos");
+    expect(destinoDocumento("extrato_bancario", "outra", { ...semNome, conjugeCompoeRenda: false })?.tipo).toBe("extratos_bancarios");
   });
 });
 
@@ -89,23 +97,36 @@ describe("pedido de documentos", () => {
     expect(m.split("\n").filter((l) => /^[-•\d]/.test(l.trim())).length).toBe(0);
   });
 
-  it("no atendimento por IA, o link pede só a identidade para começar", () => {
+  it("no atendimento por IA, o link vai com a lista inteira, para mandar de uma vez ou aos poucos", () => {
     const url = "https://crm.exemplo/portal/abc";
     const nada = msgLinkDocumentos(statusEssenciais(solteiro, []), url, true);
-    expect(nada).toMatch(/basta uma foto do seu RG ou da CNH/);
-    expect(nada).toMatch(/outro banco também servem/);
+    for (const d of ["Seu RG ou CNH", "Capa do IPTU", "extratos bancários", "Imposto de Renda", "Matrícula do imóvel"]) {
+      expect(nada).toMatch(new RegExp(`^• .*${d}`, "m"));
+    }
+    expect(nada).toMatch(/juntar tudo e mandar de uma vez, em qualquer ordem/);
+    expect(nada).toMatch(/não junte documentos diferentes em um PDF só/);
+    expect(nada).toMatch(/Ou mandar aos poucos, começando só por uma foto do RG ou da CNH\./);
+    expect(nada).toMatch(/outro banco também serve/);
     expect(nada).toMatch(/acompanha o andamento/);
+    expect(nada).not.toMatch(/um de cada vez/);
     const comRg = msgLinkDocumentos(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), url, true);
     expect(comRg).not.toMatch(/RG/);
-    expect(nada).toMatch(/Depois, sem pressa e um de cada vez: .*extratos/);
+    expect(comRg).toMatch(/ainda falta:/);
+    expect(comRg).toMatch(/Ou mandar um por vez\./);
   });
-  it("no atendimento por IA, a lista na conversa também vai por partes, do mais fácil", () => {
+  it("no atendimento por IA, com um só faltando não fala em mandar tudo junto", () => {
+    const quase = statusEssenciais(solteiro, []).map((i) => (i.key === "matricula" ? i : { ...i, ok: true }));
+    expect(msgLinkDocumentos(quase, url, true)).not.toMatch(/de uma vez|aos poucos|um por vez/);
+    expect(msgListaWhatsApp(quase, true)).toMatch(/^Falta só este: matrícula/i);
+  });
+  it("no atendimento por IA, a lista na conversa vem inteira, do mais fácil ao mais demorado", () => {
     const m = msgListaWhatsApp(statusEssenciais(solteiro, []), true);
-    expect(m).toMatch(/basta uma foto do seu RG ou da CNH/);
+    expect(m).toMatch(/mandar de uma vez aqui na conversa/);
     expect(m.indexOf("Matrícula")).toBeGreaterThan(m.indexOf("extratos"));
     expect(m).toMatch(/declaração e recibo/);
     const comRg = msgListaWhatsApp(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), true);
-    expect(comRg).toMatch(/O próximo pode ser/);
+    expect(comRg).toMatch(/ainda falta:/);
+    expect(comRg).not.toMatch(/RG/);
   });
   it("IR dispensado não conta como recebido", () => {
     const s = statusEssenciais(solteiro, [], { irDispensado: { titular: true } });

@@ -109,6 +109,12 @@ export function problemaEmPalavras(pendencia: string): string {
   return `${pendencia}.`;
 }
 
+const SEM_LUGAR = {
+  senha: problemaEmPalavras("tem senha"),
+  ilegivel: problemaEmPalavras("não consegui ler o arquivo"),
+  nao_reconhecido: "não reconheci como um documento da lista. Ficou guardado para o consultor ver.",
+};
+
 /**
  * Retorno da conferência: o que chegou, o que precisa vir de novo e o que
  * falta. Uma mensagem só, depois que o cliente para de enviar.
@@ -118,6 +124,8 @@ export function msgConferencia(p: {
   itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia" | "dispensado">[];
   /** Ele já recebeu ou usou o link? Quem só mandou pela conversa não conhece link nenhum. */
   temLink: boolean;
+  /** Mandados de uma vez pela página, e a leitura não achou o documento deles. */
+  semLugar?: { nome: string; motivo: "senha" | "ilegivel" | "nao_reconhecido" }[];
 }): string {
   const ok = p.itens.filter((i) => i.ok && !i.dispensado);
   const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
@@ -125,16 +133,15 @@ export function msgConferencia(p: {
   const faltam = doMaisFacil(p.itens.filter((i) => !i.ok && !i.pendencia));
   const partes = [`Já organizei o que você mandou${p.nome ? `, ${p.nome}` : ""}. Obrigada!`];
   if (ok.length) partes.push(`*Recebido:* ${juntar(ok.map((i) => noMeio(i.rotulo)))}.`);
-  if (refazer.length) {
-    partes.push(
-      [
-        refazer.length === 1 ? "*Um detalhe:*" : "*Alguns detalhes:*",
-        ...refazer.map((i) => `• ${i.rotulo}: ${problemaEmPalavras(i.pendencia!)}`),
-      ].join("\n"),
-    );
+  const detalhes = [
+    ...refazer.map((i) => `• ${i.rotulo}: ${problemaEmPalavras(i.pendencia!)}`),
+    ...(p.semLugar ?? []).slice(0, 5).map((a) => `• Arquivo “${a.nome.slice(0, 60)}”: ${SEM_LUGAR[a.motivo]}`),
+  ];
+  if (detalhes.length) {
+    partes.push([detalhes.length === 1 ? "*Um detalhe:*" : "*Alguns detalhes:*", ...detalhes].join("\n"));
   }
   if (faltam.length) partes.push(["*Ainda falta:*", ...faltam.map((i) => `• ${i.rotulo}`)].join("\n"));
-  partes.push(`Pode ser um de cada vez, ${p.temLink ? "pelo seu link ou por aqui mesmo" : "por aqui mesmo"}. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂`);
+  partes.push(`Pode mandar tudo junto ou um de cada vez, ${p.temLink ? "pelo seu link ou por aqui mesmo" : "por aqui mesmo"}. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂`);
   return partes.join("\n\n");
 }
 

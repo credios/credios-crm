@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { CHAVE_OUTROS } from "@/lib/documentos/lista";
 import type { ItemPagina } from "@/lib/portal/checklist";
 import type { ArquivoDaPagina, DadosDaPagina } from "@/lib/portal/pagina";
 
@@ -10,6 +11,9 @@ import { useEnvios } from "./envio";
 
 /** Depois do último envio, quando buscar o resultado da conferência. */
 const CONFERIR_DEPOIS_MS = [45_000, 120_000];
+/** Enquanto a leitura separa o que veio de uma vez: de quanto em quanto tempo, e até quando. */
+const SEPARANDO_A_CADA_MS = 8_000;
+const SEPARANDO_CONSULTAS = 40;
 
 /**
  * O que a página do cliente faz, sem nada de aparência: envios, arquivos
@@ -53,7 +57,7 @@ export function usePortal(token: string, dados: DadosDaPagina, atualizarJa = fal
     const novos = envios
       .flatMap((e): ArquivoDaPagina[] =>
         e.doc && !vistos.has(e.doc.id)
-          ? [{ id: e.doc.id, item: e.item, nome: e.doc.nome, tamanho: e.doc.tamanho, removivel: true }]
+          ? [{ id: e.doc.id, item: e.item, nome: e.doc.nome, tamanho: e.doc.tamanho, removivel: true, separando: e.item === CHAVE_OUTROS }]
           : [],
       )
       .filter((a) => !removidos.has(a.id));
@@ -62,6 +66,20 @@ export function usePortal(token: string, dados: DadosDaPagina, atualizarJa = fal
       recemChegados: new Set(novos.map((a) => a.item)),
     };
   }, [dados.arquivos, envios, removidos]);
+
+  const separando = arquivos.filter((a) => a.separando).length;
+  const consultas = useRef(0);
+  useEffect(() => {
+    if (!atualizarJa || !separando) consultas.current = 0;
+    else if (!enviando && consultas.current < SEPARANDO_CONSULTAS) {
+      const t = window.setTimeout(() => {
+        consultas.current++;
+        router.refresh();
+      }, SEPARANDO_A_CADA_MS);
+      return () => window.clearTimeout(t);
+    }
+    // `dados` muda a cada consulta: é o que marca a próxima.
+  }, [atualizarJa, dados, enviando, router, separando]);
 
   const doItem = (key: string) => arquivos.filter((a) => a.item === key);
   // Vale a conferência do servidor (`ok`); arquivo recém-chegado conta até ela rodar.
@@ -102,6 +120,8 @@ export function usePortal(token: string, dados: DadosDaPagina, atualizarJa = fal
     descartar,
     enviando,
     comErro,
+    /** Arquivos mandados de uma vez que a leitura ainda não pôs no lugar. */
+    separando,
     arquivos,
     /** Itens com arquivo que o servidor ainda não devolveu. */
     recemChegados,

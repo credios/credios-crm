@@ -50,6 +50,8 @@ export type Ocupacao = "empresario" | "clt" | "servidor" | "aposentado" | "auton
 export const MAX_FOTOS_IMOVEL = 10;
 /** Teto por item, para o cliente não mandar o mesmo arquivo dezenas de vezes. */
 export const MAX_ARQUIVOS_POR_ITEM = 20;
+/** Quem manda tudo junto: cabe um dossiê inteiro fotografado, página por página. */
+export const MAX_ARQUIVOS_DE_UMA_VEZ = 40;
 
 export function normEstadoCivil(v: string | null | undefined): EstadoCivil {
   switch ((v ?? "").trim()) {
@@ -434,7 +436,11 @@ export function valePara(item: Pick<ItemLista, "key" | "aceita">, tipo: string):
   return tipo === item.key || !!item.aceita?.includes(tipo);
 }
 
-/** Pedido avulso do consultor ou do próprio cliente. */
+/**
+ * Arquivo sem item escolhido: pedido avulso ou "mandar tudo de uma vez". A
+ * leitura (leitura.ts) põe cada um no documento certo; o que ela não reconhece
+ * fica aqui.
+ */
 export const CHAVE_OUTROS = "outros";
 
 /** Todas as chaves que a página pode gravar (validação do envio). */

@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 
 import { leadDocumentos, leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { situacaoDocumentos } from "@/lib/documentos/leitura";
+import { situacaoDocumentos, type ArquivoSemLugar } from "@/lib/documentos/leitura";
 import { CHAVE_OUTROS } from "@/lib/documentos/lista";
 import { quemFala } from "@/lib/leads/numero-consultor";
 import { montarAndamento, type Andamento } from "@/lib/piloto/andamento";
@@ -25,6 +25,10 @@ export type ArquivoDaPagina = {
   tamanho: number;
   /** Só o que o cliente mandou por aqui pode ser removido por aqui. */
   removivel: boolean;
+  /** Mandado sem escolher o documento: a leitura ainda vai dizer qual é. */
+  separando?: boolean;
+  /** A leitura não achou o documento dele, e por quê. */
+  semLugar?: ArquivoSemLugar["motivo"];
 };
 
 export type DadosDaPagina = {
@@ -42,6 +46,9 @@ export type DadosDaPagina = {
   consultor: { nome: string; numero: string } | null;
 };
 
+/** Passado este tempo sem leitura, a página para de dizer que está separando. */
+const SEPARANDO_MS = 10 * 60_000;
+
 /** Tudo que a página do cliente mostra. Null = lead não existe mais. */
 export async function carregarPagina(leadId: string): Promise<DadosDaPagina | null> {
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
@@ -56,6 +63,7 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
         rotulo: leadDocumentos.rotulo,
         tamanho: leadDocumentos.tamanhoBytes,
         origem: leadDocumentos.origem,
+        criadoEm: leadDocumentos.createdAt,
       })
       .from(leadDocumentos)
       .where(eq(leadDocumentos.leadId, leadId))
@@ -76,6 +84,8 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
 
   // Fora da página: o que chegou pelo WhatsApp e não é documento da lista, ou
   // ainda não foi lido (o cliente não reconheceria).
+  const naFila = new Set(situacao.naFila);
+  const semLugar = new Map(situacao.semLugar.map((a) => [a.id, a.motivo]));
   const arquivos = docs
     .filter((d) => d.tipo !== "whatsapp" && d.tipo !== "whatsapp_outro")
     .map((d) => ({
@@ -84,6 +94,9 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
       nome: d.nome ?? d.rotulo,
       tamanho: d.tamanho ?? 0,
       removivel: d.origem === "portal",
+      separando:
+        d.tipo === CHAVE_OUTROS && naFila.has(d.id) && Date.now() - d.criadoEm.getTime() < SEPARANDO_MS,
+      semLugar: semLugar.get(d.id),
     }));
 
   const quem = dono ? quemFala(dono) : null;

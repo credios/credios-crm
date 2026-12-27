@@ -33,7 +33,7 @@ import { abrirMidiaParaIA } from "@/lib/whatsapp/midia";
 const TIPO_NAO_LIDO = "whatsapp";
 // Cliente costuma mandar o documento em várias fotos (matrícula, IR, extratos):
 // lê até 24 por rodada, 4 de cada vez.
-const MAX_POR_RODADA = 24;
+export const MAX_POR_RODADA = 24;
 const EM_PARALELO = 4;
 
 let _client: Anthropic | null = null;
@@ -305,6 +305,7 @@ export async function lerDocumentosPendentes(
     .select({
       nome: leads.nome,
       conjugeNome: leads.conjugeNome,
+      conjugeCompoeRenda: leads.conjugeCompoeRenda,
       estadoCivil: leads.estadoCivil,
       imovelTitular: leads.imovelTitular,
     })
@@ -444,6 +445,9 @@ export const CAMPOS_PERFIL_DOCS = {
 /** Depois de pedir as páginas da matrícula, quanto esperar antes de seguir sem elas. */
 export const ESPERA_PAGINAS_MS = 12 * 60 * 60 * 1000;
 
+/** `ilegivel` e `senha` precisam vir de novo; `nao_reconhecido` fica guardado para o consultor. */
+export type ArquivoSemLugar = { id: string; nome: string; motivo: "senha" | "ilegivel" | "nao_reconhecido" };
+
 /** Situação da documentação essencial do lead (docs + leituras da IA). */
 export async function situacaoDocumentos(leadId: string): Promise<{
   itens: StatusItem[];
@@ -458,6 +462,10 @@ export async function situacaoDocumentos(leadId: string): Promise<{
   irDispensado: { titular: boolean; conjuge: boolean };
   /** Tem arquivo da página ainda na fila de leitura. */
   lendo: boolean;
+  /** Quais são (ids). */
+  naFila: string[];
+  /** Arquivos da página que a leitura não pôs em nenhum documento, e por quê. */
+  semLugar: ArquivoSemLugar[];
   /** Arquivos em nome de outra pessoa que o cliente ainda não foi avisado (piloto). */
   deOutraPessoa: string[];
 }> {
@@ -476,6 +484,7 @@ export async function situacaoDocumentos(leadId: string): Promise<{
       id: leadDocumentos.id,
       tipo: leadDocumentos.tipo,
       rotulo: leadDocumentos.rotulo,
+      nome: leadDocumentos.filenameOriginal,
       origem: leadDocumentos.origem,
       criadoEm: leadDocumentos.createdAt,
     })
@@ -544,7 +553,7 @@ export async function situacaoDocumentos(leadId: string): Promise<{
   const recebidos: DocRecebido[] = docs.map((d) => {
     const l = porDoc.get(d.id);
     const outro = conferePessoa
-      ? nomeDeOutraPessoa({ tipoLido: l?.tipo_lido, pessoa: l?.pessoa, nome: l?.nome_no_documento }, lead)
+      ? nomeDeOutraPessoa({ tipoLido: l?.tipo_lido, pessoa: l?.pessoa, nome: l?.nome_no_documento, item: d.tipo }, lead)
       : null;
     const avisado = avisadoEm.get(d.id);
     const aceito =
@@ -578,6 +587,21 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     { irDispensado, matriculaPaginasPedidas },
   );
   const faltando = itens.filter((i) => !i.ok);
+  const naFila = docs
+    .filter(
+      (d) =>
+        d.origem === "portal" &&
+        !TIPOS_SEM_LEITURA.includes(d.tipo) &&
+        !porDoc.has(d.id) &&
+        Date.now() - d.criadoEm.getTime() < DESISTE_MS,
+    )
+    .map((d) => d.id);
+  const semLugar = docs.flatMap((d): ArquivoSemLugar[] => {
+    const l = porDoc.get(d.id);
+    if (d.origem !== "portal" || d.tipo !== CHAVE_OUTROS || !l) return [];
+    const motivo = l.nao_lido === "senha" ? "senha" : l.legivel === false ? "ilegivel" : "nao_reconhecido";
+    return [{ id: d.id, nome: d.nome ?? d.rotulo, motivo }];
+  });
   return {
     itens,
     faltando,
@@ -587,12 +611,8 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     paginasJaPedidas: !!paginasPedidasEm,
     irDispensado,
     deOutraPessoa,
-    lendo: docs.some(
-      (d) =>
-        d.origem === "portal" &&
-        !TIPOS_SEM_LEITURA.includes(d.tipo) &&
-        !porDoc.has(d.id) &&
-        Date.now() - d.criadoEm.getTime() < DESISTE_MS,
-    ),
+    lendo: naFila.length > 0,
+    naFila,
+    semLugar,
   };
 }

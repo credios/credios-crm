@@ -398,14 +398,26 @@ function Miniatura({ previa, nome }: { previa?: string; nome: string }) {
   );
 }
 
-function Guardado({ arquivo, previa, onRemover }: { arquivo: ArquivoDaPagina; previa?: string; onRemover: Portal["remover"] }) {
+export function Guardado({
+  arquivo,
+  previa,
+  nota,
+  onRemover,
+}: {
+  arquivo: ArquivoDaPagina;
+  previa?: string;
+  /** O que houve com este arquivo, no lugar do tamanho. */
+  nota?: string;
+  onRemover: Portal["remover"];
+}) {
   const [passo, setPasso] = useState<"nada" | "confirmar" | "removendo" | "erro">("nada");
   return (
     <li className="flex flex-wrap items-center gap-x-3.5 gap-y-1 py-2.5">
       <Miniatura previa={previa} nome={arquivo.nome} />
       <span className="min-w-0 flex-1 basis-32">
         <span className="block truncate font-medium">{arquivo.nome}</span>
-        {arquivo.tamanho > 0 && <span className="block text-sm text-charcoal-500 tabular-nums">{tamanhoLegivel(arquivo.tamanho)}</span>}
+        {nota && <span className="block leading-snug text-pretty text-amber-950">{nota}</span>}
+        {!nota && arquivo.tamanho > 0 && <span className="block text-sm text-charcoal-500 tabular-nums">{tamanhoLegivel(arquivo.tamanho)}</span>}
       </span>
       {arquivo.removivel && (
         <Remover
@@ -422,7 +434,7 @@ function Guardado({ arquivo, previa, onRemover }: { arquivo: ArquivoDaPagina; pr
   );
 }
 
-function Subindo({ envio, onDescartar }: { envio: Envio; onDescartar: (id: string) => void }) {
+export function Subindo({ envio, onDescartar }: { envio: Envio; onDescartar: (id: string) => void }) {
   const erro = envio.estado === "erro";
   return (
     <li className="py-3">

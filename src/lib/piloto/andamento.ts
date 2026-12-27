@@ -88,8 +88,16 @@ type Momento = Pick<Andamento, "titulo" | "detalhe" | "vez" | "vezDoCliente">;
  * O momento enquanto os documentos chegam. A página refaz a conta a cada
  * arquivo enviado, sem esperar o servidor.
  */
-export function momentoDocumentos(recebidos: number, total: number): Momento {
+export function momentoDocumentos(recebidos: number, total: number, separando = false): Momento {
   const faltam = total - recebidos;
+  if (separando && faltam > 0) {
+    return {
+      titulo: "Estamos separando os seus arquivos",
+      detalhe: "Cada um vai para o documento certo. Leva cerca de 1 minuto, e a lista abaixo se atualiza sozinha.",
+      vez: "Agora é com a gente",
+      vezDoCliente: false,
+    };
+  }
   if (faltam <= 0) {
     return {
       titulo: "Chegou tudo, e agora vamos conferir",
@@ -105,8 +113,8 @@ export function momentoDocumentos(recebidos: number, total: number): Momento {
         ? "Falta 1 documento para a análise começar"
         : `Faltam ${faltam} documentos para a análise começar`,
     detalhe: recebidos
-      ? "O que você já mandou está guardado. O resto pode vir aos poucos, por este mesmo link."
-      : "Comece pelo RG ou pela CNH. O resto pode vir outro dia, por este mesmo link.",
+      ? "O que você já mandou está guardado. O resto pode vir junto ou aos poucos, por este mesmo link."
+      : "Mande tudo de uma vez, ou comece só pelo RG ou pela CNH e volte depois, por este mesmo link.",
     vez: "Agora é com você",
     vezDoCliente: true,
   };

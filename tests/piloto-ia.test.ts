@@ -188,7 +188,22 @@ describe("conferência que volta ao cliente", () => {
     const itens = [{ key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null }];
     const t = msgConferencia({ nome: "Ana", itens, temLink: false });
     expect(t).not.toMatch(/link/);
-    expect(t).toMatch(/um de cada vez, por aqui mesmo/);
+    expect(t).toMatch(/tudo junto ou um de cada vez, por aqui mesmo/);
+  });
+  it("diz qual arquivo mandado de uma vez precisa vir de novo", () => {
+    const itens = [{ key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null }];
+    const t = msgConferencia({
+      nome: "Ana",
+      itens,
+      temLink: true,
+      semLugar: [
+        { nome: "extrato.pdf", motivo: "senha" },
+        { nome: "boleto.pdf", motivo: "nao_reconhecido" },
+      ],
+    });
+    expect(t).toMatch(/\*Alguns detalhes:\*/);
+    expect(t).toMatch(/• Arquivo “extrato\.pdf”: .*senha/);
+    expect(t).toMatch(/• Arquivo “boleto\.pdf”: não reconheci/);
   });
 });
 
@@ -264,6 +279,7 @@ describe("andamento na página do cliente", () => {
     expect(momentoDocumentos(2, 6).titulo).toBe("Faltam 4 documentos para a análise começar");
     expect(momentoDocumentos(5, 6).titulo).toBe("Falta 1 documento para a análise começar");
     expect(momentoDocumentos(6, 6)).toMatchObject({ vezDoCliente: false, vez: "Agora é com a gente" });
+    expect(momentoDocumentos(0, 6, true).titulo).toBe("Estamos separando os seus arquivos");
   });
   it("apresenta o consultor e diz que é ele quem envia aos bancos", () => {
     const m = montarAndamento({ ...base, documentos: { recebidos: 5, total: 5, completo: true, completoEm: dia(1) } });

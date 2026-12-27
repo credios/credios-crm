@@ -8,7 +8,7 @@ import { after } from "next/server";
 import { interacoes, leadDocumentos, leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { CAMPOS_PERFIL_DOCS } from "@/lib/documentos/leitura";
-import { CHAVES_CONHECIDAS } from "@/lib/documentos/lista";
+import { CHAVE_OUTROS, CHAVES_CONHECIDAS } from "@/lib/documentos/lista";
 import { sendDocsIniciadosEmail } from "@/lib/notifications/email";
 import { TEXTO_AUTORIZACAO } from "@/lib/piloto/andamento";
 import { pilotoDaPagina } from "@/lib/piloto/pagina";
@@ -159,7 +159,8 @@ export async function registrarDocumento(d: {
     after(async () => {
       if (novo.comeco) {
         await registrarAutorizacao(d.leadId).catch((e) => console.error("[portal] autorização não registrada:", e));
-        await avisarConsultor(d.leadId, rotulo).catch((e) => console.error("[portal] aviso ao consultor falhou:", e));
+        // Sem item escolhido, o nome do arquivo diz mais do que "Outro documento".
+        await avisarConsultor(d.leadId, d.tipo === CHAVE_OUTROS ? nome : rotulo).catch((e) => console.error("[portal] aviso ao consultor falhou:", e));
       }
       await lerDepoisDoEnvio(d.leadId, novo.eventoId);
     });
