@@ -32,34 +32,40 @@ export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): st
 
 /**
  * Em que pé está o envio quando a explicação sai: `comecar` = ainda não falamos
- * disso; `junto` = o link ou a lista vai nesta mesma mensagem; `andamento` = ele
- * já tem o link ou já mandou algum; `completo` = chegou tudo.
+ * disso; `junto` = o link ou a lista vai nesta mesma mensagem; `pedido` = já
+ * tem o link ou a lista, e nada chegou; `andamento` = já mandou algum;
+ * `completo` = chegou tudo.
  */
-export type EnvioNaExplicacao = "comecar" | "junto" | "andamento" | "completo";
+export type EnvioNaExplicacao = "comecar" | "junto" | "pedido" | "andamento" | "completo";
 
 /** Depois da qualificação: como funciona, antes de pedir qualquer documento. */
 export function msgExplicacao(p: {
   nome: string;
   taxa: string;
   envio: EnvioNaExplicacao;
-  /** Quem confere e envia ("o Rodrigo"). */
+  /** Quem confere e envia ("o Rodrigo"): na primeira vez, com a apresentação. */
   quem?: string | null;
   /** Resposta da Heloísa ao que ele perguntou por último: vem antes. */
   resposta?: string;
 }): string {
-  const quem = p.quem ?? "um consultor";
+  const quem = p.quem ? `${p.quem}, da nossa equipe,` : "um consultor";
   const proximo =
     p.envio === "completo"
       ? `os seus documentos já chegaram, então essa parte está resolvida. Agora ${quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você. Eu te aviso por aqui a cada etapa.`
       : `${
-          p.envio === "andamento" ? "você termina de enviar os documentos, do jeito que já começou" : "você envia os documentos por um link só seu"
+          {
+            comecar: "você envia os documentos por um link só seu",
+            junto: "você envia os documentos por um link só seu",
+            pedido: "você envia os documentos no seu tempo",
+            andamento: "você termina de enviar os documentos, do jeito que já começou",
+          }[p.envio]
         }, ${quem} confere e o seu caso segue para os nossos bancos parceiros, em busca da melhor proposta para você.`;
   return [
     p.resposta || null,
     p.resposta
       ? "Já tenho o que preciso para começar 🙂 Veja como funciona, para você decidir com calma:"
       : `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho o que preciso 🙂 Veja como funciona, para você decidir com calma:`,
-    "*Garantia:* o seu imóvel garante o crédito e você continua usando ele normalmente. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel, por isso vale escolher uma parcela confortável.",
+    "*Garantia:* o imóvel garante o crédito e continua sendo usado normalmente, para morar ou alugar. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas, por isso vale escolher uma parcela confortável.",
     `*Custos:* a Credios não cobra nada de você. A sua taxa (${p.taxa}), a avaliação do imóvel, o cartório e o IOF vêm por escrito na proposta, antes de você assinar.`,
     `*Próximo passo:* ${proximo}`,
     p.envio === "junto"
@@ -130,8 +136,16 @@ export function msgDocumentosCompletos(p: {
   quem: string | null;
   url: string | null;
   dentroDoHorario: boolean;
+  /** Ainda no meio das perguntas: dizer "é com o consultor" e perguntar de novo confundia. */
+  faltaConversa?: boolean;
 }): string {
   const quem = p.quem ? p.quem.charAt(0).toUpperCase() + p.quem.slice(1) : "O consultor";
+  if (p.faltaConversa) {
+    return [
+      `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! Os documentos para começar a sua análise estão completos 🙂`,
+      "Para o seu caso seguir para os bancos parceiros, faltam só algumas respostas suas por aqui, na conversa.",
+    ].join("\n\n");
+  }
   return [
     `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! A documentação para começar a sua análise está completa 🙂`,
     `${quem} confere o seu caso e envia para os bancos parceiros.${p.dentroDoHorario ? "" : " Essa parte acontece de segunda a sexta, das 8h às 18h."} Eu te aviso por aqui quando o pedido for enviado e quando chegar uma proposta.`,

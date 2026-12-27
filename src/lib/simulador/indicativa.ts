@@ -107,6 +107,10 @@ export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): 
       .map((l) => `${faixaReais(l.price)} em ${l.prazo} meses`)
       .join(", ")}`,
     `CET estimado em ${d.prazo} meses: ${faixaPct(d.cetAm)} a.m.${idx} (${faixaPct(d.cetAa)} a.a.)`,
+    `CET ao mês${idx} nos outros prazos, só se ele perguntar: ${sim.linhas
+      .filter((l) => l.prazo !== d.prazo)
+      .map((l) => `${faixaPct(l.cetAm)} em ${l.prazo} meses`)
+      .join(", ")}`,
     `fora do PDF, só se o cliente perguntar: pela SAC a parcela diminui com o tempo, e a 1ª fica ${sim.linhas
       .map((l) => `${faixaReais(l.sacPrimeira)} em ${l.prazo} meses`)
       .join(", ")}`,

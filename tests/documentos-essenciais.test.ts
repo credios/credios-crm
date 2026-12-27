@@ -6,6 +6,7 @@ import {
   msgLinkDocumentos,
   msgListaWhatsApp,
   semAnuncioDaLista,
+  separarPergunta,
   statusEssenciais,
   type DocRecebido,
 } from "@/lib/documentos/essenciais";
@@ -139,6 +140,9 @@ describe("semAnuncioDaLista (a lista saía com a introdução repetida)", () => 
     ).toBe("Perfeito, Renan!");
     expect(semAnuncioDaLista("Tudo bem, com calma. Dá para enviar aos poucos, sem pressa.")).toBe("Tudo bem, com calma.");
     expect(semAnuncioDaLista("Certo, Teresa. Pode começar só pelo RG ou CNH.")).toBe("Certo, Teresa.");
+    // resposta a "quais documentos da minha mãe?": não é anúncio
+    const mae = "Da sua mãe, para começar, é só o RG ou a CNH.";
+    expect(semAnuncioDaLista(mae)).toBe(mae);
   });
 
   it("mantém respostas e perguntas", () => {
@@ -148,5 +152,24 @@ describe("semAnuncioDaLista (a lista saía com a introdução repetida)", () => 
 
   it("só anúncio → vazio (quem chama põe a abertura curta)", () => {
     expect(semAnuncioDaLista("Já te mando a lista.")).toBe("");
+  });
+});
+
+describe("separarPergunta (a pergunta dela ia para antes do link e sumia)", () => {
+  it("tira a última pergunta do corpo", () => {
+    expect(separarPergunta("Servem os mesmos arquivos, sim. E me conta: para que você pretende usar o crédito?")).toEqual({
+      corpo: "Servem os mesmos arquivos, sim.",
+      pergunta: "E me conta: para que você pretende usar o crédito?",
+    });
+  });
+  it("valor com ponto não quebra a frase; sem pergunta, nada muda", () => {
+    expect(separarPergunta("Anotei. A parcela de R$ 4.817 cabe no seu orçamento?").pergunta).toBe("A parcela de R$ 4.817 cabe no seu orçamento?");
+    expect(separarPergunta("Pode sim, sem compromisso.")).toEqual({ corpo: "Pode sim, sem compromisso.", pergunta: "" });
+    expect(separarPergunta("A casa está no seu nome?")).toEqual({ corpo: "", pergunta: "A casa está no seu nome?" });
+  });
+  it("no pedido com link, a pergunta fecha a mensagem", () => {
+    const m = msgLinkDocumentos([{ key: "identidade", rotulo: "Seu RG ou CNH", ok: false, pendencia: null }] as never, "https://x/portal/t", true, "A casa está no seu nome?");
+    expect(m.endsWith("A casa está no seu nome?")).toBe(true);
+    expect(m).not.toContain("Qualquer dúvida");
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   avaliarQualificacao,
+  perguntaAntesDaSimulacao,
   classeConfirmada,
   dividaLoteadoraConfirmada,
   marcaClasseImovel,
@@ -314,5 +315,20 @@ describe("o que só a matrícula responde (atendimento por IA)", () => {
     ]) {
       expect(podeSeguirNoPiloto(avaliarQualificacao(f))).toBe(false);
     }
+  });
+});
+
+describe("lote: o que perguntar antes da simulação", () => {
+  const em = marcaClasseImovel("terreno_em_condominio");
+  it("condomínio primeiro, depois a loteadora, depois nada", () => {
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Terreno", tipoImovelDetalhes: null })).toMatch(/condomínio/);
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Terreno", tipoImovelDetalhes: em })).toMatch(/loteadora/);
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Terreno", tipoImovelDetalhes: `${em}\n${marcaDividaLoteadora("nao")}` })).toBeNull();
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Terreno", tipoImovelDetalhes: `${em}\n${marcaDividaLoteadora("nao_sei")}` })).toBeNull();
+  });
+  it("só vale para lote: casa segue direto, e lote dito na conversa conta", () => {
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Casa", tipoImovelDetalhes: null })).toBeNull();
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Terreno", tipoImovelDetalhes: marcaClasseImovel("residencial") })).toBeNull();
+    expect(perguntaAntesDaSimulacao({ tipoImovel: "Casa", tipoImovelDetalhes: em })).toMatch(/loteadora/);
   });
 });

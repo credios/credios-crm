@@ -41,6 +41,7 @@ import {
   horariosDisponiveis,
   type Slot,
 } from "@/lib/calendar/disponibilidade";
+import { normOcupacao } from "@/lib/documentos/lista";
 import {
   agendarReuniao,
   cancelarReuniao,
@@ -53,6 +54,7 @@ import {
   dividaLoteadoraConfirmada,
   marcaClasseImovel,
   marcaDividaLoteadora,
+  perguntaAntesDaSimulacao,
   podeSeguirNoPiloto,
 } from "@/lib/sdr/qualificacao";
 import {
@@ -127,6 +129,7 @@ import {
 } from "@/lib/whatsapp/simulacao";
 import {
   msgLinkDocumentos,
+  separarPergunta,
   msgListaWhatsApp,
   perguntaAdiantarDocumentos,
   semAnuncioDaLista,
@@ -1098,9 +1101,11 @@ async function seguirComHeloisa(
     ? "completo"
     : p.pedirDocumentos
       ? "junto"
-      : (await jaPedimosDocumentos(lead.id))
+      : (await jaMandouArquivo(lead.id))
         ? "andamento"
-        : "comecar";
+        : (await jaMandouLink(lead.id))
+          ? "pedido"
+          : "comecar";
   const taxa = await getSimulacaoConfig()
     .then((c) => textoTaxaAPartirDe(c))
     .catch(() => "a partir de 1,09% a.m. + IPCA");
@@ -1845,9 +1850,7 @@ async function jaMandouLink(leadId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** O link ou a lista já foi, ou ele já mandou algum arquivo. */
-async function jaPedimosDocumentos(leadId: string): Promise<boolean> {
-  if (await jaMandouLink(leadId)) return true;
+async function jaMandouArquivo(leadId: string): Promise<boolean> {
   const rows = await db
     .select({ id: interacoes.id })
     .from(interacoes)
@@ -1935,8 +1938,13 @@ async function decidirResposta(
       c,
     );
     // Já sabe quem fala (e quando): não repete a cada mensagem.
+    // Mas a primeira mensagem depois da promessa tem resposta: perguntar "quem é
+    // o Rodrigo?" e ficar no vazio parecia descaso (conversa simulada, 27/12/2026).
     const jaOuviu = c.situacao === "mantida" || c.situacao === "sem_hora";
-    if (jaOuviu && (await jaEnviouComTag(lead.id, "contato_prometido"))) return { texto: null };
+    if (jaOuviu && (await jaEnviouComTag(lead.id, "contato_prometido"))) {
+      if (c.situacao !== "mantida" || (await jaEnviouComTag(lead.id, "contato_reforcado"))) return { texto: null };
+      return { texto: c.frase, tag: { ...TAG_CONTATO, contato_reforcado: true } };
+    }
     const { frase, tag } = await dizerContato(c);
     const nome = primeiroNome(lead);
     return {
@@ -1982,6 +1990,7 @@ async function decidirResposta(
   const mensagens = await montarMensagens(lead.id, pendentes);
   const simEstado = await estadoSimulacao(lead);
   const simRoteiro = estadoNoRoteiro(lead, simEstado);
+  const loteAConferir = simRoteiro === "prevista" && !!perguntaAntesDaSimulacao(lead);
   const docs = await situacaoDocumentos(lead.id);
   // Documento cita companheiro(a)/cônjuge e o cadastro não indica união →
   // a Heloísa pergunta (pode precisar assinar e mandar documentos).
@@ -2004,7 +2013,7 @@ async function decidirResposta(
     conjugeCitado,
     ...daSimulacao,
     contatoCombinado: await contatoCombinado(lead.id),
-    simulacao: simRoteiro,
+    simulacao: loteAConferir ? "espera_lote" : simRoteiro,
     avaliacaoSimulacao: simEstado === "enviada" ? await avaliacaoDaSimulacao(lead.id) : null,
     documentos: {
       ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
@@ -2103,7 +2112,11 @@ async function decidirResposta(
     opts.reuniaoMarcada = { consultor: c?.nome ?? null, rotulo: antesDaReuniao.rotulo };
   }
   if (!slots?.length) {
-    opts.faltando = avaliarQualificacao(montarFatos(lead, {})).faltando;
+    opts.faltando = [
+      ...(lead.qualifObjetivo ? [] : ["objetivo do crédito"]),
+      ...(lead.qualifTitularidade ? [] : ["em nome de quem está o imóvel"]),
+      ...avaliarQualificacao(montarFatos(lead, {})).faltando,
+    ];
   }
 
   const turn = await conversarComHeloisa(lead, mensagens, opts);
@@ -2164,16 +2177,24 @@ async function decidirResposta(
   const jaFalou = simRoteiro === "prevista" ? await heloisaJaFalou(lead.id) : true;
   const confirmou =
     turn.valoresConfirmados || (!turn.silenciar && !!turn.resposta && !turn.resposta.includes("?"));
+  // Terreno: primeiro se sabe se fica em condomínio e se está quitado com a
+  // loteadora. A resposta que faltava solta o PDF no mesmo turno.
+  const faltaDoLote =
+    simRoteiro === "prevista" ? perguntaAntesDaSimulacao((await carregarLead(lead.id)) ?? lead) : null;
   const simulacao: Saida["simulacao"] =
     simRoteiro !== "prevista"
       ? "antes"
-      : !jaFalou
+      : faltaDoLote
         ? "nao"
-        : confirmou
-          ? "depois"
-          : objetivoSabido
-            ? "antes"
-            : "nao";
+        : loteAConferir && turn.resposta.includes("?")
+          ? "antes"
+          : !jaFalou
+            ? "nao"
+            : confirmou
+              ? "depois"
+              : objetivoSabido
+                ? "antes"
+                : "nao";
   const seSimulacaoFalhar =
     simulacao === "depois"
       ? proximaPerguntaRoteiro(
@@ -2199,6 +2220,10 @@ async function decidirResposta(
       tag: turn.encerrar && !docs.completo ? { oferta_documentos: true } : undefined,
     };
   }
+  // Contou agora que é lote: a Heloísa contava com o PDF e não perguntou nada.
+  if (faltaDoLote && jaFalou && saida.texto && saida.texto === turn.resposta && !saida.texto.includes("?")) {
+    saida = { ...saida, texto: `${saida.texto} ${faltaDoLote}` };
+  }
   if (dito && saida.texto === turn.resposta) {
     saida = { ...saida, texto: comFrase(turn.resposta, dito), tag: { ...(saida.tag ?? {}), ...dito.tag } };
   }
@@ -2211,7 +2236,16 @@ async function decidirResposta(
     }
     saida.texto = (await anexarPedidoDocumentos(lead, turn, saida.texto)) || null;
   }
-  return { ...saida, simulacao: saida.simulacao ?? simulacao, simulacaoComPergunta: true, seSimulacaoFalhar };
+  // Mudou o valor e perguntou algo na mesma mensagem: primeiro a resposta, depois
+  // o PDF novo ("meu pai corre risco de perder a casa?" recebia o PDF antes).
+  const respondeAntes = simulacao === "antes" && simRoteiro === "enviada" && textoCliente.includes("?");
+  return {
+    ...saida,
+    simulacao: saida.simulacao ?? (respondeAntes ? "depois" : simulacao),
+    // Junto de uma mensagem que já termina em pergunta: uma pergunta só.
+    simulacaoComPergunta: simulacao !== "antes" || !saida.texto?.includes("?"),
+    seSimulacaoFalhar,
+  };
 }
 
 const ESTADO_CIVIL_CADASTRO: Record<EstadoCivilInformado, string> = {
@@ -2290,6 +2324,15 @@ async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn): Promise<vo
       );
     }
   }
+  if (turn.ocupacaoInformada && normOcupacao(lead.ocupacao) !== normOcupacao(turn.ocupacaoInformada)) {
+    // Vale a fala do cliente: dono de empresa não tem holerite para mandar.
+    await db.update(leads).set({ ocupacao: turn.ocupacaoInformada }).where(eq(leads.id, lead.id));
+    await registrarEvento(
+      lead.id,
+      `O cliente contou no WhatsApp como trabalha: ${turn.ocupacaoInformada}${lead.ocupacao ? ` (cadastro dizia ${lead.ocupacao})` : ""}. A lista de documentos mudou junto.`,
+      { kind: "ocupacao_informada", ocupacao: turn.ocupacaoInformada, anterior: lead.ocupacao ?? null },
+    );
+  }
   const irJa =
     turn.naoDeclaraIr &&
     (await db
@@ -2326,6 +2369,11 @@ async function anexarPedidoDocumentos(lead: Lead, turn: HeloisaTurn, texto: stri
   const juntar = (corpo: string, abertura = "Claro!") => `${semAnuncioDaLista(texto) || abertura}\n\n${corpo}`;
   const piloto = await noPiloto(lead);
   if (turn.pedirDocumentos === "whatsapp" && faltando.length) return juntar(msgListaWhatsApp(itens, piloto));
+  const comLink = (lista: typeof itens, endereco: string) => {
+    if (!piloto) return juntar(msgLinkDocumentos(lista, endereco));
+    const { corpo, pergunta } = separarPergunta(semAnuncioDaLista(texto));
+    return `${corpo || "Claro!"}\n\n${msgLinkDocumentos(lista, endereco, true, pergunta)}`;
+  };
   let url: string | null = null;
   try {
     url = await gerarPortalUrl(lead.id, piloto ? DIAS_LINK_PILOTO : undefined);
@@ -2334,7 +2382,7 @@ async function anexarPedidoDocumentos(lead: Lead, turn: HeloisaTurn, texto: stri
   }
   if (!url?.startsWith("http")) return faltando.length ? juntar(msgListaWhatsApp(itens, piloto)) : texto;
   return faltando.length
-    ? juntar(msgLinkDocumentos(itens, url, piloto))
+    ? comLink(itens, url)
     : juntar(`Já recebemos o que precisamos para começar. Se quiser incluir mais alguma coisa, o seu link é este:\n${url}`);
 }
 
@@ -2499,7 +2547,7 @@ export async function processarConversa(
   // se faz sentido na legenda. Se não sair, a conversa segue com a próxima
   // pergunta do roteiro.
   if (podeSimulacao && saida.simulacao === "depois") {
-    const foi = await talvezEnviarSimulacao(phone, lead.id, { comPergunta: true });
+    const foi = await talvezEnviarSimulacao(phone, lead.id, { comPergunta: saida.simulacaoComPergunta ?? true });
     if (foi) enviouAlgo = true;
     else if (saida.seSimulacaoFalhar) {
       await enviarTexto(saida.seSimulacaoFalhar);

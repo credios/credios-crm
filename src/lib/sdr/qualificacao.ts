@@ -171,6 +171,21 @@ export function classeEfetiva(
   return null;
 }
 
+/**
+ * Terreno ou lote: o que falta saber antes de mandar a simulação. Quem recebia o
+ * PDF e só depois a recusa por dever à loteadora saía chateado (conversa
+ * simulada de 27/12/2026). Null = não é lote, ou já se sabe tudo.
+ */
+export function perguntaAntesDaSimulacao(l: {
+  tipoImovel: string | null;
+  tipoImovelDetalhes: string | null;
+}): string | null {
+  const classe = classeConfirmada(l.tipoImovelDetalhes);
+  if (classe ? classe !== "terreno_em_condominio" : !RE_TERRENO.test(l.tipoImovel ?? "")) return null;
+  if (!classe) return "O terreno fica dentro de um condomínio?";
+  return dividaLoteadoraConfirmada(l.tipoImovelDetalhes) ? null : "O lote já está quitado com a loteadora?";
+}
+
 /** No atendimento por IA segue para os documentos: aprovado, ou só com o que a matrícula responde. */
 export function podeSeguirNoPiloto(r: ResultadoQualificacao): boolean {
   return r.qualificado || r.aConferir.length > 0;

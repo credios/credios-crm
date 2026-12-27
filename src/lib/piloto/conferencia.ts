@@ -197,6 +197,7 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
       return true;
     }
     const link = await linkDoCliente(leadId);
+    const faltaConversa = lead.qualifWhatsappStatus !== "concluida";
     let env: Awaited<ReturnType<typeof enviarTextoWhatsApp>>;
     if (janela) {
       const texto = msgDocumentosCompletos({
@@ -204,11 +205,15 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
         quem,
         url: link.url.startsWith("http") ? link.url : null,
         dentroDoHorario: dentroHorarioComercial(),
+        faltaConversa,
       });
       env = await enviarTextoWhatsApp(fone, texto);
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true });
     } else {
-      const vars = { nome: nome || "tudo bem", novidade: "a sua documentação está completa, e o consultor já pode conferir e enviar o pedido aos bancos" };
+      const vars = { nome: nome || "tudo bem", novidade: faltaConversa
+          ? "a sua documentação está completa, e faltam só algumas respostas suas por aqui para o pedido seguir aos bancos"
+          : "a sua documentação está completa, e o consultor já pode conferir e enviar o pedido aos bancos",
+      };
       env = await enviarTemplateWhatsApp(fone, MODELO_ANDAMENTO, "pt_BR", [vars.nome, vars.novidade], {
         botaoUrlSufixo: link.token,
       });

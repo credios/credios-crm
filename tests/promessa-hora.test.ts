@@ -90,14 +90,14 @@ describe("frase da promessa", () => {
 
   it("nova: quem, quando e por qual número", () => {
     expect(frasePromessa({ situacao: "nova", ...prometerPara(agora), quem: rodrigo }, agora)).toBe(
-      "Quem vai falar com você é o Rodrigo, hoje até as 15h, por este número: (47) 93385-2630. Se outro horário for melhor, é só me dizer 🙂",
+      "Quem vai falar com você é o Rodrigo, da equipe da Credios, hoje até as 15h, por este número: (47) 93385-2630. Se outro horário for melhor, é só me dizer 🙂",
     );
   });
 
   it("consultor sem número conhecido: sem número e sem artigo", () => {
     const quem = quemFala({ nome: "Ana Lima", email: "ana@credios.com.br" });
     expect(frasePromessa({ situacao: "nova", ...prometerPara(agora), quem }, agora)).toBe(
-      "Quem vai falar com você é Ana, hoje até as 15h. Se outro horário for melhor, é só me dizer 🙂",
+      "Quem vai falar com você é Ana, da equipe da Credios, hoje até as 15h. Se outro horário for melhor, é só me dizer 🙂",
     );
   });
 

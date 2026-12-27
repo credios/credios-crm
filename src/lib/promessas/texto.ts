@@ -53,7 +53,7 @@ export function frasePromessa(p: PromessaDita, agora: Date): string {
     ? "O nosso atendimento é de segunda a sexta, das 8h às 18h, então deixei para o horário mais próximo. "
     : "";
   const fim = p.pedida && !p.ajustada ? "" : " Se outro horário for melhor, é só me dizer 🙂";
-  return `${ajuste}Quem vai falar com você é ${quem}, ${quando}${numero ? `, por este número: ${numero}` : ""}.${fim}`;
+  return `${ajuste}Quem vai falar com você é ${quem}, da equipe da Credios, ${quando}${numero ? `, por este número: ${numero}` : ""}.${fim}`;
 }
 
 /** O cliente está sozinho na videochamada. `jaAvisado`: ele insistiu dentro dos 10 minutos. */

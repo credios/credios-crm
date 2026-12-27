@@ -153,7 +153,7 @@ export function statusEssenciais(
 // Frases da IA que só anunciam a lista ou explicam como mandar — a mensagem
 // anexada pelo sistema já diz isso (saía repetido; caso de 26/11/2026).
 const RE_ANUNCIO_LISTA =
-  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf|(mandar|enviar|mandando|enviando)[^.!?]* aos poucos|começar[^.!?]*\b(RG|CNH)\b)/i;
+  /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf|(mandar|enviar|mandando|enviando)[^.!?]* aos poucos|começar (s[óo] )?(pel[oa]|com|por)[^.!?]*\b(RG|CNH)\b)/i;
 
 /** Tira da resposta da IA o que repetiria a mensagem da lista. Perguntas ficam. */
 export function semAnuncioDaLista(texto: string): string {
@@ -168,6 +168,12 @@ export function semAnuncioDaLista(texto: string): string {
     )
     .filter((p) => /\p{L}/u.test(p))
     .join("\n\n");
+}
+
+/** Separa a pergunta que fecha a mensagem do resto dela. */
+export function separarPergunta(texto: string): { corpo: string; pergunta: string } {
+  const m = /^(?:([\s\S]*[.!?…🙂])\s+)?(\p{Lu}[^?]*\?)$/u.exec(texto.trim());
+  return m ? { corpo: m[1] ?? "", pergunta: m[2]! } : { corpo: texto, pergunta: "" };
 }
 
 const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
@@ -191,7 +197,13 @@ const pedidoCurto = (i: StatusItem) =>
  * (nas conversas de jul–dez/2026, a identidade foi o 1º envio de 25 em 30
  * clientes, e a matrícula, o que mais atrasou).
  */
-export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndamento = false): string {
+export function msgLinkDocumentos(
+  situacao: StatusItem[],
+  url: string,
+  comAndamento = false,
+  /** Pergunta que a Heloísa fez nesta mensagem: vai no fim, para não se perder antes do link. */
+  pergunta = "",
+): string {
   const faltam = situacao.filter((i) => !i.ok);
   const chegou = recebidos(situacao);
   const lista = chegou
@@ -208,14 +220,15 @@ export function msgLinkDocumentos(situacao: StatusItem[], url: string, comAndame
   const comeco =
     depois.length < faltam.length
       ? `Para começar, basta uma foto do seu RG ou da CNH.${
-          depois.length ? ` Depois, sem pressa e um de cada vez: ${resumoFaltando(depois, 4)}.` : ""
+          depois.length ? ` Depois, sem pressa e um de cada vez: ${resumoFaltando(depois, 6)}.` : ""
         }`
       : `${lista} Pode vir aos poucos, pelo celular mesmo.`;
   return [
     abertura,
     comeco,
-    ...(chegou ? [] : ["Arquivos que você já separou para outro banco também servem."]),
-    "É por ele também que você acompanha o andamento do seu pedido. Qualquer dúvida, me chame por aqui 🙂",
+    `${chegou ? "Se" : "Arquivos que você já separou para outro banco também servem. E, se"} for mais fácil, pode mandar por aqui mesmo, nesta conversa.`,
+    `É por ele também que você acompanha o andamento do seu pedido.${pergunta ? "" : " Qualquer dúvida, me chame por aqui 🙂"}`,
+    ...(pergunta ? [pergunta] : []),
   ].join("\n\n");
 }
 

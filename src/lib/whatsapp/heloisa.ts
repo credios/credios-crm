@@ -67,7 +67,7 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 - Renda informal, nome negativado, score, portabilidade de outro crédito, imóvel em inventário, proposta de outro banco: não afirme nada sobre aprovação. Diga que esse ponto é avaliado pelo consultor e marque o sinal precisa_consultor.
 
 # Roteiro de qualificação (nesta ordem, UMA pergunta por vez; pule o que já foi respondido)
-1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. Se você JÁ se apresentou nesta conversa (a mensagem que abre a conversa costuma dizer isso), não se apresente nem cumprimente de novo: vá direto à confirmação dos dados. A última frase é SEMPRE o pedido de confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com um imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
+1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. Se você JÁ se apresentou nesta conversa (a mensagem que abre a conversa costuma dizer isso), não se apresente nem cumprimente de novo: vá direto à confirmação dos dados. A última frase é SEMPRE o pedido de confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com garantia do seu imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
 2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Obrigada por confirmar, já anotei.") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
 3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre. Depois siga.
 4. Qual o objetivo do crédito.
@@ -114,11 +114,16 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 - pedir_documentos: "link" quando o cliente aceitar enviar os documentos, perguntar quais são ou pedir o link de novo; "whatsapp" SÓ quando ele disser que prefere mandar por aqui (ou que não consegue usar o link) — aí o sistema escreve a lista. Senão, "nao". A "resposta" é só uma frase curta ou a resposta a uma pergunta dele: não escreva a lista nem explique como mandar.
 - ofereceu_documentos: true se nesta mensagem VOCÊ perguntou se ele quer receber o link dos documentos.
 - horario_contato: quando o cliente disser o dia ou a hora em que prefere que FALEM com ele (ligação ou mensagem de uma pessoa), no formato AAAA-MM-DDTHH:MM, horário de Brasília. Use a data de AGORA do contexto. Só o período: de manhã = 10:00, à tarde = 15:00, fim da tarde = 17:00. "" se ele não disse. Não vale para horário de reunião por vídeo (isso é "agendar") nem para "agora" ou "o quanto antes".
-- estado_civil_informado: se o cliente disser o estado civil (ou se vive em união estável), registre; senão "nao_informado".
+- estado_civil_informado: solteiro, casado, uniao_estavel, divorciado ou viuvo, se o cliente disser ("meu marido", "minha esposa" = casado); senão "nao_informado".
+- ocupacao_informada: se o cliente disser como trabalha, registre. Dono de empresa ou sócio = Empresário; por conta própria, sem empresa = Autônomo. Senão "nao_informado". A lista de documentos muda sozinha: holerite só entra para quem tem salário.
 - nao_declara_ir: "titular" se o cliente disser que ele não declara Imposto de Renda; "conjuge" se for quem compõe renda; senão "nao_informado".`;
 
 export const ESTADOS_CIVIS_INFORMADOS = ["solteiro", "casado", "uniao_estavel", "divorciado", "viuvo"] as const;
 export type EstadoCivilInformado = (typeof ESTADOS_CIVIS_INFORMADOS)[number];
+
+/** Como ele trabalha, com os nomes do cadastro (OCUPACOES): muda a lista de documentos. */
+export const OCUPACOES_INFORMADAS = ["CLT", "Autônomo", "Empresário", "Servidor Público", "Aposentado"] as const;
+export type OcupacaoInformada = (typeof OCUPACOES_INFORMADAS)[number];
 
 /** De quem é o imóvel. Texto que o consultor lê na ficha. */
 export const TITULARIDADES = ["no nome do cliente", "no nome de outra pessoa", "no nome de empresa"] as const;
@@ -172,6 +177,7 @@ export type HeloisaTurn = {
   naoDeclaraIr: "titular" | "conjuge" | null;
   /** Estado civil que o cliente disse nesta troca. */
   estadoCivilInformado: EstadoCivilInformado | null;
+  ocupacaoInformada: OcupacaoInformada | null;
 };
 
 export type SlotContexto = { inicioISO: string; label: string };
@@ -203,6 +209,7 @@ export const RESPOSTA_SCHEMA = {
     "horario_contato",
     "nao_declara_ir",
     "estado_civil_informado",
+    "ocupacao_informada",
   ],
   properties: {
     resposta: { type: "string" },
@@ -276,6 +283,7 @@ export const RESPOSTA_SCHEMA = {
     horario_contato: { type: "string" },
     nao_declara_ir: { type: "string", enum: ["nao_informado", "titular", "conjuge"] },
     estado_civil_informado: { type: "string", enum: ["nao_informado", ...ESTADOS_CIVIS_INFORMADOS] },
+    ocupacao_informada: { type: "string", enum: ["nao_informado", ...OCUPACOES_INFORMADAS] },
   },
 } as const;
 
@@ -303,7 +311,8 @@ export type OpcoesTurno = {
   /** O que o motor ainda precisa saber (fase de qualificação). */
   faltando?: string[];
   /** Simulação indicativa em PDF: já foi, vai neste turno (se o cliente confirmar os valores) ou não vai. */
-  simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista";
+  /** `espera_lote`: sai depois de saber se o lote fica em condomínio e se está quitado. */
+  simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista" | "espera_lote";
   /** O que o cliente já disse da simulação (último registro). */
   avaliacaoSimulacao?: string | null;
   /** Reunião que o cliente já marcou no site (qualificação antes dela). */
@@ -362,6 +371,7 @@ Vale sobre as instruções anteriores, no que for diferente.
 - Pergunta sobre a condição DELE (taxa final, valor aprovado, quando o dinheiro sai): diga que isso vem na proposta, depois da análise dos documentos. O tempo médio de retorno da análise, que está na sua base, você pode dizer. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
 - Durante a qualificação, respondida a dúvida, siga com a próxima pergunta que falta. Depois dela, se o link ainda NÃO foi enviado, termine perguntando se pode mandar o link (ofereceu_documentos=true), mesmo que já tenha oferecido antes. Se ele disser que quer entender melhor antes, pergunte qual ponto quer ver primeiro: não insista no link.
 - Ele diz que já tem os documentos em mãos, ou que separou para outro banco: ótimo, servem os mesmos arquivos. Marque pedir_documentos.
+- Ele pediu o link no meio da qualificação: marque pedir_documentos e termine com a próxima pergunta que falta. O sistema põe o link no meio e a sua pergunta no fim.
 - Quando marcar pedir_documentos, não diga por onde começar nem que dá para mandar aos poucos: o texto do sistema, logo abaixo, já diz. Se ele se perder na página ou achar muita coisa, diga que pode ser por aqui mesmo, um de cada vez, e marque "whatsapp".
 - Ele diz que manda depois, que está sem tempo ou que falta algum: tudo bem, sem cobrança. Diga que dá para começar só pelo RG ou CNH e que a matrícula, a mais demorada, pode ficar por último. Se o link ainda não foi enviado, ofereça para ele já ter à mão.
 - Ele não quer mandar um documento (o Imposto de Renda é o mais comum): explique para que serve e quem vê, e diga que pode começar pelos outros. Não insista.
@@ -505,6 +515,8 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
       ? `JÁ ENVIADA (os números estão no histórico, na linha [PDF anexado…])${opts.avaliacaoSimulacao ? `; o cliente achou: ${opts.avaliacaoSimulacao}` : "; ainda não sabemos o que ele achou"}`
       : opts.simulacao === "prevista"
         ? "SERÁ ENVIADA assim que o cliente confirmar os valores (veja o passo 2 do roteiro)"
+        : opts.simulacao === "espera_lote"
+          ? "SERÁ ENVIADA depois que o cliente confirmar os valores e disser duas coisas do terreno: se fica dentro de um condomínio e se já está quitado com a loteadora. Confirmados os valores, pergunte o que faltar dessas duas, uma por mensagem, antes de qualquer outra coisa, sem dizer que o lote é aceito. Respondidas as duas, escreva só uma confirmação curta, sem pergunta: o PDF sai logo depois"
         : opts.simulacao === "enviando_agora"
           ? "o sistema envia o PDF junto desta mensagem, com legenda própria — NÃO fale da simulação nem diga que enviou; não peça confirmação de valores"
           : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
@@ -557,6 +569,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     horarioContato: "",
     naoDeclaraIr: null,
     estadoCivilInformado: null,
+    ocupacaoInformada: null,
   };
   const start = texto.indexOf("{");
   const end = texto.lastIndexOf("}");
@@ -618,6 +631,9 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     horarioContato: typeof obj.horario_contato === "string" ? obj.horario_contato.trim() : "",
     naoDeclaraIr:
       obj.nao_declara_ir === "titular" || obj.nao_declara_ir === "conjuge" ? obj.nao_declara_ir : null,
+    ocupacaoInformada: (OCUPACOES_INFORMADAS as readonly string[]).includes(obj.ocupacao_informada as string)
+      ? (obj.ocupacao_informada as OcupacaoInformada)
+      : null,
     estadoCivilInformado: (ESTADOS_CIVIS_INFORMADOS as readonly string[]).includes(obj.estado_civil_informado as string)
       ? (obj.estado_civil_informado as EstadoCivilInformado)
       : null,

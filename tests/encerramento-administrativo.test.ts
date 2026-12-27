@@ -276,11 +276,22 @@ describe("Heloísa: cliente escreve num cadastro encerrado", () => {
     expect(sendAlertaHeloisaEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("duplicado, segunda mensagem: não repete o texto, mas o alerta fica na timeline", async () => {
+  const mantida = () =>
     prometerContato.mockResolvedValueOnce({
       lead: lead("Lead duplicado"), consultor: null, situacao: "mantida", frase: FRASE, ouviu: "ouviu", motivo: "voltou_a_escrever",
     });
+
+  it("duplicado, segunda mensagem: lembra uma vez quem fala com ele e quando", async () => {
+    mantida();
     await conversar("Lead duplicado", [], [{ id: "a1" }], [{ id: "i0" }]);
+    expect(enviarTextoWhatsApp).toHaveBeenCalledTimes(1);
+    expect(enviado()).toBe(FRASE);
+    expect(eventos()).toHaveLength(1);
+  });
+
+  it("duplicado, terceira mensagem: não repete o texto, mas o alerta fica na timeline", async () => {
+    mantida();
+    await conversar("Lead duplicado", [], [{ id: "a1" }], [{ id: "i0" }], [{ id: "i1" }]);
     expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
     expect(eventos()).toHaveLength(1);
   });
