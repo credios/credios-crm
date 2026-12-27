@@ -300,6 +300,9 @@ export async function alertarEquipe(
 /**
  * A documentação para começar ficou completa? Marca na timeline e avisa o
  * consultor (uma vez por lead). Quem chama gera a pré-análise em seguida.
+ *
+ * Piloto de atendimento por IA: quem confere e envia aos bancos é uma pessoa. É
+ * aqui que um envio automático entraria no futuro (owner, 27/12/2026: ainda não).
  */
 export async function avisarSeDocumentosCompletos(lead: Lead): Promise<boolean> {
   try {

@@ -21,14 +21,16 @@ const MAX_ARQUIVOS = 60;
 /** Teto do conteúdo em base64 por requisição (limite da API é 32 MB). */
 const MAX_BYTES_B64 = 24 * 1024 * 1024;
 
+// Na ordem de importância: se o conjunto passar do teto, o que fica de fora é o
+// fim da lista, nunca a matrícula.
 const TIPOS_ANALISE = [
   "matricula",
-  "iptu",
   "identidade",
-  "conjuge_identidade",
+  "iptu",
   "irpf",
-  "conjuge_irpf",
   "extratos_bancarios",
+  "conjuge_identidade",
+  "conjuge_irpf",
   "conjuge_extratos",
   "holerites",
   "conjuge_holerites",
@@ -169,7 +171,13 @@ export async function extrairDadosDocumentos(leadId: string): Promise<ExtracaoRe
         )`,
       ),
     )
-    .orderBy(asc(leadDocumentos.tipo), asc(leadDocumentos.createdAt))
+    .orderBy(
+      sql`array_position(array[${sql.join(
+        TIPOS_ANALISE.map((t) => sql`${t}`),
+        sql`, `,
+      )}]::text[], ${leadDocumentos.tipo}::text)`,
+      asc(leadDocumentos.createdAt),
+    )
     .limit(MAX_ARQUIVOS);
   if (!docs.length) return null;
 
@@ -180,7 +188,11 @@ export async function extrairDadosDocumentos(leadId: string): Promise<ExtracaoRe
     const bloco = await blocoMidiaParaIA(d.storagePath, d.mime ?? "");
     if (!bloco) continue;
     const tam = bloco.source.type === "base64" ? bloco.source.data.length : 0;
-    if (bytes + tam > MAX_BYTES_B64) break;
+    // Arquivo que não cabe não impede os menores que vêm depois.
+    if (bytes + tam > MAX_BYTES_B64) {
+      console.warn("[pre-analise] arquivo fora do teto:", d.tipo, d.id);
+      continue;
+    }
     bytes += tam;
     usados.push({ id: d.id, tipo: d.tipo, rotulo: d.rotulo, bloco });
   }

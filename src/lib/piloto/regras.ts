@@ -22,6 +22,15 @@ export function escolheuHeloisa(texto: string): boolean {
   return /\b(seguir|continuar|comecar|ser atendid[oa])\s+(com|pel)a?\s*(a\s+)?helo[iy][sz]a\b/.test(t);
 }
 
+/** Resposta rápida dos lembretes de documentos (igual ao modelo aprovado na Meta). */
+export const BOTAO_PESSOA = "Falar com uma pessoa";
+
+/** O cliente tocou em "Falar com uma pessoa"? Não depende da leitura da IA. */
+export function tocouFalarComPessoa(texto: string): boolean {
+  const alvo = semAcento(BOTAO_PESSOA);
+  return texto.split("\n").some((l) => semAcento(l).trim().replace(/[.!]+$/, "") === alvo);
+}
+
 /** A escolha vale por este tempo; depois disso, um pedido novo começa do zero. */
 export const VALIDADE_ESCOLHA_DIAS = 90;
 

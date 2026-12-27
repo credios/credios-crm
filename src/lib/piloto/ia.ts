@@ -120,3 +120,32 @@ export async function sairDoPiloto(lead: LeadDoPiloto, motivo: MotivoSaida): Pro
   });
   return true;
 }
+
+export type EstadoPiloto = { ativo: boolean; desde: Date; motivoSaida: string | null };
+
+/** Para a ficha do lead: o último passo dele no piloto. Null = nunca escolheu a Heloísa. */
+export async function estadoDoPiloto(lead: LeadDoPiloto): Promise<EstadoPiloto | null> {
+  const [ultimo] = await db
+    .select({
+      kind: sql<string>`${interacoes.metadata} ->> 'kind'`,
+      motivo: sql<string | null>`${interacoes.metadata} ->> 'motivo'`,
+      em: interacoes.criadoEm,
+    })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, lead.id),
+        eq(interacoes.tipo, "evento_sistema"),
+        inArray(sql`${interacoes.metadata} ->> 'kind'`, KINDS),
+      ),
+    )
+    .orderBy(desc(interacoes.criadoEm))
+    .limit(1);
+  if (!ultimo) return null;
+  const saiu = ultimo.kind === "piloto_ia_saiu";
+  return {
+    ativo: !saiu && pilotoLigado(lead.whatsapp),
+    desde: ultimo.em,
+    motivoSaida: saiu ? (MOTIVO_SAIDA_ROTULO[ultimo.motivo as MotivoSaida] ?? null) : null,
+  };
+}

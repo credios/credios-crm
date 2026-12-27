@@ -37,6 +37,19 @@ describe("montarSituacao", () => {
     expect(atendimento).toMatchObject({ valor: "Heloísa", aba: "conversa" });
   });
 
+  it("piloto de IA: mostra a escolha do cliente ou por que terminou", () => {
+    const ativo = montarSituacao(dados({ pilotoIa: { ativo: true, desde: "28/12", motivoSaida: null } }));
+    expect(ativo.find((l) => l.chave === "piloto-ia")?.valor).toBe("Escolha do cliente em 28/12");
+    const saiu = montarSituacao(
+      dados({ pilotoIa: { ativo: false, desde: "30/12", motivoSaida: "o cliente pediu para falar com uma pessoa" } }),
+    );
+    expect(saiu.find((l) => l.chave === "piloto-ia")?.valor).toBe(
+      "Encerrado em 30/12: o cliente pediu para falar com uma pessoa",
+    );
+    // Chave desligada no meio do caminho: a linha some.
+    expect(chaves(dados({ pilotoIa: { ativo: false, desde: "30/12", motivoSaida: null } }))).not.toContain("piloto-ia");
+  });
+
   it("sem a Heloísa, diz com quem está e desde quando", () => {
     const [atendimento] = montarSituacao(dados());
     expect(atendimento?.valor).toBe("Rodrigo desde 01/12");

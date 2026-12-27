@@ -48,6 +48,7 @@ import {
   CorpoSkeleton,
 } from "@/components/leads/lead-ficha-skeleton";
 import { PropostaBotao, type PropostaConfig } from "@/components/leads/lead-proposta-card";
+import { LeadFichaInter } from "@/components/leads/lead-ficha-inter";
 import { LeadPreAnaliseCard } from "@/components/leads/lead-pre-analise-card";
 import { LeadScoreCard } from "@/components/leads/lead-score-card";
 import { SecaoErro } from "@/components/leads/lead-secao-erro";
@@ -83,6 +84,8 @@ import type { MensagemDaAcao } from "@/lib/mensagens/tipos";
 import { promessaAberta } from "@/lib/promessas/registrar";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { suspeitosPendentes, type ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
+import { montarFichaInter } from "@/lib/piloto/ficha-inter";
+import { estadoDoPiloto } from "@/lib/piloto/ia";
 import { ultimaPreAnalise } from "@/lib/pre-analise/gerar";
 import { ehCgi } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, nivelDaPendencia, quandoFalado } from "@/lib/reunioes/desfecho";
@@ -511,6 +514,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     promessa,
     mensagensParadas,
     mensagens,
+    pilotoIa,
   ] = await Promise.all([
     emAndamento ? listCadencias().catch(() => []) : Promise.resolve([]),
     row.consultorId
@@ -698,6 +702,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     operacional ? contatoBloqueado(row.whatsapp) : Promise.resolve(false),
     // A mesma leitura do cabeçalho (uma por página).
     operacional ? painelDaFicha(row, ctx.usuario) : Promise.resolve(null),
+    // Piloto de atendimento por IA: escolheu a Heloísa?
+    cgi && operacional ? estadoDoPiloto(row).catch(() => null) : Promise.resolve(null),
   ]);
 
   // Quem fez a última consulta de score (null = automática, ao agendar reunião).
@@ -844,6 +850,11 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       heloisaConduzindo,
       consultorNome: consultorRow?.nome ?? null,
       desde: row.atribuidoEm ? formatarDiaMes(row.atribuidoEm) : null,
+    },
+    pilotoIa: pilotoIa && {
+      ativo: pilotoIa.ativo,
+      desde: formatarDiaMes(pilotoIa.desde),
+      motivoSaida: pilotoIa.motivoSaida,
     },
     mensagensParadas,
     qualificacao: cgi ? row.qualifWhatsappStatus : null,
@@ -1031,6 +1042,11 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
               }
               docsFaltando={docsSit ? docsSit.faltando.map((i) => i.rotulo) : []}
               temDocumentos={Boolean(docsSit?.algumRecebido)}
+            />
+          )}
+          {operacional && pilotoIa && docsSit?.algumRecebido && (
+            <LeadFichaInter
+              ficha={montarFichaInter(row, preAnalise?.dados ?? null, row.cadastroPf as CadastroPf | null)}
             />
           )}
           {operacional &&

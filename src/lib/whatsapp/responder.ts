@@ -106,7 +106,7 @@ import { avisarEscolhaIa } from "@/lib/piloto/avisos";
 import { devolverConferencia } from "@/lib/piloto/conferencia";
 import { entrarNoPiloto, noPiloto, sairDoPiloto } from "@/lib/piloto/ia";
 import { msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
-import { DIAS_LINK_PILOTO, escolheuHeloisa } from "@/lib/piloto/regras";
+import { DIAS_LINK_PILOTO, escolheuHeloisa, tocouFalarComPessoa } from "@/lib/piloto/regras";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
@@ -657,9 +657,10 @@ async function passarParaConsultor(
   return { texto: atrasada ? frase : `Claro${nome ? `, ${nome}` : ""}! ${frase}`, tag, simulacao: "nao" };
 }
 
-/** O cliente quer uma pessoa: pediu, ou disse a hora em que prefere ser chamado. */
-function querPessoa(turn: HeloisaTurn): boolean {
+/** O cliente quer uma pessoa: tocou no botão, pediu, ou disse a hora em que prefere ser chamado. */
+function querPessoa(turn: HeloisaTurn, textoCliente: string): boolean {
   return (
+    tocouFalarComPessoa(textoCliente) ||
     turn.sinais.includes("pediu_atendente") ||
     (!!turn.horarioContato && !turn.agendar && !turn.cancelar && !turn.encerrar)
   );
@@ -1384,7 +1385,7 @@ async function fluxoRemarcacao(
   });
   await checar();
 
-  if (querPessoa(turn)) {
+  if (querPessoa(turn, textoCliente)) {
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
   }
   const dito = await tratarSinais(lead, turn, textoCliente, true);
@@ -1527,7 +1528,7 @@ async function conversaPosQualificacao(
   await registrarExtrasDoTurno(lead, turn);
   if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
 
-  if (querPessoa(turn)) {
+  if (querPessoa(turn, textoCliente)) {
     const comHorarios = extra.piloto ? await pessoaNoPiloto(lead, turn, textoCliente) : null;
     if (comHorarios) return comHorarios;
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
@@ -1999,7 +2000,7 @@ async function decidirResposta(
     turn.agendar ? `| agendar=${turn.agendar.inicio}` : "",
   );
 
-  if (querPessoa(turn)) {
+  if (querPessoa(turn, textoCliente)) {
     const comHorarios = piloto ? await pessoaNoPiloto(lead, turn, textoCliente) : null;
     if (comHorarios) return comHorarios;
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);

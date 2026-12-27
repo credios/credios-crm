@@ -27,6 +27,8 @@ export type DadosSituacao = {
     /** "dd/mm" de quando o consultor recebeu o lead. */
     desde: string | null;
   };
+  /** Piloto de atendimento por IA: o cliente escolheu a Heloísa na simulação. */
+  pilotoIa?: { ativo: boolean; desde: string; motivoSaida: string | null } | null;
   /** O cliente pediu para não receber mensagens automáticas. */
   mensagensParadas?: boolean;
   /** `qualif_whatsapp_status` do lead (null = a Heloísa ainda não abordou). */
@@ -93,6 +95,17 @@ export function montarSituacao(d: DadosSituacao): LinhaSituacao[] {
     } else if (!d.encerrado) {
       linhas.push({ chave: "atendimento", rotulo: "Atendimento", valor: "Sem dono", tom: "atencao" });
     }
+  }
+
+  if (d.cgi && !d.isMarketing && d.pilotoIa && (d.pilotoIa.ativo || d.pilotoIa.motivoSaida)) {
+    linhas.push({
+      chave: "piloto-ia",
+      rotulo: "Atendimento por IA",
+      valor: d.pilotoIa.ativo
+        ? `Escolha do cliente em ${d.pilotoIa.desde}`
+        : `Encerrado em ${d.pilotoIa.desde}: ${d.pilotoIa.motivoSaida}`,
+      aba: "conversa",
+    });
   }
 
   if (!d.isMarketing && d.mensagensParadas) {
