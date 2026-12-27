@@ -11,7 +11,7 @@ export function PortalInvalido() {
     >
       <main className="mx-auto max-w-6xl px-5 py-9 sm:px-8 sm:py-12">
         <p className="max-w-2xl text-lg leading-relaxed text-charcoal-500">
-          Por segurança, o link para enviar documentos vale por 30 dias. O que você já mandou continua guardado.
+          Por segurança, o link para enviar documentos tem prazo de validade. O que você já mandou continua guardado.
           Para receber um link novo, é só pedir pelo WhatsApp.
         </p>
         <a

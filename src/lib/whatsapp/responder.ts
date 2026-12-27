@@ -1948,7 +1948,12 @@ async function decidirResposta(
     const { frase, tag } = await dizerContato(c);
     const nome = primeiroNome(lead);
     return {
-      texto: c.situacao === "atrasada" ? frase : `Oi${nome ? `, ${nome}` : ""}! Recebi a sua mensagem. ${frase}`,
+      texto:
+        c.situacao === "atrasada"
+          ? frase
+          : recusaDita && !administrativo && dividaLoteadoraConfirmada(lead.tipoImovelDetalhes) === "sim"
+            ? `Entendo${nome ? `, ${nome}` : ""}. O motivo é mesmo a dívida com a loteadora: enquanto ela existir, o lote não pode entrar como garantia, nem se o crédito fosse para quitar essa dívida. ${frase}`
+            : `Oi${nome ? `, ${nome}` : ""}! Recebi a sua mensagem. ${frase}`,
       tag: { ...tag, ...(administrativo ? { encerrado_administrativo_aviso: true } : {}) },
     };
   }

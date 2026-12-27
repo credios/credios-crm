@@ -49,9 +49,10 @@ export function msgExplicacao(p: {
   resposta?: string;
 }): string {
   const quem = p.quem ? `${p.quem}, da nossa equipe,` : "um consultor";
+  const Quem = quem.charAt(0).toUpperCase() + quem.slice(1);
   const proximo =
     p.envio === "completo"
-      ? `os seus documentos já chegaram, então essa parte está resolvida. Agora ${quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você. Eu te aviso por aqui a cada etapa.`
+      ? `os seus documentos já chegaram, então essa parte está resolvida. ${Quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você. Eu te aviso por aqui a cada etapa.`
       : `${
           {
             comecar: "você envia os documentos por um link só seu",
@@ -59,12 +60,12 @@ export function msgExplicacao(p: {
             pedido: "você envia os documentos no seu tempo",
             andamento: "você termina de enviar os documentos, do jeito que já começou",
           }[p.envio]
-        }, ${quem} confere e o seu caso segue para os nossos bancos parceiros, em busca da melhor proposta para você.`;
+        }. ${Quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você.`;
   return [
     p.resposta || null,
     p.resposta
-      ? "Já tenho o que preciso para começar 🙂 Veja como funciona, para você decidir com calma:"
-      : `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho o que preciso 🙂 Veja como funciona, para você decidir com calma:`,
+      ? "Já tenho as respostas de que preciso 🙂 Veja como funciona, para você decidir com calma:"
+      : `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho as respostas de que preciso 🙂 Veja como funciona, para você decidir com calma:`,
     "*Garantia:* o imóvel garante o crédito e continua sendo usado normalmente, para morar ou alugar. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas, por isso vale escolher uma parcela confortável.",
     `*Custos:* a Credios não cobra nada de você. A sua taxa (${p.taxa}), a avaliação do imóvel, o cartório e o IOF vêm por escrito na proposta, antes de você assinar.`,
     `*Próximo passo:* ${proximo}`,
