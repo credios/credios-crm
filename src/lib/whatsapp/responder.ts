@@ -612,6 +612,11 @@ async function persistirQualificacao(
   if (q.classe_imovel && classeConfirmada(lead.tipoImovelDetalhes) !== q.classe_imovel) {
     marcas.push(marcaClasseImovel(q.classe_imovel));
   }
+  // Cadastro dizia "Casa" e é um lote: sem isso, a lista não pede a quitação da loteadora.
+  if (q.classe_imovel === "terreno_em_condominio" && !/terreno|lote/i.test(lead.tipoImovel ?? "")) {
+    set.tipoImovel = "Terreno";
+    mudancas.push(`tipo do imóvel ${lead.tipoImovel ?? "—"} → Terreno`);
+  }
   if (q.divida_loteadora && dividaLoteadoraConfirmada(lead.tipoImovelDetalhes) !== q.divida_loteadora) {
     marcas.push(marcaDividaLoteadora(q.divida_loteadora));
   }

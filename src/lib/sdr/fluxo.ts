@@ -203,26 +203,32 @@ export function msgManual(primeiroNome: string, ofertarDocs: boolean, contato: s
 }
 
 const RE_PERGUNTA =
-  /\?|(^|\n)\s*(e |mas |ent[ãa]o |s[óo] )?(qual|quais|quanto|quantos|quando|como|onde|quem|por ?que|o que|posso|pode|d[áa] (pra|para)|precisa|tem como|ser[áa] que)\b/i;
+  /\?|(^|\n)\s*(e |mas |ent[ãa]o |s[óo] )?(qual|quais|quanto|quantos|quando|como|onde|quem|por ?que|o que|posso|pode|d[áa] (pra|para)|precisa|tem como|ser[áa] que)\b|\be agora\b|\bo que acontece\b/i;
 const RE_SO_AGRADECE = /^(muito )?(obrigad[ao]|certo|perfeito|entendi|combinado|anotei|anotado|j[áa] (anotei|tenho))\b[^?]{0,60}$/i;
+
+const RE_ANUNCIA_PASSO = /pr[óo]ximo passo|como funciona|\blink\b|vou te (explicar|mandar|mostrar)/i;
 
 /**
  * No fim da qualificação o sistema escreve o próximo passo no lugar da resposta
  * da Heloísa. Se o cliente perguntou algo ou mandou arquivo na última mensagem,
  * o que ela respondeu vem antes: sem isso a pergunta sumia (conversas simuladas
  * de 27/12/2026). Agradecimento solto e oferta do link ficam de fora: o texto do
- * sistema já traz os dois.
+ * sistema já traz os dois. Sem pergunta nem arquivo, ela só escreve além do
+ * agradecimento quando ele trouxe algo que pede resposta ("quero que o consultor
+ * me explique isso antes"): esse trecho também fica.
  */
 export function respostaAntesDoFecho(
   resposta: string,
   p: { mensagemCliente: string; mandouArquivo?: boolean },
 ): string {
-  if (!p.mandouArquivo && !RE_PERGUNTA.test(p.mensagemCliente)) return "";
-  return resposta
+  const pediuResposta = p.mandouArquivo || RE_PERGUNTA.test(p.mensagemCliente);
+  const resto = resposta
     .split(/(?<=[.!?…])\s+/)
     .filter((f) => !RE_SO_AGRADECE.test(f.trim()) && !(f.includes("?") && /\blink\b/i.test(f)))
+    .filter((f) => pediuResposta || !RE_ANUNCIA_PASSO.test(f))
     .join(" ")
     .trim();
+  return pediuResposta || resto.length >= 40 ? resto : "";
 }
 
 /** Reprovações que documento não resolve → fecho manual SEM pedir documentos. */

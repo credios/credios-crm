@@ -162,6 +162,13 @@ describe("respostaAntesDoFecho (pergunta do cliente no fim da qualificação)", 
   it("sem pergunta, só o texto do sistema", () => {
     expect(r("Obrigada, já anotei.", "não, nenhuma")).toBe("");
   });
+  it("sem ponto de interrogação, mas pedindo resposta", () => {
+    expect(r("Um consultor confere tudo, de segunda a sexta.", "nenhuma\npronto e agora o que acontece")).toMatch(/consultor confere/);
+    expect(
+      r("Obrigada, Nina. Faz todo sentido esclarecer isso antes, e não há pressa nenhuma.", "Entendi. Espero que ele me explique isso antes de eu juntar tudo"),
+    ).toMatch(/não há pressa/);
+    expect(r("Obrigada. Agora vou te explicar como funciona a operação, com calma.", "nenhuma")).toBe("");
+  });
   it("agradecimento solto e oferta do link ficam de fora", () => {
     expect(r("Obrigada, já anotei. Posso te mandar o link?", "quanto tempo demora?")).toBe("");
   });
