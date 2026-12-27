@@ -104,7 +104,14 @@ import { oQueAParcelaInclui } from "@/lib/simulador/faixa-texto";
 import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
 import { avisarEscolhaIa } from "@/lib/piloto/avisos";
 import { devolverConferencia } from "@/lib/piloto/conferencia";
-import { entrarNoPiloto, noPiloto, sairDoPiloto } from "@/lib/piloto/ia";
+import {
+  entrarNoPiloto,
+  leadDaEscolha,
+  noPiloto,
+  ofereceAtendimentoIa,
+  pilotoLigado,
+  sairDoPiloto,
+} from "@/lib/piloto/ia";
 import { msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
 import { DIAS_LINK_PILOTO, escolheuHeloisa, tocouFalarComPessoa } from "@/lib/piloto/regras";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
@@ -149,7 +156,7 @@ const LOTE_JANELA_MS = 6 * 60 * 60 * 1000;
  * está conversando (qualif setado) — assim um lead duplicado novo (mesmo número,
  * ex.: re-simulação) não "sequestra" a thread de quem já está em atendimento.
  */
-async function acharLead(phone: string) {
+async function acharLead(phone: string, texto = "") {
   const digits = phone.replace(/\D/g, "");
   const last8 = digits.slice(-8);
   if (last8.length < 8) return null;
@@ -161,6 +168,13 @@ async function acharLead(phone: string) {
   if (rows.length === 0) return null;
   const ativos = rows.filter((l) => !isSystemTerminal(l.status));
   const pool = ativos.length > 0 ? ativos : rows;
+  // Simulou de novo e escolheu a Heloísa: a conversa é da simulação em que ele
+  // fez a escolha, não de um pedido antigo com outros valores.
+  if (pool.length > 1 && pilotoLigado(phone)) {
+    if (escolheuHeloisa(texto) && ofereceAtendimentoIa(pool[0]!)) return pool[0]!;
+    const escolhido = await leadDaEscolha(pool.map((l) => l.id));
+    if (escolhido) return pool.find((l) => l.id === escolhido)!;
+  }
   return pool.find((l) => l.qualifWhatsappStatus != null) ?? pool[0];
 }
 
@@ -256,7 +270,7 @@ export async function registrarEntrada(
   phone: string,
   e: EntradaWhatsApp,
 ): Promise<ResultadoEntrada> {
-  const lead = await acharLead(phone);
+  const lead = await acharLead(phone, e.texto);
   console.log(
     "[whatsapp] lead:",
     lead
@@ -1624,6 +1638,7 @@ async function pararMensagens(lead: Lead, phone: string, textoCliente: string): 
   // Sem a tabela, quem segura o pedido é a marca `parada_confirmada` abaixo.
   await bloquearContato({ telefone: phone, leadId: lead.id, mensagem: textoCliente });
   if (lead.qualifWhatsappStatus !== "concluida") await concluirQualif(lead.id);
+  await sairDoPiloto(lead, "pediu_parada");
   const reuniao = await reuniaoDaConversa(lead.id);
   await alertarEquipe(
     lead,
@@ -1732,6 +1747,22 @@ async function jaEnviouComTag(leadId: string, tag: string): Promise<boolean> {
         eq(interacoes.leadId, leadId),
         eq(interacoes.tipo, "whatsapp_enviado"),
         sql`${interacoes.metadata} ->> ${tag} = 'true'`,
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** O link do cliente já saiu, no texto ou no botão de um lembrete? */
+async function jaMandouLink(leadId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "whatsapp_enviado"),
+        sql`(${interacoes.conteudo} like '%/portal/%' or ${interacoes.metadata} ->> 'piloto_lembrete' is not null)`,
       ),
     )
     .limit(1);
@@ -1890,6 +1921,7 @@ async function decidirResposta(
     avaliacaoSimulacao: simEstado === "enviada" ? await avaliacaoDaSimulacao(lead.id) : null,
     documentos: {
       ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
+      ...(piloto ? { linkEnviado: await jaMandouLink(lead.id) } : {}),
       recebidos: docs.itens.filter((i) => i.ok).map((i) => i.rotulo),
       faltando: docs.faltando.map((i) => (i.pendencia ? `${i.rotulo} (${i.pendencia})` : i.rotulo)),
       chegaramAgora: lidos.map((l) => `${l.destino}${l.legivel ? "" : " — ILEGÍVEL"}: ${l.resumo}`),

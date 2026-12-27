@@ -136,7 +136,10 @@ export function variaveisLembreteDocumentos(modelo: 1 | 2 | 3, vars: { nome: str
 
 export const MODELO_ANDAMENTO = "andamento_pedido";
 
-/** "O seu pedido foi enviado para análise de Inter e Creditas." */
+const NO_FEMININO = /^(creditas|cashme|galleria|pontte|caixa)\b/i;
+const comArtigoDoBanco = (prep: "d" | "n") => (banco: string) => `${prep}${NO_FEMININO.test(banco) ? "a" : "o"} ${banco}`;
+
+/** "o seu pedido foi enviado para análise no Inter e na Creditas" */
 export function fraseNovidade(novidades: Novidade[], quem: string | null): string {
   const dos = (fato: Novidade["fato"]) => [...new Set(novidades.filter((n) => n.fato === fato).map((n) => n.banco))];
   const enviados = dos("enviado");
@@ -144,10 +147,10 @@ export function fraseNovidade(novidades: Novidade[], quem: string | null): strin
   const partes: string[] = [];
   if (propostas.length) {
     partes.push(
-      `${propostas.length === 1 ? "chegou uma proposta" : "chegaram propostas"} de ${juntar(propostas)}, e ${quem ?? "o consultor"} vai te apresentar as condições`,
+      `${propostas.length === 1 ? "chegou uma proposta" : "chegaram propostas"} ${juntar(propostas.map(comArtigoDoBanco("d")))}, e ${quem ?? "o consultor"} vai te apresentar as condições`,
     );
   }
-  if (enviados.length) partes.push(`o seu pedido foi enviado para análise de ${juntar(enviados)}`);
+  if (enviados.length) partes.push(`o seu pedido foi enviado para análise ${juntar(enviados.map(comArtigoDoBanco("n")))}`);
   return partes.join(". Além disso, ");
 }
 

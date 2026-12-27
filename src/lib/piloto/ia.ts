@@ -149,3 +149,22 @@ export async function estadoDoPiloto(lead: LeadDoPiloto): Promise<EstadoPiloto |
     motivoSaida: saiu ? (MOTIVO_SAIDA_ROTULO[ultimo.motivo as MotivoSaida] ?? null) : null,
   };
 }
+
+/** Entre os cadastros do mesmo telefone, aquele em que o cliente escolheu a Heloísa por último. */
+export async function leadDaEscolha(ids: string[]): Promise<string | null> {
+  if (!ids.length) return null;
+  const [r] = await db
+    .select({ id: interacoes.leadId })
+    .from(interacoes)
+    .where(
+      and(
+        inArray(interacoes.leadId, ids),
+        eq(interacoes.tipo, "evento_sistema"),
+        sql`${interacoes.metadata} ->> 'kind' = 'piloto_ia'`,
+        gte(interacoes.criadoEm, new Date(Date.now() - VALIDADE_ESCOLHA_DIAS * 86_400_000)),
+      ),
+    )
+    .orderBy(desc(interacoes.criadoEm))
+    .limit(1);
+  return r?.id ?? null;
+}

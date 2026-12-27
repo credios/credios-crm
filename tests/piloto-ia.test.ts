@@ -207,7 +207,7 @@ describe("andamento na página do cliente", () => {
       { banco: "Creditas", fato: "proposta" },
     ]);
     expect(fraseNovidade(novas, "o Gabriel")).toBe(
-      "chegou uma proposta de Creditas, e o Gabriel vai te apresentar as condições. Além disso, o seu pedido foi enviado para análise de Inter",
+      "chegou uma proposta da Creditas, e o Gabriel vai te apresentar as condições. Além disso, o seu pedido foi enviado para análise no Inter",
     );
     expect(novidadesDosBancos(bancos, new Set(["Inter:enviado", "Creditas:proposta"]))).toEqual([]);
   });

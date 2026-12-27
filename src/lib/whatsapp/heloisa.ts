@@ -312,6 +312,8 @@ export type OpcoesTurno = {
   /** Documentação essencial deste cliente. */
   documentos?: {
     ofertada: boolean;
+    /** O link já saiu? Só no piloto de atendimento por IA. */
+    linkEnviado?: boolean;
     recebidos: string[];
     faltando: string[];
     /** Arquivos que chegaram nesta mensagem, já lidos. */
@@ -345,7 +347,7 @@ Vale sobre as instruções anteriores, no que for diferente.
   - Bancos: o caso vai para os bancos parceiros da Credios que fazem sentido para ele. A Credios busca sempre a melhor proposta para o cliente; quem aprova e define as condições é a instituição.
   - Documentos: servem para a instituição conferir a renda e o imóvel. Só a equipe da Credios e as instituições que analisam o pedido veem. Ele manda uma vez só. Enviar não obriga a contratar.
 - Pergunta sobre a condição DELE (taxa final, valor aprovado, prazo da resposta): diga que isso vem na proposta, depois da análise dos documentos. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
-- Respondida a dúvida, se os documentos não estão completos e ele ainda não recebeu o link, termine perguntando se pode mandar o link (ofereceu_documentos=true). Se ele disser que quer entender melhor antes, pergunte qual ponto quer ver primeiro: não insista no link.
+- Respondida a dúvida, se o link ainda NÃO foi enviado, termine perguntando se pode mandar o link (ofereceu_documentos=true), mesmo que já tenha oferecido antes. Se ele disser que quer entender melhor antes, pergunte qual ponto quer ver primeiro: não insista no link.
 - Chegaram arquivos: agradeça em uma frase, sem listar nem dizer se está completo. O sistema manda a conferência (o que chegou e o que falta) quando ele parar de enviar.
 - Pergunta sobre o andamento: diga em que etapa está, pelo contexto, e que ele acompanha pelo link. Se quiser o link de novo, marque pedir_documentos.`;
 
@@ -353,7 +355,9 @@ function blocoDocumentos(d: OpcoesTurno["documentos"]): string {
   if (!d) return "";
   const linhas = [
     `- Documentos para começar a análise: ${d.faltando.length === 0 ? "COMPLETOS" : `faltam ${d.faltando.join("; ")}`}${d.recebidos.length ? ` | já recebidos: ${d.recebidos.join("; ")}` : ""}`,
-    `- Já oferecemos o link dos documentos? ${d.ofertada ? "sim" : "ainda não"}`,
+    `- Já oferecemos o link dos documentos? ${d.ofertada ? "sim" : "ainda não"}${
+      d.linkEnviado === undefined ? "" : d.linkEnviado ? " | já ENVIAMOS o link" : " | o link ainda NÃO foi enviado"
+    }`,
   ];
   if (d.chegaramAgora.length) {
     linhas.push(
