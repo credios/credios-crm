@@ -114,7 +114,7 @@ function Topo({ titulo, detalhe, vez, passo, passos }: { titulo: string; detalhe
   return (
     <>
       {passo > 0 && (
-        <div className="mb-4 sm:mb-7">
+        <div className="mb-4 sm:mb-5">
           <p className="font-semibold">
             {vez}
             <span className="font-medium text-blue-200">
@@ -130,13 +130,13 @@ function Topo({ titulo, detalhe, vez, passo, passos }: { titulo: string; detalhe
         </div>
       )}
       {/* 13vw: com a letra do aparelho em 200%, a palavra mais longa ainda cabe. */}
-      <h1 id="momento" tabIndex={-1} className="text-[min(1.875rem,13vw)] leading-tight font-bold outline-none tracking-tight text-balance sm:text-5xl sm:leading-[1.1]">{titulo}</h1>
-      <p className="mt-2.5 text-lg leading-relaxed text-pretty text-blue-100 sm:mt-5 sm:text-xl sm:leading-relaxed">{detalhe}</p>
+      <h1 id="momento" tabIndex={-1} className="text-[min(1.875rem,13vw)] leading-tight font-bold outline-none tracking-tight text-balance sm:text-4xl sm:leading-[1.15]">{titulo}</h1>
+      <p className="mt-2.5 text-lg leading-relaxed text-pretty text-blue-100 sm:mt-3">{detalhe}</p>
     </>
   );
 }
 
-const PAGINA = "mx-auto max-w-6xl px-5 pt-7 sm:px-8 sm:pt-12";
+const PAGINA = "mx-auto max-w-6xl px-5 pt-7 sm:px-8 sm:pt-8";
 const COLUNAS = "grid gap-x-16 gap-y-14 lg:grid-cols-[minmax(0,1fr)_20rem]";
 
 // ── Enquanto falta documento ─────────────────────────────────────────────────
@@ -247,7 +247,7 @@ function Parada({ portal, dados, tudo }: { portal: Portal; dados: DadosDaPagina;
             ? "Está tudo salvo. Quando a conferência terminar, o próximo passo aparece aqui."
             : "Está tudo salvo. Você pode sair agora e completar depois, por este mesmo link."}
       </p>
-      {!terminou && (
+      {!terminou && !tudo && (
         <button type="button" onClick={terminar} className={`mt-4 ${BOTAO_LINHA}`}>
           Terminei por agora
         </button>
@@ -328,6 +328,7 @@ function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, to
   const faltaDepois = depois.filter((i) => !portal.chegou(i) && !portal.recemChegados.has(i.key));
   const aberto = !andamento.encerrado && andamento.etapas.some((e) => e.estado === "atual");
   const numero = dados.comHeloisa ? NUMERO_HELOISA : (dados.consultor?.numero ?? NUMERO_HELOISA);
+  const temProposta = andamento.bancos.some((b) => b.tom === "proposta");
 
   const blocos: BlocoPagina[] = [
     {
@@ -354,11 +355,34 @@ function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, to
                 Falar pelo WhatsApp
               </a>
             )}
+            {/* Chegou proposta: a conversa é com a pessoa, e é o próximo passo dele. */}
+            {temProposta && !andamento.encerrado && (
+              <a
+                href={linkWhatsApp(dados.consultor?.numero ?? NUMERO_HELOISA, "Olá! Vi que chegou proposta para o meu pedido e quero conversar sobre ela.")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={BOTAO_CHEIO}
+              >
+                {dados.consultor ? `Falar com ${dados.consultor.nome} sobre a proposta` : "Falar sobre a proposta"}
+              </a>
+            )}
             {complemento && (
               <section aria-labelledby="complemento-titulo">
                 <h2 id="complemento-titulo" className="text-2xl font-bold tracking-tight">
                   Mandar o complemento
                 </h2>
+                <p className="mt-1.5 leading-relaxed text-charcoal-500">
+                  Não sabe o que falta?{" "}
+                  <a
+                    href={linkWhatsApp(dados.consultor?.numero ?? NUMERO_HELOISA, "Olá! Qual documento falta para o meu pedido?")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={BOTAO_TEXTO}
+                  >
+                    Pergunte para {dados.consultor?.nome ?? "a nossa equipe"}
+                  </a>
+                  .
+                </p>
                 <div className="-mx-5 mt-4 border-y border-ivory-subtle bg-white px-5 py-6 sm:mx-0 sm:rounded-2xl sm:border sm:px-7">
                   <EnvioDoItem
                     item={{ ...outros, descricao: "O documento que o banco pediu. Pode mandar mais de um arquivo." }}

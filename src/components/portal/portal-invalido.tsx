@@ -16,7 +16,7 @@ export function PortalInvalido() {
         </p>
         <a
           href={LINK_WHATSAPP_CREDIOS}
-          className="mt-8 inline-flex min-h-12 items-center rounded-xl bg-blue-700 px-6 font-semibold text-white hover:bg-blue-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+          className="mt-8 inline-flex min-h-12 items-center rounded-xl bg-blue-600 px-6 font-semibold text-white hover:bg-blue-700 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
         >
           Pedir um link novo
         </a>

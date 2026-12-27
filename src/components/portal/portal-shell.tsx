@@ -1,9 +1,18 @@
+import localFont from "next/font/local";
 import Image from "next/image";
 import type { ReactNode } from "react";
 
+/** A fonte do site, de onde o cliente vem. No repositório, como as outras (CLAUDE.md §15). */
+const instrument = localFont({
+  src: "../../app/fonts/InstrumentSans-latin.woff2",
+  weight: "400 700",
+  variable: "--font-instrument",
+  display: "swap",
+});
+
 /**
- * Moldura da página do cliente: papel claro, uma fonte, contraste alto (WCAG
- * AAA no texto). Quem usa está no celular, muitas vezes com pressa e sem
+ * Moldura da página do cliente: as cores e a letra do site (`data-portal`, em
+ * globals.css), uma fonte, contraste alto (WCAG AAA no texto corrido). Quem usa está no celular, muitas vezes com pressa e sem
  * intimidade com tecnologia: nada de brilho, vidro ou letra pequena.
  */
 export function PortalShell({
@@ -17,7 +26,7 @@ export function PortalShell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-dvh w-full bg-ivory-base font-sans text-base text-blue-950">
+    <div data-portal="cliente" className={`${instrument.variable} min-h-dvh w-full bg-ivory-base font-sans text-base text-blue-950`}>
       <header className="bg-blue-950 text-white">
         <div className="mx-auto max-w-6xl px-5 sm:px-8">
           <div className="flex h-16 items-center justify-between sm:h-20">
@@ -33,7 +42,7 @@ export function PortalShell({
               <Cadeado /> Página segura
             </p>
           </div>
-          <div className={`max-w-2xl ${baixo ? "pt-2 pb-7" : "pt-6 pb-10"} sm:pt-10 sm:pb-14`}>{topo}</div>
+          <div className={`max-w-2xl ${baixo ? "pt-2 pb-7 sm:pt-4 sm:pb-9" : "pt-6 pb-10 sm:pt-10 sm:pb-14"}`}>{topo}</div>
         </div>
       </header>
       {children}

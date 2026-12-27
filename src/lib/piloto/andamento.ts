@@ -138,7 +138,8 @@ export function montarAndamento(d: DadosAndamento): Andamento {
   const fechado = d.status === "fechado";
   const enviado = d.bancos.length > 0 || fechado;
   const proposta = d.bancos.filter((b) => temProposta(b.status));
-  const pendencia = d.bancos.some((b) => b.status === "pendencia");
+  const pedindo = d.bancos.filter((b) => b.status === "pendencia");
+  const pendencia = pedindo.length > 0;
   const soRecusas = d.bancos.length > 0 && d.bancos.every((b) => b.status === "recusado");
   const docsProntos = d.documentos.completo || enviado;
   const conversou = !!d.conversaEm || d.documentos.recebidos > 0 || docsProntos;
@@ -204,7 +205,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
     }
     if (pendencia) {
       return {
-        titulo: "Um banco pediu um complemento",
+        titulo: pedindo.length === 1 ? `${pedindo[0]!.banco} pediu um complemento` : "Os bancos pediram um complemento",
         detalhe: `${quem} explica o que falta, e você manda por esta página.`,
         vez: "Agora é com você",
         vezDoCliente: true,

@@ -145,7 +145,8 @@ export async function entrarNoPiloto(lead: LeadDoPiloto, via: "site" | "whatsapp
     await tx.insert(interacoes).values({
       leadId: lead.id,
       autorId: null,
-      criadoEm: sql`clock_timestamp()`,
+      // Um milissegundo à frente da saída acima: empate deixaria a ordem ao acaso.
+      criadoEm: sql`clock_timestamp() + interval '1 millisecond'`,
       tipo: "evento_sistema",
       conteudo:
         via === "site"

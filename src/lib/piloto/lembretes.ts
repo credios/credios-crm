@@ -6,6 +6,7 @@ import { interacoes, leadBancos, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { isLeadBankStage } from "@/lib/leads/bancos";
+import { doMaisFacil } from "@/lib/portal/ajuda";
 import { promessaAberta } from "@/lib/promessas/registrar";
 import { consultorFezContato } from "@/lib/whatsapp/handoff";
 import { dentroHorarioComercial, minutosUteisEntre, obterHoraBrt, semExpediente } from "@/lib/horario-comercial";
@@ -146,7 +147,7 @@ async function enviarLembrete(
 ): Promise<boolean> {
   const evento = await reservarLembrete(lead.id, numero);
   if (!evento) return false;
-  const vars = { nome: primeiroNome(lead), faltando: resumoFaltando(docs.faltando, 6) };
+  const vars = { nome: primeiroNome(lead), faltando: resumoFaltando(doMaisFacil(docs.faltando), 6) };
   // "Dá para começar só com o RG" não serve para quem já começou: vai a lista do que falta.
   const modelo = numero === 1 && docs.algumRecebido ? 2 : numero;
   const texto = textoLembreteDocumentos(modelo, vars);

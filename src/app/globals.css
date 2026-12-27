@@ -717,3 +717,24 @@ html.reduce-motion *::after {
 .page-shell:has(> [data-page-width="form"]) {
   max-width: 47.5rem;
 }
+
+/* =========================================================================
+   Página do cliente (/portal): cores e fonte do site, para quem sai da
+   simulação reconhecer a mesma casa. Vale só dentro dela.
+   ========================================================================= */
+[data-portal="cliente"] {
+  --font-sans: var(--font-instrument), system-ui, sans-serif;
+
+  --color-blue-600: #1f54cf;
+  --color-blue-700: #1844ad;
+  --color-blue-800: #13378d;
+  --color-blue-900: #1a2b55;
+  --color-blue-950: #0a1326;
+
+  --color-ivory-base: #eef1f6;
+  --color-ivory-muted: #e6eaf2;
+  --color-ivory-subtle: #dbe1ec;
+
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+}

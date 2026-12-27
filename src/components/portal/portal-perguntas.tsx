@@ -104,7 +104,7 @@ export function PortalPerguntas({ token, perguntas }: { token: string; perguntas
         <button
           type="button"
           onClick={() => setCorrigindo(false)}
-          className={`mt-4 min-h-12 rounded-xl bg-blue-700 px-5 font-semibold text-white hover:bg-blue-800 ${FOCO}`}
+          className={`mt-4 min-h-12 rounded-xl bg-blue-600 px-5 font-semibold text-white hover:bg-blue-700 ${FOCO}`}
         >
           Pronto
         </button>

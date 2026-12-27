@@ -14,7 +14,7 @@ import type { Portal } from "../use-portal";
 import { Abrir, Cadeado, Camera, Marca, Pasta } from "./icones";
 
 const BOTAO = `inline-flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl px-5 py-3 text-lg leading-snug font-semibold sm:w-auto sm:px-7 ${FOCO}`;
-export const BOTAO_CHEIO = `${BOTAO} bg-blue-700 text-white hover:bg-blue-800 active:bg-blue-900`;
+export const BOTAO_CHEIO = `${BOTAO} bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800`;
 export const BOTAO_LINHA = `${BOTAO} border-2 border-charcoal-200 bg-white text-blue-700 hover:border-blue-700`;
 
 export type Situacao = {
@@ -383,10 +383,12 @@ function Onde({ texto, site, rotulo, comHeloisa }: { texto: string; site?: { nom
 }
 
 function Miniatura({ previa, nome }: { previa?: string; nome: string }) {
-  if (previa) {
+  // Foto que o navegador não abre (HEIC no Android) cai na etiqueta do tipo.
+  const [quebrou, setQuebrou] = useState(false);
+  if (previa && !quebrou) {
     // Miniatura local (object URL): não passa pelo otimizador do Next.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={previa} alt="" className="size-12 shrink-0 rounded-md bg-ivory-muted object-cover" />;
+    return <img src={previa} alt="" onError={() => setQuebrou(true)} className="size-12 shrink-0 rounded-md bg-ivory-muted object-cover" />;
   }
   const ext = /\.([a-z0-9]{2,4})$/i.exec(nome)?.[1]?.toUpperCase() ?? "";
   return (
