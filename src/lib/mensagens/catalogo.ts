@@ -124,7 +124,7 @@ export const CATALOGO: readonly ItemCatalogo[] = [
     nome: "Não nos encontramos",
     produto: "CGI",
     situacao: "ligacao_reuniao",
-    etapas: ["reuniao_agendada", "conversa_inicial"],
+    etapas: ["aguardando_resposta", "reuniao_agendada", "conversa_inicial"],
     quandoUsar: "O cliente faltou à reunião. Mande no mesmo dia.",
     dica: "Se o atraso foi nosso, não use texto pronto: ligue na hora e diga “Você entrou no horário e eu não estava lá, a falha foi minha. Peço desculpas. Você ainda tem uns minutos agora ou prefere que eu te ligue mais tarde?”",
   },

@@ -87,7 +87,7 @@ export function motivoPerdidoPadrao(status: string): string {
 
 /**
  * O desfecho de reunião só move o lead automaticamente (realizada → docs,
- * no-show → conversa_inicial) se ele ainda está num estágio PRÉ-reunião.
+ * sem reunião → etapaSemReuniao) se ele ainda está num estágio PRÉ-reunião.
  * Lead que já avançou além (docs, negociação, fechado…) mantém o status —
  * o desfecho vira só registro. Caso real: card antigo de reunião respondido
  * dias depois REGREDIU um lead em_negociacao pra aguardando_documentacao.
@@ -95,8 +95,18 @@ export function motivoPerdidoPadrao(status: string): string {
 export function desfechoReuniaoMoveLead(status: string): boolean {
   return [
     "novo",
-    "conversa_inicial",
     "aguardando_resposta",
     "reuniao_agendada",
+    "conversa_inicial",
   ].includes(status);
+}
+
+/**
+ * Para onde vai quem ficou sem a reunião (faltou, cancelou, a Credios desmarcou
+ * ou não entrou): esperar a resposta dele. "Conversa inicial" vem depois da
+ * reunião e é de quem já falou com o consultor; quem está lá continua (owner,
+ * 26/12/2026).
+ */
+export function etapaSemReuniao(status: string): "aguardando_resposta" | "conversa_inicial" {
+  return status === "conversa_inicial" ? "conversa_inicial" : "aguardando_resposta";
 }

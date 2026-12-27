@@ -50,7 +50,7 @@ export type Sugestao = {
 /** Notícia a cada 5 dias sem contato, em análise e negociação. */
 export const DIAS_SEM_NOTICIA = 5;
 export const ETAPAS_DE_ANALISE = ["aguardando_cadastro", "em_negociacao"];
-const ETAPAS_INICIAIS = ["novo", "aguardando_resposta", "conversa_inicial", "reuniao_agendada"];
+const ETAPAS_INICIAIS = ["novo", "aguardando_resposta", "reuniao_agendada", "conversa_inicial"];
 const DIAS_TAREFA_PARADA = 7;
 const DIAS_SEM_CONTATO = 5;
 /** A partir daqui o texto da tarefa ("o próximo passo são os documentos") soaria estranho. */
@@ -140,7 +140,8 @@ const SUGERIDAS: readonly CodigoMensagem[] = [
 export const ehSugeridaPeloCrm = (id: string): boolean =>
   SUGERIDAS.some((codigo) => porCodigo(codigo).id === id);
 
-const RETOMADAS = [porCodigo("19").id, porCodigo("C6").id];
+/** Dizem mais que o "tentei te ligar" da tarefa: faltou à reunião, ou sumiu há tempo. */
+const NO_LUGAR_DO_NAO_ATENDEU = [porCodigo("7").id, porCodigo("19").id, porCodigo("C6").id];
 
 /** O que o botão de uma linha da Minha mesa ou do Próximo passo vai fazer. */
 export type AcaoComMensagem =
@@ -174,9 +175,10 @@ export function mensagemDaAcao(o: {
       return sugeridaId === porCodigo("1").id ? sugeridaId : null;
     case "mensagem":
       return sugeridaId ?? o.tarefaId;
-    // De apoio ("não atendeu"). Quem está há muito tempo sem contato recebe a que retoma.
+    // De apoio ("não atendeu"). Quem faltou à reunião ou está há muito tempo sem
+    // contato recebe a que fala disso.
     case "ligacao":
-      return sugeridaId && RETOMADAS.includes(sugeridaId) ? sugeridaId : o.tarefaId;
+      return sugeridaId && NO_LUGAR_DO_NAO_ATENDEU.includes(sugeridaId) ? sugeridaId : o.tarefaId;
     // A despedida opcional do fim da etapa.
     case "decisao":
       return o.tarefaId;

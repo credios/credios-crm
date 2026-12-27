@@ -33,7 +33,7 @@ import { agruparPorEtapa } from "@/lib/reports/etapas";
 import { periodFromFilters } from "@/lib/reports/period";
 import {
   fetchConsultoresAtivos,
-  fetchConversionRates,
+  fetchFunilPorEtapa,
   fetchHistoricoFechamentos,
   fetchKpisConsultor,
   fetchOrigemROI,
@@ -93,7 +93,7 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
   const [
     kpisCurr,
     kpisPrev,
-    conversionRates,
+    funil,
     volume,
     origemRoi,
     saude,
@@ -110,7 +110,7 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
     compPeriod
       ? fetchKpisConsultor(consultorVisualizadoId, compPeriod)
       : Promise.resolve(null),
-    fetchConversionRates(filters, period),
+    fetchFunilPorEtapa(filters, period),
     fetchVolumePorDia(filters, period),
     fetchOrigemROI(filters, period),
     fetchSaudePipeline(consultorVisualizadoId),
@@ -244,7 +244,7 @@ export default async function MeuDesempenhoPage({ searchParams }: Props) {
         ) : (
           <>
             <div className="grid gap-6 lg:grid-cols-2">
-              <ConversionFunnel stages={conversionRates} />
+              <ConversionFunnel funil={funil} />
               <VolumePorDiaChart rows={volume} />
             </div>
 

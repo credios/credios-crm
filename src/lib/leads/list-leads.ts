@@ -65,7 +65,7 @@ function orderingClause(filters: ListLeadsQuery) {
       ];
     case "status":
       // Ordenação pela ORDEM do funil (status_lead_config.ordem) — mesma
-      // sequência do Kanban (novo → conversa_inicial → ... → fechado).
+      // sequência do Kanban (novo → aguardando_resposta → ... → fechado).
       // Subquery escalar; status_lead_config tem 10-20 rows e fica em
       // cache de plano, custo desprezível. NULLS LAST cobre status que
       // não existem mais em status_lead_config (raro mas defensivo).

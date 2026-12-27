@@ -15,8 +15,8 @@ describe("statusVisual", () => {
   it("os intermediários viram andamento, com fatia crescente", () => {
     const fatias = [
       "aguardando_resposta",
-      "conversa_inicial",
       "reuniao_agendada",
+      "conversa_inicial",
       "aguardando_documentacao",
       "documentacao_enviada",
       "aguardando_cadastro",

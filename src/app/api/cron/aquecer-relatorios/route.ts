@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { comparisonPeriod } from "@/lib/reports/comparativos";
 import { periodFromFilters } from "@/lib/reports/period";
 import {
-  fetchConversionRates,
+  fetchFunilPorEtapa,
   fetchDistribuicoes,
   fetchEsfriandoGlobal,
   fetchKpis,
@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
       ...(comp
         ? [fetchKpis(filters, comp), fetchMqlSql(filters, comp), fetchSalesMetrics(filters, comp)]
         : []),
-      fetchConversionRates(filters, period),
+      fetchFunilPorEtapa(filters, period),
       fetchMqlSql(filters, period),
       fetchMqlSqlPorOrigem(filters, period),
       fetchVolumePorDia(filters, period),

@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache";
 import { cache } from "react";
 
 import { interacoes, leads, users as usersTable } from "../../../db/schema";
+import { STATUS_LEAD_LABEL } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { IMOVEL_ATIPICO_CENTAVOS } from "@/lib/leads/valores-suspeitos";
 import { PRODUTOS, type Produto } from "@/lib/produtos";
@@ -13,6 +14,7 @@ import {
 } from "@/lib/validators/report";
 
 import { janelaRelatorios, RELATORIOS_CACHE_TAG } from "./atualizacao";
+import { montarFunil, type FunilPorEtapa } from "./funil";
 import type { PeriodRange } from "./period";
 
 // As views materializadas (mv_leads_diarios / mv_fechados_diarios) saíram em
@@ -659,134 +661,82 @@ async function fetchSalesMetricsUncached(
 }
 
 // ============================================================================
-// Conversion rates entre stages adjacentes (Hubspot-style funnel %)
-// Usa o HISTÓRICO de mudanças de status (interacoes) pra medir progressão:
-// "chegou no stage X" = teve status X (ou além) em algum momento da vida,
-// mesmo que hoje esteja perdido/desqualificado. O snapshot atual escondia
-// os leads mortos de TODOS os stages (topo menor que o real) e inflava as
-// taxas — ex.: 100% novo→conversa_inicial só porque ninguém PARA em "novo".
+// Funil por etapa: quem passou DE VERDADE por cada uma (status atual ou
+// histórico de mudanca_status), mesmo que hoje esteja perdido. Ver funil.ts.
 // ============================================================================
 
-// Fallback se a config de status não carregar. A fonte da verdade é
-// status_lead_config (ordem do Kanban, sem terminais, fechado no fim).
-const STAGE_PROGRESSION_FALLBACK = [
+// Reserva se a configuração não carregar. A fonte da verdade é
+// status_lead_config (ordem do Kanban, sem os encerrados de perda).
+const ETAPAS_RESERVA = [
   "novo",
   "aguardando_resposta",
-  "conversa_inicial",
   "reuniao_agendada",
+  "conversa_inicial",
   "aguardando_documentacao",
-  "documentacao_enviada",
   "aguardando_cadastro",
   "em_negociacao",
   "fechado",
 ] as const;
 
-export type ConversionStage = {
-  fromStatus: string;
-  toStatus: string;
-  fromLabel: string;
-  toLabel: string;
-  reachedFrom: number; // quantos passaram pelo `fromStatus`
-  reachedTo: number; // quantos avançaram pra `toStatus`
-  rate: number; // 0..1
-};
-
-export function fetchConversionRates(
+export function fetchFunilPorEtapa(
   filters: ReportFilters,
   period: PeriodRange,
-): Promise<ConversionStage[]> {
+): Promise<FunilPorEtapa> {
   return unstable_cache(
-    () => fetchConversionRatesUncached(filters, period),
-    cacheKeyFor("reports:conversion", filters, period),
+    () => fetchFunilPorEtapaUncached(filters, period),
+    cacheKeyFor("reports:funil-por-etapa", filters, period),
     { revalidate: REPORT_CACHE_TTL, tags: [RELATORIOS_CACHE_TAG] },
   )();
 }
 
-async function fetchConversionRatesUncached(
+async function fetchFunilPorEtapaUncached(
   filters: ReportFilters,
   period: PeriodRange,
-): Promise<ConversionStage[]> {
-  const cb = baseConds(filters);
-
-  // Progressão dinâmica: ordem do Kanban configurada pelo admin, excluindo
-  // terminais de perda (perdido/desqualificado) — fechado fica como estágio
-  // final de sucesso. Status custom (ex.: aguardando_cadastro) entram sozinhos.
-  let progression: string[];
-  const labels: Record<string, string> = {};
+): Promise<FunilPorEtapa> {
+  // Etapas na ordem do admin, sem perdido/desqualificado; "fechado" é a última.
+  // Etapa criada pelo admin entra sozinha.
+  let etapas: { key: string; nome: string }[] = [];
   try {
-    const all = await listActiveStatuses();
-    for (const s of all) labels[s.key] = s.label;
-    progression = all
+    etapas = (await listActiveStatuses())
       .filter((s) => !s.eTerminal || s.key === "fechado")
-      .map((s) => s.key);
-    if (progression.length < 2) progression = [...STAGE_PROGRESSION_FALLBACK];
-  } catch {
-    progression = [...STAGE_PROGRESSION_FALLBACK];
+      .map((s) => ({ key: s.key, nome: s.label }));
+  } catch (e) {
+    console.error("[relatorios] etapas do funil:", e);
+  }
+  if (etapas.length < 2) {
+    etapas = ETAPAS_RESERVA.map((key) => ({ key, nome: STATUS_LEAD_LABEL[key] ?? key }));
   }
 
-  const periodo = and(
-    gte(leads.createdAt, period.from),
-    lte(leads.createdAt, period.to),
-    ...cb,
-  );
-
-  // Agregação 100% no SQL: estágio mais avançado por lead (status atual +
-  // histórico de mudanca_status via metadata de/para) → count por índice.
-  // Retorna ≤ nº de estágios em vez de N leads × M transições pro JS.
-  // idx como literal raw: parametrizado o Postgres tipa como text e o
-  // coalesce(idx, 0) quebra ("COALESCE types text and integer cannot be
-  // matched"). i vem de código (índice do array) — sem risco de injection.
-  const stageValues = sql.join(
-    progression.map((k, i) => sql`(${k}, ${sql.raw(String(i))})`),
-    sql`, `,
-  );
-  const rows = await db.execute<{ idx: number; n: number }>(sql`
-    with prog(status, idx) as (values ${stageValues}),
-    base as (
-      select ${leads.id} as id, coalesce(p.idx, 0) as atual
+  const rows = await db.execute<{ status: string | null; n: number }>(sql`
+    with base as (
+      select ${leads.id} as id, ${leads.status} as status
       from ${leads}
-      left join prog p on p.status = ${leads.status}
-      where ${periodo}
+      where ${and(
+        gte(leads.createdAt, period.from),
+        lte(leads.createdAt, period.to),
+        ...baseConds(filters),
+      )}
     ),
-    hist as (
-      select i.lead_id, max(p.idx) as maxidx
+    passou as (
+      select id as lead_id, status from base
+      union
+      select i.lead_id, v.status
       from ${interacoes} i
       join base b on b.id = i.lead_id
-      join prog p on p.status in (i.metadata->>'de', i.metadata->>'para')
-      where i.tipo = 'mudanca_status'
-      group by i.lead_id
-    ),
-    furthest as (
-      select b.id, greatest(b.atual, coalesce(h.maxidx, 0)) as idx
-      from base b left join hist h on h.lead_id = b.id
+      cross join lateral (values (i.metadata->>'de'), (i.metadata->>'para')) v(status)
+      where i.tipo = 'mudanca_status' and v.status is not null
     )
-    select idx::int, count(*)::int as n from furthest group by idx
+    select status, count(*)::int as n from passou group by status
+    union all
+    select null, count(*)::int from base
   `);
 
-  // reached[i] = quantos alcançaram o estágio i (ou além)
-  const reached = new Array<number>(progression.length).fill(0);
-  for (const row of rows as unknown as Array<{ idx: number; n: number }>) {
-    const idx = Math.min(Number(row.idx), progression.length - 1);
-    for (let i = 0; i <= idx; i++) reached[i]! += Number(row.n);
-  }
-
-  const result: ConversionStage[] = [];
-  for (let i = 0; i < progression.length - 1; i++) {
-    const from = progression[i]!;
-    const to = progression[i + 1]!;
-    const rFrom = reached[i]!;
-    const rTo = reached[i + 1]!;
-    result.push({
-      fromStatus: from,
-      toStatus: to,
-      fromLabel: labels[from] ?? from,
-      toLabel: labels[to] ?? to,
-      reachedFrom: rFrom,
-      reachedTo: rTo,
-      rate: rFrom > 0 ? rTo / rFrom : 0,
-    });
-  }
-  return result;
+  const lista = rows as unknown as Array<{ status: string | null; n: number }>;
+  const total = Number(lista.find((r) => r.status === null)?.n ?? 0);
+  const passaram = new Map(
+    lista.flatMap((r) => (r.status === null ? [] : [[r.status, Number(r.n)] as const])),
+  );
+  return montarFunil(etapas, passaram, total);
 }
 
 // ============================================================================

@@ -34,7 +34,7 @@ import {
 import { periodFromFilters, type PeriodRange } from "@/lib/reports/period";
 import {
   fetchConsultoresAtivos,
-  fetchConversionRates,
+  fetchFunilPorEtapa,
   fetchDistribuicoes,
   fetchEsfriandoGlobal,
   fetchKpis,
@@ -321,8 +321,8 @@ async function FunilSection({
   period: PeriodRange;
 }) {
   return renderSection(ROTA, "Funil de conversão", async () => {
-    const stages = await fetchConversionRates(filters, period);
-    return <ConversionFunnel stages={stages} />;
+    const funil = await fetchFunilPorEtapa(filters, period);
+    return <ConversionFunnel funil={funil} />;
   });
 }
 

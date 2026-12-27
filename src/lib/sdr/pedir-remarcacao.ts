@@ -8,7 +8,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { interacoes, leads, reunioes, users } from "../../../db/schema";
 import { aoMudarStatusCadencia } from "@/lib/cadencia/engine";
-import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
+import { desfechoReuniaoMoveLead, etapaSemReuniao } from "@/lib/cadencia/tipos";
 import { db } from "@/lib/db";
 import { sendReuniaoConsultorEmail } from "@/lib/notifications/email";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
@@ -97,13 +97,14 @@ export async function pedirRemarcacao(reuniaoId: string, opcoes: string): Promis
   await cancelarReuniao(reuniaoId);
 
   // "agendando": a resposta do cliente cai na oferta de horários do consultor.
-  // Sem reunião marcada o lead volta pra conversa inicial, pra cadência cobrar
-  // se ele não responder; quem já avançou no funil mantém o status.
-  const deveVoltar = desfechoReuniaoMoveLead(lead.status) && lead.status !== "conversa_inicial";
+  // Sem reunião marcada o lead volta a esperar resposta, pra cadência cobrar se
+  // ele não responder; quem já conversou ou avançou no funil mantém o status.
+  const etapa = etapaSemReuniao(lead.status);
+  const deveVoltar = desfechoReuniaoMoveLead(lead.status) && lead.status !== etapa;
   await db
     .update(leads)
     .set({
-      ...(deveVoltar ? { status: "conversa_inicial" } : {}),
+      ...(deveVoltar ? { status: etapa } : {}),
       consultorId: consultor.id,
       qualifWhatsappStatus: "agendando",
     })
@@ -113,16 +114,16 @@ export async function pedirRemarcacao(reuniaoId: string, opcoes: string): Promis
       leadId: lead.id,
       autorId: null,
       tipo: "mudanca_status",
-      conteudo: `Status alterado de ${lead.status} para conversa_inicial (reunião desmarcada pela Credios, aguardando novo horário)`,
+      conteudo: `Status alterado de ${lead.status} para ${etapa} (reunião desmarcada pela Credios, aguardando novo horário)`,
       metadata: {
         de: lead.status,
-        para: "conversa_inicial",
+        para: etapa,
         canal: "whatsapp_ia",
         automatico: true,
         reuniao_cancelada: true,
       } as never,
     });
-    await aoMudarStatusCadencia(lead.id, "conversa_inicial");
+    await aoMudarStatusCadencia(lead.id, etapa);
   }
 
   await sendReuniaoConsultorEmail({

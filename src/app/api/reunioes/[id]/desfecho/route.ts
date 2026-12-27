@@ -32,7 +32,7 @@ export const maxDuration = 60;
 
 // Registro OBRIGATÓRIO da reunião (owner, 25/12/2026). Quatro respostas:
 //  - realizada: exige o resumo; o lead vai pra aguardando_documentacao.
-//  - no_show (o cliente não veio): volta pra conversa_inicial e o resgate começa.
+//  - no_show (o cliente não veio): vai pra aguardando_resposta e o resgate começa.
 //  - consultor_ausente (a falta foi nossa): não conta como contato nem como
 //    falta do cliente; abre um "chame o cliente" com hora na Minha mesa.
 //  - remarcada: cria a nova na agenda, com convite ao cliente, e fecha esta.
@@ -98,7 +98,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
 
   const deveMover = desfechoReuniaoMoveLead(lead.status);
-  const novoStatus = etapaDepoisDoRegistro(resultado, nova !== null);
+  const novoStatus = etapaDepoisDoRegistro(resultado, nova !== null, lead.status);
   const frase: Record<ResultadoReuniao, string> = {
     realizada: "✅ Reunião realizada.",
     no_show: "❌ O cliente não veio à reunião.",

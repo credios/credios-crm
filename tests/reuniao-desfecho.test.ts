@@ -116,13 +116,16 @@ describe("etapa depois do registro", () => {
   it.each([
     ["realizada", false, "aguardando_documentacao"],
     ["realizada", true, "aguardando_documentacao"],
-    ["no_show", false, "conversa_inicial"],
-    ["consultor_ausente", false, "conversa_inicial"],
+    ["no_show", false, "aguardando_resposta"],
+    ["consultor_ausente", false, "aguardando_resposta"],
     ["remarcada", true, "reuniao_agendada"],
-  ] as const)("%s (nova reunião: %s) → %s", (r, nova, etapa) => expect(etapaDepoisDoRegistro(r, nova)).toBe(etapa));
+  ] as const)("%s (nova reunião: %s) → %s", (r, nova, etapa) => expect(etapaDepoisDoRegistro(r, nova, "reuniao_agendada")).toBe(etapa));
   it("quem faltou e já marcou outro horário não volta para o reconvite", () => {
-    expect(etapaDepoisDoRegistro("no_show", true)).toBe("reuniao_agendada");
-    expect(etapaDepoisDoRegistro("consultor_ausente", true)).toBe("reuniao_agendada");
+    expect(etapaDepoisDoRegistro("no_show", true, "reuniao_agendada")).toBe("reuniao_agendada");
+    expect(etapaDepoisDoRegistro("consultor_ausente", true, "reuniao_agendada")).toBe("reuniao_agendada");
+  });
+  it("quem já conversou com o consultor e faltou continua em conversa inicial", () => {
+    expect(etapaDepoisDoRegistro("no_show", false, "conversa_inicial")).toBe("conversa_inicial");
   });
 });
 

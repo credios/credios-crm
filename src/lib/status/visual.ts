@@ -36,8 +36,8 @@ export type StatusRef = {
 export const STATUS_PADRAO: StatusRef[] = [
   { key: "novo", ordem: 10, ativo: true, eTerminal: false },
   { key: "aguardando_resposta", ordem: 20, ativo: true, eTerminal: false },
-  { key: "conversa_inicial", ordem: 30, ativo: true, eTerminal: false },
-  { key: "reuniao_agendada", ordem: 35, ativo: true, eTerminal: false },
+  { key: "reuniao_agendada", ordem: 30, ativo: true, eTerminal: false },
+  { key: "conversa_inicial", ordem: 35, ativo: true, eTerminal: false },
   { key: "aguardando_documentacao", ordem: 40, ativo: true, eTerminal: false },
   { key: "documentacao_enviada", ordem: 50, ativo: true, eTerminal: false },
   { key: "aguardando_cadastro", ordem: 60, ativo: true, eTerminal: false },

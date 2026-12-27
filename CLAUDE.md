@@ -413,7 +413,7 @@ Se nenhuma regra ativa bater, lead vai para pool não-atribuído.
 
 ### 6.5 Pipeline e visualizações
 
-**Status (10 valores):** `novo`, `conversa_inicial`, `aguardando_resposta`, `aguardando_documentacao`, `documentacao_enviada`, `em_negociacao`, `fechado`, `perdido`, `sem_resposta`, `desqualificado`.
+**Status:** `novo`, `aguardando_resposta`, `reuniao_agendada`, `conversa_inicial`, `aguardando_documentacao`, `documentacao_enviada` (desativado), `aguardando_cadastro`, `em_negociacao`, `fechado`, `perdido`, `sem_resposta`, `desqualificado`.
 
 **Transições de status:** livres no MVP. Exceção: `fechado` é terminal — só Admin pode reabrir (transição inversa). Toda mudança de status registra evento em `interacoes` automaticamente.
 
@@ -914,6 +914,8 @@ Plano, referências e especificação tela a tela: `docs/plano-design-ux-crm.md`
 - **Menu:** 6 itens para o admin, 5 gerente, 4 consultor, 2 marketing (`src/components/shared/nav-config.ts`, fonte única, com as abas de seção e os destinos da busca rápida). Kanban, Sem dono (antes "Leads novos"), Em negociação e Duplicidades são seções de **Leads**; Executivo, Atividades e Google Ads são abas de **Relatórios**; Auditoria fica em **Configurações** (sem página-índice; navegação interna). **Nenhum endereço mudou.** `/admin/consultores` redireciona para `/meu-desempenho` (que ganhou "Pipeline ativo por etapa").
 - **Ficha do lead:** cabeçalho fixo + bloco "Próximo passo" + painel de dados à esquerda (campos vazios recolhidos pelo nome) + abas Atividade · Conversa · Crédito · Documentos. Mensagem pronta abre o WhatsApp **e registra o contato** (como a Minha mesa; contato registrado tira a Heloísa, §16). "Assumi o atendimento" vale para todo lead CGI em que a Heloísa conduz.
 - **Minha mesa:** fila em grupos Agora · Hoje · Decidir com contagem real; primeiro contato atrasado há mais de 2 dias úteis e reunião sem desfecho há mais de 7 dias vão para Decidir. **"Esfriando"/"sem contato" = 5 dias** em todo texto e consulta de tela (a coluna gerada `leads.esfriando` no banco ainda usa 3 dias). "Encerrar" de um toque tem "Desfazer" por 5 s.
+- **Ordem do funil** (owner, 26/12/2026): Novo · Aguardando resposta · **Reunião agendada · Conversa inicial** · Aguardando documentação · Aguardando Cadastro · Em negociação. Diz até onde o contato chegou (não respondeu, marcou, conversou, manda documentos): quase todo mundo marca a reunião direto pelo site, antes de falar com o consultor. A ordem vive em `status_lead_config` (Configurações → Status).
+- **O começo do atendimento não é uma fila.** O funil dos relatórios (`src/lib/reports/funil.ts`) conta quem **passou de verdade** por cada etapa e mostra a parte do total. Nunca supor que quem chegou a uma etapa passou pelas anteriores.
 - **Regras de negócio que o redesign tocou:** (1) **condomínio não exige banco** ao entrar em documentação enviada ou em negociação e não mostra "Bancos e propostas" (é crédito próprio, §14); (2) **Novo lead: "Quem atende" abre em "Eu"** (§6.3); "Distribuir pelas regras" envia vazio e aciona o roteamento; (3) **tipos de contato** no compositor da ficha: WhatsApp · Ligação · Reunião · Outro (os tipos antigos continuam no histórico); (4) **visões salvas** saíram da barra da lista (tabela `saved_lead_views` e rotas ficam por 30 dias antes de qualquer migration); (5) a busca da lista procura em **todos** os status quando há texto, e compara telefone e CPF sem pontuação; (6) marketing busca só por nome (não vira oráculo de CPF/e-mail).
 - **Atalhos:** `?` lista, `/` busca da tela, `n` novo lead; na ficha `c` registrar contato, `s` status, `w` WhatsApp, `1`–`5` abas (`src/lib/atalhos.ts`).
 
@@ -974,6 +976,7 @@ Plano e listas em `docs/plano-atendimento/` (só no computador do owner, fora do
   - Depois do registro, a IA separa os combinados do resumo e **o código** monta a mensagem (com o link dos documentos); número, promessa ou assunto interno que não esteja no resumo é descartado. O consultor confere e envia pelo WhatsApp dele; nada sai sozinho. "Me lembrar" cria uma promessa `combinado_reuniao`.
   - `reunioes.status` tem o valor `consultor_ausente`: não é falta do cliente e pede retorno no mesmo dia.
   - **Quem esteve na reunião é quem registra:** transferir o cliente não leva junto a reunião que já começou (as futuras vão). Se o cliente já marcou outro horário sozinho, vale o dele: a etapa fica em "Reunião agendada" e a mensagem confirma a data nova.
+  - **Quem ficou sem a reunião** (faltou, cancelou, a Credios desmarcou ou o consultor não entrou) vai para **Aguardando resposta**, e a primeira tarefa é ligar; se não atender, o texto é "Não nos encontramos". Quem já estava em Conversa inicial continua lá (`etapaSemReuniao`; owner, 26/12/2026).
   - Reunião, resumo e etapa são gravados numa transação só. O encerramento automático de cadência pula cliente com reunião sem registro.
   - Modelos `lembrete_reuniao_1h` e `reuniao_sem_registro_consultor` aprovados na Meta em 25/12/2026.
 

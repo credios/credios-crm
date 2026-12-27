@@ -1,6 +1,7 @@
 // Registro obrigatório da reunião (owner, 25/12/2026): regras puras. Sem banco,
 // usadas pelo servidor e pela tela — testadas em tests/reuniao-desfecho.test.ts.
 
+import { etapaSemReuniao } from "@/lib/cadencia/tipos";
 import { minutosUteisEntre, primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 
 /**
@@ -91,9 +92,14 @@ export function faltaNoResumo(texto: string | null | undefined): string | null {
  * Etapa do lead depois do registro. Quem faltou e já marcou outro horário
  * sozinho continua em "reunião agendada": não volta para a fila de reconvite.
  */
-export function etapaDepoisDoRegistro(resultado: ResultadoReuniao, temNovaReuniao: boolean): string {
+export function etapaDepoisDoRegistro(
+  resultado: ResultadoReuniao,
+  temNovaReuniao: boolean,
+  statusAtual: string,
+): string {
   if (resultado === "realizada") return "aguardando_documentacao";
-  return resultado === "remarcada" || temNovaReuniao ? "reuniao_agendada" : "conversa_inicial";
+  if (resultado === "remarcada" || temNovaReuniao) return "reuniao_agendada";
+  return etapaSemReuniao(statusAtual);
 }
 
 export type PendenciaReuniao = {

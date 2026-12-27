@@ -20,7 +20,7 @@ import {
   encerrarCadencia,
   reagendarPorInteracao,
 } from "@/lib/cadencia/engine";
-import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
+import { desfechoReuniaoMoveLead, etapaSemReuniao } from "@/lib/cadencia/tipos";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
 import { notifyPartnerPortal } from "@/lib/notifications/portal-webhook";
 import { ehMotivoAdministrativo } from "@/lib/portal-parceiro/status";
@@ -1239,7 +1239,7 @@ async function fluxoSdr(
  * Fluxo de REMARCAÇÃO/cancelamento (atrás do flag SDR). Roda quando o lead já tem
  * reunião futura e quer mexer nela. Injeta a agenda do consultor + a reunião atual
  * no contexto da Heloísa; conforme o turno:
- *  - cancelar → remove do Google + volta o lead pro funil ativo (conversa_inicial);
+ *  - cancelar → remove do Google + o lead volta a esperar resposta (etapaSemReuniao);
  *  - novo horário escolhido → PATCH no Google (mantém o Meet) + e-mail atualizado;
  *  - manter/encerrar → volta o estado pra "concluida".
  * Sem reunião ativa (já passou/cancelada) → cai na conversa pós-qualificação.
@@ -1288,27 +1288,28 @@ async function fluxoRemarcacao(
         tipo: "cancelada",
       }).catch((e) => console.error("[sdr] email de cancelamento falhou:", e));
     }
-    // Só REGRIDE pra conversa_inicial se o lead ainda está em estágio
-    // pré-reunião — lead que já avançou mantém o status.
+    // Só REGRIDE se o lead ainda está em estágio pré-reunião — lead que já
+    // avançou mantém o status.
     const deveVoltar = desfechoReuniaoMoveLead(lead.status);
+    const etapa = etapaSemReuniao(lead.status);
     await db
       .update(leads)
       .set({
-        ...(deveVoltar ? { status: "conversa_inicial" } : {}),
+        ...(deveVoltar ? { status: etapa } : {}),
         qualifWhatsappStatus: "concluida",
         qualifWhatsappEm: new Date(),
       })
       .where(eq(leads.id, lead.id));
-    if (deveVoltar) {
-      await aoMudarStatusCadencia(lead.id, "conversa_inicial");
+    if (deveVoltar) await aoMudarStatusCadencia(lead.id, etapa);
+    if (deveVoltar && etapa !== lead.status) {
       await db.insert(interacoes).values({
         leadId: lead.id,
         autorId: null,
         tipo: "mudanca_status",
-        conteudo: `Status alterado de ${lead.status} para conversa_inicial (reunião cancelada pelo cliente)`,
+        conteudo: `Status alterado de ${lead.status} para ${etapa} (reunião cancelada pelo cliente)`,
         metadata: {
           de: lead.status,
-          para: "conversa_inicial",
+          para: etapa,
           canal: "whatsapp_ia",
           automatico: true,
           reuniao_cancelada: true,
@@ -1316,7 +1317,7 @@ async function fluxoRemarcacao(
       });
       const [atualizado] = await db.select().from(leads).where(eq(leads.id, lead.id)).limit(1);
       if (atualizado) {
-        await notifyPartnerPortal(atualizado, "conversa_inicial").catch(() => {});
+        await notifyPartnerPortal(atualizado, etapa).catch(() => {});
       }
     }
     return { texto: turn.resposta };

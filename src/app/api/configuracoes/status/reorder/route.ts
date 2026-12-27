@@ -7,6 +7,7 @@ import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
+import { RELATORIOS_CACHE_TAG } from "@/lib/reports/atualizacao";
 import { reorderStatusSchema } from "@/lib/validators/status";
 
 /**
@@ -46,6 +47,8 @@ export async function PATCH(request: NextRequest) {
   // expiração imediata. (Antes era `updateTag`, que só funciona em Server
   // Actions e crashava 500 em Route Handler — bug E872.)
   revalidateTag("status:config", "max");
+  // O funil dos relatórios guarda as etapas na ordem em que foi calculado.
+  revalidateTag(RELATORIOS_CACHE_TAG, { expire: 0 });
   after(() =>
     logAction(
       null,

@@ -21,9 +21,9 @@
  */
 export const SYSTEM_STATUS_KEYS = [
   "novo",
-  "conversa_inicial",
-  "reuniao_agendada",
   "aguardando_resposta",
+  "reuniao_agendada",
+  "conversa_inicial",
   "aguardando_documentacao",
   "documentacao_enviada",
   "em_negociacao",
@@ -51,9 +51,9 @@ export function isSystemTerminal(key: string): boolean {
 /** Labels default — sobrescritos pelos labels do `status_lead_config` em runtime. */
 export const SYSTEM_STATUS_LABEL: Record<string, string> = {
   novo: "Novo",
-  conversa_inicial: "Conversa inicial",
-  reuniao_agendada: "Reunião agendada",
   aguardando_resposta: "Aguardando resposta",
+  reuniao_agendada: "Reunião agendada",
+  conversa_inicial: "Conversa inicial",
   aguardando_documentacao: "Aguardando documentação",
   documentacao_enviada: "Documentação enviada",
   em_negociacao: "Em negociação",

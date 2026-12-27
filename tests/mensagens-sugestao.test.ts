@@ -131,6 +131,9 @@ describe("a mensagem de cada botão", () => {
     expect(mensagemDaAcao({ ...base, acao: "ligacao", tarefaId: id("4"), sugestao: { mensagemId: id("1") } })).toBe(id("4"));
     expect(mensagemDaAcao({ ...base, acao: "ligacao", tarefaId: id("4"), sugestao: { mensagemId: id("19") } })).toBe(id("19"));
   });
+  it("ligação para quem faltou à reunião: o texto que fala da reunião", () => {
+    expect(mensagemDaAcao({ ...base, acao: "ligacao", tarefaId: id("4"), sugestao: { mensagemId: id("7") } })).toBe(id("7"));
+  });
   it("decidir: só a despedida da tarefa", () => {
     expect(mensagemDaAcao({ ...base, acao: "decisao", tarefaId: id("20"), sugestao: { mensagemId: id("19") } })).toBe(id("20"));
   });
