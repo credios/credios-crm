@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
       parceiroPortalId: leads.parceiroPortalId,
       source: leads.source,
       agendaOferecidaEm: leads.agendaOferecidaEm,
+      createdAt: leads.createdAt,
       rawPayload: leads.rawPayload,
     })
     .from(leads)
@@ -61,7 +62,11 @@ export async function GET(request: NextRequest) {
         isNull(leads.qualifWhatsappStatus), // ainda não recebeu/abriu
         isNotNull(leads.whatsapp),
         isNotNull(leads.valorCreditoCentavos), // simulou (1ª etapa capturou valor)
-        gt(leads.createdAt, new Date(agora - MAX_MS)),
+        // Quem demorou no formulário conta a partir da oferta (filtro abaixo).
+        or(
+          gt(leads.createdAt, new Date(agora - MAX_MS)),
+          gt(leads.agendaOferecidaEm, new Date(agora - MAX_MS)),
+        ),
         // Sem agenda pública: espera MIN da criação (tempo de concluir o form).
         // Viu a agenda pública? Espera só o GRACE de 7 min DA OFERTA (form já
         // está completo) — tempo mais que suficiente pro cliente marcar na tela
@@ -80,12 +85,11 @@ export async function GET(request: NextRequest) {
 
   // Tela que oferece a Heloísa: dá mais tempo para o cliente chamar primeiro
   // (conversa aberta por ele não custa e entrega sempre).
-  const candidatos = elegiveis.filter(
-    (l) =>
-      !l.agendaOferecidaEm ||
-      !ofereceAtendimentoIa(l) ||
-      agora - l.agendaOferecidaEm.getTime() >= ESPERA_CLIENTE_CHAMAR_MIN * 60_000,
-  );
+  const candidatos = elegiveis.filter((l) => {
+    const recente = l.createdAt.getTime() > agora - MAX_MS;
+    if (!l.agendaOferecidaEm || !ofereceAtendimentoIa(l)) return recente;
+    return agora - l.agendaOferecidaEm.getTime() >= ESPERA_CLIENTE_CHAMAR_MIN * 60_000;
+  });
 
   let enviados = 0;
   let ultimoErro: string | undefined;

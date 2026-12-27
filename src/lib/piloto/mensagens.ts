@@ -20,12 +20,17 @@ export function juntar(itens: string[]): string {
 const noMeio = (rotulo: string) =>
   /^(RG|CNH|IPTU|INSS)\b/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1);
 
-/** Os que faltam, numa linha só (a Meta não aceita quebra de linha na variável). */
+/**
+ * Os que faltam, numa linha só (a Meta não aceita quebra de linha na variável).
+ * Lista cortada ainda cita a matrícula: é a que mais demora, e ele precisa saber.
+ */
 export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): string {
   const nomes = itens.map((i) => noMeio(i.rotulo));
   if (nomes.length <= max) return juntar(nomes);
-  const resto = nomes.length - max;
-  return `${nomes.slice(0, max).join(", ")} e mais ${resto} ${resto === 1 ? "item" : "itens"}`;
+  const mais = (n: number) => `mais ${n} ${n === 1 ? "item" : "itens"}`;
+  const escondida = nomes.slice(max).find((n) => /^matr[ií]cula/i.test(n));
+  if (!escondida || max < 2) return `${nomes.slice(0, max).join(", ")} e ${mais(nomes.length - max)}`;
+  return `${nomes.slice(0, max - 1).join(", ")}, ${mais(nomes.length - max)} e ${escondida}`;
 }
 
 // ── Explicação da operação ───────────────────────────────────────────────────
@@ -82,7 +87,7 @@ export function msgExplicacao(p: {
 /** Pediu uma pessoa: horários para conversar com o consultor. */
 export function msgPessoaComHorarios(p: { nome: string; quem: string; horarios: string[] }): string {
   return [
-    `Claro${p.nome ? `, ${p.nome}` : ""}! Você pode conversar com ${p.quem} por vídeo, de 10 a 15 minutos. Tenho estes horários:`,
+    `Claro${p.nome ? `, ${p.nome}` : ""}! Você pode conversar com ${p.quem} por 15 minutos, por vídeo ou telefone. Tenho estes horários:`,
     p.horarios.map((h) => `• ${h}`).join("\n"),
     "Qual fica melhor para você? Se preferir que ele fale com você por mensagem, é só me dizer.",
   ].join("\n\n");
@@ -111,6 +116,8 @@ export function problemaEmPalavras(pendencia: string): string {
 export function msgConferencia(p: {
   nome: string;
   itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia" | "dispensado">[];
+  /** Ele já recebeu ou usou o link? Quem só mandou pela conversa não conhece link nenhum. */
+  temLink: boolean;
 }): string {
   const ok = p.itens.filter((i) => i.ok && !i.dispensado);
   const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
@@ -127,7 +134,7 @@ export function msgConferencia(p: {
     );
   }
   if (faltam.length) partes.push(["*Ainda falta:*", ...faltam.map((i) => `• ${i.rotulo}`)].join("\n"));
-  partes.push("Pode ser um de cada vez, pelo mesmo link. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂");
+  partes.push(`Pode ser um de cada vez, ${p.temLink ? "pelo seu link ou por aqui mesmo" : "por aqui mesmo"}. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂`);
   return partes.join("\n\n");
 }
 

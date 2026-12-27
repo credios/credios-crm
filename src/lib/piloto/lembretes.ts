@@ -5,6 +5,9 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { interacoes, leadBancos, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
+import { isLeadBankStage } from "@/lib/leads/bancos";
+import { promessaAberta } from "@/lib/promessas/registrar";
+import { consultorFezContato } from "@/lib/whatsapp/handoff";
 import { dentroHorarioComercial, minutosUteisEntre, obterHoraBrt, semExpediente } from "@/lib/horario-comercial";
 import { gravarEnvio, linkDoCliente, podeEscrever, primeiroNome } from "@/lib/piloto/conferencia";
 import { noPiloto, pilotoLigado, registrarSaida, sairDoPiloto } from "@/lib/piloto/ia";
@@ -65,6 +68,8 @@ type Marcos = {
   prontoParadoAvisado: boolean;
   /** O cliente recebeu a mensagem de documentação completa. */
   sabeQueCompletou: boolean;
+  /** Alguma mensagem da Heloísa chegou a sair para ele? */
+  heloisaEscreveu: boolean;
 };
 
 const paraData = (v: unknown) => (v ? new Date(v as string) : null);
@@ -81,6 +86,8 @@ export async function marcosDoPiloto(leadId: string): Promise<Marcos> {
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_conferencia' AND metadata ->> 'falhou' IS NULL)::text AS conferencia,
       bool_or(COALESCE(metadata ->> 'kind' = 'piloto_conferencia' AND metadata ->> 'completo' = 'true'
         AND metadata ->> 'falhou' IS NULL, false)) AS sabe_completo,
+      bool_or(COALESCE(tipo::text = 'whatsapp_enviado' AND metadata ->> 'canal' = 'whatsapp_ia'
+        AND metadata ->> 'entrega' IS DISTINCT FROM 'failed', false)) AS escreveu,
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'alerta_documentos_completos')::text AS completo,
       count(*) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete' AND metadata ->> 'falhou' IS NULL)::int AS lembretes,
       count(*) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete' AND metadata ->> 'falhou' IS NOT NULL)::int AS falhas,
@@ -103,6 +110,7 @@ export async function marcosDoPiloto(leadId: string): Promise<Marcos> {
     ultimoFalhou: r?.ultimo_falhou != null,
     prontoParadoAvisado: r?.pronto_parado === true,
     sabeQueCompletou: r?.sabe_completo === true,
+    heloisaEscreveu: r?.escreveu === true,
   };
 }
 
@@ -131,18 +139,24 @@ async function reservarLembrete(leadId: string, numero: number): Promise<string 
   });
 }
 
-async function enviarLembrete(lead: Lead, numero: 1 | 2 | 3, faltando: string): Promise<boolean> {
+async function enviarLembrete(
+  lead: Lead,
+  numero: 1 | 2 | 3,
+  docs: Pick<Awaited<ReturnType<typeof situacaoDocumentos>>, "faltando" | "algumRecebido">,
+): Promise<boolean> {
   const evento = await reservarLembrete(lead.id, numero);
   if (!evento) return false;
-  const vars = { nome: primeiroNome(lead), faltando };
-  const texto = textoLembreteDocumentos(numero, vars);
+  const vars = { nome: primeiroNome(lead), faltando: resumoFaltando(docs.faltando, 6) };
+  // "Dá para começar só com o RG" não serve para quem já começou: vai a lista do que falta.
+  const modelo = numero === 1 && docs.algumRecebido ? 2 : numero;
+  const texto = textoLembreteDocumentos(modelo, vars);
   const link = await linkDoCliente(lead.id);
   const fone = lead.whatsapp!.replace(/\D/g, "");
   const livre = (await janela24hAberta(lead.id)) && link.url.startsWith("http");
   const corpo = livre ? `${texto}\n\n${link.url}` : texto;
   const env = livre
     ? await enviarTextoWhatsApp(fone, corpo)
-    : await enviarTemplateWhatsApp(fone, MODELO_LEMBRETE[numero], "pt_BR", variaveisLembreteDocumentos(numero, vars), {
+    : await enviarTemplateWhatsApp(fone, MODELO_LEMBRETE[modelo], "pt_BR", variaveisLembreteDocumentos(modelo, vars), {
         botaoUrlSufixo: link.token,
       });
   await gravarEnvio(lead.id, corpo, env, { piloto_lembrete: numero, oferta_documentos: true });
@@ -180,7 +194,10 @@ export async function aindaNoPiloto(lead: Lead): Promise<boolean> {
     await registrarSaida(lead.id, "pediu_parada");
     return false;
   }
-  if (await consultorConversou(lead.id)) {
+  // Mudar a etapa à mão também é o consultor assumindo (regra de sempre). Só não
+  // vale para o envio ao banco: aí quem conta a novidade ao cliente é a Heloísa.
+  const assumiu = isLeadBankStage(lead.status) ? consultorConversou(lead.id) : consultorFezContato(lead.id);
+  if (await assumiu) {
     await registrarSaida(lead.id, "consultor_assumiu");
     return false;
   }
@@ -216,12 +233,17 @@ export async function acompanhar(lead: Lead, m: Marcos, agora = new Date()): Pro
   const hora = obterHoraBrt(agora);
   if (!horaDeLembrar({ semExpediente: semExpediente(agora), diaSemana: hora.diaSemana, hora: hora.hora })) return null;
 
+  // Ele espera a ligação que prometemos: pedir documento agora atropela a promessa.
+  if (await promessaAberta(lead.id)) return null;
+
   // Parou no meio da qualificação: não há documento a lembrar, é caso de gente.
   if (!m.explicacao) {
     if (!m.ultimoSinal || agora.getTime() - m.ultimoSinal.getTime() < DIA_MS) return null;
-    await sairDoPiloto(lead, "sem_resposta");
-    await alertarEquipe(lead, "piloto_sem_resposta", "", "", {
-      ouviu: "Ele não respondeu nas últimas 24 horas. Nada foi prometido a ele.",
+    await sairDoPiloto(lead, m.heloisaEscreveu ? "sem_resposta" : "sem_conversa");
+    await alertarEquipe(lead, m.heloisaEscreveu ? "piloto_sem_resposta" : "piloto_sem_conversa", "", "", {
+      ouviu: m.heloisaEscreveu
+        ? "Ele não respondeu nas últimas 24 horas. Nada foi prometido a ele."
+        : "Ele escolheu a Heloísa no site, mas ainda não recebeu nenhuma mensagem nossa. Fale com ele assim que puder.",
     });
     return "sem_resposta";
   }
@@ -236,7 +258,7 @@ export async function acompanhar(lead: Lead, m: Marcos, agora = new Date()): Pro
   });
   if (passo.tipo === "esperar") return null;
   if (passo.tipo === "lembrar") {
-    return (await enviarLembrete(lead, passo.numero, resumoFaltando(docs.faltando))) ? "lembrete" : null;
+    return (await enviarLembrete(lead, passo.numero, docs)) ? "lembrete" : null;
   }
   await sairDoPiloto(lead, "lembretes_esgotados");
   await alertarEquipe(lead, "piloto_sem_documentos", "", "", {

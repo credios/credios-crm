@@ -4,15 +4,14 @@ import { asc, eq, sql } from "drizzle-orm";
 
 import { leadBancos, type leads } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { noPiloto, pilotoLigado } from "@/lib/piloto/ia";
+import { noPiloto } from "@/lib/piloto/ia";
 
 /**
  * O que a página do cliente precisa saber do piloto. Null = nunca escolheu o
  * atendimento por IA (a página fica como sempre foi). Quem escolheu e depois
- * pediu uma pessoa continua vendo o andamento.
+ * pediu uma pessoa continua vendo o andamento, mesmo com o piloto desligado.
  */
 export async function pilotoDaPagina(lead: typeof leads.$inferSelect) {
-  if (!pilotoLigado(lead.whatsapp)) return null;
   const [marcos] = (await db.execute(sql`
     SELECT
       min(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_ia')::text AS escolheu,

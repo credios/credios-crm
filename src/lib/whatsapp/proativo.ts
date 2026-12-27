@@ -1,7 +1,8 @@
-import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { noPiloto } from "@/lib/piloto/ia";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { condicaoHumanoNoLead } from "@/lib/whatsapp/handoff";
@@ -15,6 +16,23 @@ const TEMPLATE_PROATIVO_LANG = "pt_BR";
 /** Texto da abertura proativa — espelha o corpo do template aprovado. */
 export function aberturaProativa(primeiroNome: string): string {
   return `Oi${primeiroNome ? `, ${primeiroNome}` : ""}! Aqui é a Heloísa, assistente virtual da Credios 👋 Recebemos o seu pedido de simulação de crédito com garantia de imóvel. Posso te fazer umas perguntas rápidas para preparar a sua proposta? É gratuito e sem compromisso.`;
+}
+
+/** Chegou mensagem deste número na última meia hora, em qualquer cadastro? */
+async function escreveuAgora(last8: string): Promise<boolean> {
+  const [r] = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .innerJoin(leads, eq(leads.id, interacoes.leadId))
+    .where(
+      and(
+        sql`regexp_replace(${leads.whatsapp}, '[^0-9]', '', 'g') LIKE ${"%" + last8}`,
+        eq(interacoes.tipo, "whatsapp_recebido"),
+        gte(interacoes.criadoEm, sql`now() - interval '30 minutes'`),
+      ),
+    )
+    .limit(1);
+  return !!r;
 }
 
 /**
@@ -44,6 +62,8 @@ export async function enviarProativoWhatsapp(opts: {
   // com ele.
   const [alvo] = await db
     .select({
+      id: leads.id,
+      whatsapp: leads.whatsapp,
       produto: leads.produto,
       parceiroId: leads.parceiroId,
       parceiroPortalId: leads.parceiroPortalId,
@@ -146,7 +166,9 @@ export async function enviarProativoWhatsapp(opts: {
       ),
     )
     .limit(1);
-  if (emConversa.length > 0) {
+  // Exceção: quem acabou de escolher a Heloísa na tela final espera que ela
+  // chame. Conversa antiga não segura; conversa de agora, sim.
+  if (emConversa.length > 0 && !((await noPiloto(alvo)) && !(await escreveuAgora(last8)))) {
     console.log("[proativo] número já em conversa (outro lead) — não reabre: ***" + to.slice(-4));
     return { sent: false };
   }

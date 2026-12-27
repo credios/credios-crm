@@ -110,6 +110,8 @@ async function invitePortal(opts: {
   email: string | null;
   whatsapp: string | null;
   notify: boolean | undefined;
+  /** A tela final oferece a Heloísa: o e-mail conta a mesma história. */
+  comHeloisa: boolean;
 }): Promise<string | null> {
   if (opts.notify === false || !opts.email) return null;
   try {
@@ -123,7 +125,7 @@ async function invitePortal(opts: {
     // Quem pediu para não receber mensagens continua com o link na tela.
     if (prior.length === 0 && !(await contatoBloqueado(opts.whatsapp))) {
       const email = opts.email;
-      after(() => sendPortalEmail({ nome: opts.nome, email, url }));
+      after(() => sendPortalEmail({ nome: opts.nome, email, url, comHeloisa: opts.comHeloisa }));
     }
     return url;
   } catch (err) {
@@ -489,7 +491,7 @@ export async function POST(request: NextRequest) {
       // Virou Perfil A só agora (valores mudaram na 2ª etapa) e está sem dono:
       // roteia — nenhum Perfil A fica sem consultor.
       await atribuirPerfilASemDono(existing.id);
-      after(() => avisarConsultorLeadA(existing.id));
+      after(() => avisarConsultorLeadA(existing.id, true));
 
       // ── Pré-qualificação automática do site ──────────────────────────
       // O /continuar-simulacao recusou o lead (renda/saldo devedor fora da
@@ -608,6 +610,7 @@ export async function POST(request: NextRequest) {
             email: enrichedLead.email,
             whatsapp: enrichedLead.whatsapp,
             notify: payload.notify,
+            comHeloisa: ofereceAtendimentoIa(enrichedLead),
           })
         : null;
 
@@ -1151,6 +1154,7 @@ export async function POST(request: NextRequest) {
         email: newLead.email,
         whatsapp: newLead.whatsapp,
         notify: payload.notify,
+        comHeloisa: ofereceAtendimentoIa(newLead),
       })
     : null;
 
@@ -1175,7 +1179,7 @@ export async function POST(request: NextRequest) {
   // gate ela furaria a supressão.
   if (cgi) {
     after(() => capiOnLeadCreated(newLead, metaEventId, scoreCriacao));
-    after(() => avisarConsultorLeadA(newLead.id));
+    after(() => avisarConsultorLeadA(newLead.id, true));
   }
 
   if (agendaTokenCreated) {

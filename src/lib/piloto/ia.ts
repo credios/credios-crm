@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import { interacoes, leads, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -10,7 +10,7 @@ import {
 } from "@/lib/piloto/regras";
 import { aceitaContatoAutomatizado } from "@/lib/produtos";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
-import { pilotoIaLigado } from "@/lib/piloto/sql";
+import { pilotoIaLigado, sqlNoPiloto } from "@/lib/piloto/sql";
 import { chaveTelefone, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { chaveLigadaPara } from "@/lib/whatsapp/chaves";
 
@@ -98,10 +98,9 @@ export async function noPiloto(lead: LeadDoPiloto): Promise<boolean> {
 export async function entrarNoPiloto(lead: LeadDoPiloto, via: "site" | "whatsapp"): Promise<boolean> {
   if (!pilotoLigado(lead.whatsapp) || !aceitaContatoAutomatizado(lead)) return false;
   if ((await contatoBloqueado(lead.whatsapp)) || (await temReuniaoMarcada(lead))) return false;
+  const chave = chaveTelefone(lead.whatsapp);
   const entrou = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`piloto:${chaveTelefone(lead.whatsapp) ?? lead.id}`}))`,
-    );
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`piloto:${chave ?? lead.id}`}))`);
     // O evento precisa existir NESTE cadastro (a ficha e a cobrança leem por ele).
     const [ultimo] = await tx
       .select({ kind: sql<string>`${interacoes.metadata} ->> 'kind'` })
@@ -116,9 +115,37 @@ export async function entrarNoPiloto(lead: LeadDoPiloto, via: "site" | "whatsapp
       .orderBy(desc(interacoes.criadoEm))
       .limit(1);
     if (ultimo?.kind === "piloto_ia") return false;
+    // Simulou de novo com o mesmo número: o atendimento segue aqui. Sem encerrar
+    // o cadastro antigo, o cron o dava como parado e tirava os dois do piloto.
+    // clock_timestamp(): dentro da transação, now() daria a mesma hora aos dois.
+    const outros = chave
+      ? await tx
+          .select({ id: leads.id })
+          .from(leads)
+          .where(
+            and(
+              sql`public.wa_chave(${leads.whatsapp}) = ${chave}`,
+              ne(leads.id, lead.id),
+              sql.raw(sqlNoPiloto("leads.id")),
+            ),
+          )
+      : [];
+    if (outros.length) {
+      await tx.insert(interacoes).values(
+        outros.map((o) => ({
+          leadId: o.id,
+          autorId: null,
+          tipo: "evento_sistema" as const,
+          conteudo: "O cliente simulou de novo com este número: o atendimento por IA segue no outro cadastro dele.",
+          metadata: { kind: "piloto_ia_saiu", motivo: "outro_caminho", segue_em: lead.id, automatico: true } as never,
+          criadoEm: sql`clock_timestamp()`,
+        })),
+      );
+    }
     await tx.insert(interacoes).values({
       leadId: lead.id,
       autorId: null,
+      criadoEm: sql`clock_timestamp()`,
       tipo: "evento_sistema",
       conteudo:
         via === "site"

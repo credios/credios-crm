@@ -8,6 +8,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { interacoes, leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { ehPerfilA } from "@/lib/leads/perfil";
+import { noPiloto, ofereceAtendimentoIa } from "@/lib/piloto/ia";
+import { ESPERA_CLIENTE_CHAMAR_MIN } from "@/lib/piloto/regras";
+import { sqlNoPiloto } from "@/lib/piloto/sql";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
 import { variaveisDoAviso } from "./aviso-lead-texto";
@@ -18,11 +21,26 @@ const ENCERRADOS = new Set(["fechado", "perdido", "desqualificado", "sem_respost
 /** Nada atribuído antes disso gera aviso (evita disparar para a base antiga). */
 const INICIO = "2026-11-29T15:00:00-03:00";
 
-export async function avisarConsultorLeadA(leadId: string): Promise<boolean> {
+/**
+ * Piloto de atendimento por IA: a tela final pergunta com quem ele quer seguir.
+ * Avisar antes da resposta fazia o consultor ligar para quem escolheu a Heloísa.
+ * Quem escolheu não gera este aviso (o consultor recebe o e-mail da escolha);
+ * os outros geram depois de 10 minutos, pela varredura.
+ */
+async function esperaEscolha(lead: typeof leads.$inferSelect, naHora: boolean): Promise<boolean> {
+  if (!ofereceAtendimentoIa(lead)) return false;
+  if (naHora || (await noPiloto(lead))) return true;
+  const desde = lead.agendaOferecidaEm ?? lead.createdAt;
+  return Date.now() - desde.getTime() < ESPERA_CLIENTE_CHAMAR_MIN * 60_000;
+}
+
+/** `naHora` = chamado pelo webhook, assim que o cadastro chega. */
+export async function avisarConsultorLeadA(leadId: string, naHora = false): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
     if (!lead || !lead.consultorId || !ehPerfilA(lead.perfilLead)) return false;
     if (ENCERRADOS.has(lead.status) || lead.origem === "Teste Interno") return false;
+    if (await esperaEscolha(lead, naHora)) return false;
 
     const [consultor] = await db
       .select({ id: users.id, nome: users.nome, whatsapp: users.whatsapp })
@@ -91,6 +109,7 @@ export async function varrerAvisosDeLeadA(): Promise<number> {
           and i.metadata ->> 'kind' = ${TIPO}
           and i.metadata ->> 'consultor_id' = l.consultor_id::text
       )
+      and not ${sql.raw(sqlNoPiloto("l.id"))}
     order by l.atribuido_em
     limit 10`);
   let enviados = 0;

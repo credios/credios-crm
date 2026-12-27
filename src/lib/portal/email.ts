@@ -26,10 +26,14 @@ export async function sendPortalEmail(input: {
   nome: string;
   email: string;
   url: string;
+  /** A tela final ofereceu a Heloísa (piloto): o e-mail não promete ligação de consultor. */
+  comHeloisa?: boolean;
 }): Promise<{ ok: boolean; reason?: string }> {
   if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
 
   const nome = primeiroNome(input.nome);
+
+  if (input.comHeloisa) return enviar(input.email, assuntoDoEmail(nome), htmlComHeloisa(nome, input.url));
 
   const bodyHtml = `
     <p style="margin:0 0 16px;color:#475467;font-size:16px;line-height:1.65;font-family:${FONT}">
@@ -75,14 +79,43 @@ export async function sendPortalEmail(input: {
       "Você recebeu este e-mail porque solicitou uma simulação na Credios. Seus dados são tratados conforme a LGPD.",
   });
 
+  return enviar(input.email, assuntoDoEmail(nome), html);
+}
+
+const assuntoDoEmail = (nome: string) => `${nome}, vamos adiantar sua proposta de crédito`;
+
+/** Piloto de atendimento por IA: quem conduz é quem o cliente escolheu na tela. */
+export function htmlComHeloisa(nome: string, url: string): string {
+  const p = (texto: string) =>
+    `<p style="margin:0 0 16px;color:#475467;font-size:16px;line-height:1.65;font-family:${FONT}">${texto}</p>`;
+  const forte = (texto: string) => `<strong style="color:#0f1b3d">${texto}</strong>`;
+  return renderClientEmail({
+    preheader: "Recebemos a sua simulação. Este é o seu link para enviar os documentos.",
+    title: `${nome}, recebemos a sua simulação`,
+    bodyHtml: [
+      p(
+        `Você pode seguir do jeito que preferir: com a ${forte("Heloísa")}, a nossa assistente virtual, que responde na hora pelo WhatsApp ${forte("(47)&nbsp;2017&#8209;1026")}, ou com um consultor da equipe.`,
+      ),
+      p(
+        `Este é o ${forte("seu link")} para enviar os documentos. Você manda uma vez só, e eles servem para todos os nossos bancos parceiros.`,
+      ),
+      p(
+        "Dá para começar só com uma foto do RG ou da CNH. O resto pode vir depois, por este mesmo link. O que você enviar fica guardado.",
+      ),
+      p(
+        "O atendimento é gratuito e sem compromisso. A Credios nunca pede senha, código nem pagamento.",
+      ),
+    ].join(""),
+    cta: { href: url, label: "Enviar meus documentos" },
+    footer:
+      "Você recebeu este e-mail porque fez uma simulação na Credios. Seus dados são tratados conforme a LGPD.",
+  });
+}
+
+async function enviar(to: string, subject: string, html: string): Promise<{ ok: boolean; reason?: string }> {
+  if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
   try {
-    const result = await resend.emails.send({
-      from: CLIENT_EMAIL_FROM,
-      to: input.email,
-      replyTo,
-      subject: `${nome}, vamos adiantar sua proposta de crédito`,
-      html,
-    });
+    const result = await resend.emails.send({ from: CLIENT_EMAIL_FROM, to, replyTo, subject, html });
     if (result.error) {
       console.error("[portal-email] resend error:", result.error);
       return { ok: false, reason: result.error.message };

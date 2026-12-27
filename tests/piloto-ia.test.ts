@@ -159,10 +159,18 @@ describe("textos ao cliente", () => {
   });
 });
 
+it("lista cortada ainda cita a matrícula, que é a que mais demora", () => {
+  const itens = ["RG do cônjuge", "Capa do IPTU", "Seus extratos", "Seu Imposto de Renda", "Matrícula do imóvel"];
+  expect(resumoFaltando(itens.map((rotulo) => ({ rotulo })), 3)).toBe(
+    "RG do cônjuge, capa do IPTU, mais 2 itens e matrícula do imóvel",
+  );
+});
+
 describe("conferência que volta ao cliente", () => {
   it("separa o que chegou, o que refazer e o que falta", () => {
     const t = msgConferencia({
       nome: "Ana",
+      temLink: true,
       itens: [
         { key: "identidade", rotulo: "Seu RG ou CNH", ok: true, pendencia: null },
         { key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null },
@@ -174,6 +182,13 @@ describe("conferência que volta ao cliente", () => {
     expect(t).toMatch(/• IPTU: não deu para ler/);
     // Do mais fácil ao mais demorado: a matrícula por último.
     expect(t).toMatch(/\*Ainda falta:\*\n• Seu Imposto de Renda\n• Matrícula do imóvel/);
+    expect(t).toMatch(/pelo seu link ou por aqui mesmo/);
+  });
+  it("não cita o link para quem só mandou pela conversa", () => {
+    const itens = [{ key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null }];
+    const t = msgConferencia({ nome: "Ana", itens, temLink: false });
+    expect(t).not.toMatch(/link/);
+    expect(t).toMatch(/um de cada vez, por aqui mesmo/);
   });
 });
 

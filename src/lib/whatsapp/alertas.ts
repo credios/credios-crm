@@ -79,6 +79,7 @@ export type TipoAlerta =
   | "escreveu_na_reuniao"
   | "piloto_escolheu_ia"
   | "piloto_sem_resposta"
+  | "piloto_sem_conversa"
   | "piloto_sem_documentos"
   | "piloto_pronto_parado"
   | "piloto_desligado"
@@ -196,6 +197,13 @@ const ALERTA: Record<
     evento: () => "💬 O cliente escolheu a Heloísa e parou de responder. O caso passou para o consultor.",
     assunto: "💬 Cliente parou de responder à Heloísa",
     titulo: "Decida o próximo passo",
+    janelaMs: 24 * 3_600_000,
+    email: true,
+  },
+  piloto_sem_conversa: {
+    evento: () => "💬 O cliente escolheu a Heloísa, mas a conversa não chegou a começar. O caso passou para o consultor.",
+    assunto: "💬 Cliente espera o primeiro contato",
+    titulo: "Escolheu a Heloísa e ainda não foi atendido",
     janelaMs: 24 * 3_600_000,
     email: true,
   },

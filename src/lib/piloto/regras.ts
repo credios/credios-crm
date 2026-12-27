@@ -56,6 +56,7 @@ export type MotivoSaida =
   | "lembretes_esgotados"
   | "escolheu_consultor"
   | "sem_resposta"
+  | "sem_conversa"
   | "pediu_parada"
   | "desistiu"
   | "marcou_reuniao"
@@ -69,6 +70,7 @@ export const MOTIVO_SAIDA_ROTULO: Record<MotivoSaida, string> = {
   lembretes_esgotados: "3 lembretes de documentos sem resposta",
   escolheu_consultor: "o cliente preferiu o consultor",
   sem_resposta: "o cliente parou de responder antes de receber o link dos documentos",
+  sem_conversa: "a conversa com a Heloísa não chegou a começar",
   pediu_parada: "o cliente pediu para parar as mensagens",
   desistiu: "o cliente disse que não tem interesse",
   marcou_reuniao: "a reunião com o consultor foi marcada",

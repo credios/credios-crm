@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -53,6 +53,27 @@ export async function podeEscrever(lead: Lead): Promise<boolean> {
 export async function linkDoCliente(leadId: string): Promise<{ token: string; url: string }> {
   const { token } = await generatePortalToken(leadId, null, DIAS_LINK_PILOTO);
   return { token, url: portalUrl(token) };
+}
+
+/** O cliente já recebeu o link (na conversa ou no botão do lembrete) ou já usou a página? */
+async function conheceOLink(leadId: string): Promise<boolean> {
+  const [r] = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        or(
+          and(
+            eq(interacoes.tipo, "whatsapp_enviado"),
+            sql`(${interacoes.conteudo} like '%/portal/%' or ${interacoes.metadata} ->> 'piloto_lembrete' is not null)`,
+          ),
+          and(eq(interacoes.tipo, "documento_recebido"), sql`${interacoes.metadata} ->> 'canal' = 'portal'`),
+        ),
+      ),
+    )
+    .limit(1);
+  return !!r;
 }
 
 /** Grava a mensagem na conversa do lead, com o resultado do envio. */
@@ -186,7 +207,7 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
     const fone = lead.whatsapp!.replace(/\D/g, "");
 
     if (!s.completo) {
-      const texto = msgConferencia({ nome, itens: s.itens });
+      const texto = msgConferencia({ nome, itens: s.itens, temLink: await conheceOLink(leadId) });
       const env = await enviarTextoWhatsApp(fone, texto);
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true, oferta_documentos: true });
       if (!env.ok) {

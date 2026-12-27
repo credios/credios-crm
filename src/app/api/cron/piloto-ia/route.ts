@@ -6,7 +6,6 @@ import { db } from "@/lib/db";
 import { devolverConferencia } from "@/lib/piloto/conferencia";
 import { acompanhar, aindaNoPiloto, leadsNoPiloto, marcosDoPiloto } from "@/lib/piloto/lembretes";
 import { avisarNovidades } from "@/lib/piloto/novidades";
-import { pilotoIaLigado } from "@/lib/piloto/sql";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -30,8 +29,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
   }
-  if (!pilotoIaLigado()) return NextResponse.json({ ok: true, ligado: false });
-
+  // Sem conferir a chave aqui: desligada, `aindaNoPiloto` grava a saída de cada
+  // um e avisa o consultor. Parar antes deixaria o cliente esperando a Heloísa.
   const ids = await leadsNoPiloto(LOTE);
   const feito: Record<string, number> = {};
   for (const id of ids) {
