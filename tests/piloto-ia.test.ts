@@ -59,6 +59,13 @@ describe("lembretes de documentos", () => {
     expect(passo(3, dia(0), dia(7), dia(7.5)).tipo).toBe("esperar");
     expect(passo(3, dia(0), dia(7), dia(8)).tipo).toBe("passar_ao_consultor");
   });
+
+  it("lembrete que a Meta recusa três vezes passa ao consultor, sem insistir", () => {
+    const p = { enviados: 0, ultimoSinal: dia(0), ultimoLembrete: dia(3), falhas: 3 };
+    expect(proximoPassoLembrete({ ...p, agora: dia(3.5) }).tipo).toBe("esperar");
+    expect(proximoPassoLembrete({ ...p, agora: dia(4) }).tipo).toBe("passar_ao_consultor");
+    expect(proximoPassoLembrete({ ...p, falhas: 2, agora: dia(4) })).toEqual({ tipo: "lembrar", numero: 1 });
+  });
   it("quem responde ganha tempo, sem ganhar lembrete a mais", () => {
     expect(passo(1, dia(2.5), dia(1), dia(3)).tipo).toBe("esperar");
     expect(passo(1, dia(2.5), dia(1), dia(4.5))).toEqual({ tipo: "lembrar", numero: 2 });

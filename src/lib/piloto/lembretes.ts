@@ -56,6 +56,7 @@ type Marcos = {
   ultimaConferencia: Date | null;
   completoEm: Date | null;
   lembretes: number;
+  falhas: number;
   ultimoLembrete: Date | null;
   prontoParadoAvisado: boolean;
 };
@@ -74,6 +75,7 @@ export async function marcosDoPiloto(leadId: string): Promise<Marcos> {
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_conferencia')::text AS conferencia,
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'alerta_documentos_completos')::text AS completo,
       count(*) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete' AND metadata ->> 'falhou' IS NULL)::int AS lembretes,
+      count(*) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete' AND metadata ->> 'falhou' IS NOT NULL)::int AS falhas,
       max(criado_em) FILTER (WHERE metadata ->> 'kind' = 'piloto_lembrete')::text AS ultimo_lembrete,
       bool_or(COALESCE(metadata ->> 'kind' = 'alerta_piloto_pronto_parado', false)) AS pronto_parado
     FROM public.interacoes
@@ -86,6 +88,7 @@ export async function marcosDoPiloto(leadId: string): Promise<Marcos> {
     ultimaConferencia: paraData(r?.conferencia),
     completoEm: paraData(r?.completo),
     lembretes: Number(r?.lembretes ?? 0),
+    falhas: Number(r?.falhas ?? 0),
     ultimoLembrete: paraData(r?.ultimo_lembrete),
     prontoParadoAvisado: r?.pronto_parado === true,
   };
@@ -184,6 +187,7 @@ export async function acompanhar(lead: Lead, m: Marcos, agora = new Date()): Pro
     enviados: m.lembretes,
     ultimoSinal: m.ultimoSinal ?? m.explicacao,
     ultimoLembrete: m.ultimoLembrete,
+    falhas: m.falhas,
     agora,
   });
   if (passo.tipo === "esperar") return null;

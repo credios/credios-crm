@@ -91,6 +91,8 @@ export function proximoPassoLembrete(p: {
   /** Última mensagem ou arquivo do cliente, ou a oferta do link. */
   ultimoSinal: Date;
   ultimoLembrete: Date | null;
+  /** Lembretes que a Meta recusou. Com 3, quem fala com ele é o consultor. */
+  falhas?: number;
   agora: Date;
 }): PassoLembrete {
   const desde = Math.max(p.ultimoSinal.getTime(), p.ultimoLembrete?.getTime() ?? 0);
@@ -98,9 +100,10 @@ export function proximoPassoLembrete(p: {
   if (p.enviados >= MAX_LEMBRETES) {
     return passou >= ESPERA_FINAL_DIAS * DIA_MS ? { tipo: "passar_ao_consultor" } : { tipo: "esperar" };
   }
-  return passou >= ESPERA_DIAS[p.enviados]! * DIA_MS
-    ? { tipo: "lembrar", numero: (p.enviados + 1) as 1 | 2 | 3 }
-    : { tipo: "esperar" };
+  if (passou < ESPERA_DIAS[p.enviados]! * DIA_MS) return { tipo: "esperar" };
+  return (p.falhas ?? 0) >= MAX_LEMBRETES
+    ? { tipo: "passar_ao_consultor" }
+    : { tipo: "lembrar", numero: (p.enviados + 1) as 1 | 2 | 3 };
 }
 
 /** Lembrete só em dia de expediente, das 9h às 17h. */
