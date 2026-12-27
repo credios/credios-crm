@@ -358,7 +358,7 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
 
   // Bloco institucional
   const instTxt =
-    "Há mais de 7 anos a Credios estrutura operações de crédito: já são mais de R$ 100 milhões originados para mais de 500 clientes, com 90% de taxa de aprovação. No crédito para condomínios, a mesma equipe cuida da análise, da proposta, do apoio na assembleia e da contratação, até o recurso estar disponível.";
+    "Há mais de 7 anos a Credios estrutura operações de crédito: já são mais de R$ 150 milhões originados para mais de 500 clientes, com 90% de taxa de aprovação. No crédito para condomínios, a mesma equipe cuida da análise, da proposta, do apoio na assembleia e da contratação, até o recurso estar disponível.";
   const instLinhas = quebra(ctx, instTxt, 8.3, CW - 32);
   const instH = 16 + 14 + instLinhas.length * 12.4 + 12 + 30 + 12;
   caixa(ctx, MX, y, CW, instH, { r: 8, fill: C.lightBlue });
@@ -367,7 +367,7 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
   const yStats = y + 30 + instLinhas.length * 12.4 + 10;
   [
     ["7+ anos", "de mercado"],
-    ["R$ 100M+", "originados"],
+    ["R$ 150 mi+", "originados"],
     ["500+", "clientes atendidos"],
     ["90%", "de aprovação"],
   ].forEach(([n, l], i) => {

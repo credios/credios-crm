@@ -8,7 +8,7 @@
 
 ## 1. Contexto de negócio
 
-A **Credios** é uma consultoria de crédito imobiliário e correspondente bancário com sede em Blumenau/SC, atuando há 7+ anos no segmento de Crédito com Garantia de Imóvel (CGI / home equity) e Financiamento Imobiliário. Originou mais de R$ 100M em crédito para 500+ clientes, com taxa de aprovação de 90%.
+A **Credios** é uma consultoria de crédito imobiliário e correspondente bancário com sede em Blumenau/SC, atuando há 7+ anos no segmento de Crédito com Garantia de Imóvel (CGI / home equity) e Financiamento Imobiliário. Originou mais de R$ 150M em crédito para 500+ clientes, com taxa de aprovação de 90%.
 
 Hoje, o CRM da empresa vive em uma database do Notion ("CRM de Leads"). Essa solução não escala — falta autenticação granular, relatórios, automação de roteamento, e sobretudo confiança para parceiros externos submeterem operações. Esse projeto substitui o CRM do Notion por um sistema próprio, multi-usuário, com auth, pipeline visual, e relatórios.
 
