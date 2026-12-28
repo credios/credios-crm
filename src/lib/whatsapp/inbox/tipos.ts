@@ -4,8 +4,20 @@ export type FiltroConversas = "todas" | "nao_lidas" | "esperando" | "sem_cadastr
 
 export const FILTROS: FiltroConversas[] = ["todas", "nao_lidas", "esperando", "sem_cadastro", "arquivadas"];
 
-/** cliente; heloisa (automática); equipe (pela tela); consultor (pelo celular, número acompanhado). */
-export type AutorMensagem = "cliente" | "heloisa" | "equipe" | "consultor";
+/**
+ * cliente; heloisa (automática, no número dela); assistente (automática, no
+ * número do consultor); equipe (pela tela); consultor (pelo celular).
+ */
+export type AutorMensagem = "cliente" | "heloisa" | "assistente" | "equipe" | "consultor";
+
+/** O assistente nesta conversa, para quem é dono do número. */
+export type AssistenteDaTela = {
+  acao: "ligado" | "desligado" | "pausado";
+  orientacao: string;
+  /** Por que parou sozinho, em palavras. */
+  motivo: string | null;
+  nota: string | null;
+};
 
 export type ConversaResumo = {
   chave: string;
@@ -27,6 +39,8 @@ export type ConversaResumo = {
   resolvidaEm: string | null;
   /** Fora da lista principal (em "Arquivadas") até o cliente escrever de novo. */
   arquivada: boolean;
+  /** O assistente está ligado nesta conversa (só na lista do número do consultor). */
+  assistente?: boolean;
   /** Cursor da paginação (texto exato do Postgres, sem perder microssegundos). */
   cursor: string;
 };

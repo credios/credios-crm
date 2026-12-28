@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Search, UserRound } from "lucide-react";
+import { Bot, Loader2, Search, UserRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +33,9 @@ function Previa({ c, rotuloNumero }: { c: ConversaResumo; rotuloNumero: string }
         ? "Equipe: "
         : c.ultimaAutor === "consultor"
           ? `${rotuloNumero}: `
-          : "";
+          : c.ultimaAutor === "assistente"
+            ? "Assistente: "
+            : "";
   return (
     <span className="min-w-0 truncate">
       {quem}
@@ -101,6 +103,11 @@ function Item({
           <span className="flex min-w-0 items-center gap-2 text-xs text-fg-secondary">
             <Previa c={c} rotuloNumero={rotuloNumero} />
             <span className="ml-auto flex shrink-0 items-center gap-1">
+              {c.assistente ? (
+                <Bot aria-label="Assistente ligado" className="size-3.5 text-brand">
+                  <title>Assistente ligado nesta conversa</title>
+                </Bot>
+              ) : null}
               {c.esperando ? (
                 <span className="rounded-sm bg-warning-bg px-1 text-2xs font-medium text-warning-fg">
                   Esperando

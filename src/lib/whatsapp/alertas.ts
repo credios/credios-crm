@@ -34,6 +34,30 @@ export async function registrarEvento(
  * execuções ao mesmo tempo (envio e cron, por exemplo) registrem as duas.
  * False = já existia.
  */
+/** O cliente (ou quem compõe renda) não declara IR: o item sai da lista. Uma vez por pessoa. */
+export async function registrarNaoDeclaraIr(leadId: string, pessoa: "titular" | "conjuge"): Promise<void> {
+  const [ja] = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "evento_sistema"),
+        sql`${interacoes.metadata} ->> 'kind' = 'irpf_nao_declara'`,
+        sql`${interacoes.metadata} ->> 'pessoa' = ${pessoa}`,
+      ),
+    )
+    .limit(1);
+  if (ja) return;
+  await registrarEvento(
+    leadId,
+    pessoa === "conjuge"
+      ? "Quem compõe renda com o cliente não declara Imposto de Renda — IR dispensado na documentação essencial."
+      : "O cliente não declara Imposto de Renda — IR dispensado na documentação essencial (o consultor avalia a comprovação de renda).",
+    { kind: "irpf_nao_declara", pessoa },
+  );
+}
+
 export async function registrarEventoUnico(
   leadId: string,
   kind: string,

@@ -4,6 +4,7 @@ import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { preAnaliseAutomatica } from "@/lib/pre-analise/gerar";
+import { ESPERA_RESPOSTA_MS, responderComoConsultor } from "@/lib/whatsapp/assistente/responder";
 import {
   registrarAcompanhada,
   registrarAvulsaRecebida,
@@ -192,8 +193,8 @@ export async function POST(request: NextRequest) {
   // figurinha (viram aviso em texto). Reação a mensagem e eventos de sistema
   // são ignorados — não pedem resposta.
   const mensagens: ({ from: string; wamid?: string; nomePerfil?: string } & Conteudo)[] = [];
-  // Números de consultores que o admin acompanha (só leitura): nada de Heloísa,
-  // resposta automática, "lido" ou "digitando…" — só gravar.
+  // Números de consultores que o admin acompanha: nada de Heloísa, "lido" ou
+  // "digitando…". Resposta, só do assistente e só nas conversas que o dono ligou.
   const doMonitorado: AcompanhadaWebhook[] = [];
   const statusEntrega: Entrega[] = [];
   for (const entry of body.entry ?? []) {
@@ -329,14 +330,24 @@ export async function POST(request: NextRequest) {
         console.error("[whatsapp] erro registrando mensagem:", e);
       }
     }
-    // Números acompanhados: só grava (recebidas e o que o consultor mandou pelo celular).
+    // Números acompanhados: grava (recebidas e o que o consultor mandou pelo
+    // celular). Só nas conversas que o dono ligou o assistente responde, abaixo.
+    const paraOAssistente: Parameters<typeof responderComoConsultor>[0][] = [];
     for (const m of doMonitorado) {
       try {
-        await registrarAcompanhada({
+        const nova = await registrarAcompanhada({
           ...m,
           texto: m.audioId ? await transcreverAudioWhatsapp(m.audioId) : m.text,
           eraAudio: !!m.audioId,
         });
+        if (nova) {
+          paraOAssistente.push({
+            numero: m.numero,
+            chave: nova.chave,
+            mensagemId: nova.id,
+            espera: ESPERA_RESPOSTA_MS,
+          });
+        }
       } catch (e) {
         console.error("[whatsapp] erro gravando número acompanhado:", e);
       }
@@ -367,6 +378,15 @@ export async function POST(request: NextRequest) {
         console.error("[whatsapp] erro registrando status de entrega:", e);
       }
     }
+    const doAssistente = await Promise.all(
+      paraOAssistente.map((m) =>
+        responderComoConsultor(m).catch((e) => {
+          console.error("[assistente] falhou:", e);
+          return null;
+        }),
+      ),
+    );
+    for (const r of doAssistente) if (r) preAnalises.push(r.preAnalise);
     // Por último (leitura de minutos): pré-análise de quem acabou de completar
     // os documentos. Se estourar o tempo, o cron pega em até 30 min.
     for (const leadId of preAnalises) {

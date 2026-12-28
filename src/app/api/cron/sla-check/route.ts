@@ -7,8 +7,11 @@ import { varrerReunioesSemRegistro } from "@/lib/notifications/aviso-reuniao-sem
 import { varrerPromessas } from "@/lib/promessas/varrer";
 import { checkSlaPrimeiroContato } from "@/lib/sla/check";
 import { sendSlaAlertEmail } from "@/lib/sla/notify";
+import { varrerAssistente } from "@/lib/whatsapp/assistente/responder";
 
 export const dynamic = "force-dynamic";
+// O assistente pode ler documentos e chamar a IA depois da resposta do cron.
+export const maxDuration = 300;
 
 /**
  * Cron handler chamado pelo Vercel Cron a cada 5min (vercel.json).
@@ -40,6 +43,9 @@ export async function GET(request: NextRequest) {
     console.error("[sla-check] varredura de reuniões sem registro falhou:", e);
     return 0;
   });
+
+  // Conversas com o assistente ligado em que a resposta não saiu.
+  after(() => varrerAssistente().catch((e) => console.error("[sla-check] assistente falhou:", e)));
 
   // Horas combinadas com o cliente: lembra antes, cobra quando vence.
   const promessas = await varrerPromessas();

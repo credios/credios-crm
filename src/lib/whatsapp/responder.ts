@@ -88,6 +88,7 @@ import {
   alertarEquipe,
   avisarSeDocumentosCompletos,
   registrarEvento,
+  registrarNaoDeclaraIr,
 } from "@/lib/whatsapp/alertas";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { heloisaCedeVez } from "@/lib/whatsapp/chaves";
@@ -2349,29 +2350,7 @@ async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn): Promise<vo
       { kind: "ocupacao_informada", ocupacao: turn.ocupacaoInformada, anterior: lead.ocupacao ?? null },
     );
   }
-  const irJa =
-    turn.naoDeclaraIr &&
-    (await db
-      .select({ id: interacoes.id })
-      .from(interacoes)
-      .where(
-        and(
-          eq(interacoes.leadId, lead.id),
-          eq(interacoes.tipo, "evento_sistema"),
-          sql`${interacoes.metadata} ->> 'kind' = 'irpf_nao_declara'`,
-          sql`${interacoes.metadata} ->> 'pessoa' = ${turn.naoDeclaraIr}`,
-        ),
-      )
-      .limit(1)).length > 0;
-  if (turn.naoDeclaraIr && !irJa) {
-    await registrarEvento(
-      lead.id,
-      turn.naoDeclaraIr === "conjuge"
-        ? "Quem compõe renda com o cliente não declara Imposto de Renda — IR dispensado na documentação essencial."
-        : "O cliente não declara Imposto de Renda — IR dispensado na documentação essencial (o consultor avalia a comprovação de renda).",
-      { kind: "irpf_nao_declara", pessoa: turn.naoDeclaraIr },
-    );
-  }
+  if (turn.naoDeclaraIr) await registrarNaoDeclaraIr(lead.id, turn.naoDeclaraIr);
 }
 
 /**

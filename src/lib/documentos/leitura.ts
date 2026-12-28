@@ -300,6 +300,8 @@ async function pendentesDeLeitura(leadId: string, origem: "whatsapp" | "portal")
 export async function lerDocumentosPendentes(
   leadId: string,
   origem: "whatsapp" | "portal" = "whatsapp",
+  /** Pula o que outra execução já está lendo (na página é sempre assim). */
+  opts: { reservar?: boolean } = {},
 ): Promise<number> {
   const [lead] = await db
     .select({
@@ -319,7 +321,7 @@ export async function lerDocumentosPendentes(
   const lerUm = async (d: DocPendente) => {
     let resultado: Leitura | MotivoNaoLido;
     try {
-      if (origem === "portal" && !(await reservarLeitura(leadId, d.storagePath))) return;
+      if ((origem === "portal" || opts.reservar) && !(await reservarLeitura(leadId, d.storagePath))) return;
       resultado = await lerArquivo(d.storagePath, d.mime ?? "", lead.nome, lead.conjugeNome ?? null);
     } catch (e) {
       const motivo = motivoDoErro(e);

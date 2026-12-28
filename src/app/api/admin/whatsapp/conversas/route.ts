@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { assistenteDisponivel, estadosDoAssistente } from "@/lib/whatsapp/assistente/estado";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
 import {
   contarEsperandoPorNumero,
@@ -7,7 +8,7 @@ import {
   listarConversas,
   type FiltroConversas,
 } from "@/lib/whatsapp/inbox/consultas";
-import { numeroDaCaixa } from "@/lib/whatsapp/inbox/numeros";
+import { NUMERO_PRINCIPAL, numeroDaCaixa } from "@/lib/whatsapp/inbox/numeros";
 
 /**
  * GET /api/admin/whatsapp/conversas?numero=&filtro=&q=&cursor=
@@ -27,12 +28,15 @@ export async function GET(request: NextRequest) {
   const cursor = url.searchParams.get("cursor");
 
   try {
-    const [lista, esperando] = await Promise.all([
+    const [lista, esperando, assistentes] = await Promise.all([
       listarConversas({ numero: numero.id, filtro, busca: url.searchParams.get("q"), cursor }),
       cursor ? Promise.resolve(null) : contarEsperandoPorNumero(),
+      numero.id === NUMERO_PRINCIPAL || !assistenteDisponivel() ? [] : estadosDoAssistente(numero.id),
     ]);
+    const ligadas = new Set(assistentes.filter((a) => a.acao === "ligado").map((a) => a.chave));
+    const conversas = lista.conversas.map((c) => (ligadas.has(c.chave) ? { ...c, assistente: true } : c));
     return NextResponse.json(
-      { ...lista, numero: numero.id, esperando: esperando?.porNumero ?? null },
+      { ...lista, conversas, numero: numero.id, esperando: esperando?.porNumero ?? null },
       { headers: SEM_CACHE },
     );
   } catch (e) {

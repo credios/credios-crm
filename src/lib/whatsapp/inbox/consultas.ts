@@ -203,7 +203,10 @@ type LinhaConversa = {
   avulsa_telefone: string | null;
 };
 
-function montarResumo(r: LinhaConversa, agora: Date): ConversaResumo {
+/** Mensagem sem autor: a Heloísa, no número dela; o assistente, no do consultor. */
+const autorAutomatico = (numero: string) => (numero === NUMERO_PRINCIPAL ? "heloisa" : "assistente");
+
+function montarResumo(r: LinhaConversa, agora: Date, numero: string): ConversaResumo {
   const ultimaEntrada = aData(r.ultima_entrada_em);
   // O número que escreveu (wa_id, com DDI) vem primeiro; senão o do lead, com o
   // 55 se foi salvo sem ele.
@@ -225,7 +228,7 @@ function montarResumo(r: LinhaConversa, agora: Date): ConversaResumo {
         ? "equipe"
         : r.ultima_ecoada
           ? "consultor"
-          : "heloisa",
+          : autorAutomatico(numero),
     ultimaEntrega: r.ultima_entrega,
     naoLidas: Number(r.nao_lidas ?? 0),
     esperando: estaEsperando(
@@ -411,7 +414,7 @@ export async function listarConversas(opts: {
   `)) as unknown as LinhaConversa[];
 
   const temMais = rows.length > limite;
-  const pagina = rows.slice(0, limite).map((r) => montarResumo(r, agora));
+  const pagina = rows.slice(0, limite).map((r) => montarResumo(r, agora, numero));
   return {
     conversas: pagina,
     proximo: temMais ? (pagina[pagina.length - 1]?.cursor ?? null) : null,
@@ -575,7 +578,7 @@ export async function listarMensagens(
       return {
         id: `${r.origem}:${r.id}`,
         entrada: r.entrada,
-        autor: r.entrada ? "cliente" : r.autor_id ? "equipe" : r.ecoada ? "consultor" : "heloisa",
+        autor: r.entrada ? "cliente" : r.autor_id ? "equipe" : r.ecoada ? "consultor" : autorAutomatico(numero),
         autorNome: r.autor_nome,
         texto: temMidia ? legendaSemMarcador(r.conteudo) : r.conteudo,
         criadoEm: criado?.toISOString() ?? new Date(agora).toISOString(),

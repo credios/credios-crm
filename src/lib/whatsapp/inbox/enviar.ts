@@ -7,6 +7,7 @@ import { avancarPasso, reagendarPorInteracao } from "@/lib/cadencia/engine";
 import { db } from "@/lib/db";
 import { envioRecente, mensagemReconhecida, tarefaDaMensagem } from "@/lib/mensagens/envio";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
+import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { removerMidiasAvulsas } from "@/lib/whatsapp/midia";
@@ -231,7 +232,8 @@ async function enviarAvulsa(p: {
   destino: string;
   texto: string;
   clientId: string;
-  usuario: { id: string };
+  /** Null: quem escreveu foi o assistente ligado pelo dono (assistente/responder.ts). */
+  usuario: { id: string } | null;
 }): Promise<ResultadoEnvio> {
   const [criada] = await db
     .insert(whatsappAvulsas)
@@ -241,7 +243,7 @@ async function enviarAvulsa(p: {
       telefone: p.destino,
       direcao: "enviada",
       conteudo: p.texto,
-      autorId: p.usuario.id,
+      autorId: p.usuario?.id ?? null,
       clientId: p.clientId,
       entrega: "enviando",
     })
@@ -261,7 +263,8 @@ async function enviarAvulsa(p: {
       entrega: sql`CASE WHEN ${whatsappAvulsas.entrega} = 'enviando' THEN NULL ELSE ${whatsappAvulsas.entrega} END`,
     })
     .where(eq(whatsappAvulsas.id, criada.id));
-  await marcarLida(p.numero, p.chave).catch(() => {});
+  // O assistente respondeu: para o dono do número, a mensagem do cliente segue não lida.
+  if (p.usuario) await marcarLida(p.numero, p.chave).catch(() => {});
   return {
     ok: true,
     mensagem: await mensagemGravada(p.chave, [], `a:${criada.id}`, p.numero).catch(() => null),
@@ -281,7 +284,7 @@ export async function responderPeloProprioNumero(p: {
   chave: string;
   texto: string;
   clientId: string;
-  usuario: { id: string };
+  usuario: { id: string } | null;
 }): Promise<ResultadoEnvio> {
   if (!ehChaveValida(p.chave)) return { ok: false, status: 404, erro: "Conversa não encontrada." };
   const estado = await estadoDoPedido([], p.clientId);
@@ -292,6 +295,13 @@ export async function responderPeloProprioNumero(p: {
   if (!entrada || !janelaAberta(entrada.em)) return JANELA_FECHADA;
   if (!entrada.waId) return { ok: false, status: 404, erro: "Conversa não encontrada." };
 
+  // Ele mesmo respondeu: o assistente sai ANTES do envio, para uma resposta em
+  // preparo desistir.
+  if (p.usuario) {
+    await pausarAssistente(p.numero, p.chave, "voce_respondeu").catch((e) =>
+      console.error("[assistente] pausa pela tela falhou:", e),
+    );
+  }
   const r = await enviarAvulsa({ ...p, destino: entrada.waId });
   if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, p.texto);
   return r;
@@ -319,13 +329,17 @@ export async function marcarLida(numero: string, chave: string): Promise<void> {
 export async function marcarResolvida(
   numero: string,
   chave: string,
-  usuarioId: string,
+  /** Null: o assistente viu que a mensagem não pede resposta (e ela segue não lida). */
+  usuarioId: string | null,
   resolvida: boolean,
+  /** A última mensagem que a pessoa viu. Sem ela, vale agora. */
+  ate?: Date,
 ): Promise<void> {
   if (!ehChaveValida(chave)) return;
   const agora = sql`now()`;
+  // +1 ms: o banco guarda microssegundos, que a data do JavaScript perde.
   const valores = resolvida
-    ? { resolvidaEm: agora, resolvidaPor: usuarioId, lidaEm: agora, updatedAt: agora }
+    ? { resolvidaEm: ate ? new Date(ate.getTime() + 1) : agora, resolvidaPor: usuarioId, ...(usuarioId ? { lidaEm: agora } : {}), updatedAt: agora }
     : { resolvidaEm: null, resolvidaPor: null, updatedAt: agora };
   await db
     .insert(whatsappConversas)

@@ -4,6 +4,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 
 import { whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
+import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { midiaGuardavel, removerMidiaAvulsa, salvarMidiaAvulsa } from "@/lib/whatsapp/midia";
 import type { MidiaRecebida } from "@/lib/whatsapp/responder";
@@ -18,7 +19,8 @@ import { AUTO_RESPOSTA_INTERVALO_MS, chaveWhatsapp, podeResponderAutomatico } fr
 //    ninguém da equipe via a conversa;
 //  - nos números acompanhados (ex.: o do Rodrigo), todas: as recebidas e as que
 //    ele manda pelo celular. Daqui nada é enviado por esses números; o dono
-//    responde pelo dele na caixa de entrada (enviar.ts).
+//    responde pelo dele na caixa de entrada (enviar.ts), ele mesmo ou, nas
+//    conversas que ele ligar, o assistente (assistente/responder.ts).
 
 type Entrada = {
   telefone: string;
@@ -60,7 +62,7 @@ function conteudoAvulsa(e: Entrada, arquivoSalvo: boolean): string | null {
 async function gravar(
   e: Entrada,
   o: { numero: string; direcao: "recebida" | "enviada"; ecoada: boolean },
-): Promise<{ nova: boolean; chave: string } | null> {
+): Promise<{ nova: boolean; chave: string; id?: string } | null> {
   const chave = chaveWhatsapp(e.telefone);
   if (!chave) return null;
 
@@ -110,7 +112,7 @@ async function gravar(
     if (salvo) await removerMidiaAvulsa(salvo.storagePath);
     return { nova: false, chave };
   }
-  return { nova: true, chave };
+  return { nova: true, chave, id: rows[0]!.id };
 }
 
 /** Mensagem de número sem cadastro no número da Heloísa. */
@@ -136,21 +138,23 @@ export type AcompanhadaWebhook = {
 /**
  * Número acompanhado (somente leitura): grava a mensagem recebida ou a cópia do
  * que o consultor mandou pelo celular; aplica edição e "apagada para todos".
- * O que ele manda também soma no registro do dia na ficha do lead (ficha.ts).
+ * O que ele manda também soma no registro do dia na ficha do lead (ficha.ts) e
+ * tira o assistente da conversa. Devolve a mensagem nova do cliente, para o
+ * assistente ver se a conversa está ligada (assistente/responder.ts).
  */
 export async function registrarAcompanhada(
   m: AcompanhadaWebhook & { texto: string; eraAudio: boolean },
-): Promise<void> {
+): Promise<{ id: string; chave: string } | null> {
   if (m.direcao === "edicao" || m.direcao === "apagada") {
-    if (!m.wamid) return;
+    if (!m.wamid) return null;
     const conteudo =
       m.direcao === "apagada" ? "🚫 Mensagem apagada" : m.texto.trim() ? `${m.texto.trim()} (editada)` : null;
-    if (!conteudo) return;
+    if (!conteudo) return null;
     await db
       .update(whatsappAvulsas)
       .set(m.direcao === "apagada" ? { conteudo, midia: null } : { conteudo })
       .where(and(eq(whatsappAvulsas.numero, m.numero), eq(whatsappAvulsas.wamid, m.wamid)));
-    return;
+    return null;
   }
   const r = await gravar(
     { telefone: m.telefone, wamid: m.wamid, texto: m.texto, eraAudio: m.eraAudio, midia: m.midia, nomePerfil: m.nomePerfil },
@@ -158,9 +162,13 @@ export async function registrarAcompanhada(
   );
   // Reentrega do Meta (mesmo wamid) não soma de novo.
   if (m.direcao === "enviada" && r?.nova) {
+    await pausarAssistente(m.numero, r.chave, "voce_respondeu").catch((e) =>
+      console.error("[assistente] pausa pelo celular falhou:", e),
+    );
     // Áudio transcrito e legenda de arquivo não são mensagem pronta.
     await registrarEnvioNaFicha(m.numero, r.chave, m.eraAudio || m.midia ? null : m.texto);
   }
+  return m.direcao === "recebida" && r?.nova && r.id ? { id: r.id, chave: r.chave } : null;
 }
 
 /**

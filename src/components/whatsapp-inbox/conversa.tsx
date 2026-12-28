@@ -6,6 +6,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowLeft,
+  Bot,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -42,8 +43,9 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
-import type { ConversaResumo, LeadDaConversa, MensagemInbox } from "@/lib/whatsapp/inbox/tipos";
+import type { AssistenteDaTela, ConversaResumo, LeadDaConversa, MensagemInbox } from "@/lib/whatsapp/inbox/tipos";
 
+import { DialogoAssistente, FaixaAssistente, type MudarAssistente } from "./assistente";
 import { diaDe, faltaPara, hora, rotuloDia, telefoneLegivel } from "./formatos";
 
 export type MensagemTela = MensagemInbox & {
@@ -60,6 +62,8 @@ export type DetalheConversa = {
   numero: string;
   /** Número de outra pessoa: só leitura (ela responde pelo celular). */
   somenteLeitura: boolean;
+  /** Só no número de quem está usando; null = sem assistente aqui. */
+  assistente: AssistenteDaTela | null;
   mensagens: MensagemTela[];
   anteriores: string | null;
 };
@@ -140,6 +144,7 @@ function Entrega({ m }: { m: MensagemTela }) {
 
 function nomeDoAutor(m: MensagemTela, rotuloNumero: string): string {
   if (m.autor === "heloisa") return "Heloísa";
+  if (m.autor === "assistente") return `${rotuloNumero} (assistente)`;
   if (m.autor === "consultor") return `${rotuloNumero} (celular)`;
   return m.autorNome ?? "Equipe";
 }
@@ -204,6 +209,11 @@ function textoExclusao(d: DetalheConversa): string {
   return `As mensagens e os arquivos desta conversa são apagados do CRM. Não dá para desfazer. ${volta}`;
 }
 
+/** Mensagem do cliente sem resposta, e ainda dá para responder (24h). */
+function esperandoNaJanela(c: DetalheConversa["conversa"]): boolean {
+  return c.esperando && !!c.janelaFechaEm && Date.parse(c.janelaFechaEm) > Date.now();
+}
+
 function Cabecalho({
   d,
   rotuloNumero,
@@ -211,6 +221,7 @@ function Cabecalho({
   onResolver,
   onArquivar,
   onExcluir,
+  onAssistente,
   resolvendo,
 }: {
   d: DetalheConversa;
@@ -219,6 +230,7 @@ function Cabecalho({
   onResolver: () => void;
   onArquivar: (arquivar: boolean) => void;
   onExcluir: () => Promise<void>;
+  onAssistente: MudarAssistente;
   resolvendo: boolean;
 }) {
   const c = d.conversa;
@@ -234,8 +246,9 @@ function Cabecalho({
         <ArrowLeft />
       </Button>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="truncate text-sm font-medium text-fg-primary">{c.nome}</p>
+        {/* No celular o status desce uma linha, para o nome caber. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 sm:flex-nowrap">
+          <p className="max-w-full truncate text-sm font-medium text-fg-primary">{c.nome}</p>
           {lead ? <StatusBadge status={lead.status} className="shrink-0" /> : null}
         </div>
         <p className="truncate text-xs text-fg-tertiary">
@@ -248,6 +261,22 @@ function Cabecalho({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {/* No celular os botões viram só ícone, para o nome caber. */}
+        {lead && d.assistente?.acao === "desligado" ? (
+          <DialogoAssistente atual={d.assistente} esperando={esperandoNaJanela(c)} onMudar={onAssistente}>
+            {(abrir) => (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={abrir}
+                aria-label="Ligar o assistente"
+                title="O assistente responde este cliente em seu nome"
+              >
+                <Bot aria-hidden />
+                <span className="hidden lg:inline">Assistente</span>
+              </Button>
+            )}
+          </DialogoAssistente>
+        ) : null}
         {c.esperando ? (
           <Button
             variant="ghost"
@@ -330,12 +359,14 @@ function Compositor({
   onRascunho,
   onEnviar,
   agora,
+  assistenteLigado,
 }: {
   c: ConversaResumo;
   rascunho: string;
   onRascunho: (t: string) => void;
   onEnviar: (t: string) => void;
   agora: Date;
+  assistenteLigado: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const aberta = !!c.janelaFechaEm && Date.parse(c.janelaFechaEm) > agora.getTime();
@@ -379,7 +410,11 @@ function Compositor({
     <div className="shrink-0 border-t border-line-subtle px-3 pb-3 pt-2">
       <p className="mb-1.5 text-2xs text-fg-tertiary">
         Dá para responder por mais {faltaPara(c.janelaFechaEm!, agora)} (24h desde a última mensagem do cliente).
-        {c.leadId ? " Responder daqui tira a Heloísa da conversa." : ""}
+        {assistenteLigado
+          ? " Se você escrever, o assistente sai da conversa."
+          : c.leadId
+            ? " Responder daqui tira a Heloísa da conversa."
+            : ""}
       </p>
       <div className="flex items-end gap-2">
         <Textarea
@@ -444,6 +479,7 @@ export function PainelConversa({
   onResolver,
   onArquivar,
   onExcluir,
+  onAssistente,
   resolvendo,
 }: {
   detalhe: DetalheConversa | null;
@@ -464,6 +500,7 @@ export function PainelConversa({
   onResolver: () => void;
   onArquivar: (arquivar: boolean) => void;
   onExcluir: () => Promise<void>;
+  onAssistente: MudarAssistente;
   resolvendo: boolean;
 }) {
   const rolagem = useRef<HTMLDivElement>(null);
@@ -562,8 +599,16 @@ export function PainelConversa({
         onResolver={onResolver}
         onArquivar={onArquivar}
         onExcluir={onExcluir}
+        onAssistente={onAssistente}
         resolvendo={resolvendo}
       />
+      {detalhe.assistente ? (
+        <FaixaAssistente
+          atual={detalhe.assistente}
+          esperando={esperandoNaJanela(detalhe.conversa)}
+          onMudar={onAssistente}
+        />
+      ) : null}
       <div className="relative min-h-0 flex-1">
         <div
           ref={rolagem}
@@ -624,6 +669,7 @@ export function PainelConversa({
           onRascunho={onRascunho}
           onEnviar={onEnviar}
           agora={agora}
+          assistenteLigado={detalhe.assistente?.acao === "ligado"}
         />
       )}
     </div>

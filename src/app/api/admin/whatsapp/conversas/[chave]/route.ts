@@ -1,10 +1,11 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { extractRequestMeta, logAction } from "@/lib/audit";
+import { assistenteDaTela, desligarAssistente } from "@/lib/whatsapp/assistente/estado";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
 import { leadsDaChave, listarConversas, listarMensagens } from "@/lib/whatsapp/inbox/consultas";
 import { excluirConversa } from "@/lib/whatsapp/inbox/enviar";
-import { numeroDaCaixa } from "@/lib/whatsapp/inbox/numeros";
+import { NUMERO_PRINCIPAL, numeroDaCaixa } from "@/lib/whatsapp/inbox/numeros";
 import { ehChaveValida } from "@/lib/whatsapp/inbox/regras";
 
 type Ctx = { params: Promise<{ chave: string }> };
@@ -33,16 +34,19 @@ export async function GET(request: NextRequest, { params }: Ctx) {
       const pagina = await listarMensagens(chave, leadIds, { numero: numero.id, cursor: antes });
       return NextResponse.json(pagina, { headers: SEM_CACHE });
     }
-    const [resumo, pagina] = await Promise.all([
+    // O assistente é só do número de quem está usando.
+    const meuNumero = numero.id !== NUMERO_PRINCIPAL && !numero.somenteLeitura;
+    const [resumo, pagina, assistente] = await Promise.all([
       listarConversas({ numero: numero.id, chave }),
       listarMensagens(chave, leadIds, { numero: numero.id }),
+      meuNumero ? assistenteDaTela(numero.id, chave) : null,
     ]);
     const conversa = resumo.conversas[0] ?? null;
     if (!conversa) {
       return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
     }
     return NextResponse.json(
-      { conversa, leads, numero: numero.id, somenteLeitura: numero.somenteLeitura, ...pagina },
+      { conversa, leads, numero: numero.id, somenteLeitura: numero.somenteLeitura, assistente, ...pagina },
       { headers: SEM_CACHE },
     );
   } catch (e) {
@@ -67,6 +71,10 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
   }
   const numero = numeroDaCaixa(new URL(request.url).searchParams.get("numero"));
   try {
+    // Conversa excluída não pode seguir sendo respondida sozinha.
+    if (numero.id !== NUMERO_PRINCIPAL) {
+      await desligarAssistente({ numero: numero.id, chave, usuario: { id: acesso.user.id, nome: acesso.user.nome } });
+    }
     const { apagadas } = await excluirConversa(numero.id, chave);
     after(() =>
       logAction(

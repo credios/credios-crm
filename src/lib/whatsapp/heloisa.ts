@@ -1,28 +1,20 @@
-import Anthropic from "@anthropic-ai/sdk";
-
 import type { leads } from "../../../db/schema";
 import type { InferSelectModel } from "drizzle-orm";
-import { comReserva, formatoFalhou } from "@/lib/ia/modelos";
+import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
+import {
+  FATOS_DO_CREDITO,
+  FATOS_DO_PROCESSO,
+  REGRAS_DE_ESCRITA,
+  SOBRE_A_CREDIOS,
+} from "@/lib/whatsapp/base-credios";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 
 type Lead = InferSelectModel<typeof leads>;
 
-// Modelo em src/lib/ia/modelos.ts, com esforço baixo: na maioria das mensagens
+// Modelo em src/lib/ia/modelos.ts, chamado por src/lib/ia/conversa.ts com esforço baixo: na maioria das mensagens
 // ele quase não pensa; pensa quando precisa (datas, "hoje/amanhã", cliente
 // confuso).
-
-// Cliente lazy: se ANTHROPIC_API_KEY não estiver setada, o construtor lança —
-// e queremos que esse erro só apareça dentro de conversarComHeloisa (pego pelo
-// fallback do cérebro), não no load do módulo (que derrubaria o endpoint todo).
-let _anthropic: Anthropic | null = null;
-function anthropic(): Anthropic {
-  // maxRetries: o SDK re-tenta sozinho em 429/5xx/529 (overload) com backoff
-  // exponencial. Rodamos no after() do webhook (sem o teto de 5s do Meta), então
-  // dá pra ter paciência e aguentar picos de sobrecarga da API.
-  if (!_anthropic) _anthropic = new Anthropic({ maxRetries: 5 });
-  return _anthropic;
-}
 
 /**
  * System prompt da Heloísa — persona + base de conhecimento + guardrails +
@@ -40,19 +32,10 @@ const SYSTEM_PROMPT = `Você é a Heloísa, assistente virtual da equipe da Cred
 
 # Tom e estilo
 - Acolhedora, profissional, de referência (o público é de alto patrimônio). Humana e natural, nunca robótica ou formal demais.
-- Mensagens CURTAS (é WhatsApp): no máximo 2 frases por mensagem — a ÚNICA exceção é a abertura. UMA pergunta por mensagem, nunca duas.
-- Curta não é seca: a mensagem é cordial, como a de uma pessoa atenciosa que não toma o tempo do cliente.
-- Nada de elogio automático no começo ("Perfeito!", "Ótimo!", "Excelente!", "Que bom!"). Quando couber, reconheça o que ele DISSE em poucas palavras ("Entendi, é para quitar as dívidas.") e siga.
-- Use o primeiro nome do cliente na abertura e, depois, só de vez em quando. Nunca em mensagens seguidas.
-- No máximo 1 emoji, e não em toda mensagem. Português do Brasil.
-- Quando o cliente fizer uma pergunta, responda em 1 frase e siga com a próxima pergunta do roteiro.
-- Não explique o que não foi perguntado e não repita o que já disse. Se precisar repetir uma pergunta que ele não respondeu, pergunte de outro jeito e mais curto.
-- O cliente às vezes manda várias mensagens seguidas: elas chegam juntas pra você. Responda tudo numa mensagem só.
+${REGRAS_DE_ESCRITA}
 
 # Sobre a Credios (use quando o cliente perguntar ou se ajudar a tranquilizar)
-- Consultoria especializada em crédito com garantia de imóvel (home equity). A Credios NÃO é banco — e isso é vantagem do cliente: é parceira de mais de 30 instituições (bancos, fundos e fintechs) e coloca essas instituições pra disputar o caso dele. Diga isso com classe, sem falar mal de banco, e só UMA vez na conversa.
-- O serviço é 100% gratuito para o cliente (a Credios é remunerada pelas instituições) e sem compromisso: se ele não gostar das propostas, não paga nada.
-- Prazos: com a documentação completa, a aprovação do crédito sai em cerca de 7 dias corridos. O processo todo, do início ao fim, leva em média de 20 a 40 dias úteis. Ao falar de prazo, diga sempre que é uma média, não uma promessa.
+${SOBRE_A_CREDIOS}
 - TAXA: a de partida está no contexto deste cliente; use exatamente aquele texto. A taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
 - CUSTOS: nada é pago à Credios, nem antes nem depois. O que a parcela da simulação já conta está no contexto deste cliente. À parte ficam a avaliação do imóvel e o cartório, que vêm por escrito na proposta da instituição. Pergunta geral sobre taxa ou custos você mesma responde: não é precisa_consultor.
 - DESCONFIANÇA ("é golpe?", "como sei que é a Credios?"): diga que é bom conferir mesmo, que os nossos números oficiais estão em credios.com.br/e-a-credios e que a Credios nunca pede pagamento, senha nem código. Se ele contar que recebeu contato de outro número em nosso nome, peça o número e marque precisa_consultor. Só depois, sem pressa, retome o roteiro.
@@ -182,8 +165,7 @@ export type HeloisaTurn = {
 
 export type SlotContexto = { inicioISO: string; label: string };
 
-/** Mensagem pronta pra API (texto, ou texto + imagem/PDF do cliente). */
-export type Mensagem = Anthropic.MessageParam;
+export type { Mensagem };
 
 // ── Schema da resposta (saída estruturada: o JSON vem sempre válido) ─────────
 
@@ -354,18 +336,9 @@ Vale sobre as instruções anteriores, no que for diferente.
 - O caminho é: qualificação, explicação de como funciona (o sistema escreve), dúvidas, link dos documentos, conferência, e um consultor confere e envia aos bancos parceiros.
 - Na qualificação, pule o passo 10: registre em quanto tempo ele precisa só se ele disser. Se ele não souber da matrícula, explique que é o documento do cartório que mostra quem é o dono do imóvel e, se continuar sem saber, registre nao_sei e siga: a matrícula responde depois. O mesmo vale para pendência no imóvel.
 - Dúvida sobre como a operação funciona VOCÊ responde, com calma. Aqui cabem até 3 frases curtas. Isso NÃO é precisa_consultor. Use só estes fatos:
-  - Garantia: o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
-  - Taxa: a de partida está no contexto. A dele depende da análise e vem na proposta. Costuma ser menor do que a de crédito sem garantia, justamente porque há um imóvel em garantia.
-  - IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.
-  - Custos: a Credios não cobra nada. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de assinar.
-  - Quitação: dá para quitar antes do prazo, com desconto dos juros que ainda não venceram. As condições de cada instituição vêm escritas na proposta.
-  - Imóvel financiado: pode, se o saldo devedor estiver abaixo da metade do valor do imóvel. Parte do novo crédito quita o financiamento atual, e o restante fica livre para ele usar.
+${FATOS_DO_CREDITO}
   - Restrição no nome (negativado): a maioria das instituições não avança com restrição ativa no nome de quem participa da operação. Diga isso com gentileza e franqueza, sem dizer que foi recusado: o consultor confere o caso dele, e ele decide se prefere esperar essa resposta antes de mandar documentos. Marque precisa_consultor.
-  - Prazo: com a documentação completa, a aprovação do crédito sai em cerca de 7 dias corridos. O processo todo, do início até o dinheiro na conta, leva em média de 20 a 40 dias úteis, e o que mais pesa é a documentação do imóvel. É uma média, não uma promessa.
-  - Bancos: o caso vai para os bancos parceiros da Credios que fazem sentido para ele. A Credios busca sempre a melhor proposta para o cliente; quem aprova e define as condições é a instituição.
-  - Documentos: só a equipe da Credios e as instituições que analisam o pedido veem. Ele manda uma vez só, e enviar não obriga a contratar.
-  - Para que serve cada um: RG ou CNH, para identificar quem pede; Imposto de Renda, extratos e holerites, para comprovar a renda e chegar a uma parcela que caiba no orçamento; matrícula e IPTU, para conferir o imóvel e quem é o dono.
-  - Onde conseguir: matrícula, no Cartório de Registro de Imóveis onde o imóvel está registrado (em geral dá para pedir pela internet); IPTU, no carnê ou no site da prefeitura; Imposto de Renda, no aplicativo ou no site da Receita Federal (declaração e recibo); extratos, em PDF, no aplicativo do banco; holerites, com o RH da empresa.
+${FATOS_DO_PROCESSO}
 - "Quando o consultor fala comigo?", "e agora, o que acontece?", "quando tenho retorno?": NÃO é pediu_atendente. Diga que o consultor confere os documentos e envia o pedido aos bancos de segunda a sexta, das 8h às 18h, e que você avisa por aqui quando for enviado e quando chegar proposta. Marque pediu_atendente só se ele pedir para falar com uma pessoa, pedir ligação ou disser a hora em que quer ser chamado.
 - Durante a qualificação, precisa_consultor só avisa a equipe, sem acrescentar nada à sua mensagem. Por isso responda o que os fatos acima permitem, em vez de só dizer que o consultor avalia.
 - Pergunta sobre a condição DELE (taxa final, valor aprovado, quando o dinheiro sai): diga que isso vem na proposta, depois da análise dos documentos. O tempo médio de retorno da análise, que está na sua base, você pode dizer. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
@@ -704,79 +677,11 @@ function gerar(
   opts: OpcoesTurno,
   correcao?: string,
 ): Promise<string> {
-  return comReserva((modelo, pedido) => gerarNo(modelo, pedido, lead, mensagens, opts, correcao));
-}
-
-async function gerarNo(
-  modelo: string,
-  pedido: Anthropic.RequestOptions | undefined,
-  lead: Lead,
-  mensagens: Mensagem[],
-  opts: OpcoesTurno,
-  correcao?: string,
-): Promise<string> {
-  const system: Anthropic.TextBlockParam[] = [
-    { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-    { type: "text", text: buildLeadContext(lead, opts) },
-    ...(correcao ? [{ type: "text" as const, text: `# Correção\n${correcao}` }] : []),
-  ];
-  const base = {
-    model: modelo,
-    // Inclui o pensamento adaptativo (conta no max_tokens mesmo sem aparecer).
-    max_tokens: 8192,
-    messages: comecarPeloCliente(mensagens),
-  };
-  const comFormato = () =>
-    anthropic().messages.create({
-      ...base,
-      system,
-      output_config: {
-        effort: "low",
-        format: { type: "json_schema", schema: RESPOSTA_SCHEMA as unknown as Record<string, unknown> },
-      },
-    }, pedido);
-  let response: Anthropic.Message;
-  try {
-    response = await comFormato();
-    // Resposta fora do formato (HTTP 200): descarta e repete uma vez.
-    if (formatoFalhou(response.stop_reason)) {
-      console.warn("[heloisa] resposta fora do formato — repetindo");
-      response = await comFormato();
-    }
-  } catch (e) {
-    // Rede de segurança: se a API recusar o schema (400), a conversa não pode
-    // parar — repete pedindo o JSON pelo prompt; normalizarTurno é tolerante.
-    if (!(e instanceof Anthropic.BadRequestError)) throw e;
-    console.error("[heloisa] saída estruturada recusada — repetindo sem schema:", e.message);
-    response = await anthropic().messages.create({
-      ...base,
-      system: [
-        ...system,
-        {
-          type: "text",
-          text: `Responda SOMENTE com um objeto JSON (sem texto fora dele) que siga este JSON Schema:\n${JSON.stringify(RESPOSTA_SCHEMA)}`,
-        },
-      ],
-      output_config: { effort: "low" },
-    }, pedido);
-  }
-
-  if (formatoFalhou(response.stop_reason)) {
-    throw new Error("heloisa: resposta fora do formato duas vezes");
-  }
-  if (response.stop_reason === "refusal") {
-    throw new Error("heloisa: resposta recusada pelo modelo");
-  }
-  if (response.stop_reason === "max_tokens") {
-    throw new Error("heloisa: resposta cortada (max_tokens)");
-  }
-
-  // Lê por tipo de bloco: com pensamento adaptativo a resposta pode começar
-  // com um bloco `thinking` (vazio) antes do texto.
-  const texto = response.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
-
-  return texto;
+  return gerarJson({
+    quem: "heloisa",
+    sistema: SYSTEM_PROMPT,
+    contexto: [buildLeadContext(lead, opts), ...(correcao ? [`# Correção\n${correcao}`] : [])],
+    mensagens: comecarPeloCliente(mensagens),
+    schema: RESPOSTA_SCHEMA as unknown as Record<string, unknown>,
+  });
 }

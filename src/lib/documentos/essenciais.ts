@@ -268,6 +268,22 @@ export function msgListaWhatsApp(situacao: StatusItem[], porPartes = false): str
   ].join("\n\n");
 }
 
+/**
+ * O pedido de documentos no jeito de quem responde pelo próprio número: o link
+ * (ou só a lista, com `url` nulo), a lista do caso e como mandar. Sem emoji e
+ * sem falar de "a página separa".
+ */
+export function msgDocumentosDoConsultor(situacao: StatusItem[], url: string | null, soLink = false): string {
+  const faltam = situacao.filter((i) => !i.ok);
+  const link = url ? `Este é o link para enviar os documentos:\n${url}` : "";
+  if (soLink || !faltam.length) return link;
+  const titulo = recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:";
+  const como = url
+    ? "Pode mandar tudo junto ou aos poucos, pelo link ou aqui mesmo na conversa."
+    : "Pode mandar tudo junto ou aos poucos, aqui mesmo na conversa.";
+  return [link, `${titulo}\n${listaEmLinhas(faltam)}`, como].filter(Boolean).join("\n\n");
+}
+
 /** Pergunta de fim de etapa: quer adiantar a documentação? */
 export function perguntaAdiantarDocumentos(antesDaReuniao: boolean): string {
   return antesDaReuniao

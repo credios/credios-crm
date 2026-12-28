@@ -180,6 +180,7 @@ export function CaixaWhatsapp({
           mensagens: MensagemInbox[];
           anteriores: string | null;
           somenteLeitura: boolean;
+          assistente: DetalheConversa["assistente"];
         }>(await fetch(`${API}/${chave}?numero=${encodeURIComponent(numeroId)}`, { cache: "no-store" }));
         if (seq !== seqDetalhe.current || selecionadaRef.current !== chave || numeroRef.current.id !== numeroId) {
           return;
@@ -196,6 +197,7 @@ export function CaixaWhatsapp({
             leads: r.leads,
             numero: numeroId,
             somenteLeitura: r.somenteLeitura,
+            assistente: r.assistente,
             mensagens,
             anteriores: manteveAntigas ? antes.anteriores : r.anteriores,
           };
@@ -204,7 +206,13 @@ export function CaixaWhatsapp({
         if (r.conversa.naoLidas > 0 && visivel()) marcarLida(numeroId, chave);
         setConversas((cs) =>
           cs.map((c) =>
-            c.chave === chave ? { ...r.conversa, naoLidas: visivel() ? 0 : r.conversa.naoLidas } : c,
+            c.chave === chave
+              ? {
+                  ...r.conversa,
+                  assistente: r.assistente?.acao === "ligado",
+                  naoLidas: visivel() ? 0 : r.conversa.naoLidas,
+                }
+              : c,
           ),
         );
       } catch (e) {
@@ -537,6 +545,37 @@ export function CaixaWhatsapp({
     }
   }
 
+  async function mudarAssistente(chave: string, numeroId: string, p: { ligado: boolean; orientacao?: string }) {
+    // Lança em caso de erro: o diálogo fica aberto com a orientação escrita.
+    try {
+      await lerJson(
+        await fetch(`${API}/${chave}/assistente`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...p, numero: numeroId }),
+        }),
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível salvar.");
+      throw e;
+    }
+    setDetalhe((d) =>
+      d && d.conversa.chave === chave && d.numero === numeroId && d.assistente
+        ? {
+            ...d,
+            assistente: {
+              acao: p.ligado ? "ligado" : "desligado",
+              orientacao: p.orientacao ?? d.assistente.orientacao,
+              motivo: null,
+              nota: null,
+            },
+          }
+        : d,
+    );
+    setConversas((cs) => cs.map((c) => (c.chave === chave ? { ...c, assistente: p.ligado } : c)));
+    agendar(chave);
+  }
+
   async function excluir(chave: string, numeroId: string) {
     // Lança em caso de erro: o diálogo de confirmação fica aberto.
     try {
@@ -631,6 +670,9 @@ export function CaixaWhatsapp({
           }}
           onExcluir={async () => {
             if (chaveAberta) await excluir(chaveAberta, numero.id);
+          }}
+          onAssistente={async (p) => {
+            if (chaveAberta) await mudarAssistente(chaveAberta, numero.id, p);
           }}
           resolvendo={resolvendo}
         />

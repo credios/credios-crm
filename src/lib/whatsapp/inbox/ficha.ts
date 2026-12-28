@@ -47,7 +47,8 @@ type MetaRegistro = {
   modelos?: (Reconhecida & { em: string })[];
 };
 
-async function autorDoNumero(numeroId: string): Promise<string | null> {
+/** O usuário do CRM dono do número acompanhado. */
+export async function autorDoNumero(numeroId: string): Promise<string | null> {
   const numero = numerosMonitorados().find((n) => n.id === numeroId);
   if (!numero) return null;
   const todos = await db
@@ -57,7 +58,8 @@ async function autorDoNumero(numeroId: string): Promise<string | null> {
   return usuarioDoNumero(numero, email, todos)?.id ?? null;
 }
 
-async function leadDaConversa(chave: string, autorId: string) {
+/** O lead desta conversa: o em andamento do próprio consultor primeiro. */
+export async function leadDaConversa(chave: string, autorId: string) {
   const rows = await db
     .select()
     .from(leads)
