@@ -116,7 +116,7 @@ it("cliente esperando que já conversou: o botão abre o WhatsApp com a mensagem
       produto: "CGI", temDono: true, consultorNome: "Rodrigo", atribuidoEm: null, temWhatsapp: true,
     },
     heloisa: { conduzindo: false, mensagens: 9 },
-    consultorFezContato: false, minutosUteisDesdeAtribuicao: null, minutosDesdeAtribuicao: null,
+    consultorFezContato: false, minutosUteisDoPrazo: null, minutosDoPrazo: null,
     reuniaoSemDesfecho: null, reuniaoFutura: null, cadencia: null, documentosNovos: 0, encerramento: null,
     promessa: { para: new Date("2026-12-28T14:00:00Z"), pedida: false, dita: true, motivo: "pediu_pessoa", assunto: null },
   };

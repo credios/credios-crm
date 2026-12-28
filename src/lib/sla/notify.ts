@@ -110,7 +110,7 @@ export function renderSlaAlertEmail(params: { novos: NewSlaAlert[] }): string {
     eyebrow: "Alerta SLA",
     eyebrowTone: "danger",
     title: `${novos.length} lead${novos.length === 1 ? "" : "s"} sem primeiro contato`,
-    intro: `Detectados às ${horario} (BRT). Passaram do prazo desde a atribuição (15 minutos úteis no Perfil A, 30 minutos nos demais). Ligar agora ou reatribuir.`,
+    intro: `Detectados às ${horario} (BRT). Passaram do prazo: no Perfil A, 15 minutos úteis depois do aviso ao consultor; nos demais, 30 minutos depois da atribuição. Ligar agora ou reatribuir.`,
     contentHtml: `${kpiRow([
       { label: "Pendentes", value: String(novos.length), tone: "danger" },
     ])}${cards}`,

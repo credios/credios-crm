@@ -69,6 +69,8 @@ import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { minutosUteisEntre } from "@/lib/horario-comercial";
+import { ehPerfilA } from "@/lib/leads/perfil";
+import { sqlPrazoDesde } from "@/lib/sla/prazo";
 import { calcularProximoPasso, formatarDiaMes } from "@/lib/leads/proximo-passo";
 import { listConsultoresAtivos } from "@/lib/leads/list-leads";
 import { montarSituacao } from "@/lib/leads/situacao";
@@ -727,11 +729,17 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       ? cad.passos[row.cadenciaPasso]
       : undefined;
 
-  const minutosDesde = row.atribuidoEm ? (agora.getTime() - row.atribuidoEm.getTime()) / 60_000 : null;
-  const minutosUteis =
-    row.status === "novo" && row.atribuidoEm && temDono && !fezContato
-      ? minutosUteisEntre(row.atribuidoEm, agora)
-      : null;
+  let prazoDesde = row.status === "novo" && temDono && !fezContato ? row.atribuidoEm : null;
+  if (prazoDesde && ehPerfilA(row.perfilLead)) {
+    const [p] = await db
+      .select({
+        desde: sql<Date | null>`${sql.raw(sqlPrazoDesde('"leads"'))}`.mapWith(leadsTable.atribuidoEm),
+      })
+      .from(leadsTable)
+      .where(eq(leadsTable.id, row.id))
+      .limit(1);
+    prazoDesde = p?.desde ?? prazoDesde;
+  }
 
   const sugeridaId = mensagens?.painel.sugestao?.mensagemId ?? null;
   const diasSemContato = mensagens?.fatos.fatos.diasSemContato ?? null;
@@ -762,8 +770,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
         heloisa: { conduzindo: heloisaConduzindo, mensagens: contagens?.conversaTotal ?? 0 },
         consultorFezContato: fezContato,
         retomaConversa: sugeridaId === porCodigo("1").id,
-        minutosUteisDesdeAtribuicao: minutosUteis,
-        minutosDesdeAtribuicao: minutosDesde,
+        minutosUteisDoPrazo: prazoDesde && minutosUteisEntre(prazoDesde, agora),
+        minutosDoPrazo: prazoDesde && (agora.getTime() - prazoDesde.getTime()) / 60_000,
         reuniaoSemDesfecho: reuniaoSemDesfecho
           ? {
               quando: quandoFalado(reuniaoSemDesfecho.inicio),

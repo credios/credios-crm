@@ -14,13 +14,13 @@ import { ehPerfilA } from "@/lib/leads/perfil";
 import { noPiloto, ofereceAtendimentoIa } from "@/lib/piloto/ia";
 import { ESPERA_CLIENTE_CHAMAR_MIN } from "@/lib/piloto/regras";
 import { sqlNoPiloto } from "@/lib/piloto/sql";
+import { TIPO_AVISO_LEAD } from "@/lib/sla/prazo";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
 import { variaveisDoAviso } from "./aviso-lead-texto";
 import { TIPO_AVISO_REUNIAO } from "./aviso-reuniao-consultor";
 
 const MODELO = "aviso_lead_consultor";
-const TIPO = "aviso_consultor_whatsapp";
 const ENCERRADOS = new Set(["fechado", "perdido", "desqualificado", "sem_resposta"]);
 /** Nada atribuído antes disso gera aviso (evita disparar para a base antiga). */
 const INICIO = "2026-11-29T15:00:00-03:00";
@@ -66,7 +66,7 @@ async function avisarConsultorLeadA(leadId: string): Promise<boolean> {
         and(
           eq(interacoes.leadId, leadId),
           eq(interacoes.tipo, "evento_sistema"),
-          sql`${interacoes.metadata} ->> 'kind' = ${TIPO}`,
+          sql`${interacoes.metadata} ->> 'kind' = ${TIPO_AVISO_LEAD}`,
           sql`${interacoes.metadata} ->> 'consultor_id' = ${consultor.id}`,
         ),
       )
@@ -94,7 +94,7 @@ async function avisarConsultorLeadA(leadId: string): Promise<boolean> {
       autorId: null,
       tipo: "evento_sistema",
       conteudo: `Aviso de lead ${lead.perfilLead} enviado por WhatsApp para ${consultor.nome.split(/\s+/)[0]}.`,
-      metadata: { kind: TIPO, consultor_id: consultor.id, wamid: env.id ?? null } as never,
+      metadata: { kind: TIPO_AVISO_LEAD, consultor_id: consultor.id, wamid: env.id ?? null } as never,
     });
     return true;
   } catch (e) {
@@ -119,7 +119,7 @@ export async function varrerAvisosDeLeadA(): Promise<number> {
       and not exists (
         select 1 from interacoes i
         where i.lead_id = l.id
-          and i.metadata ->> 'kind' in (${TIPO}, ${TIPO_AVISO_REUNIAO})
+          and i.metadata ->> 'kind' in (${TIPO_AVISO_LEAD}, ${TIPO_AVISO_REUNIAO})
           and i.metadata ->> 'consultor_id' = l.consultor_id::text
       )
       and not exists (

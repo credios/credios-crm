@@ -4,7 +4,7 @@
 // ser testada (tests/mesa-grupos.test.ts) e importada por componentes de cliente.
 
 import { toYmdInBrt } from "@/lib/datetime/brt";
-import { DIAS_SEM_EXPEDIENTE, feriadosNacionais } from "@/lib/horario-comercial";
+import { dentroHorarioComercial, DIAS_SEM_EXPEDIENTE, feriadosNacionais } from "@/lib/horario-comercial";
 import type { MensagemDaAcao } from "@/lib/mensagens/tipos";
 import { tituloPromessa } from "@/lib/promessas/hora";
 import { rotuloMotivo } from "@/lib/promessas/regras";
@@ -43,7 +43,7 @@ export const DIAS_CADENCIA_PARADA = 7;
 
 /** Prazo do primeiro contato, em minutos de horário comercial. */
 export const PRAZO_PRIMEIRO_CONTATO_MIN = 30;
-/** Perfil A: o primeiro toque humano vale em 15 minutos (CLAUDE.md §17). */
+/** Perfil A: o primeiro toque humano vale em 15 minutos do aviso (CLAUDE.md §17). */
 export const PRAZO_PRIMEIRO_CONTATO_PERFIL_A_MIN = 15;
 
 export const ALTO_VALOR_CENTAVOS = 30_000_000; // R$ 300.000
@@ -339,6 +339,8 @@ export type Fato =
   | {
       tipo: "primeiro_contato";
       atribuidoEm: Date | null;
+      /** De quando conta o prazo (`sqlPrazoDesde`); pode estar minutos à frente. */
+      prazoDesde: Date | null;
       perfil: string | null;
       /** Há alerta de primeiro contato atrasado em aberto. */
       alertaAberto: boolean;
@@ -438,7 +440,7 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
     }
 
     case "primeiro_contato": {
-      const { atribuidoEm, perfil, alertaAberto } = fato;
+      const { atribuidoEm, prazoDesde, perfil, alertaAberto } = fato;
       // Envelheceu: depois de mais de 2 dias úteis isso é uma decisão ("ainda
       // vale?"), não uma urgência (F-a5: o print mostrava "sem 1º contato há 72d").
       if (atribuidoEm && primeiroContatoEnvelheceu(atribuidoEm, agora)) {
@@ -454,7 +456,7 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
       }
 
       const prazo = prazoPrimeiroContato(perfil);
-      const uteis = atribuidoEm ? minutosUteisDecorridos(atribuidoEm, agora) : null;
+      const uteis = prazoDesde ? minutosUteisDecorridos(prazoDesde, agora) : null;
       const atraso = uteis != null ? uteis - prazo : 0;
 
       if (alertaAberto || atraso > 0) {
@@ -471,8 +473,8 @@ export function classificar(fato: Fato, agora: Date = new Date()): Classificacao
         };
       }
 
-      // Ainda dentro do prazo.
-      if (uteis != null && uteis > 0) {
+      // Ainda dentro do prazo (ou o aviso ao consultor ainda vai sair).
+      if (uteis != null && (uteis > 0 || dentroHorarioComercial(agora))) {
         const restante = prazo - uteis;
         return {
           grupo: "agora",

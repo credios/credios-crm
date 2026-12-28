@@ -41,8 +41,8 @@ function entrada(sobre: {
     },
     heloisa: { conduzindo: false, mensagens: 0 },
     consultorFezContato: false,
-    minutosUteisDesdeAtribuicao: null,
-    minutosDesdeAtribuicao: null,
+    minutosUteisDoPrazo: null,
+    minutosDoPrazo: null,
     reuniaoSemDesfecho: null,
     reuniaoFutura: null,
     cadencia: null,
@@ -131,8 +131,8 @@ describe("calcularProximoPasso", () => {
       const p = calcularProximoPasso(
         entrada({
           lead: novo,
-          minutosUteisDesdeAtribuicao: 18,
-          minutosDesdeAtribuicao: 18,
+          minutosUteisDoPrazo: 18,
+          minutosDoPrazo: 18,
         }),
       )!;
       expect(p.tipo).toBe("primeiro_contato");
@@ -148,8 +148,8 @@ describe("calcularProximoPasso", () => {
       const p = calcularProximoPasso(
         entrada({
           lead: { ...novo, perfil: "A1" },
-          minutosUteisDesdeAtribuicao: 5,
-          minutosDesdeAtribuicao: 5,
+          minutosUteisDoPrazo: 5,
+          minutosDoPrazo: 5,
         }),
       )!;
       expect(p.prazo).toBe("vence em 10 min");
@@ -159,8 +159,8 @@ describe("calcularProximoPasso", () => {
       const p = calcularProximoPasso(
         entrada({
           lead: novo,
-          minutosUteisDesdeAtribuicao: 45,
-          minutosDesdeAtribuicao: 40,
+          minutosUteisDoPrazo: 45,
+          minutosDoPrazo: 40,
         }),
       )!;
       expect(p.tom).toBe("atraso");
@@ -169,7 +169,7 @@ describe("calcularProximoPasso", () => {
 
     it("depois que o consultor fez contato, não cobra mais o primeiro contato", () => {
       const p = calcularProximoPasso(
-        entrada({ lead: novo, consultorFezContato: true, minutosUteisDesdeAtribuicao: 90 }),
+        entrada({ lead: novo, consultorFezContato: true, minutosUteisDoPrazo: 90 }),
       );
       expect(p).toBeNull();
     });
@@ -179,7 +179,7 @@ describe("calcularProximoPasso", () => {
         entrada({
           lead: novo,
           heloisa: { conduzindo: true, mensagens: 4 },
-          minutosUteisDesdeAtribuicao: 3,
+          minutosUteisDoPrazo: 3,
         }),
       )!;
       expect(p.quemAtende).toEqual({ texto: "Heloísa conduzindo · 4 mensagens", aba: "conversa" });
@@ -187,14 +187,14 @@ describe("calcularProximoPasso", () => {
     });
 
     it("sem a Heloísa, diz com quem o lead está desde quando", () => {
-      const p = calcularProximoPasso(entrada({ lead: novo, minutosUteisDesdeAtribuicao: 3 }))!;
+      const p = calcularProximoPasso(entrada({ lead: novo, minutosUteisDoPrazo: 3 }))!;
       expect(p.quemAtende?.texto).toMatch(/^Com Rodrigo desde \d{2}\/\d{2}$/);
       expect(p.quemAtende?.aba).toBeNull();
     });
 
     it("sem WhatsApp não oferece a ação de abrir a conversa", () => {
       const p = calcularProximoPasso(
-        entrada({ lead: { ...novo, temWhatsapp: false }, minutosUteisDesdeAtribuicao: 3 }),
+        entrada({ lead: { ...novo, temWhatsapp: false }, minutosUteisDoPrazo: 3 }),
       )!;
       expect(p.acaoPrincipal).toBeNull();
       expect(p.menu.map((a) => a.id)).not.toContain("whatsapp_sem_mensagem");
@@ -218,8 +218,8 @@ describe("calcularProximoPasso", () => {
         entrada({
           usuario: { perfil: "admin", ehDono: false, ehAdmin: true },
           lead: novo,
-          minutosUteisDesdeAtribuicao: 50,
-          minutosDesdeAtribuicao: 50,
+          minutosUteisDoPrazo: 50,
+          minutosDoPrazo: 50,
         }),
       )!;
       expect(p.tipo).toBe("primeiro_contato");
@@ -441,7 +441,7 @@ describe("calcularProximoPasso", () => {
       const p = calcularProximoPasso(
         entrada({
           lead: { produto: "CONDOMINIO", status: "novo", statusRotulo: "Novo" },
-          minutosUteisDesdeAtribuicao: 5,
+          minutosUteisDoPrazo: 5,
         }),
       )!;
       expect(p.secundarias.map((a) => a.id)).toContain("simulacao_fundo");

@@ -61,6 +61,7 @@ import {
   type GrupoMesa,
 } from "@/lib/minha-mesa/grupos";
 import { pilotoIaLigado, sqlNoPiloto } from "@/lib/piloto/sql";
+import { sqlPrazoDesde } from "@/lib/sla/prazo";
 import type { Produto } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, quandoFalado } from "@/lib/reunioes/desfecho";
 import { seguro } from "@/lib/promessas/registrar";
@@ -487,9 +488,15 @@ async function qPrimeiroContato(
   // Lead 'novo' sem primeiro contato: (a) os que têm alerta de atraso em aberto,
   // de qualquer idade; (b) os atribuídos nos últimos 3 dias, ainda dentro do
   // prazo (ou prestes a estourar). A idade decide o grupo (`classificar`).
+  const colunas = {
+    ...colunasLead,
+    atribuidoEm: leadsTable.atribuidoEm,
+    prazoDesde: sql<Date | null>`${sql.raw(sqlPrazoDesde('"leads"'))}`.mapWith(leadsTable.atribuidoEm),
+    perfilLead: leadsTable.perfilLead,
+  };
   const [comAlerta, recentes] = await Promise.all([
     db
-      .select({ ...colunasLead, atribuidoEm: leadsTable.atribuidoEm, perfilLead: leadsTable.perfilLead })
+      .select(colunas)
       .from(slaAlertas)
       .innerJoin(leadsTable, eq(leadsTable.id, slaAlertas.leadId))
       .where(
@@ -505,7 +512,7 @@ async function qPrimeiroContato(
       )
       .limit(TETO),
     db
-      .select({ ...colunasLead, atribuidoEm: leadsTable.atribuidoEm, perfilLead: leadsTable.perfilLead })
+      .select(colunas)
       .from(leadsTable)
       .where(
         and(
@@ -527,19 +534,25 @@ async function qPrimeiroContato(
 
   const mapa = new Map<
     string,
-    { base: LeadBase; atribuidoEm: Date | null; perfil: string | null; alerta: boolean }
+    { base: LeadBase & { atribuidoEm: Date | null; prazoDesde: Date | null; perfilLead: string | null }; alerta: boolean }
   >();
   for (const r of recentes) {
-    mapa.set(r.leadId, { base: r, atribuidoEm: r.atribuidoEm, perfil: r.perfilLead, alerta: false });
+    mapa.set(r.leadId, { base: r, alerta: false });
   }
   for (const r of comAlerta) {
-    mapa.set(r.leadId, { base: r, atribuidoEm: r.atribuidoEm, perfil: r.perfilLead, alerta: true });
+    mapa.set(r.leadId, { base: r, alerta: true });
   }
 
-  return Array.from(mapa.values()).map(({ base, atribuidoEm, perfil, alerta }) =>
+  return Array.from(mapa.values()).map(({ base, alerta }) =>
     novoItem(
       base,
-      { tipo: "primeiro_contato", atribuidoEm, perfil, alertaAberto: alerta },
+      {
+        tipo: "primeiro_contato",
+        atribuidoEm: base.atribuidoEm,
+        prazoDesde: base.prazoDesde,
+        perfil: base.perfilLead,
+        alertaAberto: alerta,
+      },
       agora,
       { tipo: "contato_direto", canal: "whatsapp" },
     ),

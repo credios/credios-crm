@@ -91,7 +91,7 @@ describe("classificar — primeiro contato", () => {
 
   it("atrasado há poucos minutos fica em Agora, em vermelho", () => {
     const c = classificar(
-      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-30T09:50:00"), perfil: null, alertaAberto: true },
+      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-30T09:50:00"), prazoDesde: brt("2026-11-30T09:50:00"), perfil: null, alertaAberto: true },
       agora,
     );
     expect(c.grupo).toBe("agora");
@@ -101,16 +101,23 @@ describe("classificar — primeiro contato", () => {
 
   it("Perfil A tem prazo de 15 minutos", () => {
     const c = classificar(
-      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-30T10:05:00"), perfil: "A1", alertaAberto: false },
+      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-30T10:05:00"), prazoDesde: brt("2026-11-30T10:05:00"), perfil: "A1", alertaAberto: false },
       agora,
     );
     expect(c.motivo).toBe("1º contato atrasado há 10 min"); // 25 − 15
     expect(c.tom).toBe("atrasado");
   });
 
+  it("Perfil A: o prazo conta do aviso, não da atribuição", () => {
+    const fato = { tipo: "primeiro_contato" as const, atribuidoEm: brt("2026-11-30T10:05:00"), perfil: "A1", alertaAberto: false };
+    expect(classificar({ ...fato, prazoDesde: brt("2026-11-30T10:20:00") }, agora).motivo).toBe("1º contato — vence em 5 min");
+    // Aviso ainda por sair, no meio do expediente: o prazo inteiro pela frente.
+    expect(classificar({ ...fato, prazoDesde: brt("2026-11-30T10:35:00") }, agora).motivo).toBe("1º contato — vence em 15 min");
+  });
+
   it("dentro do prazo mostra quanto falta, em âmbar quando está perto", () => {
     const c = classificar(
-      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-30T10:10:00"), perfil: null, alertaAberto: false },
+      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-30T10:10:00"), prazoDesde: brt("2026-11-30T10:10:00"), perfil: null, alertaAberto: false },
       agora,
     );
     expect(c.motivo).toBe("1º contato — vence em 10 min");
@@ -120,7 +127,7 @@ describe("classificar — primeiro contato", () => {
 
   it("chegou fora do horário comercial: o relógio do prazo não correu", () => {
     const c = classificar(
-      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-28T10:00:00"), perfil: null, alertaAberto: false },
+      { tipo: "primeiro_contato", atribuidoEm: brt("2026-11-28T10:00:00"), prazoDesde: brt("2026-11-28T10:00:00"), perfil: null, alertaAberto: false },
       brt("2026-11-28T12:00:00"),
     );
     expect(c.motivo).toBe("Novo — chegou fora do horário comercial");
@@ -129,7 +136,7 @@ describe("classificar — primeiro contato", () => {
 
   it("envelhecimento: 2 dias úteis ainda é Agora; o terceiro vira Decidir (decisão 26)", () => {
     const chegou = brt("2026-11-27T10:00:00"); // sexta
-    const fato = { tipo: "primeiro_contato" as const, atribuidoEm: chegou, perfil: null, alertaAberto: true };
+    const fato = { tipo: "primeiro_contato" as const, atribuidoEm: chegou, prazoDesde: chegou, perfil: null, alertaAberto: true };
     expect(classificar(fato, brt("2026-12-01T10:00:00")).grupo).toBe("agora"); // terça: 2 dias úteis
     const quarta = classificar(fato, brt("2026-12-02T10:00:00")); // quarta: 3
     expect(quarta.grupo).toBe("decidir");
@@ -139,7 +146,7 @@ describe("classificar — primeiro contato", () => {
 
   it("o caso do print (72 dias) aparece em Decidir, não em Agora", () => {
     const c = classificar(
-      { tipo: "primeiro_contato", atribuidoEm: brt("2026-09-19T10:00:00"), perfil: "A2", alertaAberto: true },
+      { tipo: "primeiro_contato", atribuidoEm: brt("2026-09-19T10:00:00"), prazoDesde: brt("2026-09-19T10:00:00"), perfil: "A2", alertaAberto: true },
       agora,
     );
     expect(c.grupo).toBe("decidir");

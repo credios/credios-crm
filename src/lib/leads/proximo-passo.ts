@@ -7,7 +7,7 @@
 //   0. cliente esperando o contato combinado (vale até para lead encerrado que
 //      voltou a escrever)
 //   1. reunião sem registro
-//   2. novo sem contato do consultor (prazo de 30 min; 15 min no Perfil A)
+//   2. novo sem contato do consultor (prazo de 30 min; no Perfil A, 15 min do aviso)
 //      — ou, sem dono, "Sem dono"
 //   2b. o cliente escreveu por último e ninguém respondeu
 //   3. passo da cadência vencido ou de hoje
@@ -125,8 +125,9 @@ export type EntradaProximoPasso = {
   consultorFezContato: boolean;
   /** Já conversou com a Heloísa e ninguém falou com ele: há mensagem pronta que retoma. */
   retomaConversa?: boolean;
-  minutosUteisDesdeAtribuicao: number | null;
-  minutosDesdeAtribuicao: number | null;
+  /** Úteis e corridos desde o início do prazo do primeiro contato (`sqlPrazoDesde`). */
+  minutosUteisDoPrazo: number | null;
+  minutosDoPrazo: number | null;
   /** `nivel` null: reunião antiga, sem prazo de registro. */
   reuniaoSemDesfecho: { quando: string; emAndamento: boolean; nivel: NivelPendencia | null } | null;
   reuniaoFutura: { quando: string; temLink: boolean } | null;
@@ -339,7 +340,7 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
       };
     }
     const slaMin = lead.perfil === "A1" || lead.perfil === "A2" ? SLA_PERFIL_A_MIN : SLA_PADRAO_MIN;
-    const uteis = e.minutosUteisDesdeAtribuicao;
+    const uteis = e.minutosUteisDoPrazo;
     let prazo: string | null = null;
     let tom: TomPasso = "acao";
     if (uteis != null) {
@@ -348,8 +349,8 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
         prazo = `vence em ${restante} min`;
       } else {
         tom = "atraso";
-        prazo = e.minutosDesdeAtribuicao != null
-          ? `atrasado há ${formatarDuracaoCurta(e.minutosDesdeAtribuicao)}`
+        prazo = e.minutosDoPrazo != null
+          ? `atrasado há ${formatarDuracaoCurta(e.minutosDoPrazo)}`
           : "atrasado";
       }
     }

@@ -9,6 +9,7 @@ import { conferirPromessa } from "@/lib/promessas/registrar";
 import { dentroHorarioComercial, minutosUteisEntre } from "@/lib/horario-comercial";
 import { ehPerfilA, SLA_PERFIL_A_MINUTOS_UTEIS } from "@/lib/leads/perfil";
 import { pilotoIaLigado, sqlNoPiloto } from "@/lib/piloto/sql";
+import { sqlPrazoDesde } from "@/lib/sla/prazo";
 
 const SLA_PRIMEIRO_CONTATO_MINUTES = 30;
 
@@ -42,8 +43,8 @@ export type SlaCheckResult = {
  * Trigger: lead status='novo' atribuído há mais de 30min E sem interação
  * manual nos últimos 30min E agora dentro do horário comercial.
  *
- * PERFIL A: prazo de 15 minutos de HORÁRIO COMERCIAL contados da atribuição, e
- * só toque HUMANO conta (a abertura da Heloísa não resolve).
+ * PERFIL A: prazo de 15 minutos de HORÁRIO COMERCIAL contados do aviso por
+ * WhatsApp ao consultor (`sqlPrazoDesde`), e só toque HUMANO conta (a abertura da Heloísa não resolve).
  *
  * Performance: query única set-based (sem N+1). Computa todos os candidatos,
  * verifica última interação manual via subquery LATERAL, insere todos os
@@ -73,8 +74,10 @@ export async function checkSlaPrimeiroContato(
     consultor_id: string;
     atribuido_em: string;
     perfil_lead: string | null;
+    prazo_desde: string;
   }>(sql.raw(`
-    SELECT l.id, l.nome, l.consultor_id, l.atribuido_em::text, l.perfil_lead
+    SELECT l.id, l.nome, l.consultor_id, l.atribuido_em::text, l.perfil_lead,
+      (${sqlPrazoDesde("l")})::text AS prazo_desde
     FROM public.leads l
     WHERE l.status = 'novo'
       AND l.consultor_id IS NOT NULL
@@ -113,7 +116,7 @@ export async function checkSlaPrimeiroContato(
   const candidatesRows = linhas.filter(
     (l) =>
       !ehPerfilA(l.perfil_lead) ||
-      minutosUteisEntre(new Date(l.atribuido_em), now) >= SLA_PERFIL_A_MINUTOS_UTEIS,
+      minutosUteisEntre(new Date(l.prazo_desde), now) >= SLA_PERFIL_A_MINUTOS_UTEIS,
   );
 
   if (candidatesRows.length === 0) {
