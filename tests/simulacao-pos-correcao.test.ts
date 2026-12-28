@@ -40,7 +40,7 @@ vi.mock("@/lib/simulador/config", async () => {
   return { getSimulacaoConfig: async () => SIMULACAO_FAIXA_DEFAULTS };
 });
 vi.mock("@/lib/whatsapp/meta", () => ({
-  enviarDocumentoWhatsApp: async (_p: string, _b: Uint8Array, _a: string, legenda: string) => {
+  enviarArquivoWhatsApp: async (_p: string, { legenda }: { legenda: string }) => {
     estado.enviados.push(legenda);
     return { ok: true, id: "wamid" };
   },

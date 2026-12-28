@@ -15,8 +15,10 @@ import {
   FileText,
   Loader2,
   MoreHorizontal,
+  Paperclip,
   Trash2,
   UserPlus,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -26,6 +28,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -42,6 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { LIMITE_LEGENDA, tamanhoLegivel, TIPOS_DO_SELETOR } from "@/lib/whatsapp/inbox/anexos";
 import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
 import type {
   AssistenteDaTela,
@@ -68,6 +72,8 @@ export type MensagemTela = MensagemInbox & {
   pendente?: boolean;
   /** Não saiu: motivo para mostrar e opção de tentar de novo. */
   falhou?: string | null;
+  /** O arquivo que está saindo daqui: aparece na hora e serve para tentar de novo. */
+  arquivo?: File | null;
 };
 
 export type DetalheConversa = {
@@ -108,7 +114,32 @@ function urlMidia(id: string, baixar = false): string {
   return `/api/admin/whatsapp/midia/${encodeURIComponent(id)}${baixar ? "?baixar=1" : ""}`;
 }
 
+/** Foto que ainda está neste computador (escolhida ou saindo). */
+function FotoLocal({ arquivo, className }: { arquivo: File; className?: string }) {
+  const mostrar = useCallback(
+    (el: HTMLImageElement | null) => {
+      if (!el) return;
+      const url = URL.createObjectURL(arquivo);
+      el.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [arquivo],
+  );
+  // eslint-disable-next-line @next/next/no-img-element -- arquivo local, não passa pelo otimizador
+  return <img ref={mostrar} alt="" className={className} />;
+}
+
 function Midia({ m }: { m: MensagemTela }) {
+  if (m.arquivo) {
+    return m.arquivo.type.startsWith("image/") ? (
+      <FotoLocal arquivo={m.arquivo} className="mb-1 max-h-72 max-w-full rounded-lg object-contain" />
+    ) : (
+      <span className="mb-1 flex items-center gap-2 rounded-lg bg-background px-2.5 py-2 text-sm text-fg-primary">
+        <FileText aria-hidden className="size-4 shrink-0 text-fg-tertiary" />
+        <span className="min-w-0 truncate">{m.arquivo.name}</span>
+      </span>
+    );
+  }
   if (!m.midia) return null;
   const { mime, nome } = m.midia;
   // HEIC (foto de iPhone mandada como arquivo) não abre no navegador: baixa.
@@ -419,10 +450,32 @@ function SoLeitura({ rotuloNumero }: { rotuloNumero: string }) {
   );
 }
 
+/** O arquivo escolhido, antes de enviar: confere se é o certo e dá para tirar. */
+function AnexoEscolhido({ arquivo, onRemover }: { arquivo: File; onRemover: () => void }) {
+  return (
+    <div className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-lg border border-line bg-muted py-1 pl-2 pr-1">
+      {arquivo.type.startsWith("image/") ? (
+        <FotoLocal arquivo={arquivo} className="size-10 shrink-0 rounded object-cover" />
+      ) : (
+        <FileText aria-hidden className="size-4 shrink-0 text-fg-tertiary" />
+      )}
+      <p className="min-w-0 text-xs text-fg-primary">
+        <span className="block truncate">{arquivo.name}</span>
+        <span className="text-2xs tabular-nums text-fg-tertiary">{tamanhoLegivel(arquivo.size)}</span>
+      </p>
+      <Button variant="ghost" size="icon-sm" onClick={onRemover} aria-label={`Remover ${arquivo.name}`} title="Remover">
+        <X />
+      </Button>
+    </div>
+  );
+}
+
 function Compositor({
   c,
   rascunho,
   onRascunho,
+  anexo,
+  onAnexo,
   onEnviar,
   agora,
   assistenteLigado,
@@ -430,14 +483,18 @@ function Compositor({
   c: ConversaResumo;
   rascunho: string;
   onRascunho: (t: string) => void;
+  anexo: File | null;
+  onAnexo: (arquivo: File | null) => void;
   onEnviar: (t: string) => void;
   agora: Date;
   assistenteLigado: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const seletor = useRef<HTMLInputElement>(null);
   const aberta = !!c.janelaFechaEm && Date.parse(c.janelaFechaEm) > agora.getTime();
   const texto = rascunho;
-  const valido = texto.trim().length > 0 && texto.length <= LIMITE_TEXTO;
+  const limite = anexo ? LIMITE_LEGENDA : LIMITE_TEXTO;
+  const valido = (anexo !== null || texto.trim().length > 0) && texto.trim().length <= limite;
   const comHeloisa = c.leadId || c.parceiro?.situacao === "ativa" || c.parceiro?.situacao === "concluida";
 
   // No computador o cursor já vai para a resposta; no celular não (abriria o
@@ -452,6 +509,15 @@ function Compositor({
     if (!valido) return;
     onEnviar(texto.trim());
     onRascunho("");
+    ref.current?.focus();
+  }
+
+  function onEscolher(e: ChangeEvent<HTMLInputElement>) {
+    const arquivo = e.target.files?.[0];
+    // Limpa: escolher o mesmo arquivo depois de remover precisa valer de novo.
+    e.target.value = "";
+    if (!arquivo) return;
+    onAnexo(arquivo);
     ref.current?.focus();
   }
 
@@ -478,19 +544,30 @@ function Compositor({
       <p className="mb-1.5 text-2xs text-fg-tertiary">
         Dá para responder por mais {faltaPara(c.janelaFechaEm!, agora)} (24h desde a última mensagem do cliente).
         {assistenteLigado
-          ? " Se você escrever, o assistente sai da conversa."
+          ? " Se você mandar algo, o assistente sai da conversa."
           : comHeloisa
             ? " Responder daqui tira a Heloísa da conversa."
             : ""}
       </p>
+      {anexo ? <AnexoEscolhido arquivo={anexo} onRemover={() => onAnexo(null)} /> : null}
       <div className="flex items-end gap-2">
+        <input ref={seletor} type="file" accept={TIPOS_DO_SELETOR} onChange={onEscolher} className="hidden" tabIndex={-1} />
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => seletor.current?.click()}
+          aria-label="Anexar foto ou PDF"
+          title="Anexar foto ou PDF"
+        >
+          <Paperclip />
+        </Button>
         <Textarea
           ref={ref}
           value={texto}
           onChange={(e) => onRascunho(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Mensagem"
-          aria-label="Mensagem"
+          placeholder={anexo ? "Legenda (opcional)" : "Mensagem"}
+          aria-label={anexo ? "Legenda do arquivo" : "Mensagem"}
           rows={1}
           maxLength={LIMITE_TEXTO}
           className="max-h-40 min-h-(--control-h) resize-none overflow-y-auto py-1.5"
@@ -499,9 +576,10 @@ function Compositor({
           Enviar
         </Button>
       </div>
-      {texto.length > LIMITE_TEXTO - 400 ? (
-        <p className="mt-1 text-right text-2xs tabular-nums text-fg-tertiary">
-          {texto.length.toLocaleString("pt-BR")} / {LIMITE_TEXTO.toLocaleString("pt-BR")}
+      {texto.length > limite - Math.min(400, limite / 4) ? (
+        <p className={cn("mt-1 text-right text-2xs tabular-nums", valido ? "text-fg-tertiary" : "text-danger-fg")}>
+          {anexo && !valido ? "Com arquivo, o texto precisa ser mais curto. " : ""}
+          {texto.length.toLocaleString("pt-BR")} / {limite.toLocaleString("pt-BR")}
         </p>
       ) : null}
     </div>
@@ -539,6 +617,8 @@ export function PainelConversa({
   agora,
   rascunho,
   onRascunho,
+  anexo,
+  onAnexo,
   onEnviar,
   onTentarDeNovo,
   onDescartar,
@@ -562,6 +642,9 @@ export function PainelConversa({
   agora: Date;
   rascunho: string;
   onRascunho: (t: string) => void;
+  /** Foto ou PDF escolhido nesta conversa, ainda não enviado. */
+  anexo: File | null;
+  onAnexo: (arquivo: File | null) => void;
   onEnviar: (texto: string) => void;
   onTentarDeNovo: (m: MensagemTela) => void;
   onDescartar: (m: MensagemTela) => void;
@@ -750,6 +833,8 @@ export function PainelConversa({
           c={detalhe.conversa}
           rascunho={rascunho}
           onRascunho={onRascunho}
+          anexo={anexo}
+          onAnexo={onAnexo}
           onEnviar={onEnviar}
           agora={agora}
           assistenteLigado={detalhe.assistente?.acao === "ligado"}

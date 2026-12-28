@@ -592,7 +592,7 @@ export async function listarMensagens(
         (i.metadata ->> 'entrega_erro') AS entrega_erro,
         (i.metadata -> 'midia' ->> 'storagePath') AS midia_path,
         (i.metadata -> 'midia' ->> 'mime') AS midia_mime,
-        NULL::text AS midia_nome,
+        (i.metadata -> 'midia' ->> 'nome') AS midia_nome,
         false AS ecoada,
         (i.metadata ->> 'client_id') AS client_id
       FROM public.interacoes i
@@ -680,7 +680,8 @@ export async function caminhoDaMidia(
   const rows = (
     origem === "i"
       ? await db.execute(sql`
-          SELECT (metadata -> 'midia' ->> 'storagePath') AS path, (metadata -> 'midia' ->> 'mime') AS mime, NULL::text AS nome
+          SELECT (metadata -> 'midia' ->> 'storagePath') AS path, (metadata -> 'midia' ->> 'mime') AS mime,
+            (metadata -> 'midia' ->> 'nome') AS nome
           FROM public.interacoes
           WHERE id = ${id}::uuid
             AND tipo IN ('whatsapp_recebido', 'whatsapp_enviado')

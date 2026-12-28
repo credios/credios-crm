@@ -99,9 +99,17 @@ export function podeResponderAutomatico(
 // Foto/PDF de lead chega com um marcador para a Heloísa ("📎 [o cliente enviou
 // uma foto, já salva nos documentos do lead]: legenda"). Na tela o arquivo
 // aparece de verdade, então só a legenda fica.
-const MARCADOR_MIDIA = /^📎 \[o cliente enviou (?:uma foto|um arquivo)[^\]]*\](?::\s*)?/u;
+// O que a equipe manda pela caixa tem o seu ("📎 [arquivo enviado: Nome.pdf]"),
+// porque a aba Conversa da ficha só mostra texto.
+const MARCADOR_MIDIA = /^📎 \[(?:o cliente enviou (?:uma foto|um arquivo)|arquivo enviado: )[^\]]*\](?::\s*)?/u;
 
-/** Legenda de mensagem com arquivo, sem o marcador da Heloísa. */
+/** Texto gravado no lead quando a equipe manda um arquivo pela caixa. */
+export function marcadorDeAnexo(nome: string, legenda: string): string {
+  const marcador = `📎 [arquivo enviado: ${nome.replace(/[[\]]/g, "")}]`;
+  return legenda ? `${marcador}: ${legenda}` : marcador;
+}
+
+/** Legenda de mensagem com arquivo, sem o marcador. */
 export function legendaSemMarcador(conteudo: string | null | undefined): string | null {
   if (!conteudo) return null;
   const t = conteudo.replace(MARCADOR_MIDIA, "").trim();
@@ -150,6 +158,7 @@ export function motivoFalhaEnvio(erro: { status: number; corpo?: string | null }
   if (codigo === "131047") return "O Meta recusou: já passaram 24h da última mensagem do cliente.";
   if (codigo === "131026") return "O Meta recusou: esse número não pode receber mensagens.";
   if (codigo === "131056") return "Muitas mensagens seguidas para esse número. Espere um pouco e tente de novo.";
+  if (codigo === "131053") return "O WhatsApp não conseguiu ler esse arquivo. Tente outro formato.";
   if (codigo === "190" || erro.status === 401) return "O acesso do CRM ao WhatsApp expirou. Avise o suporte.";
   if (erro.status === 0) return "Não foi possível falar com o WhatsApp. Confira a internet e tente de novo.";
   return "O WhatsApp não aceitou a mensagem. Tente de novo em instantes.";

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
+import { ehAnexoDaConversa, LIMITE_LEGENDA } from "@/lib/whatsapp/inbox/anexos";
 import { enviarRespostaManual, responderPeloProprioNumero } from "@/lib/whatsapp/inbox/enviar";
 import { NUMERO_PRINCIPAL, numeroParaEnviar } from "@/lib/whatsapp/inbox/numeros";
 import { ehChaveValida, normalizarTexto } from "@/lib/whatsapp/inbox/regras";
@@ -14,13 +15,16 @@ const corpo = z.object({
   clientId: z.uuid(),
   /** De qual número sai. Sem ele, o da Heloísa. */
   numero: z.string().max(40).optional(),
+  /** Foto ou PDF já no armazenamento (../anexo). O texto vira a legenda. */
+  anexo: z.object({ caminho: z.string().max(200), nome: z.string().max(400) }).optional(),
 });
 
-// Envio ao Meta + efeitos do contato no lead: folga para rede lenta.
-export const maxDuration = 30;
+// Envio ao Meta + efeitos do contato no lead: folga para rede lenta e arquivo
+// de 25 MB. Menos que os 2 min em que a tela dá o envio como não confirmado.
+export const maxDuration = 90;
 
 /**
- * POST /api/admin/whatsapp/conversas/[chave]/mensagens  { texto, clientId, numero? }
+ * POST /api/admin/whatsapp/conversas/[chave]/mensagens  { texto, clientId, numero?, anexo? }
  * Resposta do admin pelo número da Heloísa ou pelo dele mesmo. Nunca pelo
  * número de outra pessoa (só leitura). Só dentro da janela de 24h; em conversa
  * de lead conta como contato do consultor (a Heloísa sai).
@@ -36,10 +40,19 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
 
   const parsed = corpo.safeParse(await request.json().catch(() => null));
-  const texto = parsed.success ? normalizarTexto(parsed.data.texto) : null;
-  if (!parsed.success || !texto) {
+  const anexo = parsed.success ? (parsed.data.anexo ?? null) : null;
+  // Com arquivo, a legenda é opcional e mais curta.
+  const semLegenda = parsed.success && !!anexo && !parsed.data.texto.trim();
+  const texto = parsed.success ? (semLegenda ? "" : normalizarTexto(parsed.data.texto)) : null;
+  if (!parsed.success || texto === null) {
     return NextResponse.json(
       { error: "Mensagem vazia ou longa demais (máximo de 4.096 caracteres)." },
+      { status: 400 },
+    );
+  }
+  if (anexo && texto.length > LIMITE_LEGENDA) {
+    return NextResponse.json(
+      { error: "Com arquivo, o texto pode ter até 1.024 caracteres. Mande o resto em outra mensagem." },
       { status: 400 },
     );
   }
@@ -48,11 +61,16 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   if (!numero) {
     return NextResponse.json({ error: "Este número é só para leitura: só o dono responde por ele." }, { status: 403 });
   }
+  // Só o que esta tela subiu para esta conversa: nunca um arquivo de outro cliente.
+  if (anexo && !ehAnexoDaConversa(anexo.caminho, numero.id, chave)) {
+    return NextResponse.json({ error: "Arquivo inválido. Escolha de novo." }, { status: 400 });
+  }
 
   try {
     const pedido = {
       chave,
       texto,
+      anexo,
       clientId: parsed.data.clientId,
       usuario: { id: user.id, nome: user.nome },
     };
@@ -69,7 +87,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         "whatsapp_resposta_enviada",
         r.leadId ? "lead" : "whatsapp_conversa",
         r.leadId,
-        { chave, numero: numero.id, caracteres: texto.length },
+        { chave, numero: numero.id, caracteres: texto.length, ...(anexo ? { arquivo: true } : {}) },
         extractRequestMeta(request),
       ),
     );

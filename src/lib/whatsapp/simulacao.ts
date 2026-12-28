@@ -17,7 +17,7 @@ import {
   valoresMudaram,
 } from "@/lib/simulador/indicativa";
 import { generateSimulationId } from "@/lib/simulador/simulation-id";
-import { enviarDocumentoWhatsApp } from "@/lib/whatsapp/meta";
+import { enviarArquivoWhatsApp } from "@/lib/whatsapp/meta";
 
 /** Simulações já enviadas a este lead (valores de cada uma, da mais antiga à mais nova). */
 async function simulacoesEnviadas(leadId: string): Promise<{ credito: number; imovel: number }[]> {
@@ -195,7 +195,7 @@ export async function talvezEnviarSimulacao(
     const primeiro = lead.nome.trim().split(/\s+/)[0] ?? "";
     const legenda = legendaSimulacao(primeiro, { comPergunta: opts.comPergunta, atualizada });
 
-    const env = await enviarDocumentoWhatsApp(phone, bytes, arquivo, legenda);
+    const env = await enviarArquivoWhatsApp(phone, { bytes, mime: "application/pdf", nome: arquivo, legenda });
     if (!env.ok) {
       console.error("[simulacao] envio do PDF falhou:", env.error ?? env.status);
       return false;

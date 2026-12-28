@@ -10,14 +10,15 @@ import { envioRecente, mensagemReconhecida, tarefaDaMensagem } from "@/lib/mensa
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
-import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
-import { removerMidiasAvulsas } from "@/lib/whatsapp/midia";
+import { enviarArquivoWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { removerMidiaAvulsa, removerMidiasAvulsas } from "@/lib/whatsapp/midia";
 import { assumirConversaParceiro } from "@/lib/whatsapp/parceiros";
 
 import { leadsDaChave, listarMensagens, type MensagemInbox } from "./consultas";
 import { registrarEnvioNaFicha } from "./ficha";
 import { NUMERO_PRINCIPAL } from "./numeros";
-import { destinoMeta, ehChaveValida, janelaAberta, motivoFalhaEnvio } from "./regras";
+import { prepararAnexo, type AnexoPronto, type AnexoRecebido } from "./preparar-anexo";
+import { destinoMeta, ehChaveValida, janelaAberta, marcadorDeAnexo, motivoFalhaEnvio } from "./regras";
 
 // Resposta escrita pelo admin na caixa de entrada do WhatsApp, pelo número da
 // Heloísa ou pelo dele mesmo (owner, 28/12/2026; ver `responderPeloProprioNumero`
@@ -25,6 +26,8 @@ import { destinoMeta, ehChaveValida, janelaAberta, motivoFalhaEnvio } from "./re
 //  1. Só dentro da janela de 24h do Meta (última mensagem do cliente).
 //  2. Em conversa de lead, a resposta conta como contato do consultor
 //     (CLAUDE.md §16): a Heloísa sai da conversa.
+//  3. Vai texto, ou uma foto ou PDF com legenda opcional (28/12/2026). O arquivo
+//     já está no armazenamento quando chega aqui (rota .../anexo).
 //
 // Ordem (revisão de 04/12): a Heloísa sai e a mensagem é gravada como
 // "enviando" ANTES de ir ao Meta. Assim uma rodada da Heloísa em andamento vê o
@@ -119,9 +122,28 @@ const JANELA_FECHADA: ResultadoEnvio = {
   erro: "Já passaram 24h da última mensagem do cliente: o WhatsApp só deixa responder quando ele escrever de novo.",
 };
 
+/** Texto, ou o arquivo com o texto de legenda. Sem o número, sai pelo da Heloísa. */
+function mandar(destino: string, texto: string, anexo: AnexoPronto | null, de?: string) {
+  return anexo
+    ? enviarArquivoWhatsApp(destino, { bytes: anexo.bytes, mime: anexo.mime, nome: anexo.nome, legenda: texto }, de)
+    : enviarTextoWhatsApp(destino, texto, de);
+}
+
+function midiaDoAnexo(a: AnexoPronto) {
+  return { storagePath: a.storagePath, mime: a.mime, nome: a.nome };
+}
+
+/** Recusado antes de sair: o arquivo que a tela subiu não fica guardado à toa. */
+async function recusarComAnexo(r: ResultadoEnvio, anexo: AnexoRecebido | null | undefined): Promise<ResultadoEnvio> {
+  if (anexo) await removerMidiaAvulsa(anexo.caminho);
+  return r;
+}
+
 export async function enviarRespostaManual(p: {
   chave: string;
+  /** Com arquivo, é a legenda e pode vir vazio. */
   texto: string;
+  anexo?: AnexoRecebido | null;
   clientId: string;
   usuario: { id: string; nome: string };
 }): Promise<ResultadoEnvio> {
@@ -137,10 +159,14 @@ export async function enviarRespostaManual(p: {
   if (estado === "enviada") return { ok: true, mensagem: null, leadId: lead?.id ?? null };
 
   const entrada = await ultimaEntrada(p.chave, leadIds);
-  if (!entrada || !janelaAberta(entrada.em)) return JANELA_FECHADA;
+  if (!entrada || !janelaAberta(entrada.em)) return recusarComAnexo(JANELA_FECHADA, p.anexo);
   // O número exato que escreveu; mensagem antiga (antes de guardarmos o wa_id) → o do lead.
   const destino = entrada.waId || destinoMeta(lead?.whatsapp);
-  if (!destino) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+  if (!destino) return recusarComAnexo({ ok: false, status: 404, erro: "Conversa não encontrada." }, p.anexo);
+  // Antes de tirar a Heloísa: um arquivo que não serve não muda nada na conversa.
+  const preparo = p.anexo ? await prepararAnexo(p.anexo) : null;
+  if (preparo && "erro" in preparo) return { ok: false, ...preparo };
+  const anexo = preparo?.anexo ?? null;
 
   // Conversa de parceiro: a Heloísa se cala antes de a resposta sair. A falha
   // não segura o envio, mas fica no log: ela pode falar junto.
@@ -159,10 +185,12 @@ export async function enviarRespostaManual(p: {
         leadId: lead.id,
         autorId: p.usuario.id,
         tipo: "whatsapp_enviado",
-        conteudo: p.texto,
+        // Na ficha (aba Conversa) só aparece o texto: o marcador diz que foi arquivo.
+        conteudo: anexo ? marcadorDeAnexo(anexo.nome, p.texto) : p.texto,
         metadata: {
           canal: "whatsapp_ia",
           origem: "caixa_whatsapp",
+          ...(anexo ? { midia: midiaDoAnexo(anexo) } : {}),
           client_id: p.clientId,
           entrega: "enviando",
           assumiu: true,
@@ -176,9 +204,10 @@ export async function enviarRespostaManual(p: {
       .returning({ id: interacoes.id });
     if (!criada) return REPETIDO; // outro pedido com o mesmo id chegou junto
 
-    const env = await enviarTextoWhatsApp(destino, p.texto);
+    const env = await mandar(destino, p.texto, anexo);
     if (!env.ok) {
       await db.delete(interacoes).where(eq(interacoes.id, criada.id));
+      if (anexo) await removerMidiaAvulsa(anexo.storagePath);
       return { ok: false, status: 502, erro: motivoFalhaEnvio({ status: env.status, corpo: env.error }) };
     }
     // Saiu: guarda o wamid (status de entrega casa por ele). Se o "entregue" do
@@ -202,7 +231,7 @@ export async function enviarRespostaManual(p: {
         .returning();
       await resolveSlaAlertsForLead(lead.id);
       // Era a mensagem pronta da tarefa: está feita. Outra coisa: mais 2 dias.
-      const pronta = atual ? await mensagemReconhecida(p.texto, atual.produto) : null;
+      const pronta = atual ? await mensagemReconhecida(anexo ? null : p.texto, atual.produto) : null;
       const repetida = pronta ? (await envioRecente(lead.id, pronta.id)) !== null : false;
       const tarefa = atual && pronta && !repetida ? await tarefaDaMensagem(atual, pronta.id) : null;
       const avancou = atual && tarefa ? await avancarPasso(atual, "executou") : false;
@@ -226,7 +255,7 @@ export async function enviarRespostaManual(p: {
     };
   }
 
-  return enviarAvulsa({ ...p, numero: NUMERO_PRINCIPAL, destino });
+  return enviarAvulsa({ ...p, anexo, numero: NUMERO_PRINCIPAL, destino });
 }
 
 /**
@@ -239,6 +268,7 @@ async function enviarAvulsa(p: {
   chave: string;
   destino: string;
   texto: string;
+  anexo: AnexoPronto | null;
   clientId: string;
   /** Null: quem escreveu foi o assistente ligado pelo dono (assistente/responder.ts). */
   usuario: { id: string } | null;
@@ -250,7 +280,8 @@ async function enviarAvulsa(p: {
       chave: p.chave,
       telefone: p.destino,
       direcao: "enviada",
-      conteudo: p.texto,
+      conteudo: p.texto || null,
+      midia: p.anexo ? midiaDoAnexo(p.anexo) : null,
       autorId: p.usuario?.id ?? null,
       clientId: p.clientId,
       entrega: "enviando",
@@ -259,9 +290,10 @@ async function enviarAvulsa(p: {
     .returning({ id: whatsappAvulsas.id });
   if (!criada) return REPETIDO;
 
-  const env = await enviarTextoWhatsApp(p.destino, p.texto, p.numero === NUMERO_PRINCIPAL ? undefined : p.numero);
+  const env = await mandar(p.destino, p.texto, p.anexo, p.numero === NUMERO_PRINCIPAL ? undefined : p.numero);
   if (!env.ok) {
     await db.delete(whatsappAvulsas).where(eq(whatsappAvulsas.id, criada.id));
+    if (p.anexo) await removerMidiaAvulsa(p.anexo.storagePath);
     return { ok: false, status: 502, erro: motivoFalhaEnvio({ status: env.status, corpo: env.error }) };
   }
   await db
@@ -290,7 +322,9 @@ async function enviarAvulsa(p: {
 export async function responderPeloProprioNumero(p: {
   numero: string;
   chave: string;
+  /** Com arquivo, é a legenda e pode vir vazio. */
   texto: string;
+  anexo?: AnexoRecebido | null;
   clientId: string;
   usuario: { id: string } | null;
 }): Promise<ResultadoEnvio> {
@@ -300,8 +334,11 @@ export async function responderPeloProprioNumero(p: {
   if (estado === "enviada") return { ok: true, mensagem: null, leadId: null };
 
   const entrada = await ultimaEntrada(p.chave, [], p.numero);
-  if (!entrada || !janelaAberta(entrada.em)) return JANELA_FECHADA;
-  if (!entrada.waId) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+  if (!entrada || !janelaAberta(entrada.em)) return recusarComAnexo(JANELA_FECHADA, p.anexo);
+  if (!entrada.waId) return recusarComAnexo({ ok: false, status: 404, erro: "Conversa não encontrada." }, p.anexo);
+  const preparo = p.anexo ? await prepararAnexo(p.anexo) : null;
+  if (preparo && "erro" in preparo) return { ok: false, ...preparo };
+  const anexo = preparo?.anexo ?? null;
 
   // Ele mesmo respondeu: o assistente sai ANTES do envio, para uma resposta em
   // preparo desistir.
@@ -310,8 +347,9 @@ export async function responderPeloProprioNumero(p: {
       console.error("[assistente] pausa pela tela falhou:", e),
     );
   }
-  const r = await enviarAvulsa({ ...p, destino: entrada.waId });
-  if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, p.texto);
+  const r = await enviarAvulsa({ ...p, anexo, destino: entrada.waId });
+  // Legenda de arquivo não é mensagem pronta (igual ao que ele manda pelo celular).
+  if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, anexo ? null : p.texto);
   return r;
 }
 

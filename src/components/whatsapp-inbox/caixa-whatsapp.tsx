@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { assinarCanalCrm } from "@/lib/realtime/canal-crm";
 import { cn } from "@/lib/utils";
+import { conferirAnexo } from "@/lib/whatsapp/inbox/anexos";
 import type { ConversaResumo, FiltroConversas, MensagemInbox, NumeroInbox } from "@/lib/whatsapp/inbox/tipos";
 
 import { PainelConversa, type DetalheConversa, type MensagemTela } from "./conversa";
@@ -29,6 +30,24 @@ async function lerJson<T>(r: Response): Promise<T> {
   if (r.status === 404) throw new NaoEncontrada(corpo?.error ?? "Conversa não encontrada.");
   if (!r.ok || !corpo) throw new Error(corpo?.error ?? "Não foi possível falar com o CRM. Confira a internet.");
   return corpo;
+}
+
+/** Sobe a foto ou o PDF direto para o armazenamento e devolve onde ficou. */
+async function subirArquivo(chave: string, numeroId: string, arquivo: File): Promise<string> {
+  const destino = await lerJson<{ url: string; caminho: string; mime: string }>(
+    await fetch(`${API}/${chave}/anexo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nome: arquivo.name, mime: arquivo.type, tamanho: arquivo.size, numero: numeroId }),
+    }),
+  );
+  // Mesmo formato do cliente oficial do Supabase para endereço assinado.
+  const corpo = new FormData();
+  corpo.append("cacheControl", "3600");
+  corpo.append("", new File([arquivo], arquivo.name, { type: destino.mime }));
+  const r = await fetch(destino.url, { method: "PUT", body: corpo }).catch(() => null);
+  if (!r?.ok) throw new Error("O arquivo não subiu. Confira a internet e tente de novo.");
+  return destino.caminho;
 }
 
 /**
@@ -107,6 +126,8 @@ export function CaixaWhatsapp({
   const [devolvendo, setDevolvendo] = useState(false);
   // Por número e conversa: o mesmo cliente pode falar com dois números.
   const [rascunhos, setRascunhos] = useState<Record<string, string>>({});
+  // Também por conversa: um arquivo escolhido nunca vai junto para outro cliente.
+  const [anexos, setAnexos] = useState<Record<string, File>>({});
   const [aoVivo, setAoVivo] = useState(false);
   const [agora, setAgora] = useState(() => new Date(agoraServidor));
 
@@ -437,7 +458,22 @@ export function CaixaWhatsapp({
     }
   }
 
-  async function enviar(texto: string, clientIdExistente?: string) {
+  function guardarAnexo(k: string, arquivo: File | null) {
+    if (arquivo) {
+      const conferido = conferirAnexo({ nome: arquivo.name, mime: arquivo.type, tamanho: arquivo.size });
+      if ("erro" in conferido) {
+        toast.error(conferido.erro);
+        return;
+      }
+    }
+    setAnexos((atuais) => {
+      const resto = { ...atuais };
+      delete resto[k];
+      return arquivo ? { ...resto, [k]: arquivo } : resto;
+    });
+  }
+
+  async function enviar(texto: string, arquivo: File | null, clientIdExistente?: string) {
     const chave = selecionadaRef.current;
     const d = detalheRef.current;
     if (!chave || !d || d.somenteLeitura) return;
@@ -449,7 +485,7 @@ export function CaixaWhatsapp({
       entrada: false,
       autor: "equipe",
       autorNome: usuarioNome,
-      texto,
+      texto: texto || null,
       criadoEm: new Date().toISOString(),
       entrega: null,
       entregaErro: null,
@@ -459,6 +495,7 @@ export function CaixaWhatsapp({
       cursor: "",
       pendente: true,
       falhou: null,
+      arquivo,
     };
     const naConversa = (fn: (d: DetalheConversa) => DetalheConversa) =>
       setDetalhe((atual) =>
@@ -466,11 +503,14 @@ export function CaixaWhatsapp({
       );
     naConversa((atual) => ({ ...atual, mensagens: [...atual.mensagens.filter((m) => m.id !== local.id), local] }));
     try {
+      const anexo = arquivo
+        ? { caminho: await subirArquivo(chave, numeroId, arquivo), nome: arquivo.name }
+        : undefined;
       const r = await lerJson<{ mensagem: MensagemInbox | null }>(
         await fetch(`${API}/${chave}/mensagens`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ texto, clientId, numero: numeroId }),
+          body: JSON.stringify({ texto, clientId, numero: numeroId, anexo }),
         }),
       );
       const confirmada = r.mensagem;
@@ -492,10 +532,13 @@ export function CaixaWhatsapp({
           mensagens: atual.mensagens.map((m) => (m.id === local.id ? { ...m, pendente: false, falhou: motivo } : m)),
         }));
       } else {
-        // Já saiu da conversa: avisa e devolve o texto para o campo de resposta dela.
+        // Já saiu da conversa: avisa e devolve o que era para o campo de resposta dela.
         const k = `${numeroId}|${chave}`;
         setRascunhos((rs) => ({ ...rs, [k]: rs[k] ? rs[k] : texto }));
-        toast.error(`A mensagem para ${nome} não saiu: ${motivo} O texto voltou para o campo de resposta.`);
+        if (arquivo) setAnexos((as) => (as[k] ? as : { ...as, [k]: arquivo }));
+        toast.error(
+          `A mensagem para ${nome} não saiu: ${motivo} ${arquivo ? "O arquivo" : "O texto"} voltou para o campo de resposta.`,
+        );
       }
     }
   }
@@ -618,6 +661,7 @@ export function CaixaWhatsapp({
       delete resto[`${numeroId}|${chave}`];
       return resto;
     });
+    guardarAnexo(`${numeroId}|${chave}`, null);
     if (selecionadaRef.current === chave) abrir(null);
     toast("Conversa excluída.");
     agendar(null, { soLista: true });
@@ -683,9 +727,17 @@ export function CaixaWhatsapp({
           onRascunho={(t) => {
             if (chaveAberta) setRascunhos((r) => ({ ...r, [chaveRascunho]: t }));
           }}
-          onEnviar={(t) => void enviar(t)}
+          anexo={chaveAberta ? (anexos[chaveRascunho] ?? null) : null}
+          onAnexo={(arquivo) => {
+            if (chaveAberta) guardarAnexo(chaveRascunho, arquivo);
+          }}
+          onEnviar={(t) => {
+            const arquivo = anexos[chaveRascunho] ?? null;
+            void enviar(t, arquivo);
+            if (arquivo) guardarAnexo(chaveRascunho, null);
+          }}
           onTentarDeNovo={(m) => {
-            if (m.texto && m.clientId) void enviar(m.texto, m.clientId);
+            if ((m.texto || m.arquivo) && m.clientId) void enviar(m.texto ?? "", m.arquivo ?? null, m.clientId);
           }}
           onDescartar={descartar}
           onCarregarAnteriores={carregarAnteriores}
