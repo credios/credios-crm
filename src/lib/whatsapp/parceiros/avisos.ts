@@ -31,24 +31,26 @@ async function enviar(p: { from: string; to: string[]; subject: string; html: st
   }
 }
 
-const TEXTO: Record<AvisoEquipe["tipo"], { titulo: string; intro: string; prazo: boolean }> = {
+const TEXTO: Record<AvisoEquipe["tipo"], { titulo: string; intro: string }> = {
   passou: {
     titulo: "Parceiro esperando a equipe",
     intro:
       "A Heloísa passou esta conversa para uma pessoa e disse que o retorno é em até 1 dia útil. Ela não responde mais até alguém falar com o parceiro.",
-    prazo: true,
   },
   pergunta: {
     titulo: "Pergunta de parceiro sem resposta",
     intro:
       "A Heloísa não soube responder e disse que a equipe responde em até 1 dia útil. O atendimento automático continua no resto.",
-    prazo: true,
   },
   voltou: {
     titulo: "Parceiro voltou a escrever",
     intro:
       "Esta pessoa tinha pedido para não receber mensagens e escreveu de novo. A Heloísa não respondeu. Fale com ela pelo WhatsApp.",
-    prazo: false,
+  },
+  cliente: {
+    titulo: "Cliente também quer ser parceiro",
+    intro:
+      "A Heloísa seguiu com o crédito, que é o primeiro assunto desta pessoa. Quando for a hora, fale com ela sobre a parceria.",
   },
 };
 

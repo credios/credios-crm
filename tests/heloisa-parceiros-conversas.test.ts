@@ -39,6 +39,8 @@ class Mundo {
   conclui = true;
   acessos = 0;
   acessoFalha = false;
+  /** O que ficou na conversa de parceiros e o que foi devolvido ao atendimento de cliente. */
+  recebidas: { em: string; texto: string }[] = [];
   paraCliente: string[] = [];
   avisos: AvisoEquipe[] = [];
   chamadasIa = 0;
@@ -61,7 +63,7 @@ class Mundo {
     for (const f of lista) {
       this.agora = new Date(this.agora.getTime() + 60_000);
       this.linhas.push(`**Pessoa**${citar(f.anexo ? `(${f.anexo})${f.texto ? ` ${f.texto}` : ""}` : f.texto!)}`);
-      entrou = this.entrar(f.texto ?? "");
+      entrou = this.entrar(f.texto ?? "", f.anexo === "arquivo");
       if (entrou === "responder") {
         lote.push({ id: `m${lote.length}`, em: this.agora.toISOString(), texto: f.texto ?? "", anexo: f.anexo ?? null });
       }
@@ -71,6 +73,14 @@ class Mundo {
       else this.linhas.push(entrou === "guardar" ? "_A mensagem fica guardada, sem resposta automática._" : "_Segue no atendimento de cliente._");
       return [];
     }
+    return this.conduz(lote, ia);
+  }
+
+  /** Uma mensagem que já estava na fila. */
+  responde = (texto: string, ia?: LeituraCrua | Error) =>
+    this.conduz([{ id: "m", em: this.agora.toISOString(), texto, anexo: null }], ia);
+
+  private async conduz(lote: MensagemRecebida[], ia?: LeituraCrua | Error): Promise<string[]> {
     const deps: DepsTurno = {
       agora: () => this.agora,
       interpretar: async () => {
@@ -107,8 +117,8 @@ class Mundo {
           fone: this.conversa!.fone,
         };
       },
-      passarParaCliente: async (_, t) => {
-        this.paraCliente.push(t);
+      passarParaCliente: async (_, desde) => {
+        if (this.leadAtivo) this.paraCliente.push(...this.recebidas.filter((m) => m.em >= desde).map((m) => m.texto));
         return !!this.leadAtivo;
       },
     };
@@ -119,11 +129,15 @@ class Mundo {
       ...(antes.etapa === t.estado.etapa ? {} : { lembretes: 0, ultimoLembreteEm: null }),
       ...(t.mensagens.length ? { ultimaEnviadaEm: this.agora } : {}),
     };
-    this.avisos.push(...t.avisos);
     for (const m of t.mensagens) this.manda(m);
     if (t.mensagens.length === 0) this.linhas.push("_Sem resposta._");
-    for (const a of t.avisos) this.linhas.push(`_A equipe é avisada${a.semEmail ? " pelo próprio cadastro" : ""}: ${a.motivo}._`);
+    t.avisos.forEach((a) => this.avisar(a));
     return t.mensagens;
+  }
+
+  avisar(a: AvisoEquipe) {
+    this.avisos.push(a);
+    this.linhas.push(`_A equipe é avisada${a.semEmail ? " pelo próprio cadastro" : ""}: ${a.motivo}._`);
   }
 
   manda(m: string) {
@@ -131,11 +145,12 @@ class Mundo {
     this.linhas.push(`**Heloísa**${citar(m)}`);
   }
 
-  private entrar(texto: string): string {
+  entrar(texto: string, temArquivo: boolean): string {
     const c = this.conversa;
     const datas = c ? [c.ultimaRecebidaEm, c.ultimaEnviadaEm].flatMap((d) => (d ? [d.getTime()] : [])) : [];
     const d = decidirEntrada({
       texto,
+      temArquivo,
       conversa: c && { ...c, ultimaAtividadeEm: datas.length ? new Date(Math.max(...datas)) : null },
       leadAtivo: this.leadAtivo,
       temCadastro: !!this.cadastro,
@@ -143,9 +158,16 @@ class Mundo {
       agora: this.agora,
     });
     if (d.tipo === "nao_e_parceiro") {
-      if (d.escolheuCredito) c!.controle.assunto = "credito";
+      if (d.escolheuCredito) {
+        Object.assign(c!, { situacao: "concluida", controle: { ...c!.controle, assunto: "credito" } });
+        const antes = this.recebidas.filter((m) => m.em >= c!.controle.perguntaDe!).map((m) => m.texto);
+        if (this.leadAtivo) this.paraCliente.push(...antes);
+        this.linhas.push("_As mensagens que esperavam a pergunta vão junto para o atendimento de cliente._");
+        if (d.tambemParceria) this.avisar({ tipo: "cliente", motivo: "Também quer ser parceiro", trecho: texto });
+      }
       return d.tipo;
     }
+    this.recebidas.push({ em: this.agora.toISOString(), texto });
     const base: EstadoConversa = c ?? {
       id: "c1",
       fone: "4799990000",
@@ -174,6 +196,7 @@ class Mundo {
       controle: {
         ...base.controle,
         ...(r.escolheuParceria ? { assunto: "parceiro" as const } : {}),
+        ...(r.etapa === "identificacao" ? { assunto: null, perguntouAssunto: false, semPedido: !this.leadAtivo } : {}),
         ...(r.desbloquear ? { parouAqui: false, pausou: true } : {}),
       },
     };
@@ -383,15 +406,19 @@ const CENARIOS: { titulo: string; roda: (m: Mundo) => Promise<void> }[] = [
     titulo: "Cliente em atendimento fala em parceria",
     async roda(m) {
       m.leadAtivo = { criadoEm: new Date("2027-01-05T12:00:00Z") };
-      expect(await m.diz("Minha parceira também precisa assinar?")).toEqual([]);
+      expect(await m.diz("Oi! O meu corretor é parceiro de vocês e me indicou. Como está o meu crédito?")).toEqual([]);
       expect(m.conversa).toBeNull();
-      const r = await m.diz("Aproveitando, quero ser parceiro também");
-      expect(r).toEqual(["É sobre o seu crédito ou sobre ser parceiro da Credios?"]);
-      expect(await m.diz("Primeiro o meu crédito")).toEqual([]);
+      const r = await m.diz("Ele falou do programa de parceiros de vocês, como funciona?");
+      expect(r).toEqual(["É sobre um crédito para você ou sobre ser parceiro da Credios?"]);
+      expect(await m.diz("É o meu crédito, o corretor é que é parceiro")).toEqual([]);
+      expect(m.paraCliente).toEqual(["Ele falou do programa de parceiros de vocês, como funciona?"]);
       expect(await m.diz("Já mandei a matrícula, falta algo?")).toEqual([]);
-      const [ola] = await m.diz("Agora quero ser parceiro", {});
+      expect(await m.diz([{ anexo: "arquivo", texto: "segue o IPTU" }])).toEqual([]);
+      const [ola] = await m.diz("Agora eu também quero ser parceiro", {});
       expect(ola).toContain("Com qual dos dois");
-      expect(m.enviadas.filter((t) => t.includes("É sobre o seu crédito"))).toHaveLength(1);
+      expect(m.enviadas.filter((t) => t.includes("É sobre um crédito"))).toHaveLength(1);
+      // No meio do cadastro de parceiro, documento e pedido seguem no atendimento de cliente.
+      expect(await m.diz([{ anexo: "arquivo" }])).toEqual([]);
     },
   },
   {
@@ -548,6 +575,59 @@ Registro das 16 conversas do plano, gerado por \`tests/heloisa-parceiros-convers
 ${registro.join("\n\n")}
 `;
     await expect(doc).toMatchFileSnapshot("../docs/conversas-parceiros.md");
+  });
+});
+
+describe("crédito ou parceria", () => {
+  it("sem pedido nenhum e sem clareza: pergunta com a apresentação, que não se repete", async () => {
+    const m = new Mundo();
+    expect(await m.diz("não consigo entrar no portal")).toEqual([
+      "Oi! Sou a Heloísa, assistente virtual da Credios 👋 É sobre um crédito para você ou sobre ser parceiro da Credios?",
+    ]);
+    const [r] = await m.diz("ser parceiro", {});
+    expect(r).toContain("Com qual dos dois");
+    expect(m.enviadas.join("\n").match(/Sou a Heloísa/g)).toHaveLength(1);
+    confereTextos(m);
+  });
+
+  it("mensagens juntas que já esclarecem não recebem a pergunta", async () => {
+    const m = new Mundo();
+    const [r] = await m.diz([{ texto: "não consigo entrar no portal" }, { texto: "sou parceiro da Credios" }], {});
+    expect(r).toContain("Com qual dos dois");
+  });
+
+  it("\"os dois\": segue no crédito, e a equipe sabe da parceria", async () => {
+    const m = new Mundo();
+    m.leadAtivo = { criadoEm: new Date("2027-01-05T12:00:00Z") };
+    await m.diz("quero ser parceiro também");
+    expect(await m.diz("os dois")).toEqual([]);
+    expect(m.paraCliente).toEqual(["quero ser parceiro também"]);
+    expect(m.avisos).toMatchObject([{ tipo: "cliente", motivo: "Também quer ser parceiro" }]);
+    expect(await m.diz("e a minha matrícula, chegou?")).toEqual([]);
+  });
+
+  it("a resposta que chega junto com a pergunta também devolve tudo", async () => {
+    const m = new Mundo();
+    m.leadAtivo = { criadoEm: new Date("2027-01-05T12:00:00Z") };
+    await m.diz("quero ser parceiro também");
+    // Entrou na fila antes de a pergunta ser gravada.
+    m.conversa!.controle.perguntouAssunto = false;
+    m.entrar("a primeira opção", false);
+    m.conversa!.controle.perguntouAssunto = true;
+    expect(await m.responde("a primeira opção")).toEqual([]);
+    expect(m.paraCliente).toEqual(["quero ser parceiro também", "a primeira opção"]);
+    expect(m.conversa).toMatchObject({ situacao: "concluida", controle: { assunto: "credito" } });
+  });
+
+  it("pedido de exclusão dos dados: a equipe recebe com motivo próprio, e não vira pare", async () => {
+    for (const texto of ["quero excluir meu cadastro", "pode cancelar meu cadastro?", "apaguem os meus dados"]) {
+      const m = new Mundo();
+      await pronto(m);
+      const [r] = await m.diz(texto);
+      expect(r).toBe("Recebi o seu pedido para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.");
+      expect(m).toMatchObject({ bloqueado: false, conversa: { situacao: "humano", humanoMotivo: "Pediu a exclusão dos dados (LGPD)" } });
+      expect(m.avisos).toHaveLength(1);
+    }
   });
 });
 

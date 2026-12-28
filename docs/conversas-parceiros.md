@@ -410,18 +410,20 @@ _A mensagem fica guardada, sem resposta automática._
 ## 9. Cliente em atendimento fala em parceria
 
 **Pessoa**
-> Minha parceira também precisa assinar?  
+> Oi! O meu corretor é parceiro de vocês e me indicou. Como está o meu crédito?  
 
 _Segue no atendimento de cliente._
 
 **Pessoa**
-> Aproveitando, quero ser parceiro também  
+> Ele falou do programa de parceiros de vocês, como funciona?  
 
 **Heloísa**
-> É sobre o seu crédito ou sobre ser parceiro da Credios?  
+> É sobre um crédito para você ou sobre ser parceiro da Credios?  
 
 **Pessoa**
-> Primeiro o meu crédito  
+> É o meu crédito, o corretor é que é parceiro  
+
+_As mensagens que esperavam a pergunta vão junto para o atendimento de cliente._
 
 _Segue no atendimento de cliente._
 
@@ -431,14 +433,24 @@ _Segue no atendimento de cliente._
 _Segue no atendimento de cliente._
 
 **Pessoa**
-> Agora quero ser parceiro  
+> (arquivo) segue o IPTU  
+
+_Segue no atendimento de cliente._
+
+**Pessoa**
+> Agora eu também quero ser parceiro  
 
 **Heloísa**
-> Oi! Sou a Heloísa, assistente virtual da Credios 👋 Que bom ter você por aqui.  
+> Que bom ter você por aqui.  
 >
 > A Credios trabalha com crédito com garantia de imóvel e crédito para condomínios. Você indica o cliente, nós cuidamos do processo, e você recebe uma comissão quando a operação é concluída.  
 >
 > Com qual dos dois você quer trabalhar, ou prefere os dois?  
+
+**Pessoa**
+> (arquivo)  
+
+_Segue no atendimento de cliente._
 
 ## 10. Ex-cliente que quer ser parceiro
 

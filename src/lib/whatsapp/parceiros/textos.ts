@@ -20,10 +20,11 @@ const COMO_FUNCIONA =
   "Você indica o cliente, nós cuidamos do processo, e você recebe uma comissão quando a operação é concluída.";
 
 /** Primeira mensagem. Com o produto já dito, a pergunta fica para depois. */
-export function apresentacao(comPergunta: boolean): string {
+export function apresentacao(comPergunta: boolean, jaSaudou = false): string {
+  const ola = `${jaSaudou ? "" : `${SAUDACAO} `}Que bom ter você por aqui.`;
   return comPergunta
-    ? `${SAUDACAO} Que bom ter você por aqui.\n\nA Credios trabalha com crédito com garantia de imóvel e crédito para condomínios. ${COMO_FUNCIONA}\n\n${perguntaProduto(0)}`
-    : `${SAUDACAO} Que bom ter você por aqui.\n\n${COMO_FUNCIONA}`;
+    ? `${ola}\n\nA Credios trabalha com crédito com garantia de imóvel e crédito para condomínios. ${COMO_FUNCIONA}\n\n${perguntaProduto(0)}`
+    : `${ola}\n\n${COMO_FUNCIONA}`;
 }
 
 export function perguntaProduto(vez: number): string {
@@ -32,7 +33,7 @@ export function perguntaProduto(vez: number): string {
     : "Você quer trabalhar com crédito com garantia de imóvel, crédito para condomínio ou os dois?";
 }
 
-export const PERGUNTA_ASSUNTO = "É sobre o seu crédito ou sobre ser parceiro da Credios?";
+export const PERGUNTA_ASSUNTO = "É sobre um crédito para você ou sobre ser parceiro da Credios?";
 
 // ── Remuneração e benefícios: o exemplo é calculado, nunca digitado ─────────
 
@@ -220,6 +221,7 @@ export type MotivoPessoa =
   | "alterar_cadastro"
   | "acesso"
   | "cadastro"
+  | "exclusao"
   | "falha";
 
 const EM_UM_DIA = "Uma pessoa da equipe fala com você em até 1 dia útil.";
@@ -234,6 +236,8 @@ export function passarParaPessoa(m: MotivoPessoa, contato: ContatoRelacionamento
     alterar_cadastro: `Por segurança, só a equipe muda os dados de um cadastro já feito. Passei o seu pedido. ${EM_UM_DIA}`,
     acesso: `Não consegui enviar o acesso por aqui, então passei para a equipe. ${EM_UM_DIA}`,
     cadastro: `Para seguir com o seu cadastro, preciso passar a conversa para a equipe. ${EM_UM_DIA}`,
+    exclusao:
+      "Recebi o seu pedido para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.",
     falha: `Tive um problema para concluir por aqui, mas os seus dados estão guardados. Passei para a equipe. ${EM_UM_DIA}`,
   };
   const direto = m === "pedido" || m === "percentual" ? contatoDireto(contato) : "";

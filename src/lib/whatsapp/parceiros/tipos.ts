@@ -44,6 +44,8 @@ export type Controle = {
   /** Mensagens recebidas até aqui já foram tratadas (carimbo do banco). */
   tratadaAte?: string;
   apresentou?: boolean;
+  /** Já sabe com quem fala: a apresentação não repete a saudação. */
+  saudou?: boolean;
   /** Produtos cuja remuneração já foi explicada. */
   explicou?: Produto[];
   /** Já ouviu que o CNPJ é o ideal e que o CPF serve para começar. */
@@ -63,9 +65,13 @@ export type Controle = {
   duvidasFora?: number;
   /** Impressão dos dados do último resumo mostrado. */
   resumoDe?: string;
-  /** Cliente em atendimento: já perguntamos se é crédito ou parceria. */
+  /** Já perguntamos se é crédito para a pessoa ou parceria. */
   perguntouAssunto?: boolean;
-  assunto?: "credito" | "parceiro";
+  /** Sem pedido de crédito em andamento quando a pergunta foi feita. */
+  semPedido?: boolean;
+  /** Primeira mensagem antes da pergunta: se for crédito, tudo desde ela volta ao atendimento de cliente. */
+  perguntaDe?: string;
+  assunto?: "credito" | "parceiro" | null;
   /** Pediu para continuar depois: nada de lembrete até escrever de novo. */
   pausou?: boolean;
   /** O "pare" foi dito nesta conversa (e só por isso ela pode desfazer). */
@@ -104,6 +110,7 @@ export type MensagemRecebida = {
   texto: string;
   /** O que veio no lugar de texto (com legenda, `texto` leva a legenda). */
   anexo: "audio" | "figurinha" | "arquivo" | null;
+  wamid?: string | null;
 };
 
 export type FalaHistorico = { de: "pessoa" | "credios"; texto: string };
@@ -124,7 +131,7 @@ export type SituacaoParceiro = {
 };
 
 export type AvisoEquipe = {
-  tipo: "passou" | "pergunta" | "voltou";
+  tipo: "passou" | "pergunta" | "voltou" | "cliente";
   motivo: string;
   /** Última mensagem da pessoa. O documento sai mascarado. */
   trecho: string;
@@ -152,8 +159,11 @@ export type DepsTurno = {
   bloquear(telefone: string, mensagem: string): Promise<void>;
   /** Grava na hora o cadastro que acabou de nascer (antes do e-mail). */
   ligarParceiro(conversaId: string, parceiroId: string): Promise<void>;
-  /** Entrega a mensagem ao atendimento de cliente. false = não há pedido em andamento. */
-  passarParaCliente(telefone: string, texto: string): Promise<boolean>;
+  /**
+   * Entrega ao atendimento de cliente as mensagens recebidas desde `desde`
+   * (carimbo do banco). false = não há pedido em andamento.
+   */
+  passarParaCliente(e: Pick<EstadoConversa, "fone" | "telefone">, desde: string): Promise<boolean>;
 };
 
 export type PedidoLeitura = {

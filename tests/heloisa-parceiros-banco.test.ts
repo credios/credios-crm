@@ -133,6 +133,7 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
     const saiu = async () => ({ ok: true, status: 200, id: `saida.${++n}` });
     meta.enviarTextoWhatsApp.mockReset().mockImplementation(saiu);
     meta.enviarTemplateWhatsApp.mockReset().mockImplementation(saiu);
+    cliente.registrarEntrada.mockReset().mockResolvedValue({ tipo: "ignorada" });
     relogio.dentroHorarioComercial.mockReturnValue(true);
     await db.execute(
       sql`truncate parceiro_conversas, whatsapp_avulsas, whatsapp_conversas, contatos_bloqueados, parceiros, leads, parceiro_tentativas cascade`,
@@ -300,10 +301,77 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
     await db.insert(leads).values({ nome: "Cliente Teste", whatsapp: "+5547999990000", status: "conversa_inicial" });
     expect(await manda("minha parceira também assina?")).toEqual({ tipo: "nao_e_parceiro" });
     await mandaEProcessa("quero ser parceiro");
-    expect(enviadas()).toEqual(["É sobre o seu crédito ou sobre ser parceiro da Credios?"]);
+    expect(enviadas()).toEqual(["É sobre um crédito para você ou sobre ser parceiro da Credios?"]);
     expect(await manda("sobre o meu crédito")).toEqual({ tipo: "nao_e_parceiro" });
     expect(await manda("e a minha proposta?")).toEqual({ tipo: "nao_e_parceiro" });
     expect(enviadas()).toHaveLength(1);
+  });
+
+  it("escolheu o crédito: tudo o que esperou a pergunta vai para o cliente, na ordem e com o wamid", async () => {
+    await db.insert(leads).values({ nome: "Cliente Teste", whatsapp: "+5547999990000", status: "novo" });
+    const a = await registrada("vi que vocês têm programa de parceiros", { wamid: "w.1" });
+    const b = await registrada("como funciona?", { wamid: "w.2" });
+    await processarConversaParceiro(a.conversaId, a.mensagemId);
+    await processarConversaParceiro(b.conversaId, b.mensagemId);
+    expect(enviadas()).toHaveLength(1);
+    expect(await manda("os dois, mas primeiro o meu crédito", { wamid: "w.3" })).toEqual({ tipo: "nao_e_parceiro" });
+    expect(cliente.registrarEntrada.mock.calls.map((c) => [c[1].texto, c[1].wamid])).toEqual([
+      ["vi que vocês têm programa de parceiros", "w.1"],
+      ["como funciona?", "w.2"],
+    ]);
+    expect(await conversa()).toMatchObject({ situacao: "concluida" });
+    // Só o webhook conduz a partir daqui: nada fica pendente nesta conversa.
+    await passar(1);
+    await lembrarConversasParadas();
+    expect(enviadas()).toHaveLength(1);
+    // Disse "os dois": a equipe sabe da parceria.
+    expect(avisos.avisarEquipe).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tipo: "cliente" }));
+  });
+
+  it("a IA percebe que é crédito próprio: a mensagem vai inteira para o cliente", async () => {
+    await mandaEProcessa("quero ser parceiro");
+    await db.insert(leads).values({ nome: "Cliente Teste", whatsapp: "+5547999990000", status: "novo" });
+    await db.execute(sql`update leads set created_at = now() - interval '1 day'`);
+    await db.execute(sql`update parceiro_conversas set dados = jsonb_set(dados, '{_conversa,assunto}', '"parceiro"')`);
+    cliente.registrarEntrada.mockResolvedValue({ tipo: "registrada", leadId: "l1", interacaoId: "i1" });
+    await mandaEProcessa("na verdade eu mesma estou precisando", { pedidos: ["credito_proprio"] }, { wamid: "w.9" });
+    expect(cliente.registrarEntrada).toHaveBeenCalledWith(
+      TEL,
+      expect.objectContaining({ texto: "na verdade eu mesma estou precisando", wamid: "w.9" }),
+    );
+    expect(cliente.processarConversa).toHaveBeenCalledTimes(1);
+    expect(await conversa()).toMatchObject({ situacao: "concluida" });
+  });
+
+  it("arquivo de quem tem pedido em andamento nunca fica na conversa de parceiro", async () => {
+    await db.insert(leads).values({ nome: "Cliente Teste", whatsapp: "+5547999990000", status: "novo" });
+    await mandaEProcessa("quero ser parceiro");
+    await mandaEProcessa("ser parceiro");
+    const r = await registrarEntradaParceiro({
+      telefone: TEL,
+      wamid: "w.foto",
+      texto: "",
+      eraAudio: false,
+      midia: { id: "meta-1", tipo: "image", mime: "image/jpeg" } as never,
+    });
+    expect(r).toEqual({ tipo: "nao_e_parceiro" });
+    expect((await caixa()).some((m) => m.wamid === "w.foto")).toBe(false);
+  });
+
+  it("pedido de exclusão: a equipe recebe com motivo próprio, mesmo depois do pare", async () => {
+    await mandaEProcessa("quero ser parceiro");
+    await mandaEProcessa("pode apagar o meu cadastro");
+    expect(await conversa()).toMatchObject({ situacao: "humano", humanoMotivo: "Pediu a exclusão dos dados (LGPD)" });
+    expect(await db.select().from(contatosBloqueados)).toHaveLength(0);
+    await mandaEProcessa("pare de me mandar msg");
+    expect(await db.select().from(contatosBloqueados)).toHaveLength(1);
+    avisos.avisarEquipe.mockClear();
+    await manda("alguém?");
+    await manda("quero excluir meus dados");
+    expect(avisos.avisarEquipe.mock.calls.map((c) => (c as unknown[])[1])).toMatchObject([
+      { motivo: "Escreveu depois de pedir para parar" },
+      { motivo: "Pediu a exclusão dos dados (LGPD)" },
+    ]);
   });
 
   it("parceiro que também é cliente em andamento segue como cliente", async () => {

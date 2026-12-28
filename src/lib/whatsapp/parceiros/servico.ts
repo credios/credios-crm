@@ -16,16 +16,16 @@ import { contatoRelacionamento } from "@/lib/portal-parceiro/contato";
 import { portalParceiroUrl } from "@/lib/portal-parceiro/email";
 import { chaveDoTelefone } from "@/lib/validators/cadastro-parceiro";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
-import { ehPedidoDeParada } from "@/lib/whatsapp/guardas";
 import { registrarAvulsaRecebida } from "@/lib/whatsapp/inbox/avulsas";
 import { enviarTemplateWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
-import { processarConversa, registrarEntrada } from "@/lib/whatsapp/responder";
+import { processarConversa, registrarEntrada, type EntradaRegistrada } from "@/lib/whatsapp/responder";
 
 import * as banco from "./banco";
 import { avisarEquipe, enviarLembretePorEmail } from "./avisos";
 import { esconderDocumentos } from "./campos";
 import { decidirEntrada } from "./entrada";
 import { interpretarMensagem, prazosCondominio } from "./ia";
+import { pediuExclusao, pediuParada } from "./intencao";
 import { decidirLembrete, DESISTE_APOS_MS, JANELA_ATE_MS, type Lembrete } from "./lembretes";
 import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo, type ChaveModelo } from "./modelos-meta";
 import { conduzirTurno, type Turno } from "./nucleo";
@@ -79,6 +79,7 @@ export async function registrarEntradaParceiro(m: EntradaParceiro): Promise<Resu
   const texto = m.midia?.legenda?.trim() || m.texto;
   const d = decidirEntrada({
     texto,
+    temArquivo: !!m.midia && m.midia.tipo !== "sticker",
     conversa: conversa && { ...conversa, ultimaAtividadeEm: maisRecente(conversa) },
     leadAtivo: fatos.leadAtivo,
     temCadastro: !!parceiro,
@@ -87,7 +88,17 @@ export async function registrarEntradaParceiro(m: EntradaParceiro): Promise<Resu
   });
   if (d.tipo === "nao_e_parceiro") {
     if (d.escolheuCredito && conversa) {
-      await banco.atualizarConversa(conversa.id, {}, { assunto: "credito" }).catch((e) => log("escolha", e));
+      try {
+        await banco.atualizarConversa(conversa.id, { situacao: "concluida" }, { assunto: "credito" });
+        // Esta mensagem segue pelo webhook; as que esperaram a pergunta vão antes dela.
+        const { perguntaDe } = conversa.controle;
+        if (fatos.leadAtivo && perguntaDe) await repassarAoCliente(conversa, perguntaDe);
+        if (d.tambemParceria) {
+          await avisarEquipe(conversa, { tipo: "cliente", motivo: "Também quer ser parceiro", trecho: trecho(texto) });
+        }
+      } catch (e) {
+        log("volta ao atendimento de cliente", e);
+      }
     }
     return NAO_E_PARCEIRO;
   }
@@ -119,13 +130,19 @@ export async function registrarEntradaParceiro(m: EntradaParceiro): Promise<Resu
   const recomeca = !c.controle.tratadaAte || (d.tipo === "responder" && !!d.reabrir);
   const controle: Partial<Omit<Controle, "tratadaAte">> = {
     ...(d.tipo === "responder" && d.escolheuParceria ? { assunto: "parceiro" as const } : {}),
+    ...(d.tipo === "responder" && d.etapa === "identificacao"
+      ? { assunto: null, perguntouAssunto: false, semPedido: !fatos.leadAtivo }
+      : {}),
     // `pausou` faz a resposta dizer que segue de onde parou.
     ...(d.tipo === "responder" && d.desbloquear ? { parouAqui: false, pausou: true } : {}),
   };
+  const exclusao = pediuExclusao(texto);
   const avisarVolta =
     d.tipo === "guardar" &&
     !!d.avisarVolta &&
-    !(c.controle.avisoParadaEm && agora.getTime() - Date.parse(c.controle.avisoParadaEm) < 7 * DIA_MS);
+    (exclusao ||
+      !c.controle.avisoParadaEm ||
+      agora.getTime() - Date.parse(c.controle.avisoParadaEm) >= 7 * DIA_MS);
   if (avisarVolta) controle.avisoParadaEm = agora.toISOString();
 
   await banco.atualizarConversa(
@@ -151,13 +168,36 @@ export async function registrarEntradaParceiro(m: EntradaParceiro): Promise<Resu
     if (avisarVolta) {
       await avisarEquipe(c, {
         tipo: "voltou",
-        motivo: "Escreveu depois de pedir para parar",
-        trecho: esconderDocumentos(texto).slice(0, 300),
+        motivo: exclusao ? "Pediu a exclusão dos dados (LGPD)" : "Escreveu depois de pedir para parar",
+        trecho: trecho(texto),
       }).catch((e) => log("aviso à equipe", e));
     }
     return { tipo: "ignorada" };
   }
   return { tipo: "registrada", conversaId: c.id, mensagemId: mensagem.id };
+}
+
+const trecho = (texto: string) => esconderDocumentos(texto).slice(0, 300);
+
+/**
+ * As mensagens recebidas desde o carimbo entram na ficha do cliente, na ordem.
+ * O `wamid` impede que a mesma entre duas vezes. Devolve a última registrada.
+ */
+async function repassarAoCliente(
+  e: Pick<EstadoConversa, "fone" | "telefone">,
+  desde: string,
+): Promise<EntradaRegistrada | null> {
+  let ultima: EntradaRegistrada | null = null;
+  for (const m of await banco.recebidasDesde(e.fone, desde)) {
+    const arquivo = m.anexo === "arquivo" ? "📎 [o cliente enviou um arquivo, guardado na caixa de entrada do WhatsApp]" : "";
+    const r = await registrarEntrada(e.telefone, {
+      texto: [arquivo, m.texto].filter(Boolean).join(" "),
+      wamid: m.wamid ?? undefined,
+      eraAudio: m.anexo === "audio",
+    });
+    if (r.tipo === "registrada") ultima = r;
+  }
+  return ultima;
 }
 
 function maisRecente(c: EstadoConversa): Date | null {
@@ -214,8 +254,8 @@ async function umaRodada(conversaId: string, trava: Date): Promise<boolean> {
   if (!e || (e.situacao !== "ativa" && e.situacao !== "humano")) return false;
   const lote = await banco.pendentes(e);
   if (lote.length === 0) return false;
-  // A equipe assumiu depois que a mensagem entrou: só o "pare" ainda é atendido.
-  if (e.situacao === "humano" && !lote.some((m) => ehPedidoDeParada(m.texto))) return false;
+  // A equipe assumiu depois que a mensagem entrou: só estes pedidos ainda são atendidos.
+  if (e.situacao === "humano" && !lote.some((m) => pediuParada(m.texto) || pediuExclusao(m.texto))) return false;
   const tratadaAte = lote[lote.length - 1]!.em;
 
   const turno = await conduzirTurno(e, lote, await banco.historicoAntesDe(e, lote[0]!.em), deps()).catch(
@@ -251,7 +291,7 @@ function turnoDeFalha(e: EstadoConversa, lote: MensagemRecebida[]): Turno {
     },
     mensagens: [T.passarParaPessoa("falha", null)],
     avisos: [
-      { tipo: "passou", motivo, trecho: esconderDocumentos(lote.map((m) => m.texto).join("\n")).slice(0, 300) },
+      { tipo: "passou", motivo, trecho: trecho(lote.map((m) => m.texto).join("\n")) },
     ],
   };
 }
@@ -282,12 +322,10 @@ function deps(): DepsTurno {
       await bloquearContato({ telefone, mensagem });
     },
     ligarParceiro: (conversaId, parceiroId) => banco.atualizarConversa(conversaId, { parceiroId }),
-    passarParaCliente: async (telefone, texto) => {
-      const fone = chaveDoTelefone(telefone);
-      if (!fone || !(await banco.leadAtivoDe(fone))) return false;
-      const r = await registrarEntrada(telefone, { texto });
-      if (r.tipo !== "registrada") return false;
-      await processarConversa(telefone, { leadId: r.leadId, interacaoId: r.interacaoId });
+    passarParaCliente: async (e, desde) => {
+      if (!(await banco.leadAtivoDe(e.fone))) return false;
+      const ultima = await repassarAoCliente(e, desde);
+      if (ultima) await processarConversa(e.telefone, ultima);
       return true;
     },
   };

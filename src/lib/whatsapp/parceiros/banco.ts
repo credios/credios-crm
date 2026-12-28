@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 
 import {
   leads,
@@ -212,29 +212,32 @@ export async function mensagemGravada(fone: string, wamid?: string): Promise<{ i
   return m ?? null;
 }
 
-/** Recebidas depois do que já foi tratado, da mais antiga para a mais nova. */
-export async function pendentes(e: EstadoConversa): Promise<MensagemRecebida[]> {
-  if (!e.controle.tratadaAte) return [];
+async function recebidas(fone: string, quando: SQL): Promise<MensagemRecebida[]> {
   const rows = await db
     .select({
       id: whatsappAvulsas.id,
       em: EM,
+      wamid: whatsappAvulsas.wamid,
       telefone: whatsappAvulsas.telefone,
       conteudo: whatsappAvulsas.conteudo,
       temArquivo: sql<boolean>`${whatsappAvulsas.midia} is not null`,
     })
     .from(whatsappAvulsas)
-    .where(
-      and(
-        deste(e.fone),
-        eq(whatsappAvulsas.direcao, "recebida"),
-        sql`${whatsappAvulsas.criadoEm} > ${e.controle.tratadaAte}::timestamptz`,
-      ),
-    )
+    .where(and(deste(fone), eq(whatsappAvulsas.direcao, "recebida"), quando))
     .orderBy(whatsappAvulsas.criadoEm)
     .limit(50);
-  return rows.filter(mesmoFone(e.fone)).map(lerRecebida);
+  return rows.filter(mesmoFone(fone)).map((m) => ({ ...lerRecebida(m), wamid: m.wamid }));
 }
+
+/** Recebidas depois do que já foi tratado, da mais antiga para a mais nova. */
+export async function pendentes(e: EstadoConversa): Promise<MensagemRecebida[]> {
+  const ate = e.controle.tratadaAte;
+  return ate ? recebidas(e.fone, sql`${whatsappAvulsas.criadoEm} > ${ate}::timestamptz`) : [];
+}
+
+/** Recebidas a partir de um carimbo, inclusive. */
+export const recebidasDesde = (fone: string, em: string): Promise<MensagemRecebida[]> =>
+  recebidas(fone, sql`${whatsappAvulsas.criadoEm} >= ${em}::timestamptz`);
 
 const HISTORICO_MENSAGENS = 14;
 const HISTORICO_DIAS = 14;

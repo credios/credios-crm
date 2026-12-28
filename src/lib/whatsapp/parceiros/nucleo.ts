@@ -5,7 +5,7 @@
 
 import type { DadosCadastro } from "@/lib/validators/cadastro-parceiro";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
-import { ehCortesia, ehPedidoDeParada } from "@/lib/whatsapp/guardas";
+import { ehCortesia } from "@/lib/whatsapp/guardas";
 
 import { assunto, textoComissao, type Assuntos, type ContextoResposta } from "./base";
 import {
@@ -20,7 +20,7 @@ import {
   type Aplicacao,
 } from "./campos";
 import { etapaDeCadastrado, ETAPA_CONVERSA_LABEL } from "./etapas";
-import { escolheuParceria, semAcento } from "./intencao";
+import { escolherAssunto, intencaoDeParceria, pediuExclusao, pediuParada, semAcento } from "./intencao";
 import {
   completarLeitura,
   LEITURA_VAZIA,
@@ -86,6 +86,7 @@ const MOTIVO: Record<T.MotivoPessoa, string> = {
   alterar_cadastro: "Quer mudar o cadastro",
   acesso: "O acesso ao portal não pôde ser reenviado",
   cadastro: "Precisa de ajuda com o cadastro",
+  exclusao: "Pediu a exclusão dos dados (LGPD)",
   falha: "Falha ao concluir o cadastro",
 };
 
@@ -130,24 +131,31 @@ export async function conduzirTurno(
     return fim(o.texto ?? T.passarParaPessoa(m, contato));
   };
 
-  // ── 1. "Pare": uma confirmação e silêncio ─────────────────────────────────
-  if (lote.some((m) => ehPedidoDeParada(m.texto))) {
+  // ── 1. Apagar os dados é com a equipe; "pare" é uma confirmação e silêncio ─
+  if (lote.some((m) => pediuExclusao(m.texto))) return passar("exclusao");
+  if (lote.some((m) => pediuParada(m.texto))) {
     e.situacao = "parou";
     c.parouAqui = true;
     await deps.bloquear(e.telefone, texto);
     return fim(T.PAROU);
   }
 
-  // ── 2. Cliente em atendimento: uma pergunta, uma vez ──────────────────────
+  // ── 2. Crédito para si ou parceria? Uma pergunta, uma vez ─────────────────
   if (e.etapa === "identificacao") {
-    if (!c.perguntouAssunto) {
+    // Sem pedido em andamento, as mensagens juntas podem já ter esclarecido.
+    const esclareceu = !c.perguntouAssunto && !!c.semPedido && intencaoDeParceria(texto) === "claro";
+    if (!c.perguntouAssunto && !esclareceu) {
       c.perguntouAssunto = true;
-      return fim(T.PERGUNTA_ASSUNTO);
+      c.perguntaDe = lote[0]!.em;
+      c.saudou = true;
+      return fim(c.semPedido ? `${T.SAUDACAO} ${T.PERGUNTA_ASSUNTO}` : T.PERGUNTA_ASSUNTO);
     }
-    if (!escolheuParceria(texto)) {
+    const escolha = esclareceu ? "parceiro" : escolherAssunto(texto, !c.semPedido);
+    if (escolha !== "parceiro") {
       c.assunto = "credito";
-      await deps.passarParaCliente(e.telefone, texto);
-      return fim();
+      e.situacao = "concluida";
+      if (escolha === "os_dois") avisar("cliente", "Também quer ser parceiro");
+      return fim((await deps.passarParaCliente(e, c.perguntaDe ?? lote[0]!.em)) ? "" : T.QUER_CREDITO);
     }
     c.assunto = "parceiro";
     e.etapa = "apresentacao";
@@ -235,9 +243,9 @@ export async function conduzirTurno(
     return fim(T.SEM_INTERESSE);
   }
   if (l.pedidos.includes("credito_proprio") && !mudou) {
-    if (await deps.passarParaCliente(e.telefone, texto)) {
+    if (await deps.passarParaCliente(e, lote[0]!.em)) {
       c.assunto = "credito";
-      c.perguntouAssunto = true;
+      e.situacao = "concluida";
       return fim();
     }
     return fim(junta(saudacao(), T.QUER_CREDITO));
@@ -351,13 +359,13 @@ export async function conduzirTurno(
     if (produtos.length === 0) {
       e.etapa = "produto";
       const vez = contar("produto");
-      if (primeira && respostas.length === 0) return [T.apresentacao(true)];
+      if (primeira && respostas.length === 0) return [T.apresentacao(true, c.saudou)];
       return primeira
-        ? [T.apresentacao(false), junta(...respostas, T.perguntaProduto(1))]
+        ? [T.apresentacao(false, c.saudou), junta(...respostas, T.perguntaProduto(1))]
         : [junta(retomada(respostas), ...respostas, T.perguntaProduto(vez))];
     }
 
-    const baloes: string[] = primeira ? [T.apresentacao(false)] : [];
+    const baloes: string[] = primeira ? [T.apresentacao(false, c.saudou)] : [];
     const novos = produtos.filter((p) => !c.explicou?.includes(p));
     if (novos.length > 0) {
       if (respostas.length > 0) baloes.push(junta(...respostas));
@@ -505,7 +513,7 @@ export async function conduzirTurno(
   function saudacao(): string {
     if (c.apresentou) return "";
     c.apresentou = true;
-    return T.SAUDACAO;
+    return c.saudou ? "" : T.SAUDACAO;
   }
 
   /** Conta a pergunta e diz quantas vezes ela já tinha sido feita. */
