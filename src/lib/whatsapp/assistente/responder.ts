@@ -355,7 +355,8 @@ export async function comecarAssistente(numero: string, chave: string): Promise<
   const estado = await estadoDaConversa(numero, chave);
   if (estado?.acao !== "ligado") return null;
   await levarArquivosParaFicha({ numero, chave, leadId: estado.leadId });
-  await lerDocumentosPendentes(estado.leadId, "whatsapp", { reservar: true });
+  // A leitura vai por rodadas: segue até ler tudo (com teto, por segurança).
+  for (let i = 0; i < 4 && (await lerDocumentosPendentes(estado.leadId, "whatsapp", { reservar: true })) > 0; i++);
   const r = await responderComoConsultor({ numero, chave });
   if (r) return r;
   // Os arquivos que já estavam na conversa podem ter completado a documentação.
