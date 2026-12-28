@@ -1,7 +1,10 @@
 // Aviso por WhatsApp ao consultor quando um lead A1/A2 fica com ele (owner,
-// 29/11/2026). Uma vez por lead e por consultor. Sai na hora pelo webhook do
-// site; reatribuição, cadastro manual e indicação são pegos pela varredura do
-// cron de SLA (a cada 5 min).
+// 29/11/2026). Uma vez por lead e por consultor, pela varredura do cron de SLA
+// (a cada 5 min).
+//
+// Um aviso por cliente novo (owner, 28/12/2026): espera o cliente marcar a
+// reunião na tela final do site. Marcou, o consultor recebe só o aviso da
+// reunião, que já traz o resumo do cliente; não marcou, recebe este.
 
 import { and, eq, sql } from "drizzle-orm";
 
@@ -14,6 +17,7 @@ import { sqlNoPiloto } from "@/lib/piloto/sql";
 import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 
 import { variaveisDoAviso } from "./aviso-lead-texto";
+import { TIPO_AVISO_REUNIAO } from "./aviso-reuniao-consultor";
 
 const MODELO = "aviso_lead_consultor";
 const TIPO = "aviso_consultor_whatsapp";
@@ -22,25 +26,30 @@ const ENCERRADOS = new Set(["fechado", "perdido", "desqualificado", "sem_respost
 const INICIO = "2026-11-29T15:00:00-03:00";
 
 /**
- * Piloto de atendimento por IA: a tela final pergunta com quem ele quer seguir.
- * Avisar antes da resposta fazia o consultor ligar para quem escolheu a Heloísa.
- * Quem escolheu não gera este aviso (o consultor recebe o e-mail da escolha);
- * os outros geram depois de 10 minutos, pela varredura.
+ * Quanto esperar a reunião antes de avisar. Em dezembro/2026, as 24 reuniões
+ * marcadas pelo site saíram em até 4,2 minutos do cadastro.
  */
-async function esperaEscolha(lead: typeof leads.$inferSelect, naHora: boolean): Promise<boolean> {
-  if (!ofereceAtendimentoIa(lead)) return false;
-  if (naHora || (await noPiloto(lead))) return true;
+const ESPERA_MARCAR_MIN = 5;
+
+/**
+ * O cliente ainda pode estar na tela final? A que oferece a Heloísa (piloto de
+ * atendimento por IA) dá mais tempo, e quem a escolheu não gera este aviso: o
+ * consultor recebe o e-mail da escolha.
+ */
+async function aindaEspera(lead: typeof leads.$inferSelect): Promise<boolean> {
+  const comHeloisa = ofereceAtendimentoIa(lead);
+  if (comHeloisa && (await noPiloto(lead))) return true;
   const desde = lead.agendaOferecidaEm ?? lead.createdAt;
-  return Date.now() - desde.getTime() < ESPERA_CLIENTE_CHAMAR_MIN * 60_000;
+  const espera = comHeloisa ? ESPERA_CLIENTE_CHAMAR_MIN : ESPERA_MARCAR_MIN;
+  return Date.now() - desde.getTime() < espera * 60_000;
 }
 
-/** `naHora` = chamado pelo webhook, assim que o cadastro chega. */
-export async function avisarConsultorLeadA(leadId: string, naHora = false): Promise<boolean> {
+async function avisarConsultorLeadA(leadId: string): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
     if (!lead || !lead.consultorId || !ehPerfilA(lead.perfilLead)) return false;
     if (ENCERRADOS.has(lead.status) || lead.origem === "Teste Interno") return false;
-    if (await esperaEscolha(lead, naHora)) return false;
+    if (await aindaEspera(lead)) return false;
 
     const [consultor] = await db
       .select({ id: users.id, nome: users.nome, whatsapp: users.whatsapp })
@@ -94,7 +103,11 @@ export async function avisarConsultorLeadA(leadId: string, naHora = false): Prom
   }
 }
 
-/** Pega o que o webhook não cobriu (ou falhou) nas últimas 24h. */
+/**
+ * Leads A1/A2 das últimas 24h (atribuição ou tela final do site) cujo consultor
+ * ainda não sabe deles. Reunião marcada com ele, ou aviso de reunião já enviado,
+ * vale como aviso do cliente.
+ */
 export async function varrerAvisosDeLeadA(): Promise<number> {
   const linhas = await db.execute<{ id: string }>(sql`
     select l.id
@@ -102,12 +115,19 @@ export async function varrerAvisosDeLeadA(): Promise<number> {
     join users u on u.id = l.consultor_id and u.ativo and coalesce(u.whatsapp, '') <> ''
     where l.perfil_lead in ('A1', 'A2')
       and l.status not in ('fechado', 'perdido', 'desqualificado', 'sem_resposta')
-      and l.atribuido_em >= greatest(${INICIO}::timestamptz, now() - interval '24 hours')
+      and greatest(l.atribuido_em, l.agenda_oferecida_em) >= greatest(${INICIO}::timestamptz, now() - interval '24 hours')
       and not exists (
         select 1 from interacoes i
         where i.lead_id = l.id
-          and i.metadata ->> 'kind' = ${TIPO}
+          and i.metadata ->> 'kind' in (${TIPO}, ${TIPO_AVISO_REUNIAO})
           and i.metadata ->> 'consultor_id' = l.consultor_id::text
+      )
+      and not exists (
+        select 1 from reunioes r
+        where r.lead_id = l.id
+          and r.consultor_id = l.consultor_id
+          and r.status = 'agendada'
+          and r.inicio > now()
       )
       and not ${sql.raw(sqlNoPiloto("l.id"))}
     order by l.atribuido_em

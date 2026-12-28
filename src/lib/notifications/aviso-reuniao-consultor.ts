@@ -14,7 +14,7 @@ import { enviarTemplateWhatsApp } from "@/lib/whatsapp/meta";
 import { situacaoDaReuniao, variaveisDaReuniao } from "./aviso-lead-texto";
 
 const MODELO = "aviso_reuniao_consultor";
-const TIPO = "aviso_reuniao_whatsapp";
+export const TIPO_AVISO_REUNIAO = "aviso_reuniao_whatsapp";
 /** Reuniões marcadas antes disso não geram aviso. */
 const INICIO = "2026-11-29T14:40:00-03:00";
 
@@ -40,7 +40,7 @@ export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean
         and(
           eq(interacoes.leadId, r.leadId),
           eq(interacoes.tipo, "evento_sistema"),
-          sql`${interacoes.metadata} ->> 'kind' = ${TIPO}`,
+          sql`${interacoes.metadata} ->> 'kind' = ${TIPO_AVISO_REUNIAO}`,
           sql`${interacoes.metadata} ->> 'reuniaoId' = ${r.id}`,
           sql`${interacoes.metadata} ->> 'consultor_id' = ${consultor.id}`,
           sql`${interacoes.metadata} ->> 'inicio' = ${inicio}`,
@@ -103,7 +103,7 @@ export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean
       tipo: "evento_sistema",
       conteudo: `Aviso de reunião enviado por WhatsApp para ${consultor.nome.split(/\s+/)[0]}.`,
       metadata: {
-        kind: TIPO,
+        kind: TIPO_AVISO_REUNIAO,
         reuniaoId: r.id,
         consultor_id: consultor.id,
         inicio,
@@ -144,7 +144,7 @@ export async function varrerAvisosDeReuniao(): Promise<number> {
       and not exists (
         select 1 from interacoes a
         where a.lead_id = r.lead_id
-          and a.metadata ->> 'kind' = ${TIPO}
+          and a.metadata ->> 'kind' = ${TIPO_AVISO_REUNIAO}
           and a.metadata ->> 'reuniaoId' = r.id::text
           and a.metadata ->> 'consultor_id' = r.consultor_id::text
           and (a.metadata ->> 'inicio')::timestamptz = r.inicio

@@ -16,7 +16,6 @@ import { extractRequestMeta, logAction } from "@/lib/audit";
 import { capiOnLeadCreated } from "@/lib/capi/dispatch";
 import { decidirMidia } from "@/lib/capi/regras";
 import { atendimentoDoLead } from "@/lib/leads/atendimento";
-import { avisarConsultorLeadA } from "@/lib/notifications/aviso-lead-consultor";
 import { ehPerfilA } from "@/lib/leads/perfil";
 import { db } from "@/lib/db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -491,7 +490,6 @@ export async function POST(request: NextRequest) {
       // Virou Perfil A só agora (valores mudaram na 2ª etapa) e está sem dono:
       // roteia — nenhum Perfil A fica sem consultor.
       await atribuirPerfilASemDono(existing.id);
-      after(() => avisarConsultorLeadA(existing.id, true));
 
       // ── Pré-qualificação automática do site ──────────────────────────
       // O /continuar-simulacao recusou o lead (renda/saldo devedor fora da
@@ -1179,7 +1177,6 @@ export async function POST(request: NextRequest) {
   // gate ela furaria a supressão.
   if (cgi) {
     after(() => capiOnLeadCreated(newLead, metaEventId, scoreCriacao));
-    after(() => avisarConsultorLeadA(newLead.id, true));
   }
 
   if (agendaTokenCreated) {
