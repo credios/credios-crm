@@ -1,5 +1,6 @@
 // Tipos da caixa de entrada do WhatsApp, usados no servidor e na tela.
 
+import type { AudioId } from "@/lib/whatsapp/audios/roteiros";
 import type { EtapaConversa, SituacaoConversa } from "@/lib/whatsapp/parceiros";
 
 export type FiltroConversas = "todas" | "nao_lidas" | "esperando" | "sem_cadastro" | "arquivadas";
@@ -67,10 +68,12 @@ export type MensagemInbox = {
   autorNome: string | null;
   texto: string | null;
   criadoEm: string;
-  /** null = enviada (o Meta aceitou), "enviando", "delivered", "read" ou "failed". */
+  /** null = enviada (o Meta aceitou), "enviando", "delivered", "read", "played" (ouviu o áudio) ou "failed". */
   entrega: string | null;
   entregaErro: string | null;
   midia: { id: string; mime: string; nome: string | null } | null;
+  /** Áudio da biblioteca, com a voz do Gabriel (o texto é o que ele diz). */
+  audio: AudioId | null;
   /** Mensagem automática (Heloísa, modelo, lembrete). */
   automatica: boolean;
   /** Id que o navegador mandou no envio pela tela (casa a mensagem otimista). */

@@ -28,7 +28,7 @@ const nextConfig: NextConfig = {
     ];
   },
   outputFileTracingIncludes: {
-    "/*": ["./public/credios-logo.png", "./assets/fundo/*.ttf", "./assets/fundo/*.png"],
+    "/*": ["./public/credios-logo.png", "./assets/fundo/*.ttf", "./assets/fundo/*.png", "./assets/audios/*.ogg"],
   },
 };
 

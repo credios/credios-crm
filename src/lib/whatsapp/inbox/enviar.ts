@@ -9,8 +9,9 @@ import { erroSemDados } from "@/lib/parceiros/cadastro";
 import { envioRecente, mensagemReconhecida, tarefaDaMensagem } from "@/lib/mensagens/envio";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
+import { conteudoDoAudio, type AudioId } from "@/lib/whatsapp/audios/roteiros";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
-import { enviarArquivoWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { enviarArquivoWhatsApp, enviarTextoWhatsApp, enviarVozWhatsApp } from "@/lib/whatsapp/meta";
 import { removerMidiaAvulsa, removerMidiasAvulsas } from "@/lib/whatsapp/midia";
 import { assumirConversaParceiro } from "@/lib/whatsapp/parceiros";
 
@@ -258,6 +259,14 @@ export async function enviarRespostaManual(p: {
   return enviarAvulsa({ ...p, anexo, numero: NUMERO_PRINCIPAL, destino });
 }
 
+/** Mensagem de voz da biblioteca (src/lib/whatsapp/audios), já no Meta. */
+export type Voz = {
+  audio: AudioId;
+  mediaId: string;
+  /** Roda com o áudio já registrado e antes de ele sair. False = desiste e apaga o registro. */
+  antes?: () => Promise<boolean>;
+};
+
 /**
  * Envia e grava em `whatsapp_avulsas` (número sem cadastro no da Heloísa, ou
  * qualquer conversa no número de quem responde). "enviando" antes do Meta; o
@@ -269,6 +278,8 @@ async function enviarAvulsa(p: {
   destino: string;
   texto: string;
   anexo: AnexoPronto | null;
+  /** Áudio da biblioteca, no lugar do texto. */
+  voz?: Voz;
   clientId: string;
   /** Null: quem escreveu foi o assistente ligado pelo dono (assistente/responder.ts). */
   usuario: { id: string } | null;
@@ -280,8 +291,8 @@ async function enviarAvulsa(p: {
       chave: p.chave,
       telefone: p.destino,
       direcao: "enviada",
-      conteudo: p.texto || null,
-      midia: p.anexo ? midiaDoAnexo(p.anexo) : null,
+      conteudo: p.voz ? conteudoDoAudio(p.voz.audio, "consultor") : p.texto || null,
+      midia: p.voz ? { audio: p.voz.audio } : p.anexo ? midiaDoAnexo(p.anexo) : null,
       autorId: p.usuario?.id ?? null,
       clientId: p.clientId,
       entrega: "enviando",
@@ -290,7 +301,14 @@ async function enviarAvulsa(p: {
     .returning({ id: whatsappAvulsas.id });
   if (!criada) return REPETIDO;
 
-  const env = await mandar(p.destino, p.texto, p.anexo, p.numero === NUMERO_PRINCIPAL ? undefined : p.numero);
+  const de = p.numero === NUMERO_PRINCIPAL ? undefined : p.numero;
+  if (p.voz?.antes && !(await p.voz.antes().catch(() => false))) {
+    await db.delete(whatsappAvulsas).where(eq(whatsappAvulsas.id, criada.id));
+    return { ok: false, status: 409, erro: "O áudio não foi enviado: a conversa mudou antes." };
+  }
+  const env = p.voz
+    ? await enviarVozWhatsApp(p.destino, p.voz.mediaId, de)
+    : await mandar(p.destino, p.texto, p.anexo, de);
   if (!env.ok) {
     await db.delete(whatsappAvulsas).where(eq(whatsappAvulsas.id, criada.id));
     if (p.anexo) await removerMidiaAvulsa(p.anexo.storagePath);
@@ -325,6 +343,7 @@ export async function responderPeloProprioNumero(p: {
   /** Com arquivo, é a legenda e pode vir vazio. */
   texto: string;
   anexo?: AnexoRecebido | null;
+  voz?: Voz;
   clientId: string;
   usuario: { id: string } | null;
 }): Promise<ResultadoEnvio> {
@@ -349,7 +368,7 @@ export async function responderPeloProprioNumero(p: {
   }
   const r = await enviarAvulsa({ ...p, anexo, destino: entrada.waId });
   // Legenda de arquivo não é mensagem pronta (igual ao que ele manda pelo celular).
-  if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, anexo ? null : p.texto);
+  if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, anexo || p.voz ? null : p.texto);
   return r;
 }
 

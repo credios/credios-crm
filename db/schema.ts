@@ -1617,7 +1617,10 @@ export const parceirosConfig = pgTable("parceiros_config", {
 // acharLead da Heloísa). Mensagens de lead seguem em `interacoes`; as de número
 // sem cadastro ficam aqui.
 
-export type MidiaAvulsa = { storagePath: string; mime: string; nome?: string | null };
+export type MidiaAvulsa =
+  | { storagePath: string; mime: string; nome?: string | null; audio?: undefined }
+  /** Áudio da biblioteca (src/lib/whatsapp/audios): o arquivo é do repositório, não do cliente. */
+  | { audio: string; storagePath?: undefined; mime?: undefined; nome?: undefined };
 
 export const whatsappAvulsas = pgTable(
   "whatsapp_avulsas",

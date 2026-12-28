@@ -94,7 +94,7 @@ type MetaChange = {
 
 type Conteudo = { text: string; audioId?: string; midia?: MidiaRecebida };
 
-type Entrega = { wamid: string; status: "delivered" | "read" | "failed"; to?: string; erro?: string };
+type Entrega = { wamid: string; status: "delivered" | "read" | "played" | "failed"; to?: string; erro?: string };
 
 /**
  * Status de ENTREGA do Meta. Rastreamos delivered/read/failed (o 'sent' já
@@ -104,7 +104,8 @@ function lerEntregas(statuses: MetaStatus[] | undefined): Entrega[] {
   const saida: Entrega[] = [];
   for (const st of statuses ?? []) {
     if (!st.id || !st.status) continue;
-    if (st.status === "delivered" || st.status === "read" || st.status === "failed") {
+    // "played": ele deu o play num áudio nosso.
+    if (st.status === "delivered" || st.status === "read" || st.status === "played" || st.status === "failed") {
       const err = st.errors?.[0];
       const erro =
         st.status === "failed"

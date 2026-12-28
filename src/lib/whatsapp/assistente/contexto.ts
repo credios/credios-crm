@@ -20,6 +20,8 @@ import {
   VALORES_DO_EXEMPLO,
   VOLUME_CREDIOS,
 } from "@/lib/whatsapp/base-credios";
+import { audioParaIA, blocoAudios } from "@/lib/whatsapp/audios/regras";
+import type { AudioId } from "@/lib/whatsapp/audios/roteiros";
 import { blocoMomento, type Momento } from "@/lib/whatsapp/momento";
 
 import { percentuais, valoresEmReais, type NumerosPermitidos } from "./regras";
@@ -54,6 +56,10 @@ export type MensagemDaConversa = {
   clientId: string | null;
   /** O cliente não recebeu: o WhatsApp recusou, ou ficou presa no envio. */
   naoSaiu: boolean;
+  /** Áudio nosso com a voz do consultor. */
+  audio: boolean;
+  /** Áudio registrado que ainda vai sair (o tempo de "gravar"). */
+  saindo: boolean;
   em: Date;
 };
 
@@ -90,21 +96,29 @@ export async function mensagensDaConversa(numero: string, chave: string): Promis
     .limit(60);
   return rows
     .reverse()
-    .map((r) => ({
-      id: r.id,
-      entrada: r.direcao === "recebida",
-      conteudo: [
-        r.midia ? `[arquivo enviado${r.midia.nome ? `: ${r.midia.nome}` : ""}]` : "",
-        r.conteudo?.trim() ?? "",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      ecoada: r.ecoada,
-      arquivo: r.midia?.storagePath ?? null,
-      clientId: r.clientId,
-      naoSaiu: r.entrega === "failed" || (r.entrega === "enviando" && Date.now() - r.em.getTime() > PRESA_MS),
-      em: r.em,
-    }));
+    .map((r) => {
+      const naoSaiu = r.entrega === "failed" || (r.entrega === "enviando" && Date.now() - r.em.getTime() > PRESA_MS);
+      const audio = !!r.midia?.audio;
+      return {
+        id: r.id,
+        entrada: r.direcao === "recebida",
+        conteudo: audio
+          ? audioParaIA(r.midia!.audio, r.conteudo?.trim() ?? "")
+          : [
+              r.midia ? `[arquivo enviado${r.midia.nome ? `: ${r.midia.nome}` : ""}]` : "",
+              r.conteudo?.trim() ?? "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+        ecoada: r.ecoada,
+        arquivo: r.midia?.storagePath ?? null,
+        clientId: r.clientId,
+        naoSaiu,
+        audio,
+        saindo: audio && r.entrega === "enviando" && !naoSaiu,
+        em: r.em,
+      };
+    });
 }
 
 /**
@@ -244,6 +258,10 @@ export async function montarContexto(p: {
   chegaram: string[];
   momento: Momento;
   bancos: number;
+  /** Áudios que cabem agora. */
+  audios: AudioId[];
+  /** Com os arquivos desta mensagem a documentação ficou completa e o áudio "chegou tudo" vai sair. */
+  avisaQueChegouTudo: boolean;
 }): Promise<Contexto> {
   const { lead } = p;
   const [cfg, heloisa, reuniao] = await Promise.all([
@@ -305,6 +323,13 @@ export async function montarContexto(p: {
     ...(porDizer.length ? porDizer.map((x) => `- ${x}`) : ["- nada: já ouviu o essencial. Não repita."]),
     "",
     blocoDocumentos(p.documentos, p.linkEnviado, p.chegaram),
+    ...(p.avisaQueChegouTudo
+      ? [
+          "- A documentação ficou completa AGORA. Logo depois da sua resposta, o sistema manda um áudio com a sua voz dizendo que chegou tudo, agradecendo e contando os próximos passos. Não escreva nada disso: responda só o que ele perguntou. Se ele não perguntou nada, deixe a resposta vazia (silenciar = false).",
+        ]
+      : []),
+    "",
+    blocoAudios(p.audios, "consultor"),
     "",
     "# Conversa anterior do cliente com a assistente virtual da Credios (outro número)",
     heloisa || "(não houve)",

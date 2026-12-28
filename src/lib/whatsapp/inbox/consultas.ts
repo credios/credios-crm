@@ -3,6 +3,7 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import { ehAudioId } from "@/lib/whatsapp/audios/roteiros";
 import type { EtapaConversa, SituacaoConversa } from "@/lib/whatsapp/parceiros";
 
 import { NUMERO_PRINCIPAL, numerosDaCaixa, numerosMonitorados } from "./numeros";
@@ -564,6 +565,7 @@ type LinhaMensagem = {
   midia_path: string | null;
   midia_mime: string | null;
   midia_nome: string | null;
+  audio: string | null;
   ecoada: boolean;
   client_id: string | null;
 };
@@ -593,6 +595,7 @@ export async function listarMensagens(
         (i.metadata -> 'midia' ->> 'storagePath') AS midia_path,
         (i.metadata -> 'midia' ->> 'mime') AS midia_mime,
         (i.metadata -> 'midia' ->> 'nome') AS midia_nome,
+        (i.metadata ->> 'audio') AS audio,
         false AS ecoada,
         (i.metadata ->> 'client_id') AS client_id
       FROM public.interacoes i
@@ -616,6 +619,7 @@ export async function listarMensagens(
         (a.midia ->> 'storagePath') AS midia_path,
         (a.midia ->> 'mime') AS midia_mime,
         (a.midia ->> 'nome') AS midia_nome,
+        (a.midia ->> 'audio') AS audio,
         a.ecoada,
         a.client_id::text AS client_id
       FROM public.whatsapp_avulsas a
@@ -653,6 +657,7 @@ export async function listarMensagens(
           ? "Envio não confirmado. Confira com o cliente antes de mandar de novo."
           : r.entrega_erro,
         midia: temMidia ? { id: `${r.origem}:${r.id}`, mime: r.midia_mime!, nome: r.midia_nome } : null,
+        audio: !r.entrada && ehAudioId(r.audio) ? r.audio : null,
         automatica: !r.entrada && !r.autor_id && !r.ecoada,
         clientId: r.client_id,
         cursor: `${r.cursor}|${r.id}`,

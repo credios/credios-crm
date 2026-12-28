@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
-import { leadBancos, leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
+import { interacoes, leadBancos, leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
 import { msgDocumentosDoConsultor } from "@/lib/documentos/essenciais";
 import { faltaAntesDosDocumentos } from "@/lib/whatsapp/base-credios";
@@ -12,13 +12,16 @@ import { generatePortalToken, portalUrl } from "@/lib/portal/token";
 import { ehCgi } from "@/lib/produtos";
 import { isSystemTerminal } from "@/lib/status/canonical";
 import { avisarSeDocumentosCompletos, registrarNaoDeclaraIr } from "@/lib/whatsapp/alertas";
+import { audioACobrar, audiosDisponiveis, cabeProximosPassos, partesComAudio, rodadasDoCliente } from "@/lib/whatsapp/audios/regras";
+import { AUDIOS, vozDoDono, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { audiosEnviados, subirAudio, vozLigada } from "@/lib/whatsapp/audios/servidor";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { ehPedidoDeParada } from "@/lib/whatsapp/guardas";
 import { marcarResolvida, responderPeloProprioNumero } from "@/lib/whatsapp/inbox/enviar";
 import { autorDoNumero } from "@/lib/whatsapp/inbox/ficha";
 import { numerosMonitorados } from "@/lib/whatsapp/inbox/numeros";
 import { janelaAberta } from "@/lib/whatsapp/inbox/regras";
-import { momentoDoAtendimento } from "@/lib/whatsapp/momento";
+import { momentoDoAtendimento, type Momento } from "@/lib/whatsapp/momento";
 
 import { caminhoNaFicha, levarArquivosParaFicha } from "./arquivos";
 import {
@@ -45,6 +48,7 @@ import {
   perguntaSeEhRobo,
   aceitouOLink,
   querMandarDocumentos,
+  respostaNaoSaiu,
   RETOMA_DEPOIS_MS,
   normalizar,
   ROTULO_PAUSA,
@@ -67,6 +71,15 @@ type Dono = { id: string; nome: string; email: string };
 
 /** De 3 em 3 segundos, até um minuto e meio. */
 const ESPERAS_LEITURA = 30;
+
+/** A partir de qual mensagem dele o "como funciona" deixa de ser escolha da IA. */
+const COBRA_COMO_FUNCIONA_NA = 3;
+/** Ninguém manda 44 segundos de voz 2 segundos depois: espera o tempo de gravar (com teto). */
+const GRAVAR_MAX_MS = 45_000;
+
+/** O que o áudio "chegou tudo" diz, para quando ele não puder sair. */
+const CHEGOU_TUDO =
+  "Chegou tudo, obrigado! Agora eu confiro os documentos e levo o seu caso para as instituições que combinam com ele. A resposta costuma sair em cerca de 7 dias, e eu te aviso por aqui.";
 
 const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -180,6 +193,60 @@ async function lerArquivosNovos(leadId: string, abertas: MensagemDaConversa[]): 
 
 type Rodada = { numero: string; chave: string; dono: Dono; estado: EstadoAssistente; lead: Lead };
 
+/** O que a voz do consultor pode fazer nesta rodada. */
+async function audiosDaRodada(
+  r: Rodada,
+  msgs: MensagemDaConversa[],
+  abertas: MensagemDaConversa[],
+  momento: Momento,
+  completa: boolean,
+): Promise<{ disponiveis: AudioId[]; cobrar: AudioId | null; proximosPassos: boolean }> {
+  if (!vozLigada(r.chave) || !vozDoDono(r.dono.nome)) return { disponiveis: [], cobrar: null, proximosPassos: false };
+  const vistas = msgs.filter((m) => !m.naoSaiu);
+  const situacao = {
+    momento,
+    enviados: await audiosEnviados({ leadId: r.lead.id, telefone: r.chave }),
+    rodadas: rodadasDoCliente(vistas.map((m) => m.entrada)),
+    doCliente: abertas.map((m) => m.conteudo).join("\n"),
+    tudoDele: vistas.filter((m) => m.entrada).map((m) => m.conteudo).join("\n"),
+    nossas: vistas.filter((m) => !m.entrada).map((m) => m.conteudo),
+    acabouDeOuvir: acabouDeOuvir(vistas, abertas[0]),
+    orientacao: r.estado.orientacao,
+    agora: new Date(),
+  };
+  const disponiveis = audiosDisponiveis(situacao);
+  return {
+    disponiveis,
+    cobrar: audioACobrar(situacao, disponiveis, COBRA_COMO_FUNCIONA_NA),
+    proximosPassos:
+      completa && cabeProximosPassos(situacao) && !(await documentosJaAvisados(r.lead.id)),
+  };
+}
+
+/** A última coisa que mandamos antes desta mensagem dele levou um áudio? */
+function acabouDeOuvir(msgs: MensagemDaConversa[], primeiraAberta: MensagemDaConversa | undefined): boolean {
+  const ate = primeiraAberta ? msgs.findIndex((m) => m.id === primeiraAberta.id) : msgs.length;
+  for (let i = (ate < 0 ? msgs.length : ate) - 1; i >= 0 && !msgs[i]!.entrada; i--) {
+    if (msgs[i]!.audio) return true;
+  }
+  return false;
+}
+
+async function documentosJaAvisados(leadId: string): Promise<boolean> {
+  const [r] = await db
+    .select({ id: interacoes.id })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "evento_sistema"),
+        sql`${interacoes.metadata} ->> 'kind' = 'alerta_documentos_completos'`,
+      ),
+    )
+    .limit(1);
+  return !!r;
+}
+
 async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaConversa[]) {
   const chegaram = await lerArquivosNovos(r.lead.id, abertas);
   const documentos = await situacaoDocumentos(r.lead.id);
@@ -197,6 +264,7 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     algumDocumento: documentos.algumRecebido,
     documentosCompletos: documentos.completo,
   });
+  const audios = await audiosDaRodada(r, msgs, abertas, momento, documentos.completo && documentos.algumRecebido);
   const ctx = await montarContexto({
     lead: r.lead,
     consultor: r.dono.nome,
@@ -207,15 +275,19 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     chegaram,
     momento,
     bancos,
+    audios: audios.disponiveis,
+    avisaQueChegouTudo: audios.proximosPassos,
   });
   const pedido = {
     momento,
+    audios,
+    podeCalar: audios.proximosPassos,
     doCliente: dele,
     contexto: ctx.texto,
     mensagens: paraIA(msgs, abertas),
     permitidos: ctx.permitidos,
     primeiroNome: r.lead.nome.split(/\s+/)[0] ?? "",
-    anterior: [...msgs].reverse().find((m) => !m.entrada && !m.naoSaiu)?.conteudo ?? null,
+    anterior: [...msgs].reverse().find((m) => !m.entrada && !m.naoSaiu && !m.audio)?.conteudo ?? null,
     pediuDocumentos: pediu,
     // Quem pede para seguir recebe o link já, com o essencial na mesma mensagem.
     // Quem já tem o link ou já mandou documento não espera mais nada.
@@ -226,11 +298,11 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
   if (turno.simularCreditoReais && !turno.parar) {
     const imovel = (r.lead.valorImovelCentavos ?? 0) / 100;
     if (valoresPorConferir(r.lead)) {
-      return { turno: { ...turno, parar: "fora_da_base" as const, nota: "Quer ver parcelas, mas os valores do cadastro estão marcados para você conferir." }, documentos, linkEnviado };
+      return { turno: { ...turno, parar: "fora_da_base" as const, nota: "Quer ver parcelas, mas os valores do cadastro estão marcados para você conferir." }, documentos, linkEnviado, audios };
     }
     const tabela = tabelaDeParcelas(turno.simularCreditoReais, imovel, ctx.cfg);
     if (!tabela) {
-      return { turno: { ...turno, parar: "condicao_especial" as const, nota: turno.nota || "Quer ver outro valor de crédito, fora do que dá para simular com este imóvel." }, documentos, linkEnviado };
+      return { turno: { ...turno, parar: "condicao_especial" as const, nota: turno.nota || "Quer ver outro valor de crédito, fora do que dá para simular com este imóvel." }, documentos, linkEnviado, audios };
     }
     turno = await gerarTurno({
       ...pedido,
@@ -243,10 +315,11 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     });
     if (turno.simularCreditoReais) throw new TextoRecusado("Pediu a mesma simulação duas vezes.");
   }
-  return { turno, documentos, linkEnviado };
+  return { turno, documentos, linkEnviado, audios };
 }
 
-async function montarTexto(
+/** O que o sistema acrescenta depois da resposta: o link com a lista, ou só a lista. */
+async function textoDosDocumentos(
   leadId: string,
   turno: Turno,
   documentos: Awaited<ReturnType<typeof situacaoDocumentos>>,
@@ -255,14 +328,11 @@ async function montarTexto(
   // O que não é para pedir agora (orientação do consultor, ou o cliente deixou para depois).
   const fora = new Set(turno.foraDaLista.map(normalizar));
   const itens = documentos.itens.filter((i) => i.ok || !fora.has(normalizar(i.rotulo)));
-  let docs = "";
   if (turno.documentos === "link") {
     const { token } = await generatePortalToken(leadId);
-    docs = msgDocumentosDoConsultor(itens, portalUrl(token), linkEnviado);
-  } else if (turno.documentos === "lista") {
-    docs = msgDocumentosDoConsultor(itens, null);
+    return msgDocumentosDoConsultor(itens, portalUrl(token), linkEnviado);
   }
-  return [turno.resposta, docs].filter(Boolean).join("\n\n");
+  return turno.documentos === "lista" ? msgDocumentosDoConsultor(itens, null) : "";
 }
 
 /**
@@ -292,7 +362,12 @@ export async function responderComoConsultor(p: {
   if (p.mensagemId) await guardar(p.mensagemId);
   if (p.espera) await dormir(p.espera);
 
-  const msgs = await mensagensDaConversa(numero, chave);
+  let msgs = await mensagensDaConversa(numero, chave);
+  // Um áudio nosso ainda vai sair: espera, para a resposta não passar na frente dele.
+  for (let i = 0; i < 20 && msgs.some((m) => m.saindo); i++) {
+    await dormir(3_000);
+    msgs = await mensagensDaConversa(numero, chave);
+  }
   const abertas = semResposta(msgs);
   const ultima = abertas[abertas.length - 1];
   if (!ultima || (p.mensagemId && ultima.id !== p.mensagemId)) return null;
@@ -313,7 +388,7 @@ export async function responderComoConsultor(p: {
   }
   if (await contatoBloqueado(lead.whatsapp)) return pausa("pediu_parada");
   // A resposta desta mensagem já foi tentada e não chegou: não manda de novo sozinho.
-  if (msgs.some((m) => m.naoSaiu && m.clientId === idDaResposta(ultima.id))) {
+  if (respostaNaoSaiu(msgs, ultima.id)) {
     return pausa("envio_falhou", "Confira no seu WhatsApp se a última resposta chegou ao cliente.");
   }
   if (abertas.some((m) => perguntaSeEhRobo(m.conteudo, dono.nome))) return pausa("pergunta_robo");
@@ -359,22 +434,78 @@ export async function responderComoConsultor(p: {
     });
     return (await completou()) ? { preAnalise: lead.id } : null;
   }
-  const texto = await montarTexto(lead.id, turno, documentos, linkEnviado);
-  if (!texto) {
+  const docs = await textoDosDocumentos(lead.id, turno, documentos, linkEnviado);
+  // Sobe o áudio antes de escrever: sem ele, a resposta sai só em texto.
+  const audio = turno.audio ?? (r.audios.proximosPassos ? ("proximos_passos" as const) : null);
+  const mediaId = audio ? await subirAudio(audio, "consultor", numero) : null;
+  const inteiro = [turno.resposta, docs, audio === "proximos_passos" && !mediaId ? CHEGOU_TUDO : ""]
+    .filter(Boolean)
+    .join("\n\n");
+  const partes =
+    audio && mediaId ? partesComAudio(inteiro, audio, { versao: "consultor", comLink: !!docs }) : null;
+  const texto = partes ? partes.antes : inteiro;
+  if (!texto && !partes) {
+    // Só tinha o áudio, e ele não subiu: quem responde é o consultor.
+    if (turno.audio) return pausa("envio_falhou", "Era para sair um áudio seu, e o WhatsApp não aceitou o arquivo.");
     await marcarResolvida(numero, chave, null, true, ultima.em);
     return (await completou()) ? { preAnalise: lead.id } : null;
   }
 
-  const env = await responderPeloProprioNumero({
-    numero,
-    chave,
-    texto,
-    clientId: idDaResposta(ultima.id),
-    usuario: null,
-  });
-  if (!env.ok) {
-    if (env.status !== 409) await pausa("envio_falhou", env.erro);
-    return null;
+  if (texto) {
+    const env = await responderPeloProprioNumero({
+      numero,
+      chave,
+      texto,
+      clientId: idDaResposta(ultima.id),
+      usuario: null,
+    });
+    if (!env.ok) {
+      if (env.status !== 409) await pausa("envio_falhou", env.erro);
+      return null;
+    }
+  }
+  if (partes) {
+    // Enquanto "grava", ele pode ter respondido ou desligado o assistente.
+    const segueLigado = async () => {
+      const e = await estadoDaConversa(numero, chave);
+      return e?.acao === "ligado" && e.em.getTime() === estado.em.getTime();
+    };
+    const voz = await responderPeloProprioNumero({
+      numero,
+      chave,
+      texto: "",
+      voz: {
+        audio: partes.audio,
+        mediaId: mediaId!,
+        antes: async () => {
+          await dormir(Math.min(AUDIOS[partes.audio].segundos.consultor * 1000, GRAVAR_MAX_MS));
+          return segueLigado();
+        },
+      },
+      clientId: idDaResposta(ultima.id, "audio"),
+      usuario: null,
+    });
+    if (!voz.ok) {
+      console.error("[assistente] áudio não saiu:", partes.audio, voz.status, voz.erro);
+      if (!(await segueLigado())) return null;
+      if (partes.audio === "proximos_passos") partes.depois = CHEGOU_TUDO;
+      else if (!texto) return voz.status === 409 ? null : pausa("envio_falhou", voz.erro);
+    }
+    // A pergunta fecha a mensagem, a não ser que ele já tenha escrito de novo
+    // (quem responde é a rodada da mensagem nova). O endereço vai sempre.
+    if (partes.depois) {
+      const nova = semResposta(await mensagensDaConversa(numero, chave)).length > 0;
+      if (!nova || partes.audio === "confianca" || partes.audio === "proximos_passos") {
+        await dormir(3_000);
+        await responderPeloProprioNumero({
+          numero,
+          chave,
+          texto: partes.depois,
+          clientId: idDaResposta(ultima.id, "depois"),
+          usuario: null,
+        });
+      }
+    }
   }
 
   // Completou nesta rodada: daqui em diante é com ele, conferir e enviar aos

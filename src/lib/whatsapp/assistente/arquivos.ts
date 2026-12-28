@@ -100,7 +100,7 @@ export async function levarArquivosParaFicha(p: {
   const ja = new Set(registrados.map((r) => r.caminho));
   // Na ordem em que chegaram: o PDF por tipo junta as fotos nessa ordem.
   for (const { midia } of rows.reverse()) {
-    if (!midia || !midiaGuardavel(midia.mime) || ja.has(caminhoNaFicha(p.leadId, midia.storagePath))) continue;
+    if (!midia?.storagePath || !midiaGuardavel(midia.mime) || ja.has(caminhoNaFicha(p.leadId, midia.storagePath))) continue;
     await levar(p.leadId, midia).catch((e) => console.error("[assistente] guardar arquivo falhou:", e));
   }
 }

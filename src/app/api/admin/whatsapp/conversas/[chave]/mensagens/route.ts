@@ -2,6 +2,8 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { extractRequestMeta, logAction } from "@/lib/audit";
+import { AUDIO_IDS, vozDoDono } from "@/lib/whatsapp/audios/roteiros";
+import { subirAudio } from "@/lib/whatsapp/audios/servidor";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
 import { ehAnexoDaConversa, LIMITE_LEGENDA } from "@/lib/whatsapp/inbox/anexos";
 import { enviarRespostaManual, responderPeloProprioNumero } from "@/lib/whatsapp/inbox/enviar";
@@ -17,6 +19,8 @@ const corpo = z.object({
   numero: z.string().max(40).optional(),
   /** Foto ou PDF já no armazenamento (../anexo). O texto vira a legenda. */
   anexo: z.object({ caminho: z.string().max(200), nome: z.string().max(400) }).optional(),
+  /** Áudio da biblioteca (voz do Gabriel), no lugar do texto. Só pelo número dele. */
+  audio: z.enum(AUDIO_IDS).optional(),
 });
 
 // Envio ao Meta + efeitos do contato no lead: folga para rede lenta e arquivo
@@ -24,7 +28,7 @@ const corpo = z.object({
 export const maxDuration = 90;
 
 /**
- * POST /api/admin/whatsapp/conversas/[chave]/mensagens  { texto, clientId, numero?, anexo? }
+ * POST /api/admin/whatsapp/conversas/[chave]/mensagens  { texto, clientId, numero?, anexo?, audio? }
  * Resposta do admin pelo número da Heloísa ou pelo dele mesmo. Nunca pelo
  * número de outra pessoa (só leitura). Só dentro da janela de 24h; em conversa
  * de lead conta como contato do consultor (a Heloísa sai).
@@ -41,8 +45,9 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
   const parsed = corpo.safeParse(await request.json().catch(() => null));
   const anexo = parsed.success ? (parsed.data.anexo ?? null) : null;
-  // Com arquivo, a legenda é opcional e mais curta.
-  const semLegenda = parsed.success && !!anexo && !parsed.data.texto.trim();
+  const audio = parsed.success ? (parsed.data.audio ?? null) : null;
+  // Com arquivo, a legenda é opcional e mais curta. O áudio vai sem texto.
+  const semLegenda = parsed.success && (!!anexo || !!audio) && !parsed.data.texto.trim();
   const texto = parsed.success ? (semLegenda ? "" : normalizarTexto(parsed.data.texto)) : null;
   if (!parsed.success || texto === null) {
     return NextResponse.json(
@@ -66,7 +71,15 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "Arquivo inválido. Escolha de novo." }, { status: 400 });
   }
 
+  if (audio && (anexo || texto || numero.id === NUMERO_PRINCIPAL || !vozDoDono(user.nome))) {
+    return NextResponse.json({ error: "Este áudio só sai pelo número do Gabriel, sem texto nem arquivo." }, { status: 400 });
+  }
+
   try {
+    const mediaId = audio ? await subirAudio(audio, "consultor", numero.id) : null;
+    if (audio && !mediaId) {
+      return NextResponse.json({ error: "O WhatsApp não aceitou o áudio agora. Tente de novo em instantes." }, { status: 502 });
+    }
     const pedido = {
       chave,
       texto,
@@ -77,7 +90,11 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     const r =
       numero.id === NUMERO_PRINCIPAL
         ? await enviarRespostaManual(pedido)
-        : await responderPeloProprioNumero({ ...pedido, numero: numero.id });
+        : await responderPeloProprioNumero({
+            ...pedido,
+            numero: numero.id,
+            ...(audio && mediaId ? { voz: { audio, mediaId } } : {}),
+          });
     if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.status });
 
     after(() =>
@@ -87,7 +104,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         "whatsapp_resposta_enviada",
         r.leadId ? "lead" : "whatsapp_conversa",
         r.leadId,
-        { chave, numero: numero.id, caracteres: texto.length, ...(anexo ? { arquivo: true } : {}) },
+        { chave, numero: numero.id, caracteres: texto.length, ...(anexo ? { arquivo: true } : {}), ...(audio ? { audio } : {}) },
         extractRequestMeta(request),
       ),
     );

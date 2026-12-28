@@ -5,7 +5,9 @@ import { toast } from "sonner";
 
 import { assinarCanalCrm } from "@/lib/realtime/canal-crm";
 import { cn } from "@/lib/utils";
+import { conteudoDoAudio, vozDoDono, type AudioId } from "@/lib/whatsapp/audios/roteiros";
 import { conferirAnexo } from "@/lib/whatsapp/inbox/anexos";
+import { NUMERO_PRINCIPAL } from "@/lib/whatsapp/inbox/numeros";
 import type { ConversaResumo, FiltroConversas, MensagemInbox, NumeroInbox } from "@/lib/whatsapp/inbox/tipos";
 
 import { PainelConversa, type DetalheConversa, type MensagemTela } from "./conversa";
@@ -473,7 +475,12 @@ export function CaixaWhatsapp({
     });
   }
 
-  async function enviar(texto: string, arquivo: File | null, clientIdExistente?: string) {
+  async function enviar(
+    texto: string,
+    arquivo: File | null,
+    clientIdExistente?: string,
+    audio: AudioId | null = null,
+  ) {
     const chave = selecionadaRef.current;
     const d = detalheRef.current;
     if (!chave || !d || d.somenteLeitura) return;
@@ -485,11 +492,12 @@ export function CaixaWhatsapp({
       entrada: false,
       autor: "equipe",
       autorNome: usuarioNome,
-      texto: texto || null,
+      texto: audio ? conteudoDoAudio(audio, "consultor") : texto || null,
       criadoEm: new Date().toISOString(),
       entrega: null,
       entregaErro: null,
       midia: null,
+      audio,
       automatica: false,
       clientId,
       cursor: "",
@@ -510,7 +518,7 @@ export function CaixaWhatsapp({
         await fetch(`${API}/${chave}/mensagens`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ texto, clientId, numero: numeroId, anexo }),
+          body: JSON.stringify({ texto, clientId, numero: numeroId, anexo, audio: audio ?? undefined }),
         }),
       );
       const confirmada = r.mensagem;
@@ -537,7 +545,9 @@ export function CaixaWhatsapp({
         setRascunhos((rs) => ({ ...rs, [k]: rs[k] ? rs[k] : texto }));
         if (arquivo) setAnexos((as) => (as[k] ? as : { ...as, [k]: arquivo }));
         toast.error(
-          `A mensagem para ${nome} não saiu: ${motivo} ${arquivo ? "O arquivo" : "O texto"} voltou para o campo de resposta.`,
+          audio
+            ? `O áudio para ${nome} não saiu: ${motivo}`
+            : `A mensagem para ${nome} não saiu: ${motivo} ${arquivo ? "O arquivo" : "O texto"} voltou para o campo de resposta.`,
         );
       }
     }
@@ -736,8 +746,14 @@ export function CaixaWhatsapp({
             void enviar(t, arquivo);
             if (arquivo) guardarAnexo(chaveRascunho, null);
           }}
+          onEnviarAudio={
+            numero.id !== NUMERO_PRINCIPAL && !numero.somenteLeitura && vozDoDono(usuarioNome)
+              ? (audio) => void enviar("", null, undefined, audio)
+              : null
+          }
           onTentarDeNovo={(m) => {
-            if ((m.texto || m.arquivo) && m.clientId) void enviar(m.texto ?? "", m.arquivo ?? null, m.clientId);
+            if (m.audio && m.clientId) void enviar("", null, m.clientId, m.audio);
+            else if ((m.texto || m.arquivo) && m.clientId) void enviar(m.texto ?? "", m.arquivo ?? null, m.clientId);
           }}
           onDescartar={descartar}
           onCarregarAnteriores={carregarAnteriores}

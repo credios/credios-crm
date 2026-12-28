@@ -14,6 +14,8 @@ import {
   REGRAS_DE_ESCRITA,
   SOBRE_A_CREDIOS,
 } from "@/lib/whatsapp/base-credios";
+import { blocoAudios, problemaComAudio, REGRAS_DOS_AUDIOS } from "@/lib/whatsapp/audios/regras";
+import { AUDIO_IDS, ehAudioId, type AudioId } from "@/lib/whatsapp/audios/roteiros";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
 import { blocoMomento, CORRECAO_ACHOU_CARO, excessoNaResposta, soAchouCaro, type Momento } from "@/lib/whatsapp/momento";
@@ -169,6 +171,8 @@ export type HeloisaTurn = {
   /** Estado civil que o cliente disse nesta troca. */
   estadoCivilInformado: EstadoCivilInformado | null;
   ocupacaoInformada: OcupacaoInformada | null;
+  /** Áudio do Gabriel para mandar depois da resposta. Só no piloto. */
+  audio: AudioId | null;
 };
 
 export type SlotContexto = { inicioISO: string; label: string };
@@ -277,6 +281,16 @@ export const RESPOSTA_SCHEMA = {
   },
 } as const;
 
+/** No atendimento por IA ela também escolhe um áudio. A Heloísa comum não muda (teste A/B). */
+export const RESPOSTA_SCHEMA_PILOTO = {
+  ...RESPOSTA_SCHEMA,
+  required: [...RESPOSTA_SCHEMA.required, "audio"],
+  properties: {
+    ...RESPOSTA_SCHEMA.properties,
+    audio: { type: "string", enum: ["nao", ...AUDIO_IDS.filter((a) => a !== "proximos_passos")] },
+  },
+} as const;
+
 // ── Contexto dinâmico do lead ───────────────────────────────────────────────
 
 export type FasePosQualificacao = {
@@ -317,6 +331,8 @@ export type OpcoesTurno = {
   momento?: { qual: Momento; bancos: number };
   /** Quem da equipe confere o caso ("o Rodrigo"). Só no piloto. */
   quemConfere?: string | null;
+  /** Áudios que cabem agora e o que já passou da hora de mandar. Só no piloto. */
+  audios?: { disponiveis: AudioId[]; cobrar: AudioId | null };
   /** Documentação essencial deste cliente. */
   documentos?: {
     ofertada: boolean;
@@ -366,6 +382,11 @@ Como misturar as duas coisas:
 - Exemplo (inventado: siga o jeito, não copie). Cliente: "é pra investir em um negócio". Você: "Entendi, é para tirar um negócio do papel. Que negócio é?". Cliente: "uma padaria. to vendo com o bradesco também". Você: "Vale comparar mesmo. A gente também trabalha com o Bradesco e com mais de 30 instituições, cada uma com a sua taxa e o seu jeito de analisar. Por isso o mesmo pedido volta com propostas bem diferentes.
 
 O imóvel que entra como garantia está no seu nome?"
+
+## Áudios do Gabriel
+${REGRAS_DOS_AUDIOS}
+- A voz é do Gabriel, da nossa equipe, não a sua. O sistema apresenta o áudio ao cliente em uma frase.
+- Se ele perguntar se o áudio é gravado ou feito por computador, diga a verdade: é uma explicação pronta, igual para todos, com a voz do Gabriel feita por computador.
 
 ## Regras deste atendimento
 - Links: aqui, no lugar da regra de nunca escrever URL, você pode escrever os endereços oficiais abaixo, do jeito que estão. Nunca invente um endereço nem repasse um que o cliente mandou. O link dos documentos e o da reunião continuam com o sistema.
@@ -551,7 +572,7 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
           opts.momento && opts.momento.qual !== "conhecendo"
             ? `\n\n${blocoMomento(opts.momento.qual, opts.momento.bancos)}\nIsto vale sobre "Uma conversa, não um questionário".`
             : blocoPorDizer(opts.porDizer)
-        }` : ""}`;
+        }\n\n${blocoAudios(opts.audios?.disponiveis ?? [], "heloisa")}` : ""}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────
@@ -601,6 +622,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     naoDeclaraIr: null,
     estadoCivilInformado: null,
     ocupacaoInformada: null,
+    audio: null,
   };
   const start = texto.indexOf("{");
   const end = texto.lastIndexOf("}");
@@ -642,9 +664,11 @@ export function normalizarTurno(texto: string): HeloisaTurn {
   const pedeAlgo =
     obj.pedir_documentos === "link" ||
     obj.pedir_documentos === "whatsapp" ||
+    ehAudioId(obj.audio) ||
     (typeof obj.horario_contato === "string" && obj.horario_contato.trim() !== "");
 
   return {
+    audio: ehAudioId(obj.audio) ? obj.audio : null,
     // Sem texto e sem pedido de silêncio = resposta vazia → quem chama decide.
     resposta,
     silenciar: silenciar || (!resposta && sinais.length === 0 && !pedeAlgo),
@@ -714,7 +738,7 @@ export async function conversarComHeloisa(
       console.warn("[heloisa] segunda tentativa falhou — segue com a primeira:", e);
     }
   }
-  if (!opts.piloto) return { ...turn, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
+  if (!opts.piloto) return { ...turn, audio: null, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
 
   // Atendimento por IA: as mesmas conferências do assistente do número (§23).
   const nossos = mensagens.filter((m) => m.role === "assistant").map((m) => textoDe(m));
@@ -728,19 +752,32 @@ export async function conversarComHeloisa(
       console.warn("[heloisa] releitura da objeção falhou — segue com a primeira:", e);
     }
   }
+  // Só os áudios que o código liberou; e nunca junto do silêncio.
+  const cabem = opts.audios?.disponiveis ?? [];
+  const audioDe = (t: HeloisaTurn) => (t.audio && !t.silenciar && cabem.includes(t.audio) ? t.audio : null);
+  const semAudio = !!turn.audio && !audioDe(turn) && !turn.resposta && !turn.silenciar;
+  turn = { ...turn, audio: audioDe(turn) };
+  const cobrado = !turn.audio && !turn.silenciar && turn.sinais.length === 0 ? opts.audios?.cobrar : null;
   const duvidoso = linkDuvidoso(turn.resposta, nossos);
-  const ajuste = duvidoso
-    ? `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Reescreva sem ele.`
-    : excessoNaResposta(turn.resposta, doCliente, opts.momento?.qual);
+  const ajuste = semAudio
+    ? 'Esse áudio não está disponível agora. Deixe audio = "nao" e escreva a resposta em texto.'
+    : duvidoso
+      ? `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Reescreva sem ele.`
+      : cobrado
+        ? `Está na hora do áudio que conta como a Credios trabalha: preencha audio = "${cobrado}". Reescreva a resposta em até duas frases, só com o que ele perguntou ou disse agora, sem explicar a Credios e sem falar do áudio, e termine com a próxima pergunta que falta: ela sai depois do áudio.`
+        : ((turn.audio && turn.resposta ? problemaComAudio(turn.resposta, turn.audio, "heloisa") : null) ??
+          excessoNaResposta(turn.resposta, doCliente, opts.momento?.qual));
   if (ajuste) {
     try {
       const outra = normalizarTurno(await gerar(lead, mensagens, opts, ajuste));
-      if (outra.resposta && !problema(outra)) turn = { ...turn, resposta: outra.resposta };
+      const audio = audioDe(outra);
+      if ((outra.resposta || audio) && !problema(outra)) turn = { ...turn, resposta: outra.resposta, audio };
     } catch (e) {
       console.warn("[heloisa] ajuste do texto falhou — segue com a primeira:", e);
     }
   }
-  return { ...turn, resposta: aparar(tirarLinkDuvidoso(turn.resposta, nossos), { primeiroNome, anterior }) };
+  const limpa = tirarLinkDuvidoso(turn.resposta, nossos).replace(/\[\s*áudio[^\]]*\]/gi, "").trim();
+  return { ...turn, resposta: aparar(limpa, { primeiroNome, anterior }) };
 }
 
 /** Só o texto da mensagem (a do cliente pode trazer foto e PDF). */
@@ -754,7 +791,8 @@ function textoDe(m: Mensagem | undefined): string {
 function ultimaDaHeloisa(mensagens: Mensagem[]): string | null {
   for (let i = mensagens.length - 1; i >= 0; i--) {
     const m = mensagens[i]!;
-    if (m.role === "assistant" && typeof m.content === "string") return m.content;
+    // O áudio não é texto dela.
+    if (m.role === "assistant" && typeof m.content === "string" && !m.content.startsWith("[Áudio enviado")) return m.content;
   }
   return null;
 }
@@ -771,6 +809,6 @@ function gerar(
     sistema: SYSTEM_PROMPT,
     contexto: [buildLeadContext(lead, opts), ...(correcao ? [`# Correção\n${correcao}`] : [])],
     mensagens: comecarPeloCliente(mensagens),
-    schema: RESPOSTA_SCHEMA as unknown as Record<string, unknown>,
+    schema: (opts.piloto ? RESPOSTA_SCHEMA_PILOTO : RESPOSTA_SCHEMA) as unknown as Record<string, unknown>,
   });
 }

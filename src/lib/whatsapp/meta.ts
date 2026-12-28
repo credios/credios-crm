@@ -6,6 +6,8 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 // Indicador de "digitando" saiu depois da v21 — chamada isolada numa versão
 // que o suporta, sem mexer no resto do cliente.
 const GRAPH_DIGITANDO = "https://graph.facebook.com/v23.0";
+/** A mensagem de voz (`voice: true`) é de depois da v21. */
+const GRAPH_VOZ = "https://graph.facebook.com/v23.0";
 
 /**
  * Marca a mensagem do cliente como LIDA e mostra "digitando…" enquanto a
@@ -179,32 +181,23 @@ export async function enviarTextoWhatsApp(
   }
 }
 
-/**
- * Envia uma foto ou um PDF, com legenda opcional. Dois passos: sobe os bytes
- * pro Meta (/media → id) e manda a mensagem com esse id. Foto (JPG, PNG) vai
- * como imagem; o resto, como documento. Só dentro da janela de 24h (é mensagem
- * de atendimento, não template).
- */
-export async function enviarArquivoWhatsApp(
-  to: string,
-  arquivo: { bytes: Uint8Array; mime: string; nome: string; legenda?: string },
+/** Sobe um arquivo ao Meta (/media) e devolve o id que vai na mensagem. */
+export async function subirMidiaWhatsApp(
+  arquivo: { bytes: Uint8Array; mime: string; nome: string },
   /** De qual número sai (phone_number_id). Sem ele, o da Heloísa. */
   de?: string,
-): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
+): Promise<{ ok: true; mediaId: string } | { ok: false; status: number; error: string }> {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneId = de || process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!token || !phoneId) {
     console.error("[whatsapp] credenciais ausentes (arquivo não enviado)");
     return { ok: false, status: 0, error: "credenciais ausentes" };
   }
-  const { bytes, mime, nome } = arquivo;
-  const imagem = mime === "image/jpeg" || mime === "image/png";
-  const legenda = arquivo.legenda?.trim().slice(0, 1024);
   try {
     const form = new FormData();
     form.append("messaging_product", "whatsapp");
-    form.append("type", mime);
-    form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), nome);
+    form.append("type", arquivo.mime);
+    form.append("file", new Blob([new Uint8Array(arquivo.bytes)], { type: arquivo.mime }), arquivo.nome);
     const up = await fetch(`${GRAPH}/${phoneId}/media`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
@@ -215,20 +208,29 @@ export async function enviarArquivoWhatsApp(
       console.error("[whatsapp] upload de mídia falhou:", up.status, body.slice(0, 300));
       return { ok: false, status: up.status, error: `upload ${up.status} ${body.slice(0, 500)}` };
     }
-    const { id: mediaId } = (await up.json()) as { id?: string };
-    if (!mediaId) return { ok: false, status: up.status, error: "upload sem id" };
+    const { id } = (await up.json()) as { id?: string };
+    return id ? { ok: true, mediaId: id } : { ok: false, status: up.status, error: "upload sem id" };
+  } catch (e) {
+    console.error("[whatsapp] upload erro:", e);
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : "erro de rede" };
+  }
+}
 
-    const comLegenda = legenda ? { caption: legenda } : {};
-    const resp = await fetch(`${GRAPH}/${phoneId}/messages`, {
+/** Manda uma mensagem que usa um arquivo já no Meta. */
+async function enviarMidia(
+  to: string,
+  corpo: Record<string, unknown>,
+  de?: string,
+  versao = GRAPH,
+): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneId = de || process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!token || !phoneId) return { ok: false, status: 0, error: "credenciais ausentes" };
+  try {
+    const resp = await fetch(`${versao}/${phoneId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to,
-        ...(imagem
-          ? { type: "image", image: { id: mediaId, ...comLegenda } }
-          : { type: "document", document: { id: mediaId, filename: nome, ...comLegenda } }),
-      }),
+      body: JSON.stringify({ messaging_product: "whatsapp", to, ...corpo }),
     });
     if (!resp.ok) {
       const body = await resp.text().catch(() => "");
@@ -241,4 +243,41 @@ export async function enviarArquivoWhatsApp(
     console.error("[whatsapp] arquivo erro:", e);
     return { ok: false, status: 0, error: e instanceof Error ? e.message : "erro de rede" };
   }
+}
+
+/**
+ * Envia uma foto ou um PDF, com legenda opcional. Dois passos: sobe os bytes
+ * pro Meta (/media → id) e manda a mensagem com esse id. Foto (JPG, PNG) vai
+ * como imagem; o resto, como documento. Só dentro da janela de 24h (é mensagem
+ * de atendimento, não template).
+ */
+export async function enviarArquivoWhatsApp(
+  to: string,
+  arquivo: { bytes: Uint8Array; mime: string; nome: string; legenda?: string },
+  /** De qual número sai (phone_number_id). Sem ele, o da Heloísa. */
+  de?: string,
+): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
+  const { mime, nome } = arquivo;
+  const imagem = mime === "image/jpeg" || mime === "image/png";
+  const legenda = arquivo.legenda?.trim().slice(0, 1024);
+  const up = await subirMidiaWhatsApp(arquivo, de);
+  if (!up.ok) return up;
+  const comLegenda = legenda ? { caption: legenda } : {};
+  return enviarMidia(
+    to,
+    imagem
+      ? { type: "image", image: { id: up.mediaId, ...comLegenda } }
+      : { type: "document", document: { id: up.mediaId, filename: nome, ...comLegenda } },
+    de,
+  );
+}
+
+/**
+ * Mensagem de voz (com o microfone e a foto do perfil, como a gravada no
+ * aplicativo). O arquivo, .ogg com codec OPUS e mono, já subiu por
+ * `subirMidiaWhatsApp`. Não leva legenda.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/audio-messages
+ */
+export function enviarVozWhatsApp(to: string, mediaId: string, de?: string) {
+  return enviarMidia(to, { type: "audio", audio: { id: mediaId, voice: true } }, de, GRAPH_VOZ);
 }

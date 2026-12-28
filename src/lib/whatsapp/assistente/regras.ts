@@ -96,15 +96,23 @@ export function perguntaSeEhRobo(texto: string, nomeDoConsultor = ""): boolean {
     new RegExp(`\\b(e|eh|sou|seria|falando com|falo com|parece|usam?|usando|voce|vc)( mesmo)?( um| uma| o| a)? ${robo}\\b`).test(t) ||
     new RegExp(`\\b${robo}\\b[^.!]{0,25}\\?`).test(t) ||
     /\b(falando com|falo com|voce e|vc e|vc eh|isso e) (um |uma )?maquina\b/.test(t) ||
+    // "esse áudio é gravado?", "essa voz é de verdade?"
+    /\b(audio|voz)\b[^.!?]{0,30}\b(gravad[oa]|robo|robot|ia|inteligencia artificial|artificial|sintetic[oa]|clonad[oa]|gerad[oa]|computador|maquina|automatic[oa]|de verdade|real|sua mesmo|voce mesmo|vc mesmo)\b[^.!]{0,20}\?/.test(t) ||
     /\b(voce|vc|isso|ai|quem fala|falando|falo)\b[^.!?]{0,30}\b(humano|pessoa (de verdade|real|mesmo)|gente de verdade)\b[^.!]{0,20}\?/.test(t) ||
     new RegExp(`\\b(e|eh) (voce|vc${nome ? `|(o )?${nome}` : ""}) mesmo\\s*\\?`).test(t) ||
     /\b(e|eh) (uma pessoa|humano)\b[^.!]{0,20}\?/.test(t)
   );
 }
 
+/** A resposta pode sair em até três mensagens: o texto, o áudio e a pergunta. */
+export type ParteDaResposta = "texto" | "audio" | "depois";
+const PARTES: readonly ParteDaResposta[] = ["texto", "audio", "depois"];
+
 /** Mesmo pedido, mesmo id: a mensagem nunca sai duas vezes (índice único no banco). */
-export function idDaResposta(mensagemDoClienteId: string): string {
-  const h = createHash("sha256").update(`${KIND_ASSISTENTE}:${mensagemDoClienteId}`).digest("hex");
+export function idDaResposta(mensagemDoClienteId: string, parte: ParteDaResposta = "texto"): string {
+  const h = createHash("sha256")
+    .update(`${KIND_ASSISTENTE}:${mensagemDoClienteId}${parte === "texto" ? "" : `:${parte}`}`)
+    .digest("hex");
   // Formato de UUID v8 (livre): a coluna client_id é uuid.
   const variante = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variante}${h.slice(17, 20)}-${h.slice(20, 32)}`;
@@ -118,12 +126,23 @@ export function idDaResposta(mensagemDoClienteId: string): string {
 export function semResposta<M extends { id: string; entrada: boolean; clientId: string | null; naoSaiu: boolean }>(
   msgs: M[],
 ): M[] {
-  const posicao = new Map(msgs.flatMap((m, i) => (m.entrada ? [[idDaResposta(m.id), i] as const] : [])));
+  const posicao = new Map(
+    msgs.flatMap((m, i) => (m.entrada ? PARTES.map((parte) => [idDaResposta(m.id, parte), i] as const) : [])),
+  );
   let ate = -1;
   msgs.forEach((m, i) => {
     if (!m.entrada && !m.naoSaiu) ate = Math.max(ate, (m.clientId ? posicao.get(m.clientId) : undefined) ?? i);
   });
   return msgs.slice(ate + 1).filter((m) => m.entrada);
+}
+
+/** Uma parte da resposta a esta mensagem foi tentada e não chegou? */
+export function respostaNaoSaiu(
+  msgs: { clientId: string | null; naoSaiu: boolean }[],
+  mensagemDoClienteId: string,
+): boolean {
+  const ids = new Set(PARTES.map((parte) => idDaResposta(mensagemDoClienteId, parte)));
+  return msgs.some((m) => m.naoSaiu && !!m.clientId && ids.has(m.clientId));
 }
 
 /** "R$ 250 mil", "3.136,50", "1,5 milhão", "700k", "2500 reais" → reais. */

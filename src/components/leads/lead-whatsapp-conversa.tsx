@@ -6,7 +6,7 @@ export type WhatsappMensagem = {
   tipo: string; // whatsapp_recebido (cliente) | whatsapp_enviado (Heloísa)
   conteudo: string | null;
   criadoEm: string; // ISO
-  entrega?: string | null; // delivered | read | failed (status do Meta)
+  entrega?: string | null; // delivered | read | played | failed (status do Meta)
   /** Quem da equipe respondeu pela caixa de entrada do WhatsApp (null = Heloísa). */
   autorNome?: string | null;
 };
@@ -22,6 +22,7 @@ function horario(iso: string): string {
 }
 
 function entregaLabel(e: string): string {
+  if (e === "played") return "ouvido";
   if (e === "read") return "lido";
   if (e === "delivered") return "entregue";
   if (e === "failed") return "não entregue";

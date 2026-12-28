@@ -14,6 +14,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Mic,
   MoreHorizontal,
   Paperclip,
   Trash2,
@@ -45,6 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { urlDoAudio, type AudioId } from "@/lib/whatsapp/audios/roteiros";
 import { LIMITE_LEGENDA, tamanhoLegivel, TIPOS_DO_SELETOR } from "@/lib/whatsapp/inbox/anexos";
 import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
 import type {
@@ -55,6 +57,7 @@ import type {
   ParceiroDaConversa,
 } from "@/lib/whatsapp/inbox/tipos";
 
+import { DialogoAudios } from "./audios";
 import { DialogoAssistente, FaixaAssistente, type MudarAssistente } from "./assistente";
 import {
   andamentoDoParceiro,
@@ -171,6 +174,25 @@ function Midia({ m }: { m: MensagemTela }) {
   );
 }
 
+/** Áudio com a voz do Gabriel: dá para ouvir e para ler o que ele diz. */
+function AudioNosso({ m }: { m: MensagemTela }) {
+  if (!m.audio) return null;
+  return (
+    <div className="py-0.5">
+      <audio
+        controls
+        preload="none"
+        src={urlDoAudio(m.audio, m.autor === "heloisa" ? "heloisa" : "consultor")}
+        className="h-9 w-64 max-w-full"
+      />
+      <details className="mt-1 text-xs text-fg-secondary">
+        <summary className="cursor-pointer">Ler o que o áudio diz</summary>
+        <p className="mt-1 whitespace-pre-wrap break-words">{m.texto?.replace(/^🎤\s*/u, "")}</p>
+      </details>
+    </div>
+  );
+}
+
 function Entrega({ m }: { m: MensagemTela }) {
   if (m.entrada) return null;
   // Do celular do consultor o Meta não manda entregue/lido: sem tique.
@@ -183,6 +205,7 @@ function Entrega({ m }: { m: MensagemTela }) {
       </span>
     );
   }
+  if (m.entrega === "played") return <Mic aria-label="Ouvido" className="size-3.5 text-brand" />;
   if (m.entrega === "read") return <CheckCheck aria-label="Lida" className="size-3.5 text-brand" />;
   if (m.entrega === "delivered") return <CheckCheck aria-label="Entregue" className="size-3.5" />;
   return <Check aria-label="Enviada" className="size-3.5" />;
@@ -222,7 +245,8 @@ function Bolha({
           <p className="mb-0.5 text-2xs font-medium text-fg-secondary">{nomeDoAutor(m, rotuloNumero)}</p>
         ) : null}
         <Midia m={m} />
-        {m.texto ? <p className="whitespace-pre-wrap break-words">{comLinks(m.texto)}</p> : null}
+        <AudioNosso m={m} />
+        {m.texto && !m.audio ? <p className="whitespace-pre-wrap break-words">{comLinks(m.texto)}</p> : null}
         <p className="mt-0.5 flex items-center justify-end gap-1 text-2xs tabular-nums text-fg-tertiary">
           {hora(m.criadoEm)}
           <Entrega m={m} />
@@ -477,6 +501,7 @@ function Compositor({
   anexo,
   onAnexo,
   onEnviar,
+  onEnviarAudio,
   agora,
   assistenteLigado,
 }: {
@@ -486,6 +511,7 @@ function Compositor({
   anexo: File | null;
   onAnexo: (arquivo: File | null) => void;
   onEnviar: (t: string) => void;
+  onEnviarAudio: ((audio: AudioId) => void) | null;
   agora: Date;
   assistenteLigado: boolean;
 }) {
@@ -561,6 +587,21 @@ function Compositor({
         >
           <Paperclip />
         </Button>
+        {onEnviarAudio ? (
+          <DialogoAudios assistenteLigado={assistenteLigado} onEnviar={onEnviarAudio}>
+            {(abrir) => (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={abrir}
+                aria-label="Mandar um áudio com a sua voz"
+                title="Mandar um áudio com a sua voz"
+              >
+                <Mic />
+              </Button>
+            )}
+          </DialogoAudios>
+        ) : null}
         <Textarea
           ref={ref}
           value={texto}
@@ -620,6 +661,7 @@ export function PainelConversa({
   anexo,
   onAnexo,
   onEnviar,
+  onEnviarAudio,
   onTentarDeNovo,
   onDescartar,
   onCarregarAnteriores,
@@ -646,6 +688,8 @@ export function PainelConversa({
   anexo: File | null;
   onAnexo: (arquivo: File | null) => void;
   onEnviar: (texto: string) => void;
+  /** Mandar um áudio da biblioteca. Null onde a voz não é a de quem responde. */
+  onEnviarAudio: ((audio: AudioId) => void) | null;
   onTentarDeNovo: (m: MensagemTela) => void;
   onDescartar: (m: MensagemTela) => void;
   /** true se chegaram mensagens (a rolagem então mantém o lugar). */
@@ -836,6 +880,7 @@ export function PainelConversa({
           anexo={anexo}
           onAnexo={onAnexo}
           onEnviar={onEnviar}
+          onEnviarAudio={onEnviarAudio}
           agora={agora}
           assistenteLigado={detalhe.assistente?.acao === "ligado"}
         />

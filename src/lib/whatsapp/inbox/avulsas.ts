@@ -235,7 +235,7 @@ export async function responderNaoIdentificadoSePreciso(
   });
 }
 
-const ORDEM_ENTREGA: Record<string, number> = { delivered: 1, read: 2 };
+const ORDEM_ENTREGA: Record<string, number> = { delivered: 1, read: 2, played: 3 };
 
 /**
  * Status de entrega do Meta (delivered/read/failed) de mensagem enviada pelo
@@ -244,7 +244,7 @@ const ORDEM_ENTREGA: Record<string, number> = { delivered: 1, read: 2 };
  */
 export async function registrarEntregaAvulsa(
   wamid: string,
-  status: "delivered" | "read" | "failed",
+  status: "delivered" | "read" | "played" | "failed",
   erro?: string,
 ): Promise<boolean> {
   const [m] = await db

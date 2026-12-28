@@ -92,6 +92,15 @@ import {
   registrarEvento,
   registrarNaoDeclaraIr,
 } from "@/lib/whatsapp/alertas";
+import { audioACobrar, audioParaIA, audiosDisponiveis, partesComAudio, rodadasDoCliente } from "@/lib/whatsapp/audios/regras";
+import { AUDIOS, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import {
+  audiosEnviados,
+  enviarAudioDaHeloisa,
+  subirAudio,
+  textosDoCliente,
+  vozLigada,
+} from "@/lib/whatsapp/audios/servidor";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { heloisaCedeVez } from "@/lib/whatsapp/chaves";
 import {
@@ -122,7 +131,7 @@ import {
 import { type EnvioNaExplicacao, msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
 import { DIAS_LINK_PILOTO, escolheuHeloisa, tocouFalarComPessoa } from "@/lib/piloto/regras";
 import { pontosJaDitos, pontosPorDizer } from "@/lib/whatsapp/base-credios";
-import { momentoDoAtendimento } from "@/lib/whatsapp/momento";
+import { momentoDoAtendimento, type Momento } from "@/lib/whatsapp/momento";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
@@ -483,7 +492,12 @@ async function marcarTratadas(ids: string[], silenciado: boolean): Promise<void>
 async function montarMensagens(leadId: string, pendentes: Pendente[]): Promise<Mensagem[]> {
   const idsPendentes = new Set(pendentes.map((p) => p.id));
   const rows = await db
-    .select({ id: interacoes.id, tipo: interacoes.tipo, conteudo: interacoes.conteudo })
+    .select({
+      id: interacoes.id,
+      tipo: interacoes.tipo,
+      conteudo: interacoes.conteudo,
+      audio: sql<string | null>`${interacoes.metadata} ->> 'audio'`,
+    })
     .from(interacoes)
     .where(
       and(
@@ -499,7 +513,7 @@ async function montarMensagens(leadId: string, pendentes: Pendente[]): Promise<M
     .filter((r) => !idsPendentes.has(r.id) && (r.conteudo ?? "").trim())
     .map((r) => ({
       role: r.tipo === "whatsapp_recebido" ? ("user" as const) : ("assistant" as const),
-      content: r.conteudo!,
+      content: r.audio && r.tipo === "whatsapp_enviado" ? audioParaIA(r.audio, r.conteudo!) : r.conteudo!,
     }));
 
   const blocos: Exclude<Mensagem["content"], string> = [];
@@ -990,7 +1004,54 @@ type Saida = {
   simulacaoSoAtualizacao?: boolean;
   /** Mandado no lugar do PDF se a simulação "depois" não sair. */
   seSimulacaoFalhar?: string | null;
+  /** Áudio do Gabriel, entre o texto e a pergunta. Só no piloto. */
+  audio?: AudioId | null;
+  /** O texto completo, para quando o áudio não puder sair. */
+  textoSemAudio?: string;
 };
+
+/** A partir de qual mensagem dele o "como funciona" deixa de ser escolha da IA. */
+const COBRA_COMO_FUNCIONA_NA = 4;
+
+/** Os áudios que cabem nesta rodada, no atendimento por IA. */
+async function audiosDoPiloto(p: {
+  lead: Lead;
+  phone: string;
+  mensagens: Mensagem[];
+  textoCliente: string;
+  momento: Momento;
+}): Promise<NonNullable<OpcoesTurno["audios"]>> {
+  if (!vozLigada(p.phone)) return { disponiveis: [], cobrar: null };
+  const [enviados, nossas, tudoDele] = await Promise.all([
+    audiosEnviados({ leadId: p.lead.id, telefone: p.phone }),
+    textosEnviados(p.lead.id),
+    textosDoCliente(p.lead.id),
+  ]);
+  const dela = p.mensagens.map((m) => m.role === "assistant");
+  // As nossas mensagens entre a última dele e a anterior.
+  let i = dela.length - 1;
+  while (i >= 0 && !dela[i]) i--;
+  let acabouDeOuvir = false;
+  for (; i >= 0 && dela[i]; i--) acabouDeOuvir ||= String(p.mensagens[i]!.content).startsWith("[Áudio enviado");
+  const situacao = {
+    momento: p.momento,
+    enviados,
+    rodadas: rodadasDoCliente(dela.map((d) => !d)),
+    doCliente: p.textoCliente,
+    tudoDele,
+    nossas,
+    acabouDeOuvir,
+    agora: new Date(),
+  };
+  const disponiveis = audiosDisponiveis(situacao);
+  return { disponiveis, cobrar: audioACobrar(situacao, disponiveis, COBRA_COMO_FUNCIONA_NA) };
+}
+
+/** O áudio que a IA escolheu só acompanha o texto dela, nunca um texto do sistema. */
+function audioDoTurno(turn: HeloisaTurn, texto: string | null): AudioId | null {
+  if (!turn.audio) return null;
+  return turn.resposta ? (texto?.includes(turn.resposta) ? turn.audio : null) : texto ? null : turn.audio;
+}
 
 /**
  * Chegou matrícula com página faltando e ainda não pedimos: pede (uma vez só).
@@ -1027,6 +1088,7 @@ type ContextoExtra = Pick<
   | "parcelaInclui"
   | "contatoCombinado"
   | "piloto"
+  | "audios"
 >;
 
 /**
@@ -1114,6 +1176,26 @@ async function garantirConsultor(
   });
 }
 
+/** O "como funciona" que acompanha a explicação do atendimento por IA, se ele ainda não ouviu. */
+async function audioDaExplicacao(lead: Lead, nossas: string[]): Promise<AudioId | null> {
+  if (!lead.whatsapp || !vozLigada(lead.whatsapp)) return null;
+  const [enviados, tudoDele] = await Promise.all([
+    audiosEnviados({ leadId: lead.id, telefone: lead.whatsapp }),
+    textosDoCliente(lead.id),
+  ]);
+  const situacao = {
+    momento: "conhecendo" as const,
+    enviados,
+    rodadas: COBRA_COMO_FUNCIONA_NA,
+    doCliente: "",
+    tudoDele,
+    nossas,
+    acabouDeOuvir: false,
+    agora: new Date(),
+  };
+  return audioACobrar(situacao, audiosDisponiveis(situacao), COBRA_COMO_FUNCIONA_NA);
+}
+
 /**
  * Qualificado e escolheu a Heloísa: em vez dos horários de reunião, a
  * explicação da operação. As dúvidas e o link dos documentos seguem na conversa
@@ -1142,14 +1224,22 @@ async function seguirComHeloisa(
         : (await jaMandouLink(lead.id))
           ? "pedido"
           : "comecar";
-  return {
-    texto: msgExplicacao({
+  // Quem chega até aqui conversou de verdade: ouve como a Credios trabalha
+  // (owner, 28/12/2026), e o texto fica só com o que o áudio não conta.
+  const jaDito = await textosEnviados(lead.id);
+  const audio = docsCompletos ? null : await audioDaExplicacao(lead, jaDito);
+  const explicar = (comAudio: AudioId | null) =>
+    msgExplicacao({
       nome: primeiroNome(lead),
       envio,
       quem: consultor ? comArtigo(quemFala(consultor)) : null,
       resposta: p.resposta,
-      jaOuviu: pontosJaDitos([...(await textosEnviados(lead.id)), p.resposta ?? ""]),
-    }),
+      jaOuviu: pontosJaDitos([...jaDito, p.resposta ?? "", comAudio ? AUDIOS[comAudio].texto.heloisa : ""]),
+    });
+  return {
+    audio,
+    texto: explicar(audio),
+    ...(audio ? { textoSemAudio: explicar(null) } : {}),
     tag: { piloto_explicacao: true, ...(docsCompletos ? {} : { oferta_documentos: true }) },
   };
 }
@@ -1689,7 +1779,7 @@ async function conversaPosQualificacao(
   let texto = comFrase(turn.resposta, dito);
   // Sem nada a dizer (nem documentos para mandar): se não foi desistência, uma
   // pessoa responde.
-  if (!texto && !turn.pedirDocumentos) {
+  if (!texto && !turn.pedirDocumentos && !turn.audio) {
     if (turn.sinais.includes("desistiu")) return { texto: null };
     return semRespostaDaIA(lead, textoCliente);
   }
@@ -1703,7 +1793,8 @@ async function conversaPosQualificacao(
     turn.sinais.length === 0 &&
     desfechoReuniaoMoveLead(lead.status);
   return {
-    texto: await anexarPedidoDocumentos(lead, turn, texto),
+    texto: (await anexarPedidoDocumentos(lead, turn, texto)) || null,
+    audio: audioDoTurno(turn, texto || null),
     simulacao: "antes",
     simulacaoSemConfirmacao: momentoDaSimulacao,
     simulacaoSoAtualizacao: !momentoDaSimulacao,
@@ -2078,12 +2169,18 @@ async function decidirResposta(
       }),
     }))
     .catch(() => ({}));
+  const momento = piloto && posQualificacao ? await momentoDoLead(lead, docs) : undefined;
   const extra: ContextoExtra = {
     piloto,
     ...(piloto
       ? {
           // Na qualificação ela ainda precisa perguntar do imóvel.
-          momento: posQualificacao ? await momentoDoLead(lead, docs) : undefined,
+          momento,
+          // Com o PDF da simulação a caminho, uma coisa de cada vez.
+          audios:
+            simEstado === "prevista"
+              ? { disponiveis: [], cobrar: null }
+              : await audiosDoPiloto({ lead, phone, mensagens, textoCliente, momento: momento?.qual ?? "conhecendo" }),
           porDizer: pontosPorDizer(pontosJaDitos(await textosEnviados(lead.id))),
           quemConfere: await consultorParaLead(lead).then((c) => (c ? comArtigo(quemFala(c)) : null)),
         }
@@ -2319,6 +2416,7 @@ async function decidirResposta(
   const respondeAntes = simulacao === "antes" && simRoteiro === "enviada" && textoCliente.includes("?");
   return {
     ...saida,
+    audio: saida.audio ?? (saida.tag?.desqualificado_aviso ? null : audioDoTurno(turn, saida.texto)),
     simulacao: saida.simulacao ?? (respondeAntes ? "depois" : simulacao),
     // Junto de uma mensagem que já termina em pergunta: uma pergunta só.
     simulacaoComPergunta: simulacao !== "antes" || !saida.texto?.includes("?"),
@@ -2595,9 +2693,34 @@ export async function processarConversa(
         somenteAtualizacao: saida.simulacaoSoAtualizacao,
       })) || enviouAlgo;
   }
-  if (saida.texto) {
-    await enviarTexto(saida.texto, saida.tag);
+  // Áudio do Gabriel: sobe antes de escrever (sem ele, a resposta sai só em texto).
+  // Com o PDF da simulação nesta rodada, o áudio fica para depois: uma coisa de cada vez.
+  const audio = podeSimulacao && !enviouAlgo && saida.simulacao !== "depois" ? (saida.audio ?? null) : null;
+  const mediaId = audio ? await subirAudio(audio, "heloisa") : null;
+  if (saida.audio && !mediaId) {
+    if (saida.textoSemAudio) saida = { ...saida, texto: saida.textoSemAudio };
+    else if (!saida.texto) saida = await semRespostaDaIA(lead, pendentes.map((p) => p.conteudo).join("\n"));
+  }
+  const partes =
+    audio && mediaId
+      ? partesComAudio(saida.texto ?? "", audio, {
+          versao: "heloisa",
+          // Link ou lista de documentos: vai inteiro antes do áudio.
+          comLink: /\/portal\/|\n\s*(?:[-•✅☐]|\d+[.)])\s/.test(saida.texto ?? ""),
+        })
+      : null;
+  const texto = partes ? partes.antes : saida.texto;
+  if (texto) {
+    await enviarTexto(texto, saida.tag);
     enviouAlgo = true;
+  }
+  if (partes) {
+    await dormir(2_000);
+    await enviarAudioDaHeloisa(lead.id, phone, partes.audio, mediaId!);
+    if (partes.depois) {
+      await dormir(2_000);
+      await enviarTexto(partes.depois);
+    }
   }
   // Simulação "depois": logo após a confirmação dos valores, com a pergunta
   // se faz sentido na legenda. Se não sair, a conversa segue com a próxima
@@ -2657,7 +2780,7 @@ export async function registrarFalhaEntrega(
  */
 export async function registrarEntregaStatus(
   wamid: string,
-  status: "delivered" | "read" | "failed",
+  status: "delivered" | "read" | "played" | "failed",
   erro?: string,
 ): Promise<boolean> {
   const patch: Record<string, unknown> = { entrega: status };
@@ -2667,7 +2790,15 @@ export async function registrarEntregaStatus(
     .set({
       metadata: sql`coalesce(${interacoes.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
     })
-    .where(sql`${interacoes.metadata} ->> 'wamid' = ${wamid}`)
+    .where(
+      and(
+        sql`${interacoes.metadata} ->> 'wamid' = ${wamid}`,
+        // Áudio ouvido não volta para "lido" (o Meta pode mandar fora de ordem).
+        status === "read" || status === "delivered"
+          ? sql`${interacoes.metadata} ->> 'entrega' IS DISTINCT FROM 'played'`
+          : undefined,
+      ),
+    )
     .returning({ id: interacoes.id });
   return rows.length > 0;
 }
