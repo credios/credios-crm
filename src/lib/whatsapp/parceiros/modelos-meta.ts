@@ -47,7 +47,7 @@ export const MODELOS_PARCEIROS = {
   // Quem se cadastrou pelo portal, não criou a senha e não chamou em um dia útil.
   cadastroRecebido: {
     nome: "parceiro_cadastro_recebido",
-    aprovadoEm: null,
+    aprovadoEm: "2026-12-28",
     categoria: "UTILITY",
     idioma: "pt_BR",
     corpo:
