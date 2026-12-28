@@ -19,6 +19,14 @@ const HORA_FIM = 18; // 18:00 BRT (último início = 17:30, termina às 18:00)
 const ESPALHAR_MIN = 90; // distância mínima entre horários oferecidos (variedade)
 const MAX_SLOTS = 3;
 
+/**
+ * Minutos livres entre uma reunião e outra, do fim de uma ao início da próxima
+ * (owner, 28/12/2026). Vale para tudo que ocupa a agenda do consultor, na
+ * Heloísa e na agenda do site; a equipe, mudando à mão, escolhe o que quiser.
+ */
+const FOLGA_MIN = 30;
+const FOLGA_MS = FOLGA_MIN * 60_000;
+
 export type Slot = { inicioISO: string; fimISO: string; label: string };
 
 const fmt = new Intl.DateTimeFormat("pt-BR", {
@@ -37,13 +45,32 @@ function label(d: Date): string {
   return `${g("weekday")}, ${g("day")}/${g("month")} às ${g("hour")}:${g("minute")}`;
 }
 
-function sobrepoe(inicio: Date, fim: Date, busy: BusyInterval[]): boolean {
+export type Periodo = { inicio: Date; fim: Date };
+
+/**
+ * O horário está livre, com a folga antes e depois? `propria` é a reunião que o
+ * cliente está remarcando: ela sai de lá, então não pede folga (mas o horário
+ * dela continua ocupado, para não ser oferecido de novo).
+ */
+export function livreComFolga(
+  { inicio, fim }: Periodo,
+  busy: BusyInterval[],
+  propria?: Periodo,
+): boolean {
   const a = inicio.getTime();
   const b = fim.getTime();
-  return busy.some((x) => {
+  return busy.every((x) => {
     const s = new Date(x.start).getTime();
     const e = new Date(x.end).getTime();
-    return a < e && s < b; // há sobreposição
+    if (a < e && s < b) return false;
+    // O Google junta eventos colados: tira só o pedaço da própria reunião.
+    const partes = propria
+      ? [
+          [s, Math.min(e, propria.inicio.getTime())],
+          [Math.max(s, propria.fim.getTime()), e],
+        ]
+      : [[s, e]];
+    return partes.every(([ps, pe]) => ps! >= pe! || a >= pe! + FOLGA_MS || b <= ps! - FOLGA_MS);
   });
 }
 
@@ -103,11 +130,12 @@ export function escolherVariados(
  * Próximos horários LIVRES (bloco de 30 min) na agenda do consultor, dentro do
  * horário comercial (08–18 BRT, dias úteis), com antecedência mínima. Oferece
  * horários VARIADOS (manhã/tarde, dias diferentes — ver escolherVariados). A
- * agenda real do consultor é a fonte da verdade — nunca oferece slot ocupado.
+ * agenda real do consultor é a fonte da verdade — nunca oferece slot ocupado nem
+ * colado em outra reunião (ver livreComFolga).
  */
 export async function horariosDisponiveis(
   consultorEmail: string,
-  max = MAX_SLOTS,
+  { max = MAX_SLOTS, propria }: { max?: number; propria?: Periodo } = {},
 ): Promise<Slot[]> {
   const agora = Date.now();
   const minInicio = primeiroInicioComAntecedencia(new Date(agora)).getTime(); // 2h úteis
@@ -130,11 +158,11 @@ export async function horariosDisponiveis(
 
   const busy = await freeBusy(
     consultorEmail,
-    new Date(minInicio).toISOString(),
-    candidatos[candidatos.length - 1]!.fim.toISOString(),
+    new Date(minInicio - FOLGA_MS).toISOString(),
+    new Date(candidatos[candidatos.length - 1]!.fim.getTime() + FOLGA_MS).toISOString(),
   );
 
-  const free = candidatos.filter((c) => !sobrepoe(c.inicio, c.fim, busy));
+  const free = candidatos.filter((c) => livreComFolga(c, busy, propria));
   if (free.length === 0) return [];
 
   return escolherVariados(free, max).map((c) => ({
@@ -148,6 +176,7 @@ export async function horariosDisponiveis(
 export async function horarioEstaLivre(
   consultorEmail: string,
   inicioISO: string,
+  propria?: Periodo,
 ): Promise<{ ok: boolean; motivo?: "ocupado" | "fora_horario" | "passado"; fimISO: string }> {
   const inicio = new Date(inicioISO);
   const fim = new Date(inicio.getTime() + DURACAO_MIN * 60_000);
@@ -162,7 +191,11 @@ export async function horarioEstaLivre(
   if (minutosNoDia < HORA_INICIO * 60 || minutosNoDia + DURACAO_MIN > HORA_FIM * 60) {
     return { ok: false, motivo: "fora_horario", fimISO };
   }
-  const busy = await freeBusy(consultorEmail, inicioISO, fimISO);
-  if (sobrepoe(inicio, fim, busy)) return { ok: false, motivo: "ocupado", fimISO };
+  const busy = await freeBusy(
+    consultorEmail,
+    new Date(inicio.getTime() - FOLGA_MS).toISOString(),
+    new Date(fim.getTime() + FOLGA_MS).toISOString(),
+  );
+  if (!livreComFolga({ inicio, fim }, busy, propria)) return { ok: false, motivo: "ocupado", fimISO };
   return { ok: true, fimISO };
 }

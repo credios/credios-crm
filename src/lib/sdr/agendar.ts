@@ -146,6 +146,7 @@ export type ReuniaoAtiva = {
   consultorEmail: string | null;
   consultorNome: string | null;
   inicio: Date;
+  fim: Date;
   rotulo: string;
 };
 
@@ -156,6 +157,7 @@ export async function reuniaoAtivaDoLead(leadId: string): Promise<ReuniaoAtiva |
       id: reunioes.id,
       consultorId: reunioes.consultorId,
       inicio: reunioes.inicio,
+      fim: reunioes.fim,
       email: usersTable.email,
       nome: usersTable.nome,
     })
@@ -171,6 +173,7 @@ export async function reuniaoAtivaDoLead(leadId: string): Promise<ReuniaoAtiva |
     consultorEmail: r.email,
     consultorNome: r.nome,
     inicio: r.inicio,
+    fim: r.fim,
     rotulo: rotuloReuniao(r.inicio),
   };
 }

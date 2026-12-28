@@ -1485,7 +1485,7 @@ async function fluxoRemarcacao(
     return null; // quem chamou segue pela conversa pós-qualificação
   }
 
-  const slots = await horariosDisponiveis(reuniao.consultorEmail);
+  const slots = await horariosDisponiveis(reuniao.consultorEmail, { propria: reuniao });
   const turn = await conversarComHeloisa(lead, mensagens, {
     slots,
     remarcacao: { reuniaoAtual: reuniao.rotulo },
@@ -1553,7 +1553,7 @@ async function fluxoRemarcacao(
 
   // Novo horário escolhido → PATCH no Google (mantém o Meet).
   if (turn.agendar?.inicio) {
-    const chk = await horarioEstaLivre(reuniao.consultorEmail, turn.agendar.inicio);
+    const chk = await horarioEstaLivre(reuniao.consultorEmail, turn.agendar.inicio, reuniao);
     if (chk.ok) {
       try {
         const r = await remarcarReuniao(reuniao.reuniaoId, turn.agendar.inicio, chk.fimISO);
@@ -1585,7 +1585,7 @@ async function fluxoRemarcacao(
         console.error("[sdr] remarcar falhou — reoferta:", e);
       }
     }
-    return { texto: msgReoferta(await horariosDisponiveis(reuniao.consultorEmail)) };
+    return { texto: msgReoferta(await horariosDisponiveis(reuniao.consultorEmail, { propria: reuniao })) };
   }
 
   // Manteve a reunião (ou só tirou dúvida) → volta pra fase de onde veio.

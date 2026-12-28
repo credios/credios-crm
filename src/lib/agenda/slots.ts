@@ -1,4 +1,4 @@
-import { diaDeReuniao } from "@/lib/calendar/disponibilidade";
+import { diaDeReuniao, livreComFolga } from "@/lib/calendar/disponibilidade";
 import { freeBusy } from "@/lib/calendar/google";
 import { startOfDayBrt, toYmdInBrt } from "@/lib/datetime/brt";
 import { primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
@@ -9,7 +9,8 @@ import { primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
 // Brasília. Feriado nacional e dia sem expediente não entram (diaDeReuniao).
 // Reunião rápida e assertiva de ~15 min. Antecedência mínima de 2
 // horas ÚTEIS (owner, 29/11/2026: reunião em cima da hora passava sem ninguém
-// ver) — ver primeiroInicioComAntecedencia.
+// ver) — ver primeiroInicioComAntecedencia. Entre uma reunião e outra ficam 30
+// minutos livres (livreComFolga).
 
 const DURACAO_MIN = 15;
 const PASSO_MIN = 15;
@@ -72,16 +73,6 @@ export function candidatosDoDia(ymd: string, minInicioMs: number): number[] {
   return out;
 }
 
-type Busy = { start: string; end: string };
-function livre(inicioMs: number, busy: Busy[]): boolean {
-  const fimMs = inicioMs + DURACAO_MIN * 60_000;
-  return !busy.some((b) => {
-    const s = new Date(b.start).getTime();
-    const e = new Date(b.end).getTime();
-    return inicioMs < e && s < fimMs;
-  });
-}
-
 /**
  * Os 2 dias da agenda pública do consultor, com os horários LIVRES (agenda
  * Google real). Se o dia atual já não tem nenhum horário possível (fim do dia,
@@ -106,7 +97,7 @@ export async function diasAgendaPublica(consultorEmail: string): Promise<DiaAgen
 
   return [d1, d2].map((ymd) => {
     const slots = candidatosDoDia(ymd, minInicioMs)
-      .filter((ms) => livre(ms, busy))
+      .filter((ms) => livreComFolga({ inicio: new Date(ms), fim: new Date(ms + DURACAO_MIN * 60_000) }, busy))
       .map((ms) => {
         const minutosNoDia = Math.round((ms - startOfDayBrt(ymd).getTime()) / 60_000);
         return { inicioISO: new Date(ms).toISOString(), hora: horaLabel(minutosNoDia) };

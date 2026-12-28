@@ -52,7 +52,7 @@ describe("dias sem expediente (fim de 2026)", () => {
 
   it("Heloísa não oferece nem aceita dia fechado, e aceita 28, 29 e 30", async () => {
     vi.setSystemTime(new Date("2026-12-24T14:30:00-03:00"));
-    for (const s of await horariosDisponiveis(RODRIGO, 20)) {
+    for (const s of await horariosDisponiveis(RODRIGO, { max: 20 })) {
       expect(FECHADOS).not.toContain(s.inicioISO.slice(0, 10));
     }
     for (const d of FECHADOS) {
