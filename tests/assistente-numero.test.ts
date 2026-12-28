@@ -110,9 +110,9 @@ describe("problemaNoTexto: o que a revisão de 28/12/2026 achou passando", () =>
     "O valor é liberado depois do registro no cartório",
     "O caso passa pelos bancos parceiros, e quem aprova é a instituição",
     "Com a documentação completa, a equipe envia o pedido aos bancos",
-    "A certidão da matrícula 29.922 sai no cartório onde o imóvel está registrado",
+    "A certidão da matrícula 12.345 sai no cartório onde o imóvel está registrado",
     "Pode me mandar os extratos dos últimos 3 meses por aqui?",
-  ])("deixa passar: %s", (t) => expect(problemaNoTexto(t, { ...LIVRE, reais: [...LIVRE.reais, 29_922] })).toBeNull());
+  ])("deixa passar: %s", (t) => expect(problemaNoTexto(t, { ...LIVRE, reais: [...LIVRE.reais, 12_345] })).toBeNull());
 });
 
 describe("semResposta", () => {
