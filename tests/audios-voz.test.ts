@@ -208,7 +208,7 @@ describe("o que vai escrito junto", () => {
 
   it("a IA só vê os que cabem agora", () => {
     const b = blocoAudios(["juros"], "consultor");
-    expect(b).toContain("- juros (40 segundos)");
+    expect(b).toContain("- juros (45 segundos)");
     expect(b).not.toContain("como_funciona");
     expect(blocoAudios([], "heloisa")).toContain("nenhum");
   });

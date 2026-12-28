@@ -2,9 +2,20 @@
 // texto fixo, gravado uma vez, igual para todos. Nada é gerado na hora: o que
 // sai com a voz dele é só o que está aqui. Os arquivos ficam em assets/audios.
 //
-// Mudou o texto? Grave o arquivo de novo e troque a duração: ElevenLabs, modelo
-// eleven_v4, voz "Gabriel - Credios" (Fylbh9LR48EArITA8vmy), depois
-//   ffmpeg -i voz.mp3 -af "loudnorm=I=-17:TP=-3:LRA=11" -ac 1 -ar 48000 \
+// Escrito do jeito que ele fala, não do jeito que se escreve (pedido dele, a
+// partir dos áudios que ele manda aos clientes): frase emendada, "tá?", "aí",
+// "enfim", "a gente", retoma o assunto com pronome ("a Credios ela não é um
+// banco"). Frase curta com ponto final no fim de cada uma soa como leitura.
+//
+// Mudou o texto? Grave o arquivo de novo e troque a duração e GRAVACAO: ElevenLabs, modelo
+// eleven_v4, voz "Gabriel - Credios" (Fylbh9LR48EArITA8vmy), stability 0.3 e
+// similarity 0.75. No texto enviado para gravar (não no daqui) entram:
+//   - "[casual, relaxed, thinking out loud]" no começo;
+//   - "[short pause]", "[pause]" e "[exhales]" nas viradas de assunto;
+//   - uma ou duas hesitações: "é... ", "Então... ", "em uns... 7 dias".
+// O modelo faz todas as pausas iguais e curtas; nas viradas, aumente o silêncio
+// na edição para 0,55 s (short pause), 0,85 s (pause) e 0,6 s (exhales). Depois:
+//   ffmpeg -i voz.wav -af "loudnorm=I=-17:TP=-3:LRA=11" -ac 1 -ar 48000 \
 //     -c:a libopus -b:a 32k <versao>-<id>.ogg   (até 512 KB: acima disso o
 // WhatsApp não mostra como mensagem de voz)
 // Fato novo segue a regra de base-credios.ts.
@@ -33,22 +44,6 @@ type Audio = {
   texto: Record<VersaoAudio, string>;
 };
 
-const COMO_FUNCIONA =
-  "Então, em vez de você ir de banco em banco, você manda os documentos uma vez só, e a gente leva o seu caso pras instituições que combinam com ele. Com a documentação completa, a aprovação do crédito costuma sair em cerca de 7 dias. Aí a gente te mostra as propostas que vierem, você compara com calma, e só segue se gostar. Se não gostar de nenhuma, não deve nada pra gente. Gostou, aí vem a vistoria do imóvel, a assinatura do contrato, e o dinheiro na conta. Do começo ao fim, leva em média de 20 a 40 dias úteis.";
-const POR_QUE =
-  "Cada banco tem a taxa dele, e o jeito dele de analisar. Então o mesmo pedido pode receber propostas bem diferentes. O nosso trabalho é levar o seu caso pra quem combina com ele, e buscar a melhor proposta pra você. E como é que a Credios ganha dinheiro? Quem paga a gente é a instituição que fecha a operação. Você não paga nada pra Credios, nem se desistir. O que existe são os custos da própria operação, como avaliação do imóvel, cartório e IOF, e isso vem por escrito na proposta, antes de você assinar qualquer coisa. Você também não assina contrato com a gente, e não tem exclusividade. Pode continuar procurando por conta própria, sem problema nenhum. Se a nossa proposta for a melhor, você fecha por aqui. Se não for, tudo certo também.";
-const JUROS =
-  "Se você somar todas as parcelas de um prazo longo, assusta mesmo, vou ser sincero. Só que tem três coisas que mudam bastante essa conta. A primeira é o prazo. Quanto mais curto, bem menos juros você paga. A segunda é que dá pra quitar antes, ou adiantar uma parte quando entrar um dinheiro, com desconto dos juros que ainda não venceram. E a terceira é que a taxa da simulação é uma estimativa. A sua mesmo só sai na proposta, depois da análise, e você não paga nada pra ver essa proposta.";
-const DOCUMENTOS =
-  "O RG ou a CNH é pra identificar você. Imposto de Renda, extrato e holerite servem pra mostrar a sua renda. E a matrícula e o IPTU são pra conferir o imóvel. Quem vê isso é só a equipe da Credios e as instituições que vão analisar o seu pedido, tá? E mandar os documentos não te obriga a contratar nada. Também não precisa mandar tudo de uma vez. Pode ir mandando aos poucos, foto do celular serve, e se você já separou alguma coisa pra outro banco, dá pra usar a mesma. A matrícula que você tem é antiga? Pode mandar assim mesmo, pra gente começar.";
-const CONFIANCA_1 =
-  "Olha, é bom desconfiar mesmo, viu? Tem muito golpe por aí, então confere com calma. A Credios é uma empresa de Blumenau, em Santa Catarina. A gente é correspondente bancário, está no mercado há mais de 7 anos, e já passou de 150 milhões de reais em crédito liberado. No nosso site tem uma página com os números oficiais da Credios,";
-const CONFIANCA_2 =
-  "E guarda uma coisa: a gente nunca vai te pedir pagamento, senha, nem código. Se alguém pedir isso em nome da Credios, não é a gente. Confere lá com calma, e quando quiser, a gente continua por aqui, combinado?";
-const PROXIMOS =
-  "É uma média, tá? Pode ser um pouco menos ou um pouco mais. Se alguma instituição pedir mais algum documento, a gente te chama por aqui. E quando tiver proposta, você recebe pra olhar com calma, comparar, e decidir. Até lá, qualquer dúvida é só mandar por aqui. Valeu, um abraço!";
-const SOU_O_GABRIEL = "Oi, aqui é o Gabriel, da equipe da Credios.";
-
 export const AUDIOS: Record<AudioId, Audio> = {
   como_funciona: {
     titulo: "Como a Credios funciona",
@@ -56,10 +51,12 @@ export const AUDIOS: Record<AudioId, Audio> = {
       "a Credios não é banco, trabalha com mais de 30 instituições, ele manda os documentos uma vez só, aprovação em cerca de 7 dias, compara as propostas sem compromisso, e o caminho até o dinheiro (20 a 40 dias úteis)",
     quando: "ele perguntou como funciona, ou a conversa já engatou e ele ainda não ouviu isso",
     jaPergunta: false,
-    segundos: { consultor: 44, heloisa: 48 },
+    segundos: { consultor: 50, heloisa: 54 },
     texto: {
-      consultor: `Opa, deixa eu te explicar por áudio, que eu acho que fica mais simples. A Credios não é um banco, tá? A gente trabalha com mais de 30 instituições, entre bancos, fundos e fintechs. ${COMO_FUNCIONA} É isso. Se ficou alguma dúvida, pode me perguntar por aqui, tá bom?`,
-      heloisa: `Oi, tudo bem? Aqui é o Gabriel, da equipe da Credios. Vou te explicar rapidinho como a gente trabalha, tá? A Credios não é um banco. A gente trabalha com mais de 30 instituições, entre bancos, fundos e fintechs. ${COMO_FUNCIONA} Se ficou alguma dúvida, pode perguntar por aqui mesmo, tá bom? Um abraço!`,
+      consultor:
+        "Opa, deixa eu te mandar por áudio porque eu acho que fica mais simples. Então, a Credios ela não é um banco, tá? O que a gente faz é trabalhar com vários bancos, com fundo, com fintech, hoje são mais de 30 instituições. Aí em vez de você ter que ir de banco em banco mandando a mesma papelada você manda pra gente uma vez só e a gente corre atrás disso pra você. Depois que a documentação tá completa a aprovação costuma sair em uns 7 dias, mais ou menos, e aí eu te mostro o que veio, você olha com calma, compara, e só fecha se você gostar mesmo. Se não gostar, tranquilo, você não deve nada pra gente. E se gostar, aí tem a vistoria do imóvel, você assina o contrato e o dinheiro cai na conta. Do começo até o fim dá uns 20 a 40 dias úteis, em média, tá? Enfim, é mais simples do que parece. Qualquer dúvida você me fala aqui, tá bom?",
+      heloisa:
+        "Oi, tudo bem? Aqui é o Gabriel, da Credios. Deixa eu te explicar por áudio como é que a gente trabalha, porque eu acho que fica mais simples. Então, a Credios ela não é um banco, tá? O que a gente faz é trabalhar com vários bancos, com fundo, com fintech, hoje são mais de 30 instituições. Aí em vez de você ter que ir de banco em banco mandando a mesma papelada você manda pra gente uma vez só e a gente corre atrás disso pra você. Depois que a documentação tá completa a aprovação costuma sair em uns 7 dias, mais ou menos, e aí a gente te mostra o que veio, você olha com calma, compara, e só fecha se você gostar mesmo. Se não gostar, tranquilo, você não deve nada pra gente. E se gostar, aí tem a vistoria do imóvel, você assina o contrato e o dinheiro cai na conta. Do começo até o fim dá uns 20 a 40 dias úteis, em média, tá? Enfim, é mais simples do que parece. Qualquer dúvida é só mandar aqui, tá bom? Um abraço.",
     },
   },
   por_que_credios: {
@@ -68,10 +65,12 @@ export const AUDIOS: Record<AudioId, Audio> = {
       "por que o mesmo pedido recebe propostas diferentes, quem paga a Credios é a instituição, os custos que são da operação (avaliação, cartório, IOF), sem contrato e sem exclusividade",
     quando: "ele perguntou quanto a Credios cobra ou como ela ganha, está vendo outro banco, quer comparar ou hesita em seguir",
     jaPergunta: false,
-    segundos: { consultor: 52, heloisa: 53 },
+    segundos: { consultor: 55, heloisa: 57 },
     texto: {
-      consultor: `Deixa eu te contar por áudio como a gente trabalha, que essa é uma dúvida bem comum. ${POR_QUE} Qualquer dúvida, me fala, tá?`,
-      heloisa: `${SOU_O_GABRIEL} Deixa eu te contar como a gente trabalha, que essa é uma dúvida bem comum. ${POR_QUE} Qualquer dúvida, é só perguntar por aqui, tá?`,
+      consultor:
+        "Opa, essa é uma dúvida que muita gente tem, deixa eu te explicar por áudio. Cada banco tem a taxa dele e o jeito dele de analisar, então pro mesmo pedido pode vir uma proposta bem boa de um e uma bem mais cara de outro. O que a gente faz é levar pra quem tem mais a ver com o seu caso e buscar a melhor proposta pra você. E aí muita gente me pergunta, tá, mas como é que vocês ganham com isso, né? Quem paga a gente é o banco, é a instituição que fecha a operação. Você não paga nada pra Credios, nem se desistir no meio do caminho. O que tem é o custo da operação mesmo, que é avaliação do imóvel, cartório, IOF, mas isso vem tudo escrito na proposta antes de você assinar qualquer coisa, tá? E outra, você não assina contrato com a gente, não tem exclusividade, nada disso. Pode continuar vendo com outros bancos, sem problema nenhum. Se a nossa for melhor você fecha com a gente, e se não for, tudo certo também. Qualquer coisa me fala, tá?",
+      heloisa:
+        "Oi, Gabriel aqui, da Credios. Essa é uma dúvida que muita gente tem, então deixa eu te explicar. Cada banco tem a taxa dele e o jeito dele de analisar, então pro mesmo pedido pode vir uma proposta bem boa de um e uma bem mais cara de outro. O que a gente faz é levar pra quem tem mais a ver com o seu caso e buscar a melhor proposta pra você. E aí muita gente me pergunta, tá, mas como é que vocês ganham com isso, né? Quem paga a gente é o banco, é a instituição que fecha a operação. Você não paga nada pra Credios, nem se desistir no meio do caminho. O que tem é o custo da operação mesmo, que é avaliação do imóvel, cartório, IOF, mas isso vem tudo escrito na proposta antes de você assinar qualquer coisa, tá? E outra, você não assina contrato com a gente, não tem exclusividade, nada disso. Pode continuar vendo com outros bancos, sem problema nenhum. Se a nossa for melhor você fecha com a gente, e se não for, tudo certo também. Qualquer coisa é só falar aqui, tá?",
     },
   },
   juros: {
@@ -80,22 +79,26 @@ export const AUDIOS: Record<AudioId, Audio> = {
       "reconhece que a soma assusta e conta o que muda a conta (prazo mais curto, quitar ou adiantar, taxa que só sai na proposta); termina perguntando que parcela ficaria boa",
     quando: "ele achou caro, reclamou dos juros ou somou quanto pagaria no total. Quem só pergunta qual é a taxa recebe a resposta em texto",
     jaPergunta: true,
-    segundos: { consultor: 40, heloisa: 42 },
+    segundos: { consultor: 45, heloisa: 47 },
     texto: {
-      consultor: `Deixa eu te falar dos juros por áudio, que eu entendo a sua preocupação. ${JUROS} Então faz o seguinte: me fala um valor de parcela que ficaria bom pra você, e a gente olha o prazo em cima disso, pode ser?`,
-      heloisa: `${SOU_O_GABRIEL} Deixa eu te falar dos juros, que eu entendo a sua preocupação. ${JUROS} Então faz o seguinte: fala aqui pra gente um valor de parcela que ficaria bom pra você, e a gente olha o prazo em cima disso, pode ser?`,
+      consultor:
+        "Então, sobre os juros, eu vou ser sincero com você, se você somar todas as parcelas de um prazo longo assusta mesmo, eu entendo. Só que você não precisa ficar pagando até o fim, tá? Vamos supor, um contrato de 240 meses, você pode quitar em 36, em 48, pode ir adiantando quando entrar um dinheiro, e aí você tem desconto dos juros que ainda iam vencer. E o prazo muda muito também, quanto mais curto bem menos juros você paga. Ah, e essa taxa da simulação ela é uma estimativa, tá? A sua mesmo a gente só sabe depois da análise, quando vem a proposta, e você não paga nada pra ver. Então vamos fazer o seguinte, me fala mais ou menos quanto de parcela ficaria bom pra você, que aí a gente vê o prazo em cima disso, pode ser?",
+      heloisa:
+        "Oi, Gabriel aqui, da Credios. Então, sobre os juros, eu vou ser sincero com você, se você somar todas as parcelas de um prazo longo assusta mesmo, eu entendo. Só que você não precisa ficar pagando até o fim, tá? Vamos supor, um contrato de 240 meses, você pode quitar em 36, em 48, pode ir adiantando quando entrar um dinheiro, e aí você tem desconto dos juros que ainda iam vencer. E o prazo muda muito também, quanto mais curto bem menos juros você paga. Ah, e essa taxa da simulação ela é uma estimativa, tá? A sua mesmo a gente só sabe depois da análise, quando vem a proposta, e você não paga nada pra ver. Então vamos fazer o seguinte, fala aqui pra gente mais ou menos quanto de parcela ficaria bom pra você, que aí a gente vê o prazo em cima disso, pode ser?",
     },
   },
   documentos: {
     titulo: "Por que pedimos os documentos",
     resumo:
-      "para que serve cada documento, quem vê, que não obriga a contratar, que pode mandar aos poucos e que a matrícula antiga serve para começar",
+      "para que servem os documentos, quem vê, que não obriga a contratar, que pode mandar aos poucos e que a matrícula antiga serve para começar",
     quando: "ele perguntou por que pedimos os documentos, tem receio de mandar, ou achou trabalhoso. Quem só pergunta quais são recebe a lista",
     jaPergunta: true,
-    segundos: { consultor: 41, heloisa: 44 },
+    segundos: { consultor: 46, heloisa: 47 },
     texto: {
-      consultor: `Sobre os documentos, deixa eu te explicar por áudio por que a gente pede. ${DOCUMENTOS} E se tiver dificuldade com algum, me fala qual é, que eu te explico onde conseguir.`,
-      heloisa: `${SOU_O_GABRIEL} Sobre os documentos, deixa eu te explicar por que a gente pede. ${DOCUMENTOS} E se tiver dificuldade com algum, é só falar aqui qual é, que a gente te explica onde conseguir.`,
+      consultor:
+        "Opa, sobre os documentos, deixa eu te explicar por que a gente pede isso tudo, porque eu sei que parece bastante coisa. Imposto de renda, extrato, holerite, é só pra mostrar a sua renda, tá? A matrícula e o IPTU é pra conferir o imóvel. E quem vê isso é só a nossa equipe e as instituições que vão analisar o seu pedido, mais ninguém. Mandar os documentos também não te obriga a fechar nada, então quanto a isso, sem preocupação. E não precisa juntar tudo pra mandar de uma vez não, você vai mandando aos poucos, tira foto com o celular mesmo que já serve. Se você já separou alguma coisa pra outro banco, manda a mesma. E a matrícula, se a que você tem aí for antiga, manda ela mesmo assim que já dá pra gente começar. Agora, se tiver algum que você não sabe onde pega, me fala qual é que eu te ajudo.",
+      heloisa:
+        "Oi, Gabriel aqui, da Credios. Sobre os documentos, deixa eu te explicar por que a gente pede isso tudo, porque eu sei que parece bastante coisa. Imposto de renda, extrato, holerite, é só pra mostrar a sua renda, tá? A matrícula e o IPTU é pra conferir o imóvel. E quem vê isso é só a nossa equipe e as instituições que vão analisar o seu pedido, mais ninguém. Mandar os documentos também não te obriga a fechar nada, então quanto a isso, sem preocupação. E não precisa juntar tudo pra mandar de uma vez não, você vai mandando aos poucos, tira foto com o celular mesmo que já serve. Se você já separou alguma coisa pra outro banco, manda a mesma. E a matrícula, se a que você tem aí for antiga, manda ela mesmo assim que já dá pra gente começar. Agora, se tiver algum que você não sabe onde pega, fala aqui qual é que a gente te ajuda.",
     },
   },
   confianca: {
@@ -104,10 +107,12 @@ export const AUDIOS: Record<AudioId, Audio> = {
       "que é bom desconfiar, quem é a Credios, onde conferir os números oficiais e que nunca pedimos pagamento, senha nem código (o sistema manda o endereço do site por escrito)",
     quando: "ele perguntou se é golpe, se a empresa é séria ou se pode confiar",
     jaPergunta: true,
-    segundos: { consultor: 35, heloisa: 38 },
+    segundos: { consultor: 37, heloisa: 39 },
     texto: {
-      consultor: `${CONFIANCA_1} e eu te mando o endereço aqui por escrito. ${CONFIANCA_2}`,
-      heloisa: `${SOU_O_GABRIEL} ${CONFIANCA_1} e o endereço vai aqui por escrito. ${CONFIANCA_2}`,
+      consultor:
+        "Olha, faz bem em perguntar, viu? Tem muito golpe por aí mesmo, então confere tudo com calma. A Credios é uma empresa de Blumenau, Santa Catarina, a gente é correspondente bancário, já são mais de 7 anos trabalhando com isso e já passou de 150 milhões de reais em crédito liberado. No nosso site tem uma página com os números oficiais, eu vou te mandar o endereço aqui embaixo pra você olhar. E uma coisa importante, a gente nunca vai te pedir pagamento, nem senha, nem código, tá? Se alguém te pedir isso falando que é da Credios, não é a gente. Enfim, olha lá com calma e quando quiser a gente continua por aqui, beleza?",
+      heloisa:
+        "Oi, Gabriel aqui, da Credios. Olha, faz bem em perguntar, viu? Tem muito golpe por aí mesmo, então confere tudo com calma. A Credios é uma empresa de Blumenau, Santa Catarina, a gente é correspondente bancário, já são mais de 7 anos trabalhando com isso e já passou de 150 milhões de reais em crédito liberado. No nosso site tem uma página com os números oficiais, o endereço vai aqui embaixo pra você olhar. E uma coisa importante, a gente nunca vai te pedir pagamento, nem senha, nem código, tá? Se alguém te pedir isso falando que é da Credios, não é a gente. Enfim, olha lá com calma e quando quiser a gente continua por aqui, beleza?",
     },
   },
   proximos_passos: {
@@ -115,10 +120,12 @@ export const AUDIOS: Record<AudioId, Audio> = {
     resumo: "que chegou tudo e o que acontece até a proposta",
     quando: "o sistema manda sozinho quando a documentação fica completa",
     jaPergunta: false,
-    segundos: { consultor: 30, heloisa: 32 },
+    segundos: { consultor: 31, heloisa: 36 },
     texto: {
-      consultor: `Opa, chegou tudo, viu? Obrigado por mandar. Agora a parte trabalhosa é com a gente. A gente confere os documentos, e leva o seu caso pras instituições que combinam com ele. A resposta costuma sair em cerca de 7 dias. ${PROXIMOS}`,
-      heloisa: `${SOU_O_GABRIEL} Passando pra te dizer que chegou tudo, viu? Obrigado por mandar. Agora a parte trabalhosa é com a gente. A gente leva o seu caso pras instituições que combinam com ele, e a resposta costuma sair em cerca de 7 dias. ${PROXIMOS}`,
+      consultor:
+        "Opa, chegou tudo aqui, viu? Obrigado por mandar. Agora pode deixar com a gente, que essa parte mais chata é nossa. A gente confere os documentos e leva pras instituições que têm mais a ver com o seu caso. A resposta costuma sair em uns 7 dias, é uma média, às vezes vem um pouco antes, às vezes demora um pouquinho mais, tá? Se alguém pedir mais algum documento eu te aviso aqui. E quando chegar a proposta eu te mando, aí você olha com calma, compara, vê o que acha. Até lá, qualquer dúvida é só me chamar. Valeu, um abraço!",
+      heloisa:
+        "Oi, Gabriel aqui, da Credios. Passando pra te avisar que chegou tudo aqui, viu? Obrigado por mandar. Agora pode deixar com a gente, que essa parte mais chata é nossa. A gente confere os documentos e leva pras instituições que têm mais a ver com o seu caso. A resposta costuma sair em uns 7 dias, é uma média, às vezes vem um pouco antes, às vezes demora um pouquinho mais, tá? Se alguém pedir mais algum documento a gente te avisa aqui. E quando chegar a proposta a gente te manda, aí você olha com calma, compara, vê o que acha. Até lá, qualquer dúvida é só chamar aqui. Valeu, um abraço!",
     },
   },
 };
@@ -142,9 +149,12 @@ export function vozDoDono(nome: string): boolean {
   return /^gabriel\b/i.test(nome.trim());
 }
 
+/** Mude junto com qualquer arquivo de assets/audios: o navegador guarda o áudio por 1 hora. */
+const GRAVACAO = 2;
+
 /** Endereço do arquivo para ouvir no CRM (só admin). */
 export function urlDoAudio(id: AudioId, versao: VersaoAudio): string {
-  return `/api/admin/whatsapp/audios/${versao}-${id}`;
+  return `/api/admin/whatsapp/audios/${versao}-${id}?v=${GRAVACAO}`;
 }
 
 /** Como o áudio fica escrito na conversa do CRM: quem lê sabe o que o cliente ouviu. */
