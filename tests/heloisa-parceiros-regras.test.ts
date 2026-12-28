@@ -237,9 +237,10 @@ describe("lembretes", () => {
 });
 
 describe("modelos do Meta", () => {
-  it("só valem os listados na variável de ambiente", () => {
-    expect(modeloAprovado("boasVindas", "")).toBe(false);
-    expect(modeloAprovado("boasVindas", undefined)).toBe(false);
+  it("aprovado no Meta pode sair; a variável de ambiente, se preenchida, manda", () => {
+    expect(modeloAprovado("boasVindas", "")).toBe(true);
+    expect(modeloAprovado("boasVindas", "off")).toBe(false);
+    expect(modeloAprovado("boasVindas", "parceiro_continuar_cadastro")).toBe(false);
     expect(modeloAprovado("boasVindas", "parceiro_continuar_cadastro, parceiro_boas_vindas")).toBe(true);
   });
   it("cada {{n}} tem a sua variável, e nenhum corpo começa ou termina com uma", () => {

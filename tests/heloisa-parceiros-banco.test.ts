@@ -13,7 +13,7 @@ const BANCO = vi.hoisted(() => {
     delete process.env.DATABASE_POOLER_URL;
   }
   delete process.env.RESEND_API_KEY;
-  delete process.env.HELOISA_PARCEIROS_MODELOS;
+  process.env.HELOISA_PARCEIROS_MODELOS = "off";
   process.env.PORTAL_PARCEIRO_URL = "https://portal.test/portal-parceiro";
   return local;
 });

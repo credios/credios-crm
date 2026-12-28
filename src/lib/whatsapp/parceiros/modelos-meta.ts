@@ -2,12 +2,14 @@
 // no Meta (pt_BR, categoria em cada um). Mudou uma palavra aqui: cadastre um
 // modelo novo com outro nome.
 //
-// Só são usados depois de aprovados E listados em HELOISA_PARCEIROS_MODELOS, na
-// Vercel (nomes separados por vírgula). Fora da lista, o aviso sai por e-mail
-// ou não sai.
+// Só é usado o que tem `aprovadoEm` (a data em que o Meta aprovou). Sem ela, o
+// aviso sai por e-mail ou não sai. Se o Meta pausar um modelo,
+// HELOISA_PARCEIROS_MODELOS na Vercel manda no lugar das datas: os nomes que
+// podem sair, separados por vírgula, ou "off" para nenhum.
 
 export type ModeloParceiros = {
   nome: string;
+  aprovadoEm: string | null;
   categoria: "UTILITY" | "MARKETING";
   idioma: "pt_BR";
   corpo: string;
@@ -22,6 +24,7 @@ const PORTAL = "https://parceiros.credios.com.br/portal-parceiro";
 export const MODELOS_PARCEIROS = {
   continuarCadastro: {
     nome: "parceiro_continuar_cadastro",
+    aprovadoEm: "2026-12-28",
     // O Meta recusa como utilidade: retomar algo não concluído conta como marketing.
     categoria: "MARKETING",
     idioma: "pt_BR",
@@ -40,6 +43,7 @@ export const MODELOS_PARCEIROS = {
   },
   assinarContrato: {
     nome: "parceiro_contrato_assinar",
+    aprovadoEm: "2026-12-28",
     categoria: "UTILITY",
     idioma: "pt_BR",
     corpo:
@@ -49,6 +53,7 @@ export const MODELOS_PARCEIROS = {
   },
   boasVindas: {
     nome: "parceiro_boas_vindas",
+    aprovadoEm: "2026-12-28",
     categoria: "UTILITY",
     idioma: "pt_BR",
     corpo:
@@ -64,10 +69,12 @@ export const MODELOS_PARCEIROS = {
 export type ChaveModelo = keyof typeof MODELOS_PARCEIROS;
 
 export function modeloAprovado(m: ChaveModelo, lista = process.env.HELOISA_PARCEIROS_MODELOS): boolean {
-  return (lista ?? "")
+  const modelo: ModeloParceiros = MODELOS_PARCEIROS[m];
+  if (!lista?.trim()) return modelo.aprovadoEm !== null;
+  return lista
     .split(",")
     .map((x) => x.trim())
-    .includes(MODELOS_PARCEIROS[m].nome);
+    .includes(modelo.nome);
 }
 
 /** O texto como a pessoa recebe, para ficar registrado na caixa de entrada. */

@@ -14,7 +14,7 @@ const BANCO = vi.hoisted(() => {
     delete process.env.DATABASE_POOLER_URL;
   }
   delete process.env.RESEND_API_KEY;
-  delete process.env.HELOISA_PARCEIROS_MODELOS;
+  process.env.HELOISA_PARCEIROS_MODELOS = "off";
   delete process.env.WHATSAPP_APP_SECRET;
   delete process.env.WHATSAPP_PHONE_NUMBER_ID;
   process.env.WHATSAPP_NUMEROS_MONITORADOS = "10000000001:Gabriel:gabriel@exemplo.com.br";
