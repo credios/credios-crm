@@ -24,13 +24,22 @@
 // anterior (6.4); até ela ser assinada, a anterior continua valendo.
 // Os blocos da v6 também nunca mudam: mudou bloco → v7.
 //
+// v7 (2026-12-28, decisões do owner): tabela nova de comissão — imóvel por
+// faixa (1,5% até R$ 1 milhão, inclusive; 2% acima, sobre o valor inteiro) e
+// condomínio 3,5%. Quem tem percentual combinado no cadastro segue com o texto
+// de percentual fixo da v6. Entram também: o objeto como prestação de serviço
+// de intermediação por indicação, a cláusula de CPF e CNPJ (1.5) e a retirada
+// de "Financiador" de tudo que é de condomínio, onde o crédito não é
+// intermediado. O texto não diz quem concede o crédito ao condomínio: isso é
+// declaração jurídica do owner. O resto é a v6, palavra por palavra.
+//
 // NUNCA edite o texto de uma versão já usada: contrato assinado guarda cópia
 // do texto (corpo_html), mas a versão identifica o que o parceiro aceitou.
 // Mudou cláusula → nova constante, novo número em VERSAO_MODELO.
 //
 // O gerador de PDF (pdf.ts) entende só <h1>, <h2>, <p> e <strong>.
 
-export const VERSAO_MODELO = 6;
+export const VERSAO_MODELO = 7;
 
 /** Contrato a partir desta versão cobre crédito para condomínios. */
 export const VERSAO_MINIMA_CONDOMINIO = 3;
@@ -68,9 +77,13 @@ export const CREDIOS = {
   emailParcerias: "parceiros@credios.com.br",
 } as const;
 
-/** Comissão de CGI quando o parceiro não tem percentual próprio cadastrado. */
+/**
+ * Percentual que os textos ATÉ A V6 imprimiam para quem não tinha o próprio.
+ * Não é a tabela vigente: para calcular ou mostrar comissão, use
+ * `regraDoParceiro` (src/lib/parceiros/comissao-regras.ts).
+ */
 export const COMISSAO_CGI_PADRAO_BPS = 300;
-/** Comissão fixa do crédito para condomínios (decisão do owner, 2026-10-13). */
+/** Idem, para condomínio: só os textos até a v6. */
 export const COMISSAO_CONDOMINIO_BPS = 300;
 export const PRAZO_CGI_DIAS_UTEIS = 10;
 export const PRAZO_CONDOMINIO_DIAS_CORRIDOS = 10;
@@ -348,31 +361,30 @@ function numerar(secao: number, paragrafos: string[]): string {
   return paragrafos.map((t, i) => `<p>${secao}.${i + 1}. ${t}</p>`).join("\n");
 }
 
-/** Texto da v6 para os produtos dados (com os campos {{...}} por preencher). */
-export function montarModeloV6(produtosEntrada: readonly string[]): string {
-  const produtos = normalizarProdutos(produtosEntrada);
-  if (produtos.length === 0 || produtos.length !== new Set(produtosEntrada).size) {
-    throw new Error(`Produtos inválidos para o contrato: ${produtosEntrada.join(", ") || "(nenhum)"}`);
+function produtosDoModelo(entrada: readonly string[]): ProdutoContrato[] {
+  const produtos = normalizarProdutos(entrada);
+  if (produtos.length === 0 || produtos.length !== new Set(entrada).size) {
+    throw new Error(`Produtos inválidos para o contrato: ${entrada.join(", ") || "(nenhum)"}`);
   }
-  const k = chave(produtos);
-  const m = MODULOS_V6;
-  const cobre = (b: Bloco) => !b.so || produtos.includes(b.so);
+  return produtos;
+}
 
+/** Esqueleto comum da v6 e da v7: cabeçalho, resumo, seções 1 e 2 e o fixo. */
+function montar(partes: {
+  resumo: { faz: string; quanto: string; quando: string; naoPode: string; sair: string };
+  parceria: string[];
+  comissao: string[];
+  fixo: string;
+}): string {
+  const r = partes.resumo;
   const resumo = [
-    `<p><strong>O que você faz:</strong> ${m.resumo.faz[k]}</p>`,
-    `<p><strong>Quanto recebe:</strong> ${m.resumo.quanto[k]}</p>`,
-    `<p><strong>Quando recebe:</strong> ${m.resumo.quando[k]}</p>`,
-    `<p><strong>O que não pode:</strong> ${m.resumo.naoPode}</p>`,
-    `<p><strong>Como sair:</strong> ${m.resumo.sair}</p>`,
+    `<p><strong>O que você faz:</strong> ${r.faz}</p>`,
+    `<p><strong>Quanto recebe:</strong> ${r.quanto}</p>`,
+    `<p><strong>Quando recebe:</strong> ${r.quando}</p>`,
+    `<p><strong>O que não pode:</strong> ${r.naoPode}</p>`,
+    `<p><strong>Como sair:</strong> ${r.sair}</p>`,
     "<p>As regras completas estão nas cláusulas abaixo.</p>",
   ].join("\n");
-
-  const parceria = [
-    m.objeto[k],
-    ...m.parceria.filter(cobre).map((b) => b.texto),
-    produtos.includes("CGI") ? m.naoInstituicao.comCgi : m.naoInstituicao.soCondominio,
-  ];
-  const comissao = m.comissao.filter(cobre).map((b) => b.texto);
 
   return `
 ${V6_CABECALHO}
@@ -381,18 +393,141 @@ ${V6_CABECALHO}
 ${resumo}
 
 <h2>1. A parceria</h2>
-${numerar(1, parceria)}
+${numerar(1, partes.parceria)}
 
 <h2>2. Comissão</h2>
-${numerar(2, comissao)}
+${numerar(2, partes.comissao)}
 
-${V6_FIXO}
+${partes.fixo}
 `;
+}
+
+/** Texto da v6 para os produtos dados (com os campos {{...}} por preencher). */
+export function montarModeloV6(produtosEntrada: readonly string[]): string {
+  const produtos = produtosDoModelo(produtosEntrada);
+  const k = chave(produtos);
+  const m = MODULOS_V6;
+  const cobre = (b: Bloco) => !b.so || produtos.includes(b.so);
+  return montar({
+    resumo: {
+      faz: m.resumo.faz[k],
+      quanto: m.resumo.quanto[k],
+      quando: m.resumo.quando[k],
+      naoPode: m.resumo.naoPode,
+      sair: m.resumo.sair,
+    },
+    parceria: [
+      m.objeto[k],
+      ...m.parceria.filter(cobre).map((b) => b.texto),
+      produtos.includes("CGI") ? m.naoInstituicao.comCgi : m.naoInstituicao.soCondominio,
+    ],
+    comissao: m.comissao.filter(cobre).map((b) => b.texto),
+    fixo: V6_FIXO,
+  });
+}
+
+// ── v7: tabela nova, CPF/CNPJ e condomínio sem "Financiador" ────────────────
+// Só o que muda em relação à v6; o que não está aqui sai dos blocos da v6.
+// A cláusula e o resumo de CGI têm duas redações (percentual fixo ou faixas):
+// o modelo traz {{regra.cgi…}} e a mescla escolhe pela regra do parceiro.
+
+export const MODULOS_V7 = {
+  resumo: {
+    quanto: {
+      ambos:
+        "{{regra.cgiResumoAmbos}} (crédito com garantia de imóvel) e {{condominio.pct}}% do valor líquido contratado (crédito para condomínio).",
+      CGI: "{{regra.cgiResumo}}.",
+      CONDOMINIO: "{{condominio.pct}}% do valor líquido contratado pelo condomínio.",
+    },
+  },
+  objeto: {
+    ambos:
+      "Este é um contrato de prestação de serviço de intermediação por indicação: você indica clientes à Credios pelo Portal de Parceiros e recebe a comissão prevista na cláusula 2. Ele cobre duas modalidades: crédito com garantia de imóvel (home equity) e crédito para condomínio.",
+    CGI: "Este é um contrato de prestação de serviço de intermediação por indicação: você indica clientes à Credios pelo Portal de Parceiros e recebe a comissão prevista na cláusula 2. Ele cobre uma modalidade: crédito com garantia de imóvel (home equity).",
+    CONDOMINIO:
+      "Este é um contrato de prestação de serviço de intermediação por indicação: você indica condomínios à Credios pelo Portal de Parceiros e recebe a comissão prevista na cláusula 2. Ele cobre uma modalidade: crédito para condomínio.",
+  },
+  naoInstituicao: {
+    ambos:
+      "A Credios não é instituição financeira. No crédito com garantia de imóvel, ela atua como correspondente no País das instituições financeiras (Resolução CMN nº 4.935/2021) e como originadora para os demais financiadores, como fundos de investimento e securitizadoras (\"Financiador\"). Só o Financiador concede o crédito e aprova cada operação dessa modalidade. No crédito para condomínio, cada operação depende de análise e aprovação.",
+    CGI: MODULOS_V6.naoInstituicao.comCgi,
+    CONDOMINIO:
+      "A Credios não é instituição financeira. Cada operação depende de análise e aprovação.",
+  },
+  cpfCnpj:
+    "A parceria é, de preferência, com pessoa jurídica cuja atividade inclua a intermediação de negócios. Pessoa física também é aceita no início. Se o volume de operações se tornar considerável, a Credios pode exigir um CNPJ para a emissão de nota fiscal e avisa você por escrito. A comissão das operações já indicadas continua devida.",
+  /** Por tipo de regra (RegraComissao["tipo"]). A redação fixa é a da v6. */
+  regraCgi: {
+    fixa: {
+      cgiResumo: "{{cgi.pct}}% do valor líquido liberado ao cliente",
+      cgiResumoAmbos: "{{cgi.pct}}% do valor líquido liberado",
+      cgiClausula:
+        "<strong>Crédito com garantia de imóvel:</strong> {{cgi.pct}}% ({{cgi.extenso}}) sobre o valor líquido liberado ao cliente, pago em até {{comissao.cgiPrazo}} dias úteis após a liberação.",
+    },
+    faixas: {
+      cgiResumo:
+        "{{cgi.ate.pct}}% do valor líquido liberado ao cliente, ou {{cgi.acima.pct}}% se ele passar de {{cgi.limite}}",
+      cgiResumoAmbos:
+        "{{cgi.ate.pct}}% do valor líquido liberado, ou {{cgi.acima.pct}}% se ele passar de {{cgi.limite}}",
+      cgiClausula:
+        "<strong>Crédito com garantia de imóvel:</strong> {{cgi.ate.pct}}% ({{cgi.ate.extenso}}) sobre o valor líquido liberado ao cliente, quando esse valor for de até {{cgi.limite}}, inclusive; ou {{cgi.acima.pct}}% ({{cgi.acima.extenso}}), quando passar de {{cgi.limite}}. O percentual da faixa vale para o valor líquido inteiro da operação, e não só para a parte acima do limite. Exemplo: valor líquido de {{cgi.limite}} gera comissão de {{cgi.ate.exemplo}}; valor líquido de {{cgi.acima.base}} gera comissão de {{cgi.acima.exemplo}}. A comissão é paga em até {{comissao.cgiPrazo}} dias úteis após a liberação.",
+    },
+  },
+  comissaoCondominio:
+    "<strong>Crédito para condomínio:</strong> {{condominio.pct}}% ({{condominio.extenso}}) sobre o valor líquido total contratado, pago de uma só vez em até {{comissao.condominioPrazo}} dias corridos após a assinatura do contrato de crédito, ainda que o crédito seja liberado em parcelas. Se o crédito não for liberado, você devolve a comissão ou ela é descontada das próximas; se for liberado só em parte, de forma definitiva, ela é recalculada sobre o valor liberado, e a diferença é devolvida ou descontada.",
+  valorLiquido: {
+    comFinanciador: MODULOS_V6.comissao[2]!.texto,
+    // Serve aos dois produtos: não diz quem deposita.
+    neutro:
+      "Valor líquido é o valor efetivamente depositado para o cliente, já descontados tributos, tarifas, seguros, custos de registro, demais encargos da liberação e valores usados para quitar dívidas da própria operação.",
+  },
+  /** Operação não concluída, pagamento, tributos e vigência do percentual: v6. */
+  comissaoComum: MODULOS_V6.comissao.slice(3).map((b) => b.texto),
+} as const;
+
+// Seções 3 a 7: as da v6. Só de condomínio, a 3.3 perde o "Financiador", que
+// esse contrato não define, e a 4.2 perde o "intermediar": crédito para
+// condomínio não é intermediação (decisão do owner, 20/10/2026).
+const V7_FIXO_SO_CONDOMINIO = V6_FIXO.replace(
+  "em nome da Credios ou do Financiador.",
+  "em nome da Credios.",
+).replace("analisar, intermediar e formalizar o crédito", "analisar e formalizar o crédito");
+
+/** Texto da v7 para os produtos dados (com os campos {{...}} por preencher). */
+export function montarModeloV7(produtosEntrada: readonly string[]): string {
+  const produtos = produtosDoModelo(produtosEntrada);
+  const k = chave(produtos);
+  const m = MODULOS_V7;
+  const igual = MODULOS_V6;
+  const cgi = produtos.includes("CGI");
+  const condominio = produtos.includes("CONDOMINIO");
+  return montar({
+    resumo: {
+      faz: igual.resumo.faz[k],
+      quanto: m.resumo.quanto[k],
+      quando: igual.resumo.quando[k],
+      naoPode: igual.resumo.naoPode,
+      sair: igual.resumo.sair,
+    },
+    parceria: [
+      m.objeto[k],
+      ...igual.parceria.map((b) => b.texto),
+      m.naoInstituicao[k],
+      m.cpfCnpj,
+    ],
+    comissao: [
+      ...(cgi ? ["{{regra.cgiClausula}}"] : []),
+      ...(condominio ? [m.comissaoCondominio] : []),
+      condominio ? m.valorLiquido.neutro : m.valorLiquido.comFinanciador,
+      ...m.comissaoComum,
+    ],
+    fixo: cgi ? V6_FIXO : V7_FIXO_SO_CONDOMINIO,
+  });
 }
 
 /** Modelo para gerar um contrato novo com estes produtos. */
 export function modeloVigente(produtos: readonly string[]): string {
-  return montarModeloV6(produtos);
+  return montarModeloV7(produtos);
 }
 
 /** Modelo v5 (os dois produtos), mantido para referência e testes. */

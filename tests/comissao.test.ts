@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { comissaoDaOperacao, TABELA_VIGENTE } from "@/lib/parceiros/comissao-regras";
 import {
   atualizarComissaoSchema,
   calcularComissao,
@@ -19,6 +20,16 @@ describe("calcularComissao", () => {
 });
 
 describe("criarComissaoSchema (caso a caso)", () => {
+  it("aceita o que a tabela por faixa sugere nos dois lados de R$ 1 milhão", () => {
+    // A tela manda base, percentual e valor juntos: os três têm que bater.
+    for (const baseCentavos of [99_999_999, 100_000_000, 100_000_001, 123_456_789]) {
+      const { bps, valorCentavos } = comissaoDaOperacao(TABELA_VIGENTE.CGI, baseCentavos);
+      expect(
+        criarComissaoSchema.safeParse({ leadId: LEAD, baseCentavos, percentualBps: bps, valorCentavos }).success,
+      ).toBe(true);
+    }
+  });
+
   it("aceita só o valor", () => {
     expect(
       criarComissaoSchema.safeParse({ leadId: LEAD, valorCentavos: 1_000_000 }).success,

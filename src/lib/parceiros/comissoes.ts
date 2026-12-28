@@ -10,20 +10,30 @@ import {
 } from "../../../db/schema";
 import { db } from "@/lib/db";
 import {
-  COMISSAO_CONDOMINIO_BPS,
+  ehProdutoContrato,
   PRAZO_CONDOMINIO_DIAS_CORRIDOS,
 } from "@/lib/portal-parceiro/contrato/modelo";
-import { comissaoContratadaBps } from "@/lib/portal-parceiro/contrato/servico";
-import { calcularComissao } from "@/lib/validators/comissao";
+import { comissaoContratada } from "@/lib/portal-parceiro/contrato/servico";
 
 import { ARQUIVO_MAX_BYTES, somarDias, tipoDoArquivo } from "./arquivo";
+import {
+  comissaoDaOperacao,
+  descreverRegra,
+  pctDaComissao,
+  regraDoParceiro,
+  type RegraComissao,
+} from "./comissao-regras";
 
 // Comissões de parceiro: regras automáticas e leituras do admin.
 //
 // Decisão do owner (2026-10-13): em CGI a comissão é informada CASO A CASO —
-// nada nasce sozinho, o admin registra. Em CONDOMÍNIO é 3% fixo sobre o
-// valor líquido, pago de uma vez em até 10 dias corridos da assinatura do
-// contrato de crédito — essa nasce no fechamento, já com vencimento.
+// nada nasce sozinho, o admin registra (a tela sugere o percentual certo, ver
+// `sugestaoDeComissao`). Em CONDOMÍNIO ela nasce no fechamento, já com
+// vencimento: percentual sobre o valor líquido, pago de uma vez em até 10 dias
+// corridos da assinatura do contrato de crédito.
+//
+// O percentual é o do CONTRATO em vigor na data da indicação. A tabela mudou em
+// 28/12/2026, então quem assinou antes segue com os 3% que assinou.
 // Convenção: no lead de condomínio, `data_fechamento` É a data de assinatura
 // do contrato de crédito.
 
@@ -36,7 +46,59 @@ type LeadFechado = {
   dataFechamento: string | null;
 };
 
-/** Lead virou `fechado`. Cria a comissão prevista quando a regra é fixa. */
+type RegraDoLead =
+  | {
+      situacao: "ok";
+      regra: RegraComissao;
+      fonte: keyof typeof FONTE_ROTULO;
+      /** Valor líquido liberado: a base da comissão. */
+      baseCentavos: number | null;
+    }
+  | { situacao: "ilegivel" };
+
+/** De onde veio o percentual. */
+const FONTE_ROTULO = {
+  contrato: "Contrato",
+  cadastro: "Cadastro do parceiro",
+  tabela: "Tabela vigente",
+} as const;
+
+/**
+ * Regra que vale para uma indicação: a do contrato em vigor na data dela. Sem
+ * contrato que cubra o produto, o percentual do cadastro ou a tabela vigente.
+ * null = o lead não é de parceiro ou o produto não paga comissão.
+ */
+async function regraDoLead(leadId: string): Promise<RegraDoLead | null> {
+  const [info] = await db
+    .select({
+      parceiroId: parceiros.id,
+      produto: leads.produto,
+      criadoEm: leads.createdAt,
+      baseCentavos: leads.valorLiberadoCentavos,
+      cgiBps: parceiros.comissaoPadraoBps,
+      condominioBps: parceiros.comissaoCondominioBps,
+    })
+    .from(leads)
+    .innerJoin(parceiros, eq(parceiros.id, leads.parceiroId))
+    .where(eq(leads.id, leadId))
+    .limit(1);
+  if (!info || !ehProdutoContrato(info.produto)) return null;
+  const contratada = await comissaoContratada(info.parceiroId, info.produto, info.criadoEm);
+  if (contratada.situacao === "ilegivel") return { situacao: "ilegivel" };
+  const { baseCentavos } = info;
+  if (contratada.situacao === "contrato") {
+    return { situacao: "ok", regra: contratada.regra, fonte: "contrato", baseCentavos };
+  }
+  const bps = info.produto === "CGI" ? info.cgiBps : info.condominioBps;
+  return {
+    situacao: "ok",
+    regra: regraDoParceiro(info.produto, bps),
+    fonte: bps == null ? "tabela" : "cadastro",
+    baseCentavos,
+  };
+}
+
+/** Lead virou `fechado`. Cria a comissão a pagar de condomínio. */
 export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string | null) {
   if (!lead.parceiroId || lead.produto !== "CONDOMINIO") return;
   if (lead.valorLiberadoCentavos == null) return;
@@ -47,19 +109,22 @@ export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string 
     .limit(1);
   if (ja) return;
 
-  // Percentual do contrato em vigor na data da indicação (cláusula 2.7); sem
-  // contrato que cubra, o do cadastro; sem nada, o padrão de 3%.
-  const [info] = await db
-    .select({ criadoEm: leads.createdAt, cadastroBps: parceiros.comissaoCondominioBps })
-    .from(leads)
-    .innerJoin(parceiros, eq(parceiros.id, lead.parceiroId))
-    .where(eq(leads.id, lead.id))
-    .limit(1);
-  const contratado = info
-    ? await comissaoContratadaBps(lead.parceiroId, "CONDOMINIO", info.criadoEm).catch(() => null)
-    : null;
-  const bps = contratado ?? info?.cadastroBps ?? COMISSAO_CONDOMINIO_BPS;
-  const valor = calcularComissao(lead.valorLiberadoCentavos, bps);
+  const r = await regraDoLead(lead.id);
+  if (!r) return;
+  if (r.situacao === "ilegivel") {
+    // Sem percentual confiável não nasce comissão: um padrão suposto viraria
+    // valor errado "a pagar". A operação segue na lista "fechadas sem comissão".
+    await db.insert(parceiroInteracoes).values({
+      parceiroId: lead.parceiroId,
+      autorId,
+      tipo: "evento_sistema",
+      conteudo: `A comissão de ${lead.nome} não foi gerada: não deu para ler o percentual no contrato do parceiro. Um administrador precisa conferir o contrato e registrar a comissão.`,
+      metadata: { kind: "comissao_a_conferir", leadId: lead.id },
+    });
+    return;
+  }
+
+  const { bps, valorCentavos } = comissaoDaOperacao(r.regra, lead.valorLiberadoCentavos);
   const vencimento = lead.dataFechamento
     ? somarDias(lead.dataFechamento, PRAZO_CONDOMINIO_DIAS_CORRIDOS)
     : null;
@@ -69,10 +134,10 @@ export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string 
       leadId: lead.id,
       baseCentavos: lead.valorLiberadoCentavos,
       percentualBps: bps,
-      valorCentavos: valor,
+      valorCentavos,
       status: "a_pagar",
       vencimento,
-      observacao: `Gerada automaticamente no fechamento (condomínio: ${(bps / 100).toLocaleString("pt-BR")}% do contrato).`,
+      observacao: `Gerada automaticamente no fechamento. ${FONTE_ROTULO[r.fonte]}: ${pctDaComissao(bps)}.`,
       createdBy: autorId,
     });
   } catch (e) {
@@ -88,6 +153,33 @@ export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string 
     conteudo: `Comissão gerada pelo fechamento de ${lead.nome}${vencimento ? ` — vence em ${vencimento.split("-").reverse().join("/")}` : ""}.`,
     metadata: { kind: "comissao_automatica", leadId: lead.id },
   });
+}
+
+/**
+ * O que a tela "registrar comissão" deve sugerir para uma operação: o
+ * percentual da faixa certa para o valor líquido liberado. Só sugere, nada é
+ * gravado. Sem o valor liberado, regra por faixa volta com `bps` nulo (não dá
+ * para saber a faixa).
+ *
+ * null = sem sugestão: lead sem parceiro, produto que não paga comissão ou
+ * percentual ilegível no contrato (o admin confere). Traz valores: quem chama
+ * confere que é admin.
+ */
+export async function sugestaoDeComissao(leadId: string): Promise<{
+  regra: RegraComissao;
+  bps: number | null;
+  valorCentavos: number | null;
+  descricao: string;
+} | null> {
+  const r = await regraDoLead(leadId);
+  if (!r || r.situacao === "ilegivel") return null;
+  const conta = r.baseCentavos == null ? null : comissaoDaOperacao(r.regra, r.baseCentavos);
+  return {
+    regra: r.regra,
+    bps: conta?.bps ?? (r.regra.tipo === "fixa" ? r.regra.bps : null),
+    valorCentavos: conta?.valorCentavos ?? null,
+    descricao: `${FONTE_ROTULO[r.fonte]}: ${descreverRegra(r.regra)}`,
+  };
 }
 
 /** Lead saiu de `fechado` (reaberto): comissão ainda não paga é cancelada. */

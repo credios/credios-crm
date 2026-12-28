@@ -6,27 +6,35 @@ import { parceiroInteracoes, parceiros, parceiroUsuarios } from "../../../db/sch
 import { db } from "@/lib/db";
 import { isValidCpf, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { convidarParceiro, sincronizarEmailDeLogin } from "@/lib/portal-parceiro/conta";
+import { regrasDoContrato } from "@/lib/portal-parceiro/contrato/mescla";
+import { mesclarContratoPrevia, normalizarProdutos } from "@/lib/portal-parceiro/contrato/previa";
 import {
-  COMISSAO_CGI_PADRAO_BPS,
-  COMISSAO_CONDOMINIO_BPS,
-  mesclarContratoPrevia,
-  normalizarProdutos,
-  type ProdutoContrato,
-} from "@/lib/portal-parceiro/contrato/previa";
-import { contratoVigente, garantirContratoPendente } from "@/lib/portal-parceiro/contrato/servico";
+  contratoVigente,
+  garantirContratoPendente,
+  situacaoContratual,
+} from "@/lib/portal-parceiro/contrato/servico";
 import { sendNovoContratoParceiroEmail } from "@/lib/portal-parceiro/email";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 
+import { descreverRegra } from "./comissao-regras";
 import { PARCEIRO_STATUS_PROSPECT } from "./constants";
 
-// "Emitir contrato" pelo CRM (plano de 04/12/2026, 4.5): grava produtos e
-// percentuais no cadastro, completa os dados que faltam, gera o contrato
-// pendente (v6, montado pelos produtos) e avisa o parceiro — convite + contrato
-// num e-mail só para quem ainda não tem login; "novo contrato" para quem tem.
+// Emissão do contrato de parceria, por dois caminhos com o mesmo núcleo
+// (`concluirEmissao`): gera o contrato pendente, montado pelos produtos, e avisa
+// o parceiro — convite + contrato num e-mail só para quem ainda não tem senha;
+// "novo contrato" para quem tem.
+//
+//  - `emitirContrato`: "Emitir contrato" no CRM (plano de 04/12/2026, 4.5). A
+//    pessoa grava produtos e percentuais e completa os dados que faltam.
+//  - `emitirContratoAutomatico`: fim do cadastro no portal ou da conversa com a
+//    Heloísa (28/12/2026). Sem autor humano e só com o que já está no cadastro.
 
 export type EmissaoInput = {
   produtos: string[];
-  /** null/ausente = manter o do cadastro. Só admin muda (a rota confere). */
+  /**
+   * Ausente = manter o do cadastro; null = sem percentual combinado, vale a
+   * tabela vigente. Só admin muda (a rota confere).
+   */
   comissaoCgiBps?: number | null;
   comissaoCondominioBps?: number | null;
   /** Dados que faltam para o contrato, preenchidos no próprio diálogo. */
@@ -63,14 +71,13 @@ export function dadosFaltandoParaContrato(p: {
   return falta;
 }
 
-export async function emitirContrato(
-  parceiroId: string,
-  input: EmissaoInput,
-  autor: { id: string; nome: string; podeMudarIdentidade: boolean },
-): Promise<ResultadoEmissao> {
-  const produtos = normalizarProdutos(input.produtos);
-  if (produtos.length === 0) return { ok: false, erro: "Marque pelo menos um produto." };
+type Parceiro = typeof parceiros.$inferSelect;
+type MudancasNoCadastro = Partial<typeof parceiros.$inferInsert>;
 
+/** Travas comuns: parceiro suspenso ou encerrado não recebe contrato. */
+async function parceiroParaEmissao(
+  parceiroId: string,
+): Promise<{ ok: true; p: Parceiro } | { ok: false; erro: string }> {
   const [p] = await db.select().from(parceiros).where(eq(parceiros.id, parceiroId)).limit(1);
   if (!p) return { ok: false, erro: "Parceiro não encontrado." };
   if (p.portalAcesso === "suspenso") {
@@ -79,9 +86,106 @@ export async function emitirContrato(
   if (p.status === "encerrado") {
     return { ok: false, erro: "Esta parceria está encerrada. Reabra antes de emitir contrato." };
   }
+  return { ok: true, p };
+}
+
+/** Como o histórico conta a emissão sem autor humano. */
+const EMISSAO_AUTOMATICA: Record<"autocadastro" | "heloisa", string> = {
+  autocadastro: "Contrato emitido automaticamente pelo cadastro no portal",
+  heloisa: "Contrato emitido automaticamente pela conversa com a Heloísa",
+};
+
+/**
+ * Núcleo da emissão: confere o que falta, grava o cadastro, gera o contrato,
+ * registra no histórico e avisa o parceiro. `autor` nulo = automático.
+ */
+async function concluirEmissao(
+  p: Parceiro,
+  mudancas: MudancasNoCadastro,
+  quem:
+    | { autor: { id: string; nome: string }; origem: "equipe" }
+    | { autor: null; origem: "autocadastro" | "heloisa" },
+): Promise<ResultadoEmissao> {
+  const cadastro = { ...p, ...mudancas };
+  const produtos = normalizarProdutos(cadastro.produtosHabilitados);
+  const faltando = dadosFaltandoParaContrato(cadastro);
+  if (faltando.length > 0) {
+    return { ok: false, erro: `Falta preencher: ${faltando.join(", ")}.`, faltando };
+  }
+
+  const set: MudancasNoCadastro = { ...mudancas, updatedAt: new Date() };
+  // Quem recebe contrato sai da fase de prospecção.
+  if ((PARCEIRO_STATUS_PROSPECT as readonly string[]).includes(p.status)) {
+    set.status = "convidado_portal";
+    set.convidadoPortalEm = new Date();
+  }
+  await db.update(parceiros).set(set).where(eq(parceiros.id, p.id));
+
+  const autorId = quem.autor?.id ?? null;
+  const pendente = await garantirContratoPendente(p.id, {
+    criar: true,
+    emitidoPor: autorId,
+    origem: quem.origem,
+  });
+  if (!pendente.ok) return { ok: false, erro: pendente.erro };
+
+  const regras = regrasDoContrato({ ...cadastro, produtos });
+  const percentuais = produtos
+    .map((x) => `${x === "CGI" ? "CGI" : "condomínio"} ${descreverRegra(regras[x]!)}`)
+    .join("; ");
+  const inicio = quem.autor
+    ? `Contrato emitido por ${quem.autor.nome}`
+    : EMISSAO_AUTOMATICA[quem.origem];
+  await db.insert(parceiroInteracoes).values({
+    parceiroId: p.id,
+    autorId,
+    tipo: "evento_sistema",
+    conteudo: `${inicio}: ${listaDeProdutos(produtos)} (${percentuais}).`,
+    metadata: {
+      kind: "contrato_emitido",
+      contratoId: pendente.id,
+      produtos,
+      regras,
+      origem: quem.origem,
+    },
+  });
+
+  // ── Aviso ao parceiro ──
+  const [login] = await db
+    .select({ senhaHash: parceiroUsuarios.senhaHash })
+    .from(parceiroUsuarios)
+    .where(eq(parceiroUsuarios.parceiroId, p.id))
+    .limit(1);
+  if (!login?.senhaHash) {
+    const r = await convidarParceiro(p.id, autorId, { contratoProdutos: produtos });
+    if (!r.ok) return { ok: false, erro: `Contrato gerado, mas o convite falhou: ${r.erro}` };
+    return { ok: true, contratoId: pendente.id, avisado: "convite" };
+  }
+  const vigente = await contratoVigente(p.id);
+  const envio = await sendNovoContratoParceiroEmail({
+    nome: cadastro.nome,
+    email: cadastro.email!,
+    produtos,
+    novaVersao: !!vigente,
+  });
+  return { ok: true, contratoId: pendente.id, avisado: envio.ok ? "novo_contrato" : "nenhum" };
+}
+
+/** "Emitir contrato" no CRM: alguém da equipe escolhe produtos e percentuais. */
+export async function emitirContrato(
+  parceiroId: string,
+  input: EmissaoInput,
+  autor: { id: string; nome: string; podeMudarIdentidade: boolean },
+): Promise<ResultadoEmissao> {
+  const produtos = normalizarProdutos(input.produtos);
+  if (produtos.length === 0) return { ok: false, erro: "Marque pelo menos um produto." };
+
+  const alvo = await parceiroParaEmissao(parceiroId);
+  if (!alvo.ok) return alvo;
+  const { p } = alvo;
 
   // ── Dados que faltam (só preenche o que veio; identidade travada depois do convite) ──
-  const set: Partial<typeof parceiros.$inferInsert> = {};
+  const set: MudancasNoCadastro = {};
   const d = input.dados ?? {};
   const novoEmail = d.email?.trim().toLowerCase() || undefined;
   const novoDoc = d.cpfCnpj ? limparDocumento(d.cpfCnpj) || undefined : undefined;
@@ -108,65 +212,41 @@ export async function emitirContrato(
   if (d.representanteNome?.trim()) set.representanteNome = d.representanteNome.trim();
   if (novoRepCpf !== undefined) set.representanteCpf = novoRepCpf;
 
-  const faltando = dadosFaltandoParaContrato({
-    email: set.email ?? p.email,
-    cpfCnpj: set.cpfCnpj ?? p.cpfCnpj,
-    empresa: set.empresa ?? p.empresa,
-    representanteNome: set.representanteNome ?? p.representanteNome,
-    representanteCpf: set.representanteCpf ?? p.representanteCpf,
-  });
-  if (faltando.length > 0) {
-    return { ok: false, erro: `Falta preencher: ${faltando.join(", ")}.`, faltando };
-  }
-
   // ── Produtos e percentuais ──
   set.produtosHabilitados = produtos;
   if (input.comissaoCgiBps !== undefined) set.comissaoPadraoBps = input.comissaoCgiBps;
   if (input.comissaoCondominioBps !== undefined) set.comissaoCondominioBps = input.comissaoCondominioBps;
-  // Quem emite contrato tira o parceiro da fase de prospecção.
-  if ((PARCEIRO_STATUS_PROSPECT as readonly string[]).includes(p.status)) {
-    set.status = "convidado_portal";
-    set.convidadoPortalEm = new Date();
-  }
-  set.updatedAt = new Date();
-  await db.update(parceiros).set(set).where(eq(parceiros.id, parceiroId));
 
-  const pendente = await garantirContratoPendente(parceiroId, { criar: true, emitidoPor: autor.id });
-  if (!pendente.ok) return { ok: false, erro: pendente.erro };
-
-  const cgi = input.comissaoCgiBps ?? p.comissaoPadraoBps ?? COMISSAO_CGI_PADRAO_BPS;
-  const cond = input.comissaoCondominioBps ?? p.comissaoCondominioBps ?? COMISSAO_CONDOMINIO_BPS;
-  const percentuais = produtos
-    .map((x: ProdutoContrato) => (x === "CGI" ? `CGI ${cgi / 100}%` : `condomínio ${cond / 100}%`))
-    .join(", ");
-  await db.insert(parceiroInteracoes).values({
-    parceiroId,
-    autorId: autor.id,
-    tipo: "evento_sistema",
-    conteudo: `Contrato emitido por ${autor.nome}: ${listaDeProdutos(produtos)} (${percentuais}).`,
-    metadata: { kind: "contrato_emitido", contratoId: pendente.id, produtos, cgi, cond },
+  return concluirEmissao(p, set, {
+    autor: { id: autor.id, nome: autor.nome },
+    origem: "equipe",
   });
+}
 
-  // ── Aviso ao parceiro ──
-  const [login] = await db
-    .select({ senhaHash: parceiroUsuarios.senhaHash })
-    .from(parceiroUsuarios)
-    .where(eq(parceiroUsuarios.parceiroId, parceiroId))
-    .limit(1);
-  const email = set.email ?? p.email!;
-  if (!login?.senhaHash) {
-    const r = await convidarParceiro(parceiroId, autor.id, { contratoProdutos: produtos });
-    if (!r.ok) return { ok: false, erro: `Contrato gerado, mas o convite falhou: ${r.erro}` };
-    return { ok: true, contratoId: pendente.id, avisado: "convite" };
+/**
+ * Emissão sem autor humano, no fim do cadastro no portal ou da conversa com a
+ * Heloísa. Usa só o que já está no cadastro (produtos, dados e percentual) e
+ * passa pelas mesmas travas da emissão pela equipe.
+ *
+ * Quem já tem contrato assinado para todos os produtos do cadastro não recebe
+ * outro por aqui: contrato assinado mantém o percentual que tem, e trocar é
+ * decisão da equipe.
+ */
+export async function emitirContratoAutomatico(
+  parceiroId: string,
+  origem: "autocadastro" | "heloisa",
+): Promise<ResultadoEmissao> {
+  const alvo = await parceiroParaEmissao(parceiroId);
+  if (!alvo.ok) return alvo;
+  const { p } = alvo;
+  if (normalizarProdutos(p.produtosHabilitados).length === 0) {
+    return { ok: false, erro: "Nenhum produto no cadastro para gerar o contrato.", faltando: ["produto"] };
   }
-  const vigente = await contratoVigente(parceiroId);
-  const envio = await sendNovoContratoParceiroEmail({
-    nome: p.nome,
-    email,
-    produtos,
-    novaVersao: !!vigente,
-  });
-  return { ok: true, contratoId: pendente.id, avisado: envio.ok ? "novo_contrato" : "nenhum" };
+  const { vigente, faltando } = await situacaoContratual(parceiroId, p.produtosHabilitados);
+  if (vigente && faltando.length === 0) {
+    return { ok: false, erro: "Este parceiro já tem contrato assinado para esses produtos." };
+  }
+  return concluirEmissao(p, {}, { autor: null, origem });
 }
 
 export { mesclarContratoPrevia };

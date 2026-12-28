@@ -13,6 +13,7 @@ import {
 } from "../../../../db/schema";
 import { db } from "@/lib/db";
 import { formatCpfOrCnpj, isValidCpf, limparDocumento } from "@/lib/formatters/cpf-cnpj";
+import type { RegrasPorProduto } from "@/lib/parceiros/comissao-regras";
 
 import {
   portalParceiroUrl,
@@ -28,18 +29,22 @@ import {
   hashToken,
   normalizarCodigoVerificacao,
 } from "../tokens";
-import { mesclarContrato, nomeContratual, type DadosParceiroContrato } from "./mescla";
 import {
-  COMISSAO_CGI_PADRAO_BPS,
-  COMISSAO_CONDOMINIO_BPS,
+  mesclarContrato,
+  nomeContratual,
+  regrasDoContrato,
+  type DadosParceiroContrato,
+} from "./mescla";
+import {
   coberturaDoContrato,
   CREDIOS,
   modeloVigente,
   normalizarProdutos,
+  PRODUTOS_CONTRATO,
   type ProdutoContrato,
   VERSAO_MODELO,
 } from "./modelo";
-import { escolherComissaoPorData, produtosLiberados } from "./cobertura";
+import { escolherComissaoPorData, produtosLiberados, type ComissaoContratada } from "./cobertura";
 import { buildSignedPdf, renderContractPdf } from "./pdf";
 
 // Ciclo do contrato de parceria: gerar → parceiro lê → código por e-mail →
@@ -47,6 +52,11 @@ import { buildSignedPdf, renderContractPdf } from "./pdf";
 // manifesto). A identidade do parceiro vem da sessão do portal + código no
 // e-mail. Toda etapa recebe o ID do contrato que estava NA TELA: o servidor
 // nunca assina "o pendente que houver".
+
+export type { ComissaoContratada };
+
+/** De onde saiu a emissão (parceiro_contratos.origem, 0068). */
+export type OrigemContrato = "equipe" | "portal" | "autocadastro" | "heloisa";
 
 type Meta = { ip?: string | null; userAgent?: string | null };
 type Resultado = { ok: true } | { ok: false; erro: string };
@@ -73,7 +83,9 @@ const resumo = {
   hashDocumento: parceiroContratos.hashDocumento,
   produtos: parceiroContratos.produtos,
   comissoesBps: parceiroContratos.comissoesBps,
+  comissoesRegras: parceiroContratos.comissoesRegras,
   emitidoPor: parceiroContratos.emitidoPor,
+  origem: parceiroContratos.origem,
   createdAt: parceiroContratos.createdAt,
 };
 export type ContratoResumo = Awaited<ReturnType<typeof contratoVigente>>;
@@ -119,6 +131,7 @@ function ehViolacaoDeUnicidade(e: unknown): boolean {
  */
 export function hashDosDados(p: DadosParceiroContrato): string {
   const produtos = normalizarProdutos(p.produtos ?? []);
+  const regras = regrasDoContrato(p);
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -128,24 +141,28 @@ export function hashDosDados(p: DadosParceiroContrato): string {
         p.cpfCnpj,
         p.email,
         p.whatsapp,
-        p.comissaoPadraoBps,
         p.representanteNome ?? null,
         p.representanteCpf ?? null,
-        // v6: produtos e percentual de cada um entram no que o parceiro assina.
-        produtos,
-        produtos.includes("CONDOMINIO") ? (p.comissaoCondominioBps ?? null) : null,
+        // Produtos e a REGRA de comissão de cada um (não só o percentual do
+        // cadastro): se a tabela vigente mudar, o pendente de quem segue a
+        // tabela é refeito, porque o texto dele traz os números antigos.
+        produtos.map((x) => [x, regras[x]]),
       ]),
     )
     .digest("hex");
 }
 
-/** Percentual (bps) de cada produto que entra no contrato. */
-function comissoesDoContrato(p: DadosParceiroContrato): Partial<Record<ProdutoContrato, number>> {
-  const produtos = normalizarProdutos(p.produtos ?? []);
+/**
+ * `comissoes_bps`: só os produtos de percentual fixo, para quem ainda lê o
+ * campo antigo. Faixa não cabe num número: fica de fora em vez de gravar um
+ * percentual que não vale para toda operação. Quem manda é `comissoes_regras`.
+ */
+function percentuaisFixos(regras: RegrasPorProduto): Partial<Record<ProdutoContrato, number>> {
   const out: Partial<Record<ProdutoContrato, number>> = {};
-  if (produtos.includes("CGI")) out.CGI = p.comissaoPadraoBps ?? COMISSAO_CGI_PADRAO_BPS;
-  if (produtos.includes("CONDOMINIO"))
-    out.CONDOMINIO = p.comissaoCondominioBps ?? COMISSAO_CONDOMINIO_BPS;
+  for (const x of PRODUTOS_CONTRATO) {
+    const r = regras[x];
+    if (r?.tipo === "fixa") out[x] = r.bps;
+  }
   return out;
 }
 
@@ -238,20 +255,24 @@ export async function recalcularProdutosContratados(parceiroId: string): Promise
 }
 
 /**
- * Percentual contratado para um produto na data da indicação (cláusula 2.7):
- * o do contrato assinado mais recente ATÉ aquela data que cobre o produto; se
- * a indicação é anterior a qualquer contrato, o primeiro que cobre o produto.
+ * Regra de comissão contratada para um produto na data da indicação: a do
+ * contrato assinado mais recente ATÉ aquela data que cobre o produto; se a
+ * indicação é anterior a qualquer contrato, a do primeiro que cobre.
+ *
+ * "ilegivel" = há contrato, mas o percentual gravado não se lê. Quem chama
+ * avisa a equipe e NÃO calcula: supor um padrão pagaria o valor errado.
  */
-export async function comissaoContratadaBps(
+export async function comissaoContratada(
   parceiroId: string,
   produto: ProdutoContrato,
   em: Date,
-): Promise<number | null> {
+): Promise<ComissaoContratada> {
   const contratos = await db
     .select({
       versaoModelo: parceiroContratos.versaoModelo,
       produtos: parceiroContratos.produtos,
       comissoesBps: parceiroContratos.comissoesBps,
+      comissoesRegras: parceiroContratos.comissoesRegras,
       assinadoEm: parceiroContratos.assinadoEm,
     })
     .from(parceiroContratos)
@@ -303,11 +324,15 @@ export async function garantirContratoPendente(
   opts: {
     /** false = só devolve o pendente que já existe (não gera um novo). */
     criar?: boolean;
-    /** Usuário do CRM que emitiu (null = gerado pelo portal). */
+    /** Usuário do CRM que emitiu (null = sem autor humano). */
     emitidoPor?: string | null;
+    /** De onde veio a emissão. Ausente = equipe, se há autor; senão, o portal. */
+    origem?: OrigemContrato;
   } = {},
 ): Promise<ContratoPendente> {
   const criar = opts.criar ?? true;
+  const emitidoPor = opts.emitidoPor ?? null;
+  const origem = opts.origem ?? (emitidoPor ? "equipe" : "portal");
   const p = await dadosDoParceiro(parceiroId);
   if (!p) return { ok: false, erro: "Parceiro não encontrado." };
   const produtos = normalizarProdutos(p.produtos);
@@ -377,6 +402,7 @@ export async function garantirContratoPendente(
   }
 
   const agora = new Date();
+  const regras = regrasDoContrato(dados);
   const corpoHtml = mesclarContrato(modeloVigente(produtos), dados, agora);
   const codigo = gerarCodigoVerificacao();
   const pdf = Buffer.from(await renderContractPdf(corpoHtml, { verifyCode: codigo }));
@@ -397,11 +423,13 @@ export async function garantirContratoPendente(
         dadosHash,
         enviadoEm: agora,
         produtos,
-        comissoesBps: comissoesDoContrato(dados) as never,
-        emitidoPor: opts.emitidoPor ?? null,
+        comissoesRegras: regras as never,
+        comissoesBps: percentuaisFixos(regras) as never,
+        emitidoPor,
+        origem,
       })
       .returning({ id: parceiroContratos.id });
-    await evento(novo!.id, "GENERATED", {}, { produtos, emitidoPor: opts.emitidoPor ?? null });
+    await evento(novo!.id, "GENERATED", {}, { produtos, regras, emitidoPor, origem });
     await evento(novo!.id, "SENT");
     return { ok: true, id: novo!.id, corpoHtml, codigo, otpVerificado: false, produtos };
   } catch (e) {

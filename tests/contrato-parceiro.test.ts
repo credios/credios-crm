@@ -13,6 +13,8 @@ import {
   CONTRATO_MODELO_V4,
   CONTRATO_MODELO_V5,
   CONTRATO_MODELO_VIGENTE,
+  modeloVigente,
+  montarModeloV7,
   VERSAO_MODELO,
 } from "@/lib/portal-parceiro/contrato/modelo";
 import { buildSignedPdf, renderContractPdf } from "@/lib/portal-parceiro/contrato/pdf";
@@ -124,8 +126,9 @@ describe("mescla do contrato vigente", () => {
 });
 
 describe("versões do modelo", () => {
-  it("a vigente é a 6 (montada por produto); a 3, a 4 e a 5 continuam intactas", () => {
-    expect(VERSAO_MODELO).toBe(6);
+  it("a vigente é a 7 (montada por produto); a 3, a 4 e a 5 continuam intactas", () => {
+    expect(VERSAO_MODELO).toBe(7);
+    expect(modeloVigente(["CGI", "CONDOMINIO"])).toBe(montarModeloV7(["CGI", "CONDOMINIO"]));
     expect(CONTRATO_MODELO_VIGENTE).toBe(CONTRATO_MODELO_V5);
     expect(CONTRATO_MODELO_V3).toContain("sobre o valor líquido do crédito liberado ao condomínio");
     expect(CONTRATO_MODELO_V3).not.toContain("paga de uma única vez");
@@ -191,6 +194,14 @@ describe("código de verificação digitado", () => {
 });
 
 describe("PDF do contrato", () => {
+  it("a v7 vigente gera PDF nos três casos", async () => {
+    for (const produtos of [["CGI"], ["CONDOMINIO"], ["CGI", "CONDOMINIO"]]) {
+      const html = mesclarContrato(modeloVigente(produtos), { ...PF, produtos }, new Date());
+      const pdf = await PDFDocument.load(await renderContractPdf(html, { verifyCode: "CRD-TEST-0007" }));
+      expect(pdf.getPageCount()).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it("gera o original e a via final com manifesto; o hash confere", async () => {
     const html = mesclarContrato(CONTRATO_MODELO_VIGENTE, PF, new Date("2026-10-13T15:00:00Z"));
     const original = await renderContractPdf(html, { verifyCode: "CRD-TEST-0001" });
