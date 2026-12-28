@@ -20,7 +20,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import {
-  CONDICOES_PADRAO_CONDOMINIO,
   type CondicoesCondominio,
   type LimitesValor,
   simularPrazo,
@@ -35,16 +34,21 @@ import { cn } from "@/lib/utils";
 
 type Linha = { meses: number; taxa: string; oferecido: boolean };
 
-/** Um campo por prazo da casa. O que está fora da oferta volta com a taxa padrão dele. */
-function linhasDe(atuais: CondicoesCondominio | null): Linha[] {
-  return CONDICOES_PADRAO_CONDOMINIO.prazos.map(({ meses, taxaAm }) => {
-    const atual = atuais?.prazos.find((p) => p.meses === meses);
-    return {
+/**
+ * Um campo por prazo da configuração, mais os que só o link em vigor tem: mudar
+ * a configuração não tira prazo nem troca taxa de link já gerado. O que está
+ * fora da oferta aparece com a taxa da configuração.
+ */
+export function linhasDe(atuais: CondicoesCondominio | null, padrao: CondicoesCondominio): Linha[] {
+  const doLink = atuais?.prazos ?? [];
+  const novos = padrao.prazos.filter((p) => !doLink.some((a) => a.meses === p.meses));
+  return [...doLink, ...novos]
+    .sort((a, b) => a.meses - b.meses)
+    .map(({ meses, taxaAm }) => ({
       meses,
-      taxa: (atual?.taxaAm ?? taxaAm).toLocaleString("pt-BR", { minimumFractionDigits: 2 }),
-      oferecido: !atuais || Boolean(atual),
-    };
-  });
+      taxa: taxaAm.toLocaleString("pt-BR", { minimumFractionDigits: 2 }),
+      oferecido: !atuais || doLink.some((a) => a.meses === meses),
+    }));
 }
 
 /** "2,8" ou "2.8" → 2.8; null quando não serve como taxa ao mês. */
@@ -60,6 +64,7 @@ export function CondominioLinkDialog({
   onOpenChange,
   leadId,
   atuais,
+  padrao,
   valorInicialCentavos,
   valorDoLeadCentavos,
   limites,
@@ -68,6 +73,8 @@ export function CondominioLinkDialog({
   leadId: string;
   /** Condições do link em vigor; null = ainda não há link. */
   atuais: CondicoesCondominio | null;
+  /** Juros da configuração: com eles o formulário abre. */
+  padrao: CondicoesCondominio;
   valorInicialCentavos: number | null;
   /** Valor buscado do lead: é com ele que a página abre quando o campo fica vazio. */
   valorDoLeadCentavos: number | null;
@@ -75,7 +82,7 @@ export function CondominioLinkDialog({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [linhas, setLinhas] = useState(() => linhasDe(atuais));
+  const [linhas, setLinhas] = useState(() => linhasDe(atuais, padrao));
   const [valorCentavos, setValorCentavos] = useState(valorInicialCentavos);
   // Os avisos de campo aparecem ao salvar, não enquanto a pessoa digita.
   const [tentou, setTentou] = useState(false);

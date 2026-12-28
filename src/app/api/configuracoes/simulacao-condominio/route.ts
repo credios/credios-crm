@@ -7,42 +7,20 @@ import { simulacaoCondominioConfig } from "../../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { db } from "@/lib/db";
-import {
-  MAX_PRAZOS,
-  PRAZO_MAX_MESES,
-  PRAZO_MIN_MESES,
-  saneSimulacaoCondominioConfig,
-  TAXA_MAX_AM,
-} from "@/lib/simulador/condominio-config";
+import { saneSimulacaoCondominioConfig } from "@/lib/simulador/condominio-config";
 import {
   getSimulacaoCondominioConfig,
   SIMULACAO_CONDOMINIO_CACHE_TAG,
 } from "@/lib/simulador/config";
+import { condicoesSchema } from "@/lib/validators/condominio-link";
 
-// Config da simulação de crédito para condomínio (portal do parceiro) —
-// admin edita em /configuracoes/simulacao-condominio.
+// Juros por prazo e limites do crédito para condomínio: valem para o link do
+// síndico e para o simulador do portal. O admin edita em
+// /configuracoes/simulacao-condominio.
 
-const configSchema = z
-  .object({
-    prazos: z
-      .array(
-        z.object({
-          meses: z
-            .number()
-            .int("Prazo precisa ser um número inteiro de meses.")
-            .min(PRAZO_MIN_MESES, `Prazo mínimo: ${PRAZO_MIN_MESES} mês.`)
-            .max(PRAZO_MAX_MESES, `Prazo máximo: ${PRAZO_MAX_MESES} meses.`),
-          taxaAm: z
-            .number()
-            .positive("Taxa precisa ser maior que zero.")
-            .max(TAXA_MAX_AM, `Taxa máxima: ${TAXA_MAX_AM}% a.m.`),
-        }),
-      )
-      .min(1, "Cadastre ao menos um prazo.")
-      .max(MAX_PRAZOS, `No máximo ${MAX_PRAZOS} prazos.`)
-      .refine((p) => new Set(p.map((x) => x.meses)).size === p.length, {
-        message: "Há prazos repetidos.",
-      }),
+// Os prazos passam pela regra do próprio link: tudo o que se salva aqui pode virar link.
+const configSchema = condicoesSchema
+  .extend({
     validadeDias: z.number().int().min(1, "Validade mínima: 1 dia.").max(180, "Validade máxima: 180 dias."),
     valorMinimo: z.number().min(1_000, "Valor mínimo: R$ 1.000."),
     valorMaximo: z.number().positive(),

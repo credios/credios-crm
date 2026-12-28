@@ -14,7 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { LinkCondominio } from "@/lib/condominio/link";
-import type { LimitesValor } from "@/lib/condominio/simulacao";
+import type { CondicoesCondominio, LimitesValor } from "@/lib/condominio/simulacao";
 import { dia, dinheiro, oCondominio, porcento } from "@/lib/condominio/textos";
 import { formatRelative } from "@/lib/formatters/date";
 import { whatsappUrl } from "@/lib/formatters/phone";
@@ -45,6 +45,7 @@ export function LeadCondominioLinkCard({
   whatsapp,
   valorCreditoCentavos,
   link,
+  padrao,
   limites,
   podeEditar,
   encerrado,
@@ -55,6 +56,8 @@ export function LeadCondominioLinkCard({
   whatsapp: string | null;
   valorCreditoCentavos: number | null;
   link: LinkCondominio | null;
+  /** Juros da configuração, com que um link novo abre. */
+  padrao: CondicoesCondominio;
   limites: LimitesValor;
   podeEditar: boolean;
   encerrado: boolean;
@@ -224,6 +227,7 @@ export function LeadCondominioLinkCard({
           onOpenChange={setEditando}
           leadId={leadId}
           atuais={link?.condicoes ?? null}
+          padrao={padrao}
           valorInicialCentavos={link ? link.valorInicialCentavos : valorCreditoCentavos}
           valorDoLeadCentavos={valorCreditoCentavos}
           limites={limites}

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { CONDICOES_PADRAO_CONDOMINIO, linhaEscolhida } from "@/lib/condominio/simulacao";
+import { linhaEscolhida, TAXAS_PADRAO_CONDOMINIO } from "@/lib/condominio/simulacao";
 import * as T from "@/lib/condominio/textos";
 
 const escolha = { valor: 300_000, carencia: 60 as const, meses: 24, unidades: 80 };
-const linha = linhaEscolhida(escolha, CONDICOES_PADRAO_CONDOMINIO);
+const condicoes = { prazos: TAXAS_PADRAO_CONDOMINIO };
+const linha = linhaEscolhida(escolha, condicoes);
 
 /** Números e percentuais de um texto, para comparar canais. */
 const semEspacoFixo = (s: string) => s.replace(/\u00a0/g, " ");
@@ -59,7 +60,7 @@ describe("textos do condomínio", () => {
   it("valor por unidade só entra na mensagem quando o síndico pede", () => {
     const mensagem = (unidades: number | null) => {
       const e = { ...escolha, unidades };
-      return T.textoWhatsApp({ nome: "Aurora", escolha: e, linha: linhaEscolhida(e, CONDICOES_PADRAO_CONDOMINIO), validaAte: "2027-02-26", url: "u" });
+      return T.textoWhatsApp({ nome: "Aurora", escolha: e, linha: linhaEscolhida(e, condicoes), validaAte: "2027-02-26", url: "u" });
     };
     expect(mensagem(null)).not.toMatch(/unidade/);
     expect(mensagem(80)).toMatch(/por unidade ao mês/);

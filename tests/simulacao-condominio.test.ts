@@ -1,34 +1,21 @@
-import { readFile } from "node:fs/promises";
-
-import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
-import {
-  buildSimulacaoCondominio,
-  CODIGO_SIMULACAO_CONDOMINIO_REGEX,
-  gerarCodigoSimulacaoCondominio,
-} from "@/lib/simulador/condominio";
+import { TAXAS_PADRAO_CONDOMINIO } from "@/lib/condominio/simulacao";
+import { CODIGO_SIMULACAO_PARCEIRO_REGEX, gerarCodigoSimulacaoParceiro } from "@/lib/simulador/condominio";
 import {
   SIMULACAO_CONDOMINIO_DEFAULTS,
   saneSimulacaoCondominioConfig,
 } from "@/lib/simulador/condominio-config";
-import { renderSimulacaoCondominioPdf } from "@/lib/simulador/condominio-pdf";
+import { SIMULATION_ID_REGEX } from "@/lib/simulador/simulation-id";
+import { condicoesSchema } from "@/lib/validators/condominio-link";
 import { simulacaoCondominioSchema } from "@/lib/validators/simulacao-condominio";
 
-const input = {
-  condominioNome: "Condomínio Residencial Jardim das Acácias",
-  cnpj: "11222333000181",
-  valorCredito: 850_000,
-  numUnidades: 120,
-  finalidade: "Fachada e pintura",
-  parceiro: { nome: "Prime Administradora", email: "a@b.com.br" },
-};
-
-describe("config da simulação de condomínio", () => {
-  it("default: 2,5% a.m. em 6, 12, 18, 24, 36, 48 e 60 meses", () => {
+describe("juros de condomínio: configuração", () => {
+  it("de fábrica: a tabela do link, de 2,80% a 2,35%", () => {
     const c = saneSimulacaoCondominioConfig(null);
-    expect(c.prazos.map((p) => p.meses)).toEqual([6, 12, 18, 24, 36, 48, 60]);
-    expect(c.prazos.every((p) => p.taxaAm === 2.5)).toBe(true);
+    expect(c.prazos).toEqual(TAXAS_PADRAO_CONDOMINIO);
+    expect(c.prazos[0]).toEqual({ meses: 6, taxaAm: 2.8 });
+    expect(c.prazos.at(-1)).toEqual({ meses: 60, taxaAm: 2.35 });
   });
 
   it("ordena, deduplica e descarta prazos/taxas inválidos", () => {
@@ -37,8 +24,10 @@ describe("config da simulação de condomínio", () => {
         { meses: 60, taxaAm: 1.99 },
         { meses: 6, taxaAm: 2.9 },
         { meses: 6, taxaAm: 3.5 },
-        { meses: 0, taxaAm: 2 },
+        { meses: 1, taxaAm: 2 },
+        { meses: 120, taxaAm: 2 },
         { meses: 12, taxaAm: -1 },
+        { meses: 18, taxaAm: 11 },
         { meses: "24", taxaAm: "2.4" },
       ],
     });
@@ -49,97 +38,67 @@ describe("config da simulação de condomínio", () => {
     ]);
   });
 
+  it("tudo o que sai da configuração pode virar link, sem mudar a taxa", () => {
+    const c = saneSimulacaoCondominioConfig({
+      prazos: [{ meses: 2, taxaAm: 10 }, { meses: 90, taxaAm: 2.333 }, { meses: 36, taxaAm: 0.01 }],
+    });
+    expect(condicoesSchema.parse({ prazos: c.prazos })).toEqual({ prazos: c.prazos });
+    expect(c.prazos.map((p) => p.taxaAm)).toEqual([10, 0.01, 2.33]);
+  });
+
   it("valor máximo sempre acima do mínimo", () => {
     const c = saneSimulacaoCondominioConfig({ valorMinimo: 50_000, valorMaximo: 10_000 });
     expect(c.valorMaximo).toBeGreaterThan(c.valorMinimo);
   });
-});
 
-describe("motor da simulação de condomínio", () => {
-  const sim = buildSimulacaoCondominio(input, SIMULACAO_CONDOMINIO_DEFAULTS, {
-    codigo: "CD-2026-000001",
-    geradaEm: new Date("2026-10-20T12:00:00Z"),
-  });
-
-  it("uma linha por prazo, com Price sobre o crédito, sem IOF", () => {
-    expect(sim.linhas).toHaveLength(7);
-    const l60 = sim.linhas.at(-1)!;
-    // PMT(850.000, 2,5%, 60) = 850.000 × 0,025 ÷ (1 − 1,025^−60)
-    expect(l60.parcela).toBeCloseTo((850_000 * 0.025) / (1 - 1.025 ** -60), 6);
-    expect(l60.parcela).toBeCloseTo(27_500.4, 0);
-    expect(l60.totalPago).toBeCloseTo(l60.parcela * 60, 6);
-    expect(l60.porUnidade).toBeCloseTo(l60.parcela / 120, 6);
-  });
-
-  it("sem IOF nem tarifa, o CET é a própria taxa", () => {
-    for (const l of sim.linhas) expect([l.cetAm, l.cetAa]).toEqual([l.taxaAm, l.taxaAa]);
-  });
-
-  it("IOF que ficou na configuração salva antes de 28/12/2026 não entra na conta", () => {
-    const antiga = saneSimulacaoCondominioConfig({
-      ...SIMULACAO_CONDOMINIO_DEFAULTS,
-      iofAdicionalPct: 0.38,
-      iofDiarioPct: 0.0041,
-    });
-    expect(antiga).toEqual(SIMULACAO_CONDOMINIO_DEFAULTS);
-  });
-
-  it("taxa diferente por prazo sai em cada linha", () => {
-    const s = buildSimulacaoCondominio(
-      input,
-      { ...SIMULACAO_CONDOMINIO_DEFAULTS, prazos: [{ meses: 6, taxaAm: 3 }, { meses: 60, taxaAm: 2 }] },
-      { codigo: "CD-2026-000002" },
-    );
-    expect(s.linhas.map((l) => l.taxaAm)).toEqual([3, 2]);
-    expect(s.taxaMinAm).toBe(2);
-    expect(s.taxaMaxAm).toBe(3);
-  });
-
-  it("validade = geração + dias da config", () => {
-    expect(sim.geradaEm).toBe("2026-10-20");
-    expect(sim.validaAte).toBe("2026-11-04");
-  });
-
-  it("código no formato CD-AAAA-NNNNNN", () => {
-    expect(gerarCodigoSimulacaoCondominio(new Date("2026-01-01T12:00:00Z"), () => 0.0421)).toBe(
-      "CD-2026-042100",
-    );
-    expect(CODIGO_SIMULACAO_CONDOMINIO_REGEX.test(gerarCodigoSimulacaoCondominio())).toBe(true);
-  });
-
-  it("gera PDF de 2 páginas mesmo com caracteres fora do WinAnsi", async () => {
-    const bytes = await renderSimulacaoCondominioPdf({
-      ...sim,
-      condominioNome: "Condomínio Ação ≈ → 🏢",
-      parceiro: { nome: "Parceiro “Ômega” Ltda", telefone: "+55 47 99999-0000" },
-    });
-    expect(Buffer.from(bytes).toString("latin1", 0, 4)).toBe("%PDF");
-    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(2);
+  it("IOF que ficou na configuração salva antes de 28/12/2026 é ignorado", () => {
+    const antiga = { ...SIMULACAO_CONDOMINIO_DEFAULTS, iofAdicionalPct: 0.38, iofDiarioPct: 0.0041 };
+    expect(saneSimulacaoCondominioConfig(antiga)).toEqual(SIMULACAO_CONDOMINIO_DEFAULTS);
   });
 });
 
-describe("validação do formulário do portal", () => {
-  it("aceita CNPJ com máscara e normaliza", () => {
-    const r = simulacaoCondominioSchema.parse({
-      condominioNome: "Edifício Solar",
-      cnpj: "11.222.333/0001-81",
-      valorCreditoCentavos: 50_000_000,
-    });
-    expect(r.cnpj).toBe("11222333000181");
-    expect(r.numUnidades).toBeNull();
+describe("código da simulação do parceiro", () => {
+  it("CD para condomínio e HE para garantia de imóvel, com seis algarismos", () => {
+    const dia = new Date("2026-06-01T12:00:00Z");
+    expect(gerarCodigoSimulacaoParceiro("CD", dia, () => 0.0421)).toBe("CD-2026-042100");
+    expect(gerarCodigoSimulacaoParceiro("HE", dia, () => 0.5)).toBe("HE-2026-500000");
+    expect(gerarCodigoSimulacaoParceiro("HE")).toMatch(CODIGO_SIMULACAO_PARCEIRO_REGEX);
   });
 
-  it("recusa CNPJ inválido e valor zerado", () => {
-    const r = simulacaoCondominioSchema.safeParse({
-      condominioNome: "Edifício Solar",
-      cnpj: "11.222.333/0001-82",
-      valorCreditoCentavos: 0,
-    });
-    expect(r.success).toBe(false);
+  it("ano de Brasília, e nunca igual ao código da proposta do CRM", () => {
+    // 31/12 às 22h em Brasília já é 1º/1 em UTC.
+    const codigo = gerarCodigoSimulacaoParceiro("HE", new Date("2027-01-01T01:00:00Z"));
+    expect(codigo).toMatch(/^HE-2026-/);
+    expect(codigo).not.toMatch(SIMULATION_ID_REGEX);
   });
 });
 
-it("o PDF do condomínio não conta quem financia (owner, 29/10/2026)", async () => {
-  const fonte = await readFile("src/lib/simulador/condominio-pdf.ts", "utf8");
-  expect(fonte).not.toMatch(/fidc|musashi|direitos creditórios|fundo próprio/i);
+describe("validação do pedido de condomínio", () => {
+  const pedido = {
+    produto: "CONDOMINIO",
+    condominioNome: "Edifício Solar",
+    cnpj: "11.222.333/0001-81",
+    valorCreditoCentavos: 50_000_000,
+    carencia: 60,
+    meses: 36,
+  };
+
+  it("aceita CNPJ com máscara e normaliza; unidades e finalidade são opcionais", () => {
+    expect(simulacaoCondominioSchema.parse(pedido)).toMatchObject({
+      cnpj: "11222333000181",
+      numUnidades: null,
+      finalidade: null,
+    });
+  });
+
+  it.each([
+    ["CNPJ inválido", { cnpj: "11.222.333/0001-82" }, "cnpj"],
+    ["valor zerado", { valorCreditoCentavos: 0 }, "valorCreditoCentavos"],
+    ["início fora de 30, 60 e 90 dias", { carencia: 45 }, "carencia"],
+    ["sem prazo", { meses: undefined }, "meses"],
+    ["unidades demais", { numUnidades: 10_001 }, "numUnidades"],
+  ])("recusa %s", (_, mudanca, campo) => {
+    const r = simulacaoCondominioSchema.safeParse({ ...pedido, ...mudanca });
+    expect(r.error?.issues.map((i) => i.path.join("."))).toEqual([campo]);
+  });
 });

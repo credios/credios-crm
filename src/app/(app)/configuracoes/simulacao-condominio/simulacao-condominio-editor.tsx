@@ -10,25 +10,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
-import { MOTIVO_SEM_IOF } from "@/lib/condominio/textos";
+import { type LinhaCondominio, simularPrazo, VALIDADE_LINK_DIAS } from "@/lib/condominio/simulacao";
+import { dinheiro, MOTIVO_SEM_IOF, porcento } from "@/lib/condominio/textos";
 import { mensagemDeErro } from "@/lib/mensagens-erro";
-import { anualiza, buildSimulacaoCondominio } from "@/lib/simulador/condominio";
 import {
   MAX_PRAZOS,
+  PRAZO_MAX_MESES,
+  PRAZO_MIN_MESES,
   type SimulacaoCondominioConfig,
 } from "@/lib/simulador/condominio-config";
 
-// Editor da simulação de condomínio (admin). Cada prazo tem a própria taxa;
-// a coluna de exemplo recalcula na hora com o mesmo motor do PDF, pra o admin
-// ver o efeito antes de salvar.
+// Juros de condomínio (admin): valem para o link do síndico e para o portal.
+// A prévia recalcula na hora com a mesma conta dos dois, para o admin ver o
+// efeito antes de salvar.
 
 type Linha = { key: number; meses: string; taxa: string };
 
 const num = (s: string) => Number(s.trim().replace(/\./g, "").replace(",", "."));
 const taxaNum = (s: string) => Number(s.trim().replace(",", "."));
-const fmtPct = (v: number) => v.toFixed(2).replace(".", ",") + "%";
-const fmtBrl = (v: number) =>
-  v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
 const decimal = (v: number) => String(v).replace(".", ",");
 
 let seq = 0;
@@ -47,21 +46,18 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
   const set = (key: number, campo: "meses" | "taxa", v: string) =>
     setLinhas((ls) => ls.map((l) => (l.key === key ? { ...l, [campo]: v } : l)));
 
-  // Prévia: só linhas válidas, mesmo motor do PDF.
+  // Prévia: só linhas válidas, com a primeira parcela em 30 dias.
   const previa = useMemo(() => {
     const valor = Number(exemplo) || 0;
-    const mapa = new Map<number, { parcela: number; cet: number }>();
+    const mapa = new Map<number, LinhaCondominio>();
     if (!(valor > 0)) return mapa;
     for (const l of linhas) {
       const meses = num(l.meses);
       const taxa = taxaNum(l.taxa);
       if (!Number.isInteger(meses) || meses < 1 || !(taxa > 0)) continue;
-      const r = buildSimulacaoCondominio(
-        { condominioNome: "-", cnpj: "", valorCredito: valor, parceiro: { nome: "-" } },
-        { prazos: [{ meses, taxaAm: taxa }], validadeDias: 1 },
-        { codigo: "-" },
-      ).linhas[0]!;
-      mapa.set(l.key, { parcela: r.parcela, cet: r.cetAm });
+      // Duas casas, como o servidor guarda.
+      const taxaAm = Math.round(taxa * 100) / 100;
+      mapa.set(l.key, simularPrazo({ valor, carencia: 30, unidades: null }, { meses, taxaAm }));
     }
     return mapa;
   }, [linhas, exemplo]);
@@ -69,7 +65,7 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
   function aplicarATodos() {
     const t = taxaNum(taxaTodos);
     if (!(t > 0)) {
-      toast.error("Informe uma taxa válida, por exemplo 2,5.");
+      toast.error("Informe uma taxa válida, por exemplo 2,50.");
       return;
     }
     setLinhas((ls) => ls.map((l) => ({ ...l, taxa: decimal(t) })));
@@ -97,22 +93,23 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
       data?: SimulacaoCondominioConfig;
     };
     if (!res.ok || !json.data) {
-      toast.error(mensagemDeErro(json, "salvar a simulação", "Confira os valores."));
+      toast.error(mensagemDeErro(json, "salvar os juros", "Confira os valores."));
       return;
     }
     // Reflete a versão saneada (ordenada) do servidor.
     setLinhas(
       json.data.prazos.map((p) => ({ key: seq++, meses: String(p.meses), taxa: decimal(p.taxaAm) })),
     );
-    toast.success("Simulação de condomínio salva. A próxima simulação já usa as taxas novas.");
+    toast.success("Juros salvos. Já valem para os próximos links e simulações.");
   }
 
   return (
     <div>
       <Section title="Taxa por prazo (% ao mês)" bare>
         <p className="mb-3 text-sm text-fg-secondary">
-          Todos os prazos abaixo saem no PDF, cada um com a sua taxa. Pode usar taxas diferentes
-          por prazo, por exemplo mais alta no curto e mais baixa no longo.
+          Com estes juros abre o formulário do link do síndico, na ficha do lead, e calcula o
+          simulador do portal de parceiros. No link, a equipe ainda pode mudar a taxa de cada
+          prazo.
         </p>
         <div className="mb-3 flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
@@ -122,7 +119,7 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
                 id="sc-todos"
                 className="w-28"
                 inputMode="decimal"
-                placeholder="2,5"
+                placeholder="2,50"
                 value={taxaTodos}
                 onChange={(e) => setTaxaTodos(e.currentTarget.value)}
               />
@@ -144,9 +141,9 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
             <Tr>
               <Th>Prazo (meses)</Th>
               <Th>Taxa % a.m.</Th>
-              <Th numeric>Taxa a.a.</Th>
+              <Th numeric>CET a.a.</Th>
               <Th numeric>Parcela (prévia)</Th>
-              <Th numeric>CET a.m.</Th>
+              <Th numeric>Total (prévia)</Th>
               <Th className="w-10">
                 <span className="sr-only">Remover</span>
               </Th>
@@ -155,7 +152,6 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
           <TBody>
             {linhas.map((l) => {
               const p = previa.get(l.key);
-              const taxa = taxaNum(l.taxa);
               return (
                 <Tr key={l.key}>
                   <Td className="max-w-none">
@@ -177,13 +173,13 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
                     />
                   </Td>
                   <Td numeric className="text-fg-secondary">
-                    {taxa > 0 ? fmtPct(anualiza(taxa)) : "—"}
+                    {p ? porcento(p.taxaAa) : "—"}
                   </Td>
                   <Td numeric className="font-medium">
-                    {p ? fmtBrl(p.parcela) : "—"}
+                    {p ? dinheiro(p.parcela) : "—"}
                   </Td>
                   <Td numeric className="text-fg-secondary">
-                    {p ? fmtPct(p.cet) : "—"}
+                    {p ? dinheiro(p.total) : "—"}
                   </Td>
                   <Td className="w-10 px-1 text-right">
                     <Button
@@ -211,7 +207,7 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
           onClick={() =>
             setLinhas((ls) => [
               ...ls,
-              { key: seq++, meses: "", taxa: ls[ls.length - 1]?.taxa ?? "2,5" },
+              { key: seq++, meses: "", taxa: ls[ls.length - 1]?.taxa ?? "" },
             ])
           }
         >
@@ -219,16 +215,25 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
           Adicionar prazo
         </Button>
         <p className="mt-3 text-xs text-fg-secondary">
-          Até {MAX_PRAZOS} prazos, de 1 a 180 meses. Ao salvar, os prazos ficam em ordem, do menor
-          para o maior.
+          Até {MAX_PRAZOS} prazos, de {PRAZO_MIN_MESES} a {PRAZO_MAX_MESES} meses. Prévia com a
+          primeira parcela em 30 dias. Ao salvar, os prazos ficam em ordem, do menor para o maior.
         </p>
       </Section>
 
       <Section title="Regras da simulação">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="sc-validade">Validade da simulação (dias)</Label>
-            <Input id="sc-validade" inputMode="numeric" value={validade} onChange={(e) => setValidade(e.currentTarget.value)} />
+            <Label htmlFor="sc-validade">Validade da simulação do parceiro (dias)</Label>
+            <Input
+              id="sc-validade"
+              inputMode="numeric"
+              value={validade}
+              onChange={(e) => setValidade(e.currentTarget.value)}
+              aria-describedby="sc-validade-ajuda"
+            />
+            <p id="sc-validade-ajuda" className="text-xs text-fg-secondary">
+              O link do síndico vale sempre {VALIDADE_LINK_DIAS} dias.
+            </p>
           </div>
           <div className="hidden sm:block" />
           <div className="space-y-1.5">
@@ -241,14 +246,15 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
           </div>
         </div>
         <p className="mt-3 text-xs text-fg-secondary">
-          {MOTIVO_SEM_IOF} Por isso o CET é igual à taxa de juros.
+          O valor mínimo e o máximo valem para o link e para o portal. {MOTIVO_SEM_IOF} Por isso o
+          CET é igual à taxa de juros.
         </p>
       </Section>
 
       <div className="mt-6 flex justify-end border-t border-line-subtle pt-4">
         <Button onClick={() => void salvar()} disabled={saving}>
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-          Salvar simulação
+          Salvar juros
         </Button>
       </div>
     </div>

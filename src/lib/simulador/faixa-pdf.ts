@@ -8,7 +8,8 @@ import { type Chamada, paginaDaConversa, primeiraPagina } from "./faixa-pdf-pagi
 // SIMULAÇÃO DE CGI em PDF, gerada no servidor. Duas peças com a mesma conta
 // (faixa.ts), as mesmas faixas do admin (/configuracoes/simulacao) e o mesmo
 // desenho:
-//   - Simulação indicativa: uma página, enviada pela Heloísa no WhatsApp.
+//   - Simulação indicativa: uma página, enviada pela Heloísa no WhatsApp ou
+//     gerada pelo parceiro no portal (muda só a chamada do fim).
 //   - Proposta do consultor: a mesma página, com o contato dele, e uma
 //     segunda para a conversa (a conta aberta, a tabela SAC e os passos).
 // O desenho está em faixa-pdf-paginas.ts e o formato em faixa-pdf-base.ts.
@@ -24,6 +25,12 @@ const CONTATO_CREDIOS: Chamada["alvos"] = [
   { texto: "(47) 2017-1026", url: "https://wa.me/554720171026" },
   { texto: "credios.com.br", url: "https://credios.com.br" },
 ];
+
+/** A da Heloísa: o cliente recebe o PDF na conversa com ela. */
+const CHAMADA_HELOISA: Chamada = {
+  titulo: "Ficou com alguma dúvida? É só responder no WhatsApp.",
+  alvos: CONTATO_CREDIOS,
+};
 
 function nomeArquivo(peca: "Simulacao" | "Proposta", sim: Identificacao): string {
   const primeiro = (sim.clientName.trim().split(/\s+/)[0] ?? "")
@@ -42,7 +49,11 @@ export function nomeArquivoProposta(sim: Identificacao): string {
   return nomeArquivo("Proposta", sim);
 }
 
-export async function renderSimulacaoIndicativaPdf(sim: PropostaFaixaResult): Promise<Uint8Array> {
+/** `chamada` muda com quem o cliente fala, quando não é a Heloísa que envia (portal do parceiro). */
+export async function renderSimulacaoIndicativaPdf(
+  sim: PropostaFaixaResult,
+  chamada: Chamada = CHAMADA_HELOISA,
+): Promise<Uint8Array> {
   return montarPdf(
     {
       titulo: `Simulação indicativa ${sim.simulationId} para ${sim.clientName}`,
@@ -53,10 +64,7 @@ export async function renderSimulacaoIndicativaPdf(sim: PropostaFaixaResult): Pr
         primeiraPagina(f, sim, {
           documento: "Simulação",
           titulo: "Simulação indicativa de crédito com garantia de imóvel",
-          chamada: {
-            titulo: "Ficou com alguma dúvida? É só responder no WhatsApp.",
-            alvos: CONTATO_CREDIOS,
-          },
+          chamada,
         }),
     ],
   );

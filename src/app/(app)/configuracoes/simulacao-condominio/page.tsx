@@ -19,7 +19,7 @@ export default async function SimulacaoCondominioConfigPage() {
     <AreaFormulario>
       <PageHeader
         title="Condomínio"
-        description="Taxa por prazo e regras da simulação em PDF que o parceiro de condomínio gera no portal. As simulações já geradas mantêm as taxas da época."
+        description="Juros do crédito para condomínio. Valem para o link de simulação do síndico e para o simulador do portal de parceiros. Links e simulações já gerados mantêm os juros da época."
       />
       <SimulacaoCondominioEditor initial={config} />
     </AreaFormulario>

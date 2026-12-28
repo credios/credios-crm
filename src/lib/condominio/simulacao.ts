@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════
-// Simulação do condomínio pelo link (/condominio/[token]) — motor puro.
-// A página do cliente, o PDF e o formulário da equipe usam esta mesma conta.
+// Simulação do condomínio: motor puro. A página do síndico
+// (/condominio/[token]), o simulador do portal de parceiros, os PDFs e o
+// formulário da equipe usam esta mesma conta.
 //
 // Por prazo: Tabela Price sobre o valor, com a taxa que a equipe definiu para
 // aquele prazo. Sem IOF: o contrato é de antecipação de receita condominial
@@ -21,7 +22,10 @@ import { somaDiasYmd } from "@/lib/simulador/fundo";
 
 export const PRAZOS_CONDOMINIO = [6, 12, 18, 24, 36, 48, 60] as const;
 
-/** Com que o formulário abre: de 2,80% a 2,35% a.m., caindo por igual a cada prazo. */
+/**
+ * De 2,80% a 2,35% a.m., caindo por igual a cada prazo. Valor de fábrica e de
+ * reserva: os juros vigentes são os da configuração (`condicoesCondominio`).
+ */
 export const TAXAS_PADRAO_CONDOMINIO: PrazoTaxa[] = [
   { meses: 6, taxaAm: 2.8 },
   { meses: 12, taxaAm: 2.73 },
@@ -42,9 +46,6 @@ export const VALIDADE_LINK_DIAS = 60;
 
 /** O que a equipe define ao gerar o link; congelado até ela mudar. */
 export type CondicoesCondominio = { prazos: PrazoTaxa[] };
-
-/** Com que o formulário da equipe abre. */
-export const CONDICOES_PADRAO_CONDOMINIO: CondicoesCondominio = { prazos: TAXAS_PADRAO_CONDOMINIO };
 
 export type LimitesValor = { minimo: number; maximo: number };
 

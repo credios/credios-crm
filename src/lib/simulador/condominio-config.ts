@@ -1,7 +1,9 @@
-// Tipos, defaults e saneamento da config da SIMULAÇÃO DE CRÉDITO PARA
-// CONDOMÍNIO (portal do parceiro) — módulo PURO, importável em testes e
-// client components. O admin edita em /configuracoes/simulacao-condominio;
-// o acesso ao banco fica em ./config.ts.
+// Tipos, defaults e saneamento da config do CRÉDITO PARA CONDOMÍNIO: os juros
+// com que o link do síndico abre e os do simulador do portal de parceiros.
+// Módulo PURO, importável em testes e client components. O admin edita em
+// /configuracoes/simulacao-condominio; o acesso ao banco fica em ./config.ts.
+
+import { TAXA_MAX_CONDOMINIO_AM, TAXAS_PADRAO_CONDOMINIO } from "@/lib/condominio/simulacao";
 
 export type PrazoTaxa = {
   /** Prazo em meses. */
@@ -11,22 +13,23 @@ export type PrazoTaxa = {
 };
 
 export type SimulacaoCondominioConfig = {
-  /** Prazos exibidos no PDF, cada um com a própria taxa. Ordenados. */
+  /** Prazos oferecidos, cada um com a própria taxa. Ordenados. */
   prazos: PrazoTaxa[];
-  /** Validade da simulação, em dias. */
+  /** Validade da simulação do parceiro, em dias (a do link é VALIDADE_LINK_DIAS). */
   validadeDias: number;
-  /** Faixa de valor que o parceiro pode simular, em reais. */
+  /** Faixa de valor que se pode simular no link e no portal, em reais. */
   valorMinimo: number;
   valorMaximo: number;
 };
 
-export const PRAZO_MIN_MESES = 1;
-export const PRAZO_MAX_MESES = 180;
-export const TAXA_MAX_AM = 15;
+// Os limites do link (validators/condominio-link.ts): o que se configura aqui
+// precisa poder virar link.
+export const PRAZO_MIN_MESES = 2;
+export const PRAZO_MAX_MESES = 90;
 export const MAX_PRAZOS = 12;
 
 export const SIMULACAO_CONDOMINIO_DEFAULTS: SimulacaoCondominioConfig = {
-  prazos: [6, 12, 18, 24, 36, 48, 60].map((meses) => ({ meses, taxaAm: 2.5 })),
+  prazos: TAXAS_PADRAO_CONDOMINIO,
   validadeDias: 15,
   valorMinimo: 20_000,
   valorMaximo: 20_000_000,
@@ -43,12 +46,13 @@ export function saneSimulacaoCondominioConfig(raw: unknown): SimulacaoCondominio
   const prazos: PrazoTaxa[] = [];
   for (const p of Array.isArray(c.prazos) ? c.prazos : []) {
     const meses = num((p as PrazoTaxa)?.meses);
-    const taxaAm = num((p as PrazoTaxa)?.taxaAm);
+    // Duas casas, como na tela e no PDF: a taxa cobrada é a taxa escrita.
+    const taxaAm = Math.round(num((p as PrazoTaxa)?.taxaAm) * 100) / 100;
     if (!Number.isInteger(meses) || meses < PRAZO_MIN_MESES || meses > PRAZO_MAX_MESES) continue;
-    if (!(taxaAm > 0) || taxaAm > TAXA_MAX_AM) continue;
+    if (!(taxaAm > 0) || taxaAm > TAXA_MAX_CONDOMINIO_AM) continue;
     if (vistos.has(meses)) continue;
     vistos.add(meses);
-    prazos.push({ meses, taxaAm: Math.round(taxaAm * 10_000) / 10_000 });
+    prazos.push({ meses, taxaAm });
   }
   prazos.sort((a, b) => a.meses - b.meses);
 

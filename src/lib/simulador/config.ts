@@ -3,6 +3,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 
 import { simulacaoCondominioConfig, simulacaoConfig } from "../../../db/schema";
+import type { CondicoesCondominio } from "@/lib/condominio/simulacao";
 import { db } from "@/lib/db";
 import {
   saneSimulacaoCondominioConfig,
@@ -41,7 +42,7 @@ export async function getSimulacaoConfig(): Promise<SimulacaoFaixaConfig> {
   }
 }
 
-// ── Simulação de crédito para condomínio (portal do parceiro) ──
+// ── Crédito para condomínio (link do síndico e portal do parceiro) ──
 
 export const SIMULACAO_CONDOMINIO_CACHE_TAG = "simulacao:condominio";
 
@@ -56,11 +57,22 @@ async function fetchCondominioConfig(): Promise<SimulacaoCondominioConfig> {
 /** Taxa por prazo e parâmetros vigentes (cache 5 min, invalidado no PUT). */
 export async function getSimulacaoCondominioConfig(): Promise<SimulacaoCondominioConfig> {
   try {
-    return await unstable_cache(fetchCondominioConfig, ["simulacao:condominio"], {
-      revalidate: 300,
-      tags: [SIMULACAO_CONDOMINIO_CACHE_TAG],
-    })();
+    // Sanear de novo na saída, como na de CGI: o cache atravessa deploys.
+    return saneSimulacaoCondominioConfig(
+      await unstable_cache(fetchCondominioConfig, ["simulacao:condominio"], {
+        revalidate: 300,
+        tags: [SIMULACAO_CONDOMINIO_CACHE_TAG],
+      })(),
+    );
   } catch {
     return fetchCondominioConfig();
   }
+}
+
+/**
+ * Juros de condomínio, fonte única: com eles abre o formulário do link do
+ * síndico e calcula o simulador do portal. Link já gerado guarda os dele.
+ */
+export async function condicoesCondominio(): Promise<CondicoesCondominio> {
+  return { prazos: (await getSimulacaoCondominioConfig()).prazos };
 }

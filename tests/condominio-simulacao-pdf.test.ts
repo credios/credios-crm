@@ -1,9 +1,11 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, type PDFPage, PDFRawStream, PDFString } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
 import { linhaEscolhida, simularCondominio, TAXAS_PADRAO_CONDOMINIO } from "@/lib/condominio/simulacao";
 import { nomeArquivoSimulacaoCondominio, renderSimulacaoCondominioLinkPdf } from "@/lib/condominio/simulacao-pdf";
 import { DEPENDE, dinheiro, DOCS_APROVACAO, DOCS_ASSINATURA, porcento, SEM_IOF, textoDaAta } from "@/lib/condominio/textos";
+
+import { links, textoDaPagina } from "./apoio/pdf";
 
 const URL_PAGINA = "https://crm.credios.com.br/condominio/TESTEvalido0000000000a?v=500000&c=60&p=24&u=84";
 const pagina = {
@@ -13,37 +15,6 @@ const pagina = {
   contato: { nome: "Rodrigo", numero: "5547933852630" },
 };
 const escolha = { valor: 500_000, carencia: 60 as const, meses: 24, unidades: 84 };
-
-const conteudo = (s: unknown) => Buffer.from(decodePDFRawStream(s as PDFRawStream).decode()).toString("latin1");
-
-/** Texto da página: cada `<hex> Tj` traduzido pela tabela ToUnicode da fonte em uso. */
-function textoDaPagina(page: PDFPage): string {
-  const { context } = page.doc;
-  const fontes = page.node.Resources()!.lookup(PDFName.of("Font"), PDFDict);
-  const tabelas = new Map<string, Map<string, string>>();
-  for (const [nome] of fontes.entries()) {
-    const cmap = conteudo(fontes.lookup(nome, PDFDict).lookup(PDFName.of("ToUnicode")));
-    const tabela = new Map<string, string>();
-    for (const [, glifo, letra] of cmap.matchAll(/<([0-9A-F]{4})> <([0-9A-F]+)>/gi)) {
-      tabela.set(glifo!.toUpperCase(), Buffer.from(letra!, "hex").swap16().toString("utf16le"));
-    }
-    tabelas.set(nome.toString(), tabela);
-  }
-  const partes = page.node.Contents() as PDFArray;
-  const comandos = partes.asArray().map((ref) => conteudo(context.lookup(ref))).join("\n");
-  let tabela = new Map<string, string>();
-  let texto = "";
-  for (const [, fonte, hex] of comandos.matchAll(/(\/\S+) [\d.]+ Tf|<([0-9A-F]+)> Tj/gi)) {
-    if (fonte) tabela = tabelas.get(fonte)!;
-    else texto += `${hex!.match(/.{4}/g)!.map((g) => tabela.get(g.toUpperCase()) ?? "?").join("")} `;
-  }
-  return texto.replace(/\s+/g, " ");
-}
-
-const links = (page: PDFPage) =>
-  (page.node.Annots()?.asArray() ?? []).map((ref) =>
-    page.doc.context.lookup(ref, PDFDict).lookup(PDFName.of("A"), PDFDict).lookup(PDFName.of("URI"), PDFString).asString(),
-  );
 
 async function abrir(d: Parameters<typeof renderSimulacaoCondominioLinkPdf>[0]) {
   const paginas = (await PDFDocument.load(await renderSimulacaoCondominioLinkPdf(d))).getPages();

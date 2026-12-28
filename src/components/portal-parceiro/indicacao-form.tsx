@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -29,9 +28,10 @@ import {
   FUNIL_MIN_RENDA_COM_CONJUGE_CENTAVOS,
   FUNIL_MIN_RENDA_TITULAR_CENTAVOS,
 } from "@/lib/politica-credito";
-import { TIPOS_IMOVEL_PARCEIRO } from "@/lib/portal-parceiro/prequal";
+import { creditoMaximo, IMOVEL_RURAL, TIPOS_IMOVEL_PARCEIRO } from "@/lib/portal-parceiro/prequal";
 
 import { InputReais, mascaraTelefone } from "./campos";
+import { Campo, focarPrimeiroErro } from "./simulacao-pecas";
 import { PRODUTO_LABEL, type Produto } from "@/lib/produtos";
 
 // Indicação de cliente pelo parceiro. O formulário muda conforme o produto;
@@ -44,44 +44,7 @@ function centavos(digitos: string): number {
   return Number.isFinite(n) && n > 0 ? n * 100 : 0;
 }
 
-function Campo({
-  id,
-  label,
-  erro,
-  children,
-  full,
-  dica,
-}: {
-  id?: string;
-  label: string;
-  erro?: string;
-  children: React.ReactNode;
-  full?: boolean;
-  dica?: string;
-}) {
-  return (
-    <div
-      className={full ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}
-      // Marca o campo com erro: depois de um envio recusado, a tela rola até o
-      // primeiro (no celular, o alerta do topo ficava duas telas acima).
-      data-erro={erro ? "true" : undefined}
-    >
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {erro ? (
-        <p id={id ? `${id}-erro` : undefined} className="text-xs text-destructive">
-          {erro}
-        </p>
-      ) : dica ? (
-        <p id={id ? `${id}-dica` : undefined} className="text-xs text-muted-foreground">
-          {dica}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-/** Pré-preenchimento (ex.: vindo de uma simulação de condomínio). */
+/** Pré-preenchimento, vindo de uma simulação. */
 export type IndicacaoInicial = {
   produto?: string;
   nome?: string;
@@ -90,6 +53,9 @@ export type IndicacaoInicial = {
   valorCredito?: string;
   numUnidades?: string;
   finalidade?: string;
+  tipoImovel?: string;
+  /** Reais inteiros, só dígitos. */
+  valorImovel?: string;
 };
 
 export function IndicacaoForm({
@@ -113,8 +79,8 @@ export function IndicacaoForm({
     valorCredito: inicial?.valorCredito ?? "",
     observacoes: "",
     // CGI
-    tipoImovel: "",
-    valorImovel: "",
+    tipoImovel: inicial?.tipoImovel ?? "",
+    valorImovel: inicial?.valorImovel ?? "",
     rendaTitular: "",
     rendaConjuge: "",
     saldoDevedor: "",
@@ -145,19 +111,12 @@ export function IndicacaoForm({
 
   // Política de crédito mostrada ANTES do envio (antes o parceiro descobria os
   // limites por tentativa e erro, às vezes depois de já ter animado o cliente).
-  const tipo = TIPOS_IMOVEL_PARCEIRO.find((t) => t.label === f.tipoImovel);
+  const rural = f.tipoImovel === "Imóvel rural";
   const imovelCentavos = centavos(f.valorImovel);
-  const tetoCentavos =
-    tipo && !tipo.foraDaPolitica && imovelCentavos > 0
-      ? Math.floor((imovelCentavos * tipo.ltv) / 100) * 100
-      : null;
+  const maximo = creditoMaximo(f.tipoImovel, imovelCentavos);
 
   useEffect(() => {
-    if (tentativa === 0) return;
-    const alvo = formRef.current?.querySelector<HTMLElement>('[data-erro="true"], [data-erro-geral="true"]');
-    if (!alvo) return;
-    alvo.scrollIntoView({ behavior: "smooth", block: "center" });
-    alvo.querySelector<HTMLElement>("input, textarea, button")?.focus({ preventScroll: true });
+    if (tentativa > 0) focarPrimeiroErro(formRef.current);
   }, [tentativa]);
 
   async function submit(e: React.FormEvent) {
@@ -224,7 +183,7 @@ export function IndicacaoForm({
       setCampos(json.campos ?? {});
       setDuplicada(json.duplicada ?? null);
     } catch {
-      setErro("Falha de conexão. Confira a internet e tente de novo — o que você digitou continua aqui.");
+      setErro("Falha de conexão. Confira a internet e tente de novo. O que você digitou continua aqui.");
     }
     setPending(false);
     setTentativa((t) => t + 1);
@@ -341,8 +300,8 @@ export function IndicacaoForm({
             dica={
               cond
                 ? undefined
-                : tetoCentavos != null
-                  ? `Mínimo de ${formatBrlFromCents(FUNIL_MIN_CREDITO_CENTAVOS)}. Para este imóvel, até ${formatBrlFromCents(tetoCentavos)}.`
+                : maximo && imovelCentavos > 0
+                  ? `Mínimo de ${formatBrlFromCents(FUNIL_MIN_CREDITO_CENTAVOS)}. Para este imóvel, até ${formatBrlFromCents(maximo.centavos)}.`
                   : `Mínimo de ${formatBrlFromCents(FUNIL_MIN_CREDITO_CENTAVOS)}.`
             }
           >
@@ -362,13 +321,8 @@ export function IndicacaoForm({
               <Campo
                 id="in-tipo"
                 label="Tipo do imóvel *"
-                erro={
-                  err("tipoImovel") ??
-                  (tipo?.foraDaPolitica
-                    ? "Imóvel rural está fora da política de crédito — esta indicação não pode ser enviada."
-                    : undefined)
-                }
-                dica={tipo && !tipo.foraDaPolitica ? `Crédito de até ${Math.round(tipo.ltv * 100)}% do valor do imóvel.` : undefined}
+                erro={err("tipoImovel") ?? (rural ? IMOVEL_RURAL : undefined)}
+                dica={maximo ? `Crédito de até ${maximo.percentual}% do valor do imóvel.` : undefined}
               >
                 <Select value={f.tipoImovel} onValueChange={(v) => setF((p) => ({ ...p, tipoImovel: v ?? "" }))} disabled={pending}>
                   <SelectTrigger id="in-tipo" {...aria("in-tipo", "tipoImovel")}><SelectValue placeholder="Selecione…" /></SelectTrigger>
@@ -429,7 +383,7 @@ export function IndicacaoForm({
         <Link href="/portal-parceiro/clientes" className="text-sm text-muted-foreground hover:text-foreground">
           Cancelar
         </Link>
-        <Button type="submit" className="h-11 sm:h-9" disabled={pending || Boolean(!cond && tipo?.foraDaPolitica)}>
+        <Button type="submit" className="h-11 sm:h-9" disabled={pending || (!cond && rural)}>
           {pending && <Loader2 className="size-4 animate-spin" />}
           Enviar indicação
         </Button>

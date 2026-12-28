@@ -6,11 +6,13 @@ import {
   rendaQualificaCentavos,
   saldoForaDaPolitica,
 } from "@/lib/politica-credito";
+import { LTV_MAX } from "@/lib/simulador/validator";
 
-// Pré-qualificação de CGI na indicação do parceiro. Os pisos vêm da política
-// central (src/lib/politica-credito.ts); a tabela de LTV por tipo de imóvel é
-// a do simulador do site (espelho de qualificacao.ts em credios-website-v2 —
-// mudou lá, mude aqui): parceiro e simulador têm que aceitar pelo mesmo critério.
+// Pré-qualificação de CGI na simulação e no cadastro de cliente do parceiro. Os
+// pisos vêm da política central (src/lib/politica-credito.ts); a tabela de LTV
+// por tipo de imóvel é a do simulador do site (espelho de qualificacao.ts em
+// credios-website-v2: mudou lá, mude aqui). Parceiro e site aceitam pelo mesmo
+// critério.
 
 export const TIPOS_IMOVEL_PARCEIRO: { label: string; ltv: number; foraDaPolitica?: boolean }[] = [
   { label: "Apartamento", ltv: 0.6 },
@@ -26,6 +28,8 @@ export const TIPOS_IMOVEL_PARCEIRO: { label: string; ltv: number; foraDaPolitica
 
 export const MAX_IMOVEL_CENTAVOS = 2_000_000_000; // R$ 20 milhões
 
+export const IMOVEL_RURAL = "Ainda não trabalhamos com imóvel rural.";
+
 function brl(centavos: number): string {
   return (centavos / 100).toLocaleString("pt-BR", {
     style: "currency",
@@ -34,10 +38,53 @@ function brl(centavos: number): string {
   });
 }
 
-export type CgiPrequalInput = {
+/**
+ * Quanto o imóvel permite, em centavos (reais inteiros): o menor entre o limite
+ * do tipo de imóvel e o da simulação do CRM. Null = tipo desconhecido ou fora
+ * da política.
+ */
+export function creditoMaximo(
+  tipoImovel: string,
+  valorImovelCentavos: number,
+): { percentual: number; centavos: number } | null {
+  const tipo = TIPOS_IMOVEL_PARCEIRO.find((t) => t.label === tipoImovel);
+  if (!tipo || tipo.foraDaPolitica) return null;
+  const ltv = Math.min(tipo.ltv, LTV_MAX);
+  // Arredonda os centavos antes de cortar: 0,6 em ponto flutuante perderia R$ 1.
+  const centavos = Math.floor(Math.round(valorImovelCentavos * ltv) / 100) * 100;
+  return { percentual: Math.round(ltv * 100), centavos };
+}
+
+export type OperacaoCgi = {
   tipoImovel: string;
   valorImovelCentavos: number;
   valorCreditoCentavos: number;
+};
+
+/** Imóvel e crédito dentro da política? A simulação e o cadastro usam a mesma regra. */
+export function errosDaOperacao(d: OperacaoCgi): Partial<Record<"tipoImovel" | "valorImovel" | "valorCredito", string>> {
+  const maximo = creditoMaximo(d.tipoImovel, d.valorImovelCentavos);
+  if (!maximo) {
+    const rural = TIPOS_IMOVEL_PARCEIRO.some((t) => t.label === d.tipoImovel);
+    return { tipoImovel: rural ? IMOVEL_RURAL : "Selecione o tipo do imóvel." };
+  }
+
+  const erros: ReturnType<typeof errosDaOperacao> = {};
+  if (d.valorImovelCentavos < FUNIL_MIN_IMOVEL_CENTAVOS) {
+    erros.valorImovel = `O imóvel precisa valer no mínimo ${brl(FUNIL_MIN_IMOVEL_CENTAVOS)}.`;
+  } else if (d.valorImovelCentavos > MAX_IMOVEL_CENTAVOS) {
+    erros.valorImovel = `Imóvel acima de ${brl(MAX_IMOVEL_CENTAVOS)} pede análise caso a caso. Escreva para parceiros@credios.com.br.`;
+  }
+
+  if (d.valorCreditoCentavos < FUNIL_MIN_CREDITO_CENTAVOS) {
+    erros.valorCredito = `O crédito mínimo é de ${brl(FUNIL_MIN_CREDITO_CENTAVOS)}.`;
+  } else if (d.valorCreditoCentavos > maximo.centavos && !erros.valorImovel) {
+    erros.valorCredito = `Para este tipo de imóvel, o crédito vai até ${maximo.percentual}% do valor. O máximo aqui é ${brl(maximo.centavos)}.`;
+  }
+  return erros;
+}
+
+export type CgiPrequalInput = OperacaoCgi & {
   rendaTitularCentavos: number;
   rendaConjugeCentavos: number;
   saldoDevedorCentavos: number;
@@ -45,41 +92,19 @@ export type CgiPrequalInput = {
 
 /** Erros por campo ({} = passou). Devolve TODOS de uma vez, não um por envio. */
 export function prequalCgi(d: CgiPrequalInput): Record<string, string> {
-  const erros: Record<string, string> = {};
-  const tipo = TIPOS_IMOVEL_PARCEIRO.find((t) => t.label === d.tipoImovel);
-  if (!tipo) {
-    erros.tipoImovel = "Selecione o tipo do imóvel.";
-    return erros;
-  }
-  if (tipo.foraDaPolitica) {
-    erros.tipoImovel =
-      "Imóvel rural está fora da política de crédito — não é possível indicar esta operação.";
-    return erros;
-  }
-
-  if (d.valorImovelCentavos < FUNIL_MIN_IMOVEL_CENTAVOS) {
-    erros.valorImovel = `O imóvel precisa valer no mínimo ${brl(FUNIL_MIN_IMOVEL_CENTAVOS)}.`;
-  } else if (d.valorImovelCentavos > MAX_IMOVEL_CENTAVOS) {
-    erros.valorImovel = `Imóvel acima de ${brl(MAX_IMOVEL_CENTAVOS)} exige análise caso a caso — escreva para parceiros@credios.com.br.`;
-  }
-
-  const teto = Math.floor(d.valorImovelCentavos * tipo.ltv);
-  if (d.valorCreditoCentavos < FUNIL_MIN_CREDITO_CENTAVOS) {
-    erros.valorCredito = `O crédito mínimo é de ${brl(FUNIL_MIN_CREDITO_CENTAVOS)}.`;
-  } else if (d.valorCreditoCentavos > teto) {
-    erros.valorCredito = `Para ${tipo.label.toLowerCase()}, o crédito vai até ${Math.round(tipo.ltv * 100)}% do imóvel — no máximo ${brl(teto)}.`;
-  }
+  const erros: Record<string, string> = errosDaOperacao(d);
+  if (erros.tipoImovel) return erros;
 
   if (!rendaQualificaCentavos(d.rendaTitularCentavos, d.rendaConjugeCentavos)) {
     erros.rendaTitular = `Renda abaixo do mínimo: ${brl(FUNIL_MIN_RENDA_TITULAR_CENTAVOS)} do titular, ou ${brl(FUNIL_MIN_RENDA_COM_CONJUGE_CENTAVOS)} somando com o cônjuge.`;
   }
 
   if (d.saldoDevedorCentavos > 0) {
+    const sobra = creditoMaximo(d.tipoImovel, d.valorImovelCentavos)!.centavos - d.saldoDevedorCentavos;
     if (saldoForaDaPolitica(d.saldoDevedorCentavos, d.valorImovelCentavos)) {
-      erros.saldoDevedor =
-        "Saldo devedor igual ou acima de 50% do valor do imóvel — fora da política.";
-    } else if (teto - d.saldoDevedorCentavos < FUNIL_MIN_CREDITO_CENTAVOS) {
-      erros.saldoDevedor = `Após quitar o financiamento sobrariam só ${brl(Math.max(0, teto - d.saldoDevedorCentavos))} líquidos, abaixo do mínimo de ${brl(FUNIL_MIN_CREDITO_CENTAVOS)}.`;
+      erros.saldoDevedor = "O saldo devedor precisa ser menor que 50% do valor do imóvel.";
+    } else if (sobra < FUNIL_MIN_CREDITO_CENTAVOS) {
+      erros.saldoDevedor = `Depois de quitar o financiamento, sobrariam só ${brl(Math.max(0, sobra))} para o cliente. O mínimo é ${brl(FUNIL_MIN_CREDITO_CENTAVOS)}.`;
     }
   }
   return erros;

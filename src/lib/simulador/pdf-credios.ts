@@ -12,19 +12,12 @@ import {
 
 // ═══════════════════════════════════════════════════════════
 // Primitivas de desenho dos PDFs da Credios gerados no servidor (pdf-lib):
-// simulação de condomínio (portal do parceiro) e simulação indicativa de CGI
-// (enviada pela Heloísa). Azul + grafite, sem enfeite.
+// simulações de CGI e de condomínio e o passo a passo. Azul + grafite, sem
+// enfeite.
 //
-// O condomínio usa Helvetica (StandardFonts), que só codifica WinAnsi: o
-// texto passa por `ansi()` — nada de "≈", "→" ou emoji. A simulação de CGI
-// usa a Inter de assets/fundo, que cobre o mesmo conjunto.
+// O texto passa por `ansi()`, sem "≈", "→" ou emoji: é o que a Helvetica de
+// reserva (StandardFonts) codifica e o que a Inter de assets/fundo cobre.
 // ═══════════════════════════════════════════════════════════
-
-export const PAGE_W = 595.28;
-export const PAGE_H = 841.89;
-export const MX = 42; // margem lateral
-export const MT = 40; // margem superior
-export const CW = PAGE_W - MX * 2;
 
 export const C = {
   primary: hex("#1E4FD6"),
@@ -45,26 +38,7 @@ export function hex(h: string): RGB {
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
-// ───────────────────────── formatação ─────────────────────────
-
-export const brl = (v: number) =>
-  new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-    .format(v)
-    .replace(/ /g, " ");
-
-export const pct = (v: number, dec = 2) => v.toFixed(dec).replace(".", ",") + "%";
-
-export const dataBr = (iso: string) => {
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y}`;
-};
-
-export const inteiro = (n: number) => n.toLocaleString("pt-BR");
+// ───────────────────────── texto ─────────────────────────
 
 /** Só o que o WinAnsi codifica; acento fora disso cai pra letra base. */
 export function ansi(s: string): string {
@@ -94,7 +68,7 @@ export type Ctx = {
 
 /**
  * As primitivas medem o y de cima para baixo, a partir da altura da página
- * atual (A4 no condomínio; formato próprio para celular na simulação de CGI).
+ * atual (cada peça tem o próprio formato).
  */
 const alturaPagina = (ctx: Ctx) => ctx.page.getHeight();
 
@@ -192,81 +166,10 @@ export function linha(ctx: Ctx, x1: number, x2: number, yTop: number, cor: RGB, 
   });
 }
 
-/** Micro-rótulo em caixa alta com espaçamento, como no PDF do CGI. */
-export function rotulo(ctx: Ctx, s: string, x: number, yTop: number, o: { color?: RGB; size?: number; align?: "left" | "right"; width?: number } = {}) {
-  return text(ctx, s.toUpperCase(), x, yTop, {
-    size: o.size ?? 6.3,
-    color: o.color ?? C.grayMid,
-    spacing: 0.55,
-    align: o.align,
-    width: o.width,
-  });
-}
-
-export type Fato = { label: string; valor: string; forte?: boolean; span?: number };
-
-/** Linha da grade de fatos: caixa fina, 4 colunas (span opcional). */
-export function gradeFatos(ctx: Ctx, fatos: Fato[], yTop: number): number {
-  const col = CW / 4;
-  const pad = 9;
-  const larguras = fatos.map((f) => col * (f.span ?? 1));
-  const linhasPorFato = fatos.map((f, i) => quebra(ctx, f.valor, 9.6, larguras[i]! - pad * 2, f.forte).slice(0, 2));
-  const maxLinhas = Math.max(...linhasPorFato.map((l) => l.length));
-  const h = 8 + 9 + 3 + maxLinhas * 12 + 6;
-  caixa(ctx, MX, yTop, CW, h, { r: 7, border: C.grayBorder, borderWidth: 0.6 });
-  let x = MX;
-  fatos.forEach((f, i) => {
-    rotulo(ctx, f.label, x + pad, yTop + 9);
-    linhasPorFato[i]!.forEach((l, j) =>
-      text(ctx, l, x + pad, yTop + 20 + j * 12, {
-        size: 9.6,
-        bold: f.forte,
-        color: f.forte ? C.primary : C.black,
-      }),
-    );
-    x += larguras[i]!;
-    if (i < fatos.length - 1) {
-      ctx.page.drawLine({
-        start: { x, y: PAGE_H - yTop - 8 },
-        end: { x, y: PAGE_H - yTop - h + 8 },
-        thickness: 0.4,
-        color: C.grayBorder,
-      });
-    }
-  });
-  return yTop + h;
-}
-
-export function itemInfo(ctx: Ctx, n: number, titulo: string, corpo: string, yTop: number): number {
-  text(ctx, `${n}.`, MX, yTop, { size: 8.8, bold: true, color: C.primary });
-  text(ctx, titulo, MX + 14, yTop, { size: 9.6, bold: true });
-  const h = paragrafo(ctx, corpo, MX + 14, yTop + 14, CW - 14, { size: 8.3, color: C.grayDark, lh: 12.4 });
-  return yTop + 14 + h + 9;
-}
-
 export function carregarLogo(): Buffer | null {
   try {
     return fs.readFileSync(path.join(process.cwd(), "public", "credios-logo.png"));
   } catch {
     return null;
   }
-}
-
-
-/** Cabeçalho padrão: logo à esquerda, linhas à direita, filete azul. Devolve o y seguinte. */
-export function cabecalhoCredios(ctx: Ctx, direita: string[]): number {
-  let y = MT;
-  if (ctx.logo) {
-    const h = 24;
-    const w = (ctx.logo.width / ctx.logo.height) * h;
-    ctx.page.drawImage(ctx.logo, { x: MX, y: PAGE_H - y - h, width: w, height: h });
-  } else {
-    text(ctx, "Credios", MX, y + 4, { size: 16, bold: true, color: C.primary });
-  }
-  direita.forEach((l, i) =>
-    text(ctx, l, MX, y + 2 + i * 10.5, { size: 7.6, color: C.grayMid, align: "right", width: CW }),
-  );
-  y += 32;
-  linha(ctx, MX, MX + CW, y, C.primary, 2);
-  return y + 16;
 }

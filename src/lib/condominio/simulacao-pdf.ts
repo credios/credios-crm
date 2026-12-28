@@ -3,6 +3,7 @@ import { formatPhoneNacional, whatsappUrl } from "@/lib/formatters/phone";
 import {
   COL_MAIOR,
   COR,
+  corpoQueCabe,
   escreve,
   escreveLink,
   escreveParagrafo,
@@ -20,7 +21,6 @@ import type { PaginaCondominio } from "./link";
 import {
   type EscolhaCondominio,
   type LinhaCondominio,
-  linhaEscolhida,
   simularCondominio,
   VALIDADE_LINK_DIAS,
 } from "./simulacao";
@@ -48,21 +48,32 @@ import {
 } from "./textos";
 
 // ═══════════════════════════════════════════════════════════
-// PDF que o síndico baixa em /condominio/[token] e leva ao conselho. Mesmo
-// formato da simulação de CGI (faixa-pdf-base.ts): página estreita, para ler no
-// celular sem ampliar.
+// PDF que o síndico leva ao conselho: baixado por ele em /condominio/[token] ou
+// gerado pelo parceiro no portal. Mesmo formato da simulação de CGI
+// (faixa-pdf-base.ts): página estreita, para ler no celular sem ampliar.
 //   Página 1: a simulação escolhida e a tabela com todos os prazos.
 //   Página 2: documentos, sugestão de texto para a ata e com quem falar.
 // Os números e as frases vêm do motor e de textos.ts, os mesmos da página.
 // ═══════════════════════════════════════════════════════════
 
-type Pagina = Pick<PaginaCondominio, "condominio" | "condicoes" | "validaAte" | "contato">;
-type Dados = {
-  pagina: Pagina;
+type Contato = { titulo: string; alvos: { texto: string; url: string }[]; endereco: string | null };
+
+/** O documento pronto para desenhar: muda só quem apresenta e com quem o síndico fala. */
+type Peca = {
+  condominio: PaginaCondominio["condominio"];
   escolha: EscolhaCondominio;
-  /** Endereço da página do condomínio, já com a escolha. */
-  url: string;
+  /** Uma por prazo, do menor para o maior. */
+  linhas: LinhaCondominio[];
+  validaAte: string;
+  validadeDias: number;
+  /** No alto da primeira página, à direita. */
+  identificacao: string;
+  /** Parceiro que apresenta; null no link do síndico. */
+  apresentadaPor: string | null;
+  contato: Contato;
 };
+
+const doPrazo = ({ linhas, escolha }: Peca) => linhas.find((l) => l.meses === escolha.meses) ?? linhas[0]!;
 
 /** Na tabela o "R$" fica no título da coluna e os centavos aparecem sempre: as vírgulas se alinham. */
 const comCentavos = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -112,7 +123,7 @@ function paragrafoComValores(f: Folha, s: string, x: number, base: number, w: nu
 // ───────────────────────── página 1 ─────────────────────────
 
 /** A frase que o síndico lê em voz alta na assembleia, com a validade embaixo. */
-function faixaDaParcela(f: Folha, { pagina, escolha }: Dados, l: LinhaCondominio, y: number): number {
+function faixaDaParcela(f: Folha, { escolha, validaAte, validadeDias }: Peca, l: LinhaCondominio, y: number): number {
   const unidade = porUnidade(l);
   const h = unidade ? 154 : 133;
   faixaCor(f, y, h, COR.azul);
@@ -128,12 +139,12 @@ function faixaDaParcela(f: Folha, { pagina, escolha }: Dados, l: LinhaCondominio
   }
 
   faixaCor(f, y + h, 53, C.darkBlue);
-  escreve(f, validade(pagina.validaAte, VALIDADE_LINK_DIAS), M, y + h + 23, { size: 13.5, forte: true, cor: COR.branco });
+  escreve(f, validade(validaAte, validadeDias), M, y + h + 23, { size: 13.5, forte: true, cor: COR.branco });
   escreve(f, SUJEITA, M, y + h + 40, { size: 12, cor: COR.sobreAzul });
   return y + h + 53;
 }
 
-function detalhe(f: Folha, { escolha }: Dados, l: LinhaCondominio, y: number): number {
+function detalhe(f: Folha, { escolha }: Peca, l: LinhaCondominio, y: number): number {
   resumo(escolha, l).forEach((item, i) => {
     if (i > 0) fio(f, y);
     const base = y + 20.5;
@@ -146,7 +157,7 @@ function detalhe(f: Folha, { escolha }: Dados, l: LinhaCondominio, y: number): n
 }
 
 /** Todos os prazos para o mesmo valor e a mesma carência: o que o conselho compara. */
-function tabelaDePrazos(f: Folha, { pagina, escolha }: Dados, y: number): number {
+function tabelaDePrazos(f: Folha, { escolha, linhas }: Peca, y: number): number {
   y = subtitulo(
     f,
     `Todos os prazos para ${dinheiro(escolha.valor)}`,
@@ -154,7 +165,6 @@ function tabelaDePrazos(f: Folha, { pagina, escolha }: Dados, y: number): number
     `Em todos, a primeira parcela vence ${primeiraParcela(escolha.carencia)}.`,
   );
 
-  const linhas = simularCondominio(escolha, pagina.condicoes);
   const colunas: { nome: string; valor: (l: LinhaCondominio) => string }[] = [
     { nome: "Prazo", valor: (l) => `${l.meses} meses` },
     { nome: "Taxa ao mês", valor: (l) => porcento(l.taxaAm) },
@@ -191,16 +201,19 @@ function tabelaDePrazos(f: Folha, { pagina, escolha }: Dados, y: number): number
   return y;
 }
 
-function paginaDaSimulacao(f: Folha, d: Dados): number {
-  const { pagina, escolha } = d;
-  const { nome, cnpj } = pagina.condominio;
-  const l = linhaEscolhida(escolha, pagina.condicoes);
+function paginaDaSimulacao(f: Folha, d: Peca): number {
+  const { nome, cnpj } = d.condominio;
+  const l = doPrazo(d);
 
-  topo(f, "Simulação de crédito");
+  topo(f, d.identificacao);
   let y = titulo(f, `Crédito para ${oCondominio(nome)}`, 94);
   if (cnpj) {
     y += 22;
     escreve(f, `CNPJ ${maskCnpj(cnpj)}`, M, y, { size: 12.5, cor: COR.apoio });
+  }
+  if (d.apresentadaPor) {
+    const quem = `Apresentada por ${d.apresentadaPor}, em parceria com a Credios.`;
+    y = escreveParagrafo(f, quem, M, y + 22, LARGURA, { size: 12.5, entrelinha: 17, forte: true, cor: COR.azul });
   }
   y = faixaDaParcela(f, d, l, y + 24);
   y = detalhe(f, d, l, y + 12);
@@ -209,7 +222,7 @@ function paginaDaSimulacao(f: Folha, d: Dados): number {
   y = escreveParagrafo(f, SOBRE_O_CET, M, y + 24, LARGURA, { size: 12, entrelinha: 17 });
 
   // Com um prazo só, a tabela repetiria o detalhe.
-  if (pagina.condicoes.prazos.length > 1) y = tabelaDePrazos(f, d, y + 42);
+  if (d.linhas.length > 1) y = tabelaDePrazos(f, d, y + 42);
   return y + 30;
 }
 
@@ -228,7 +241,7 @@ function documentos(f: Folha, lista: readonly DocumentoCondominio[], y: number):
 }
 
 /** O texto pronto fica numa moldura: é o que se copia para a convocação e para a ata. */
-function ata(f: Folha, { pagina, escolha }: Dados, y: number): number {
+function ata(f: Folha, d: Peca, y: number): number {
   y = subtitulo(f, "Texto para a ata da assembleia", y, APOIO_DA_ATA);
   const recuo = 15;
   const corpo = { size: 12, entrelinha: 17.5 };
@@ -241,7 +254,7 @@ function ata(f: Folha, { pagina, escolha }: Dados, y: number): number {
   y = paragrafo(PAUTA_DA_ATA, y + 18) + 28;
   rotulo("Na ata", y);
   y -= 7;
-  for (const p of textoDaAta({ ...pagina.condominio, escolha, linha: linhaEscolhida(escolha, pagina.condicoes) })) {
+  for (const p of textoDaAta({ ...d.condominio, escolha: d.escolha, linha: doPrazo(d) })) {
     y = paragrafo(p, y + 25);
   }
   y += 18;
@@ -250,28 +263,34 @@ function ata(f: Folha, { pagina, escolha }: Dados, y: number): number {
   return escreveParagrafo(f, SOBRE_A_ASSEMBLEIA, M, y + 24, LARGURA, { size: 12, entrelinha: 17 });
 }
 
-function contato(f: Folha, { pagina, url }: Dados, y: number): number {
+function contato(f: Folha, { titulo, alvos, endereco }: Contato, y: number): number {
   fundoAteOFim(f, y, COR.azulClaro);
-  y += 35;
-  const { nome, numero } = pagina.contato;
-  escreve(f, `Ficou com alguma dúvida? Fale com ${nome ?? "a Credios"}.`, M, y, { size: 15, forte: true });
+  y = escreveParagrafo(f, titulo, M, y + 35, LARGURA, { size: 15, entrelinha: 20, forte: true, cor: COR.tinta });
   y += 25;
-  const x = M + escreveLink(f, `WhatsApp ${formatPhoneNacional(numero)}`, whatsappUrl(numero)!, M, y, 14) + 28;
-  escreveLink(f, "Simule outros valores", url, x, y, 14);
-  y += 21;
-  // O endereço também escrito, para quem recebeu o papel impresso.
-  escreve(f, url.replace(/^https?:\/\//, "").replace(/\?.*$/, ""), M, y, { size: 11.5, cor: COR.apoio });
+  let x = M;
+  for (const alvo of alvos) {
+    const corpo = corpoQueCabe(f, alvo.texto, 14, LARGURA, true);
+    if (x > M && x + largura(f.ctx, alvo.texto, corpo, true) > M + LARGURA) {
+      x = M;
+      y += 23;
+    }
+    x += escreveLink(f, alvo.texto, alvo.url, x, y, corpo) + 28;
+  }
+  if (endereco) {
+    y += 21;
+    escreve(f, endereco, M, y, { size: 11.5, cor: COR.apoio });
+  }
   return escreveParagrafo(f, DEPENDE, M, y + 26, LARGURA, { size: 11.5, entrelinha: 16.5 }) + 26;
 }
 
-function paginaDoQueFalta(f: Folha, d: Dados): number {
+function paginaDoQueFalta(f: Folha, d: Peca): number {
   topo(f, "Documentos e assembleia");
   let y = 94;
   for (const passo of [PASSOS.aprovacao, PASSOS.assinatura]) {
     y = subtitulo(f, passo.titulo, y, passo.apoio);
     y = documentos(f, passo.documentos, y + 28) + 40;
   }
-  return contato(f, d, ata(f, d, y) + 28);
+  return contato(f, d.contato, ata(f, d, y) + 28);
 }
 
 // ───────────────────────── arquivo ─────────────────────────
@@ -287,12 +306,69 @@ export function nomeArquivoSimulacaoCondominio(nome: string, meses: number): str
   return `Simulacao_Credios_${limpo || "Condominio"}_${meses}_meses.pdf`;
 }
 
-export function renderSimulacaoCondominioLinkPdf(d: Dados): Promise<Uint8Array> {
+function montar(d: Peca): Promise<Uint8Array> {
   return montarPdf(
     {
-      titulo: `Simulação de crédito para ${oCondominio(d.pagina.condominio.nome)}`,
+      titulo: `Simulação de crédito para ${oCondominio(d.condominio.nome)}`,
       assunto: "Simulação de crédito para condomínio",
     },
     [(f) => paginaDaSimulacao(f, d), (f) => paginaDoQueFalta(f, d)],
   );
+}
+
+/** O que o síndico baixa na página do link. */
+export function renderSimulacaoCondominioLinkPdf({
+  pagina,
+  escolha,
+  url,
+}: {
+  pagina: Pick<PaginaCondominio, "condominio" | "condicoes" | "validaAte" | "contato">;
+  escolha: EscolhaCondominio;
+  /** Endereço da página do condomínio, já com a escolha. */
+  url: string;
+}): Promise<Uint8Array> {
+  const { nome, numero } = pagina.contato;
+  return montar({
+    condominio: pagina.condominio,
+    escolha,
+    linhas: simularCondominio(escolha, pagina.condicoes),
+    validaAte: pagina.validaAte,
+    validadeDias: VALIDADE_LINK_DIAS,
+    identificacao: "Simulação de crédito",
+    apresentadaPor: null,
+    contato: {
+      titulo: `Ficou com alguma dúvida? Fale com ${nome ?? "a Credios"}.`,
+      alvos: [
+        { texto: `WhatsApp ${formatPhoneNacional(numero)}`, url: whatsappUrl(numero)! },
+        { texto: "Simule outros valores", url },
+      ],
+      // O endereço também escrito, para quem recebeu o papel impresso.
+      endereco: url.replace(/^https?:\/\//, "").replace(/\?.*$/, ""),
+    },
+  });
+}
+
+/** O que o parceiro baixa no portal: a mesma simulação, com o nome e o contato dele. */
+export function renderSimulacaoCondominioParceiroPdf({
+  codigo,
+  parceiro,
+  ...simulacao
+}: Pick<Peca, "condominio" | "escolha" | "linhas" | "validaAte" | "validadeDias"> & {
+  codigo: string;
+  parceiro: { nome: string; responsavel: string; whatsapp: string | null; email: string };
+}): Promise<Uint8Array> {
+  const zap = whatsappUrl(parceiro.whatsapp);
+  return montar({
+    ...simulacao,
+    identificacao: `Simulação ${codigo}`,
+    apresentadaPor: parceiro.nome,
+    contato: {
+      titulo: `Ficou com alguma dúvida? Fale com ${parceiro.responsavel}.`,
+      alvos: [
+        ...(zap ? [{ texto: `WhatsApp ${formatPhoneNacional(parceiro.whatsapp)}`, url: zap }] : []),
+        { texto: parceiro.email, url: `mailto:${parceiro.email}` },
+      ],
+      endereco: null,
+    },
+  });
 }

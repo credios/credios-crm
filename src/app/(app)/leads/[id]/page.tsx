@@ -96,7 +96,11 @@ import { ehCgi } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, nivelDaPendencia, quandoFalado } from "@/lib/reunioes/desfecho";
 import type { CadastroPf } from "@/lib/score/cadastro-pf";
 import { ultimaConsultaScore } from "@/lib/score/directd";
-import { getSimulacaoCondominioConfig, getSimulacaoConfig } from "@/lib/simulador/config";
+import {
+  condicoesCondominio,
+  getSimulacaoCondominioConfig,
+  getSimulacaoConfig,
+} from "@/lib/simulador/config";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { listAllStatuses } from "@/lib/status/queries";
 import { consultorFezContato } from "@/lib/whatsapp/handoff";
@@ -1236,9 +1240,11 @@ async function ConversaBlock({ leadId }: { leadId: string }) {
 
 async function CreditoCondominioBlock({ ctx, encerrado }: { ctx: Contexto; encerrado: boolean }) {
   const { lead, condominio, canEdit } = ctx;
-  const dados = await Promise.all([linkDoLead(lead.id), getSimulacaoCondominioConfig()]).catch(
-    () => null,
-  );
+  const dados = await Promise.all([
+    linkDoLead(lead.id),
+    getSimulacaoCondominioConfig(),
+    condicoesCondominio(),
+  ]).catch(() => null);
 
   return (
     <div>
@@ -1250,6 +1256,7 @@ async function CreditoCondominioBlock({ ctx, encerrado }: { ctx: Contexto; encer
           whatsapp={lead.whatsapp}
           valorCreditoCentavos={lead.valorCreditoCentavos}
           link={dados[0]}
+          padrao={dados[2]}
           limites={{ minimo: dados[1].valorMinimo, maximo: dados[1].valorMaximo }}
           podeEditar={canEdit}
           encerrado={encerrado}
