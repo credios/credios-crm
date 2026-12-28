@@ -112,6 +112,9 @@ export async function conduzirTurno(
     controle: { ...inicial.controle, vezes: { ...inicial.controle.vezes } },
   };
   const c: Controle = e.controle;
+  // A pessoa escreveu antes de a mensagem perdida sair de novo: a resposta é outra.
+  const perdeu = !!c.naoSaiu;
+  delete c.naoSaiu;
   const agora = deps.agora();
   const prazosCondominio = await deps.prazosCondominio();
   const texto = lote.map((m) => m.texto.trim()).filter(Boolean).join("\n");
@@ -139,7 +142,7 @@ export async function conduzirTurno(
   if (lote.some((m) => pediuParada(m.texto))) {
     e.situacao = "parou";
     c.parouAqui = true;
-    await deps.bloquear(e.telefone, texto);
+    if (!(await deps.bloquear(e.telefone, texto))) avisar("parada", "O pedido de parada não ficou gravado");
     return fim(T.PAROU);
   }
 
@@ -149,7 +152,7 @@ export async function conduzirTurno(
     const esclareceu = !c.perguntouAssunto && !!c.semPedido && intencaoDeParceria(texto) === "claro";
     if (!c.perguntouAssunto && !esclareceu) {
       c.perguntouAssunto = true;
-      c.perguntaDe = lote[0]!.em;
+      if (!perdeu || !c.perguntaDe) c.perguntaDe = lote[0]!.em;
       c.saudou = true;
       return fim(c.semPedido ? `${T.SAUDACAO} ${T.PERGUNTA_ASSUNTO}` : T.PERGUNTA_ASSUNTO);
     }
@@ -436,7 +439,7 @@ export async function conduzirTurno(
         e.etapa = "link";
         return [junta(...respostas, T.linkDoCadastro(await deps.criarLink(e.id)))];
       }
-      return [respostas.length > 0 ? junta(...respostas, T.RESSALVA_LINK) : junta(volta, T.PERGUNTA_LINK)];
+      return [respostas.length > 0 ? junta(...respostas, T.linkValendo(e.linkExpiraEm, agora)) : junta(volta, T.PERGUNTA_LINK)];
     }
 
     // Dado que não confere vem antes da próxima pergunta.
@@ -505,9 +508,15 @@ export async function conduzirTurno(
     const corrigido = !!c.resumoDe && c.resumoDe !== impressao;
     e.etapa = "confirmacao";
     c.resumoDe = impressao;
+    // O resumo já diz para que servem os dados.
+    c.avisouDados = true;
     return [
-      junta(volta, ...respostas, avisoDoCpf(), usoDosDados()),
-      T.resumo(linhasDoResumo(e.dados, listaDeProdutos(e.dados.produtos ?? [])), corrigido),
+      junta(volta, ...respostas, avisoDoCpf()),
+      T.resumo(
+        linhasDoResumo(e.dados, listaDeProdutos(e.dados.produtos ?? [])),
+        corrigido,
+        deps.urlPortal("/privacidade"),
+      ),
     ].filter(Boolean);
   }
 
@@ -531,6 +540,7 @@ export async function conduzirTurno(
 
   async function concluir(dados: DadosCadastro): Promise<Turno> {
     const r = await deps.cadastrar(dados);
+    if (r.tipo === "limite") return passar("cadastro", { motivo: "Muitos cadastros em pouco tempo" });
     if (r.tipo === "conflito") {
       // A equipe já foi avisada pelo próprio cadastro, com o que não bate.
       return passar("cadastro", {
@@ -680,6 +690,40 @@ export async function conduzirTurno(
       `Pergunta em aberto: ${corrigindo ? "o que precisa mudar nos dados" : aberta ? PERGUNTA_NO_CONTEXTO[aberta] : "nenhuma"}.`,
     ].join("\n");
   }
+}
+
+/** O que a conversa guarda como já dito à pessoa. */
+const DITO = [
+  "apresentou",
+  "saudou",
+  "explicou",
+  "avisouDocumento",
+  "avisouDados",
+  "falouComissao",
+  "vezes",
+  "perguntouAssunto",
+  "resumoDe",
+  "semAvanco",
+] as const;
+
+/**
+ * O WhatsApp recusou uma mensagem do turno: o que não chegou não foi dito. Sem
+ * ter visto o resumo, por exemplo, um "sim" não pode cadastrar. Guarda o que
+ * faltou para o cron tentar de novo.
+ */
+export function semDizer(antes: Controle, depois: Controle, mensagens: string[], saiu: number): Controle {
+  const resto = mensagens.slice(saiu);
+  // Com parte entregue, só o que estava nas mensagens perdidas.
+  const perdidos = DITO.filter((k) => saiu === 0 || (k in T.DIZ && resto.some(T.DIZ[k as keyof typeof T.DIZ])));
+  const marcas = (c: Controle): Partial<Controle> => Object.fromEntries(perdidos.map((k) => [k, c[k]]));
+  const { corrigindo, emDuvida } = depois;
+  return {
+    ...depois,
+    ...marcas(antes),
+    corrigindo: false,
+    emDuvida: null,
+    naoSaiu: { mensagens: resto, dito: { ...marcas(depois), corrigindo, emDuvida } },
+  };
 }
 
 function campoDaDuvida({ campo, valor }: EmDuvida): Leitura["campos"] {

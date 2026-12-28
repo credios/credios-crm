@@ -9,7 +9,8 @@ import { decidirLembrete } from "@/lib/whatsapp/parceiros/lembretes";
 import { LEITURA_VAZIA, normalizarLeitura, type Leitura } from "@/lib/whatsapp/parceiros/leitura";
 import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo } from "@/lib/whatsapp/parceiros/modelos-meta";
 import * as T from "@/lib/whatsapp/parceiros/textos";
-import type { EstadoConversa, SituacaoParceiro } from "@/lib/whatsapp/parceiros/tipos";
+import { semDizer } from "@/lib/whatsapp/parceiros/nucleo";
+import type { Controle, EstadoConversa, SituacaoParceiro } from "@/lib/whatsapp/parceiros/tipos";
 import { valoresEmReais } from "@/lib/whatsapp/parceiros/valores";
 
 import { PERCENTUAIS_DA_TABELA, violacoes } from "./heloisa-parceiros-conferencia";
@@ -198,8 +199,21 @@ describe("dados do cadastro", () => {
   it("documento e e-mail nunca saem inteiros", () => {
     expect(mascararDocumento("52998224725")).toBe("***.982.247-**");
     expect(mascararEmail("marina@exemplo.com.br")).toBe("ma***@exemplo.com.br");
-    expect(esconderDocumentos("meu cpf 529.982.247-25 ok")).toBe("meu cpf ***.982.247-** ok");
   });
+
+  it.each([
+    ["meu cpf 529.982.247-25 ok", "meu cpf ***.982.247-** ok"],
+    ["529 982 247 25", "***.982.247-**"],
+    ["529.982.247 25", "***.982.247-**"],
+    ["cpf52998224725", "cpf***.982.247-**"],
+    ["CPF:52998224725.", "CPF:***.982.247-**."],
+    ["11.222.333/0001-81", "11.222.***/****-81"],
+    ["11 222 333 0001 81", "11.222.***/****-81"],
+    ["cnpj11222333000181", "cnpj11.222.***/****-81"],
+    ["12.ABC.345/01DE-35", "12.ABC.***/****-35"],
+    // O que não é documento continua legível para a equipe.
+    ["quero 1.200.000 em 60 meses, me liga (47) 99999-0000", "quero 1.200.000 em 60 meses, me liga (47) 99999-0000"],
+  ])("no aviso à equipe, %s sai %s", (t, r) => expect(esconderDocumentos(t)).toBe(r));
 
   it("o telefone como o Meta manda serve para o cadastro", () => {
     const { dados } = conferirCadastro({
@@ -221,7 +235,7 @@ describe("lembretes", () => {
     return {
       id: "c", fone: "4799990000", telefone: "5547999990000", parceiroId: null, etapa: "coleta", situacao: "ativa",
       dados: {}, controle: { apresentou: true }, humanoDesde: null, humanoMotivo: null, falhas: 0, lembretes: 0,
-      ultimoLembreteEm: null, ultimaRecebidaEm: em, ultimaEnviadaEm: new Date(em.getTime() + 60_000), ...e,
+      ultimoLembreteEm: null, linkExpiraEm: null, ultimaRecebidaEm: em, ultimaEnviadaEm: new Date(em.getTime() + 60_000), ...e,
     };
   };
   const parceiro: SituacaoParceiro = {
@@ -240,7 +254,7 @@ describe("lembretes", () => {
     const c = (dados = {}) =>
       conversa({ lembretes: 1, ultimoLembreteEm: new Date(AGORA.getTime() - 73 * HORA), dados }, 94);
     expect(decidir(c())).toBeNull();
-    expect(decidir(c({ email: "m@exemplo.com.br" }))).toEqual({ via: "email", para: "m@exemplo.com.br" });
+    expect(decidir(c({ email: "m@exemplo.com.br" }))).toEqual({ via: "email", para: "m@exemplo.com.br", falta: "cadastro" });
     expect(decidir(c({ email: "m@exemplo.com.br" }), ["continuarCadastro"])).toEqual({ via: "modelo", modelo: "continuarCadastro" });
     expect(decidir(conversa({ lembretes: 2, ultimoLembreteEm: new Date(0), dados: { email: "m@x.com" } }, 200))).toBeNull();
   });
@@ -255,6 +269,24 @@ describe("lembretes", () => {
     expect(decidir(c, [], { ...parceiro, bloqueio: "suspenso" })).toBeNull();
   });
 
+  it("quem ainda não criou a senha ouve sobre a senha, nunca \"falta só a sua assinatura\"", () => {
+    const semSenha = { ...parceiro, temSenha: false };
+    const c = conversa({ etapa: "aguardando_senha", parceiroId: "p", dados: { email: "m@exemplo.com.br" } });
+    const primeiro = decidir(c, ["assinarContrato"], semSenha);
+    expect(primeiro).toMatchObject({ via: "texto", texto: expect.stringContaining("Falta criar a senha") });
+    const depois = conversa({ ...c, lembretes: 1, ultimoLembreteEm: new Date(AGORA.getTime() - 73 * HORA) }, 94);
+    depois.ultimaRecebidaEm = new Date(AGORA.getTime() - 94 * HORA);
+    expect(decidir(depois, ["assinarContrato"], semSenha)).toEqual({ via: "email", para: "m@exemplo.com.br", falta: "senha" });
+  });
+
+  it("link vencido ou já usado não é dado como válido", () => {
+    const c = (linkExpiraEm: Date | null) => decidir(conversa({ etapa: "link", linkExpiraEm }));
+    expect(c(new Date(AGORA.getTime() + HORA))).toMatchObject({ texto: expect.stringContaining("continua valendo") });
+    for (const vencido of [new Date(AGORA.getTime() - HORA), null]) {
+      expect(c(vencido)).toMatchObject({ texto: expect.stringContaining("O link que enviei já venceu. Quer um novo") });
+    }
+  });
+
   it("nada para quem parou, está com a equipe, pediu para depois, é cliente ou espera resposta nossa", () => {
     expect(decidir(conversa({ situacao: "parou" }))).toBeNull();
     expect(decidir(conversa({ situacao: "humano" }))).toBeNull();
@@ -264,6 +296,29 @@ describe("lembretes", () => {
     expect(decidir(conversa({ etapa: "identificacao" }))).toBeNull();
     expect(decidir(conversa({ ultimaEnviadaEm: new Date(0) }))).toBeNull();
     expect(decidir(conversa({}, 24 * 15))).toBeNull();
+  });
+});
+
+describe("mensagem que o WhatsApp recusou", () => {
+  const resumo = T.resumo(["Nome: Marina"], false, "https://x.test");
+  const depois: Controle = { apresentou: true, avisouDocumento: true, avisouDados: true, resumoDe: "abc", emDuvida: null };
+
+  it("nada saiu: a conversa volta ao que tinha sido dito antes", () => {
+    const c = semDizer({ canal: "aqui" }, { ...depois, canal: "aqui" }, [T.apresentacao(true)], 0);
+    expect(c).toMatchObject({ canal: "aqui", naoSaiu: { mensagens: [T.apresentacao(true)], dito: { apresentou: true } } });
+    expect(c.apresentou).toBeUndefined();
+  });
+
+  it("saiu uma parte: só o que estava no resto deixa de contar", () => {
+    const c = semDizer({}, depois, [T.EXPLICA_DOCUMENTO, resumo], 1);
+    expect(c).toMatchObject({ apresentou: true, avisouDocumento: true, naoSaiu: { mensagens: [resumo], dito: { resumoDe: "abc" } } });
+    expect(c.resumoDe).toBeUndefined();
+  });
+
+  it("a pergunta que se perdeu não pode ser respondida com um sim", () => {
+    const duvida = { campo: "email", valor: "x@y.com", troca: true } as const;
+    const c = semDizer({ apresentou: true }, { ...depois, corrigindo: true, emDuvida: duvida }, ["É para trocar?"], 0);
+    expect(c).toMatchObject({ corrigindo: false, emDuvida: null, naoSaiu: { dito: { corrigindo: true, emDuvida: duvida } } });
   });
 });
 

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import {
   leads,
@@ -19,8 +19,9 @@ import { NUMERO_PRINCIPAL } from "@/lib/whatsapp/inbox/numeros";
 import { chaveWhatsapp } from "@/lib/whatsapp/inbox/regras";
 
 import { mascararEmail } from "./campos";
-import { lerEtapa, type EtapaConversa } from "./etapas";
+import { etapaDeCadastrado, lerEtapa, type EtapaConversa } from "./etapas";
 import { EQUIPE_ASSUMIU } from "./entrada";
+import { DESISTE_APOS_MS, JANELA_ATE_MS, MAX_LEMBRETES, PRIMEIRO_APOS_MS, SEGUNDO_APOS_MS } from "./lembretes";
 import type {
   Controle,
   DadosColetados,
@@ -53,6 +54,7 @@ export function lerEstado(c: Linha): EstadoConversa {
     ultimoLembreteEm: c.ultimoLembreteEm,
     ultimaRecebidaEm: c.ultimaRecebidaEm,
     ultimaEnviadaEm: c.ultimaEnviadaEm,
+    linkExpiraEm: c.tokenHash ? c.tokenExpiraEm : null,
   };
 }
 
@@ -113,6 +115,13 @@ export async function atualizarConversa(
     .where(eq(c.id, id));
 }
 
+/** Cadastro feito: o link abriria uma página com nome, e-mail e documento. */
+const SEM_LINK = { tokenHash: null, tokenExpiraEm: null };
+
+/** O cadastro nasceu nesta conversa. */
+export const ligarParceiro = (id: string, parceiroId: string): Promise<void> =>
+  atualizarConversa(id, { parceiroId, ...SEM_LINK });
+
 /**
  * Grava o fim de um turno. Falso = a conversa mudou enquanto a Heloísa pensava
  * (a equipe assumiu, o cadastro foi enviado pelo link) ou a trava venceu e outra
@@ -131,6 +140,7 @@ export async function gravarTurno(antes: EstadoConversa, depois: EstadoConversa,
       falhas: depois.falhas,
       // Etapa nova: os lembretes da anterior não contam mais.
       ...(antes.etapa === depois.etapa ? {} : { lembretes: 0, ultimoLembreteEm: null }),
+      ...(etapaDeCadastrado(depois.etapa) ? SEM_LINK : {}),
       atualizadoEm: new Date(),
     })
     .where(
@@ -436,19 +446,42 @@ export async function marcarComEquipe(chave: string): Promise<void> {
     );
 }
 
-/** Conversas ativas com mensagem recebida entre as duas datas. */
-export async function conversasAtivasEntre(de: Date, ate: Date): Promise<EstadoConversa[]> {
+/**
+ * Conversas em que o cron tem o que fazer, na ordem do que não pode esperar:
+ * mensagem sem resposta, primeiro lembrete (a janela do WhatsApp fecha), segundo
+ * lembrete e quem talvez já tenha assinado o contrato. Dentro de cada grupo, as
+ * mais novas primeiro: conversa antiga sem saída não segura as outras.
+ */
+export async function conversasParaCuidar(paradaHaMs: number): Promise<EstadoConversa[]> {
+  const c = parceiroConversas;
+  const memoria = (campo: string) => sql`${c.dados} -> '_conversa' ->> ${campo}::text`;
+  const haMaisDe = (coluna: SQL, ms: number) => sql`${coluna} < now() - make_interval(secs => ${ms / 1000}::double precision)`;
+  const recebida = sql`${c.ultimaRecebidaEm}`;
+  const respondida = sql`${c.ultimaEnviadaEm} >= ${c.ultimaRecebidaEm} and ${c.lembretes} < ${MAX_LEMBRETES}
+    and ${memoria("pausou")} is distinct from 'true' and ${c.etapa} not in ('identificacao', 'ativo')`;
+  const grupo = sql<number | null>`case
+    when ${memoria("naoSaiu")} is not null then 0
+    when not ${haMaisDe(recebida, JANELA_ATE_MS)} and exists (
+      select 1 from ${whatsappAvulsas} a
+      where a.numero = ${NUMERO_PRINCIPAL} and a.chave = ${c.chave} and a.direcao = 'recebida'
+        and a.criado_em > (${memoria("tratadaAte")})::timestamptz) then 0
+    when ${respondida} and ${c.lembretes} = 0 and ${haMaisDe(recebida, PRIMEIRO_APOS_MS)}
+      and not ${haMaisDe(recebida, JANELA_ATE_MS)} then 1
+    when ${respondida} and ${haMaisDe(sql`coalesce(${c.ultimoLembreteEm}, ${c.ultimaRecebidaEm})`, SEGUNDO_APOS_MS)} then 2
+    when ${c.etapa} in ('aguardando_senha', 'aguardando_assinatura') then 3
+  end`;
   const rows = await db
     .select()
-    .from(parceiroConversas)
+    .from(c)
     .where(
       and(
-        eq(parceiroConversas.situacao, "ativa"),
-        isNotNull(parceiroConversas.ultimaRecebidaEm),
-        sql`${parceiroConversas.ultimaRecebidaEm} between ${de.toISOString()}::timestamptz and ${ate.toISOString()}::timestamptz`,
+        eq(c.situacao, "ativa"),
+        haMaisDe(recebida, paradaHaMs),
+        sql`not ${haMaisDe(recebida, DESISTE_APOS_MS)}`,
+        sql`${grupo} is not null`,
       ),
     )
-    .orderBy(parceiroConversas.ultimaRecebidaEm)
+    .orderBy(grupo, desc(c.ultimaRecebidaEm))
     .limit(200);
   return rows.map(lerEstado);
 }

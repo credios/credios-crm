@@ -156,9 +156,17 @@ export function mascararEmail(email: string | null | undefined): string | null {
   return `${usuario.slice(0, usuario.length > 3 ? 2 : 1)}***@${dominio}`;
 }
 
+/** Só números, com ponto, barra, traço ou espaço no meio, mesmo colados em "cpf". */
+const RE_NUMEROS = [
+  /(?<!\d)\d{2}[.\s]?\d{3}[.\s]?\d{3}[\s/.]{0,3}\d{4}[\s-]{0,3}\d{2}(?!\d)/g,
+  /(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[\s.-]{0,3}\d{2}(?!\d)/g,
+];
+
 /** Tira CPF e CNPJ de um trecho que vai por e-mail para a equipe. */
 export function esconderDocumentos(texto: string): string {
-  return texto.replace(/(?<![0-9A-Za-z])[0-9A-Za-z.\/-]{11,18}(?![0-9A-Za-z])/g, (m) => {
+  const semNumeros = RE_NUMEROS.reduce((t, re) => t.replace(re, (m) => mascararDocumento(m)), texto);
+  // CNPJ com letras.
+  return semNumeros.replace(/(?<![0-9A-Za-z])[0-9A-Za-z.\/-]{11,18}(?![0-9A-Za-z])/g, (m) => {
     const d = limparDocumento(m);
     return detectKind(d) !== "unknown" && /\d{5}/.test(d) ? mascararDocumento(d) : m;
   });

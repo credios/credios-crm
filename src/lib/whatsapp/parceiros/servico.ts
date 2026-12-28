@@ -14,7 +14,7 @@ import { criarLinkCadastro } from "@/lib/parceiros/link-cadastro";
 import { reenviarAcesso } from "@/lib/portal-parceiro/conta";
 import { contatoRelacionamento } from "@/lib/portal-parceiro/contato";
 import { portalParceiroUrl } from "@/lib/portal-parceiro/email";
-import { chaveDoTelefone } from "@/lib/validators/cadastro-parceiro";
+import { chaveDoTelefone, type DadosCadastro } from "@/lib/validators/cadastro-parceiro";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { registrarAvulsaRecebida } from "@/lib/whatsapp/inbox/avulsas";
 import { enviarTemplateWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
@@ -26,9 +26,9 @@ import { esconderDocumentos } from "./campos";
 import { decidirEntrada } from "./entrada";
 import { interpretarMensagem, prazosCondominio } from "./ia";
 import { pediuExclusao, pediuParada } from "./intencao";
-import { decidirLembrete, DESISTE_APOS_MS, JANELA_ATE_MS, type Lembrete } from "./lembretes";
+import { decidirLembrete, JANELA_ATE_MS, type Lembrete } from "./lembretes";
 import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo, type ChaveModelo } from "./modelos-meta";
-import { conduzirTurno, type Turno } from "./nucleo";
+import { conduzirTurno, semDizer, type Turno } from "./nucleo";
 import * as T from "./textos";
 import type {
   Controle,
@@ -269,13 +269,47 @@ async function umaRodada(conversaId: string, trava: Date): Promise<boolean> {
   // Grava antes de enviar: quando a pessoa ler, a conversa já está no passo novo.
   // Mudou no meio-tempo (equipe assumiu, link concluído)? Descarta e relê.
   if (!(await banco.gravarTurno(e, turno.estado, trava))) return true;
-  for (const texto of turno.mensagens) {
-    if (!(await enviar(turno.estado, texto))) break;
-  }
+  await enviarTodas(e.controle, turno.estado, turno.mensagens, trava);
   for (const a of turno.avisos) {
     await avisarEquipe(turno.estado, a).catch((err) => log("aviso à equipe", err));
   }
   return true;
+}
+
+/**
+ * Envia em ordem e para na primeira recusa. O que não saiu fica guardado para o
+ * cron, e a conversa volta a não contar com ele.
+ */
+async function enviarTodas(antes: Controle, e: EstadoConversa, mensagens: string[], trava: Date): Promise<boolean> {
+  let saiu = 0;
+  while (saiu < mensagens.length && (await enviar(e, mensagens[saiu]!))) saiu++;
+  if (saiu === mensagens.length) return true;
+  // Com a equipe ou encerrada: não há o que retomar sozinha.
+  if (e.situacao === "ativa") {
+    await banco.gravarTurno(e, { ...e, controle: semDizer(antes, e.controle, mensagens, saiu) }, trava);
+  }
+  return false;
+}
+
+/** Segunda e última tentativa. Recusou de novo, ou a janela fechou: a equipe fica sabendo. */
+async function reenviarPerdidas(id: string): Promise<void> {
+  const trava = await banco.travar(id, TRAVA_MS);
+  if (!trava) return;
+  try {
+    const e = await banco.conversaPorId(id);
+    const perdidas = e?.controle.naoSaiu;
+    if (!e || !perdidas || e.situacao !== "ativa" || (await banco.pendentes(e)).length > 0) return;
+    const limpa = { ...e, controle: { ...e.controle, naoSaiu: null } };
+    const naJanela = Date.now() - e.ultimaRecebidaEm!.getTime() < JANELA_ATE_MS;
+    const comTudoDito = { ...e, controle: { ...limpa.controle, ...perdidas.dito } };
+    if (!(await banco.gravarTurno(e, naJanela ? comTudoDito : limpa, trava))) return;
+    if (naJanela && (await enviarTodas(e.controle, comTudoDito, perdidas.mensagens, trava))) return;
+    // Só uma nova mensagem da pessoa volta a mexer nesta conversa.
+    await banco.atualizarConversa(id, {}, { naoSaiu: null });
+    await avisarEquipe(e, { tipo: "nao_saiu", motivo: "O WhatsApp não entregou a resposta", trecho: "" });
+  } finally {
+    await banco.soltar(id, trava).catch((err) => log("soltar a trava", err));
+  }
 }
 
 /** Algo quebrou no meio: a pessoa recebe uma resposta, e a equipe assume. */
@@ -302,12 +336,27 @@ async function enviar(e: EstadoConversa, texto: string): Promise<boolean> {
   return env.ok;
 }
 
+/** Por dia: a mesma pessoa refaz o cadastro poucas vezes, e o canal todo tem teto. */
+const limitesDoCadastro = (d: DadosCadastro) => {
+  const porDia = (chave: string, max: number) => ({ chave: `heloisa:cadastro:${chave}`, limites: [{ max, minutos: 24 * 60 }] });
+  return [
+    porDia(`email:${d.email}`, 3),
+    porDia(`documento:${d.documento}`, 3),
+    porDia(`telefone:${chaveDoTelefone(d.whatsapp)}`, 3),
+    porDia("total", 30),
+  ];
+};
+
 function deps(): DepsTurno {
   return {
     agora: () => new Date(),
     interpretar: interpretarMensagem,
     prazosCondominio,
-    cadastrar: (d) => cadastrarParceiro(d, { origem: "heloisa" }),
+    cadastrar: async (d) => {
+      if (!(await registrarTentativa(limitesDoCadastro(d)))) return { tipo: "limite" };
+      const aceite = { versao: T.VERSAO_ACEITE_CONVERSA, em: new Date().toISOString(), canal: "whatsapp" as const };
+      return cadastrarParceiro(d, { origem: "heloisa", aceite });
+    },
     concluir: (id) => concluirAutocadastro(id, "heloisa"),
     criarLink: criarLinkCadastro,
     reenviarAcesso: async (id) => {
@@ -319,9 +368,11 @@ function deps(): DepsTurno {
     contato: contatoRelacionamento,
     urlPortal: portalParceiroUrl,
     bloquear: async (telefone, mensagem) => {
-      await bloquearContato({ telefone, mensagem });
+      const gravou = await bloquearContato({ telefone, mensagem });
+      if (!gravou) log("bloqueio do contato", new Error("não gravado"));
+      return gravou;
     },
-    ligarParceiro: (conversaId, parceiroId) => banco.atualizarConversa(conversaId, { parceiroId }),
+    ligarParceiro: banco.ligarParceiro,
     passarParaCliente: async (e, desde) => {
       if (!(await banco.leadAtivoDe(e.fone))) return false;
       const ultima = await repassarAoCliente(e, desde);
@@ -346,7 +397,7 @@ export async function devolverConversaParceiro(conversaId: string): Promise<void
   await banco.atualizarConversa(
     conversaId,
     { situacao: "ativa", humanoDesde: null, humanoMotivo: null, falhas: 0 },
-    {},
+    { naoSaiu: null },
     // O banco guarda microssegundos: 999 inclui o que chegou neste mesmo milissegundo.
     `${new Date().toISOString().slice(0, -1)}999Z`,
   );
@@ -366,12 +417,9 @@ export async function lembrarConversasParadas(): Promise<number> {
   if (!heloisaParceiros.trim() || heloisaParceiros.trim() === "off") return 0;
 
   const agora = new Date();
-  const conversas = (
-    await banco.conversasAtivasEntre(
-      new Date(agora.getTime() - DESISTE_APOS_MS),
-      new Date(agora.getTime() - ESQUECIDA_APOS_MS),
-    )
-  ).filter((c) => chaveLigadaPara(heloisaParceiros, c.telefone));
+  const conversas = (await banco.conversasParaCuidar(ESQUECIDA_APOS_MS)).filter((c) =>
+    chaveLigadaPara(heloisaParceiros, c.telefone),
+  );
 
   let enviados = 0;
   for (const c of conversas) {
@@ -379,6 +427,10 @@ export async function lembrarConversasParadas(): Promise<number> {
       const naJanela = agora.getTime() - c.ultimaRecebidaEm!.getTime() < JANELA_ATE_MS;
       if (naJanela && (await banco.pendentes(c)).length > 0) {
         await processarPendentes(c.id);
+        continue;
+      }
+      if (c.controle.naoSaiu) {
+        await reenviarPerdidas(c.id);
         continue;
       }
       if (dentroHorarioComercial(agora) && (await lembrar(c, agora, naJanela))) enviados++;
@@ -420,7 +472,7 @@ async function lembrar(c: EstadoConversa, agora: Date, naJanela: boolean): Promi
 
 async function mandarLembrete(c: EstadoConversa, l: Lembrete, nome: string | null): Promise<boolean> {
   if (l.via === "texto") return enviar(c, l.texto);
-  if (l.via === "email") return enviarLembretePorEmail(l.para);
+  if (l.via === "email") return enviarLembretePorEmail(l.para, l.falta);
   if (l.modelo === "continuarCadastro") {
     const url = await criarLinkCadastro(c.id);
     return enviarModelo(c, l.modelo, [], url.slice(url.lastIndexOf("/") + 1));

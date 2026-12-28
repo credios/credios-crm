@@ -81,6 +81,8 @@ Registro das 16 conversas do plano, gerado por `tests/heloisa-parceiros-conversa
 > Cidade: Blumenau/SC  
 > Área de atuação: Corretor de imóveis  
 >
+> Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato, conforme a política de privacidade: https://parceiros.credios.com.br/portal-parceiro/privacidade  
+>
 > Está tudo certo?  
 
 **Pessoa**
@@ -167,6 +169,8 @@ Registro das 16 conversas do plano, gerado por `tests/heloisa-parceiros-conversa
 > Produtos: crédito para condomínio  
 > Cidade: Curitiba/PR  
 > Área de atuação: Contador  
+>
+> Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato, conforme a política de privacidade: https://parceiros.credios.com.br/portal-parceiro/privacidade  
 >
 > Está tudo certo?  
 
@@ -268,6 +272,8 @@ _Dois dias depois_
 > Cidade: Joinville/SC  
 > Área de atuação: Advogado  
 >
+> Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato, conforme a política de privacidade: https://parceiros.credios.com.br/portal-parceiro/privacidade  
+>
 > Está tudo certo?  
 
 **Pessoa**
@@ -295,8 +301,6 @@ _Dois dias depois_
 
 **Heloísa**
 > O CPF serve para começar. Só fica combinado que, se o volume de operações se tornar considerável, vamos precisar de um CNPJ para a nota fiscal.  
->
-> Uso os seus dados só para o cadastro e o contrato: https://parceiros.credios.com.br/portal-parceiro/privacidade  
 
 **Heloísa**
 > Falta só conferir. Ficou assim:  
@@ -307,6 +311,8 @@ _Dois dias depois_
 > Produtos: crédito com garantia de imóvel  
 > Cidade: Blumenau/SC  
 > Área de atuação: Contador  
+>
+> Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato, conforme a política de privacidade: https://parceiros.credios.com.br/portal-parceiro/privacidade  
 >
 > Está tudo certo?  
 
@@ -322,6 +328,8 @@ _Dois dias depois_
 > Produtos: crédito com garantia de imóvel  
 > Cidade: Blumenau/SC  
 > Área de atuação: Contador  
+>
+> Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato, conforme a política de privacidade: https://parceiros.credios.com.br/portal-parceiro/privacidade  
 >
 > Está tudo certo?  
 

@@ -22,15 +22,15 @@ export const DESISTE_APOS_MS = 14 * 24 * HORA;
 export type Lembrete =
   | { via: "texto"; texto: string }
   | { via: "modelo"; modelo: ChaveModelo }
-  | { via: "email"; para: string };
+  | { via: "email"; para: string; falta: "cadastro" | "senha" };
 
 /** A pergunta que ficou sem resposta, do jeito curto. */
-export function perguntaPendente(e: EstadoConversa): string {
+export function perguntaPendente(e: EstadoConversa, agora: Date): string {
   switch (e.etapa) {
     case "canal":
       return T.perguntaCanal(1);
     case "link":
-      return "O link que enviei continua valendo por 7 dias. Quer um link novo ou prefere fazer por aqui?";
+      return T.linkValendo(e.linkExpiraEm, agora);
     case "coleta": {
       const campo = proximoCampo(e.dados, e.controle);
       return campo
@@ -73,14 +73,17 @@ export function decidirLembrete(p: {
       via: "texto",
       texto: cadastrado
         ? T.lembreteCadastrado(T.situacaoDoCadastrado(parceiro!, p.urls))
-        : T.lembrete(perguntaPendente(e)),
+        : T.lembrete(perguntaPendente(e, agora)),
     };
   }
   const desdeOUltimo = agora.getTime() - (e.ultimoLembreteEm ?? e.ultimaRecebidaEm).getTime();
   if (desdeOUltimo < SEGUNDO_APOS_MS) return null;
 
-  // Sem senha ou sem assinatura, o portal já lembra por e-mail no 3º e no 7º dia.
+  const porEmail = (falta: "cadastro" | "senha"): Lembrete | null =>
+    e.dados.email ? { via: "email", para: e.dados.email, falta } : null;
+  // O modelo do contrato diz "falta só a sua assinatura": não serve sem a senha.
+  if (cadastrado && !parceiro!.temSenha) return porEmail("senha");
+  // Sem assinatura, o portal já lembra por e-mail no 3º e no 7º dia.
   if (cadastrado) return p.aprovado("assinarContrato") ? { via: "modelo", modelo: "assinarContrato" } : null;
-  if (p.aprovado("continuarCadastro")) return { via: "modelo", modelo: "continuarCadastro" };
-  return e.dados.email ? { via: "email", para: e.dados.email } : null;
+  return p.aprovado("continuarCadastro") ? { via: "modelo", modelo: "continuarCadastro" } : porEmail("cadastro");
 }

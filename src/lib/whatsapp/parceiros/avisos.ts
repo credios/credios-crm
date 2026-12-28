@@ -52,6 +52,16 @@ const TEXTO: Record<AvisoEquipe["tipo"], { titulo: string; intro: string }> = {
     intro:
       "A Heloísa seguiu com o crédito, que é o primeiro assunto desta pessoa. Quando for a hora, fale com ela sobre a parceria.",
   },
+  nao_saiu: {
+    titulo: "Resposta ao parceiro não saiu",
+    intro:
+      "O WhatsApp recusou a resposta da Heloísa duas vezes, ou o prazo de 24 horas para responder passou. A pessoa está sem resposta. Fale com ela por telefone ou por e-mail.",
+  },
+  parada: {
+    titulo: "Pedido de parada não gravado",
+    intro:
+      "Esta pessoa pediu para não receber mais mensagens. A Heloísa parou nesta conversa, mas o número não entrou na lista de bloqueio. Confira antes de qualquer outro envio automático para ele.",
+  },
 };
 
 /** Histórico do parceiro (se houver cadastro) e e-mail aos admins. */
@@ -88,25 +98,42 @@ export async function avisarEquipe(e: EstadoConversa, a: AvisoEquipe): Promise<v
   });
 }
 
+const LEMBRETE = {
+  cadastro: {
+    titulo: "Seu cadastro de parceiro ficou pela metade",
+    resumo: "O que você já informou está guardado.",
+    corpo:
+      "O que você já informou está guardado. Para terminar, é só continuar a conversa com a Heloísa no WhatsApp. Leva poucos minutos.",
+    fala: "Oi! Quero continuar o meu cadastro de parceiro.",
+    botao: "Continuar no WhatsApp",
+  },
+  senha: {
+    titulo: "Falta criar a sua senha do portal de parceiros",
+    resumo: "O seu cadastro está feito.",
+    corpo:
+      "O seu cadastro está feito, e o contrato já está pronto para você ler e assinar. Falta criar a senha, pelo link que enviamos para este e-mail. Se não encontrar, chame a Heloísa no WhatsApp que ela envia de novo.",
+    fala: "Oi! Preciso de um novo link para criar a minha senha do portal de parceiros.",
+    botao: "Pedir um novo link",
+  },
+} as const;
+
 /**
- * Segundo lembrete de quem parou no cadastro, fora da janela do WhatsApp. O
- * endereço ainda não foi confirmado: por isso o e-mail não leva dado nenhum nem
- * o link do cadastro (que abre preenchido), só o caminho de volta à conversa.
+ * Lembrete fora da janela do WhatsApp. O endereço ainda não foi confirmado: por
+ * isso o e-mail não leva dado nenhum nem o link do cadastro (que abre
+ * preenchido), só o caminho de volta à conversa.
  */
-export function enviarLembretePorEmail(para: string): Promise<boolean> {
-  const texto = encodeURIComponent("Oi! Quero continuar o meu cadastro de parceiro.");
+export function enviarLembretePorEmail(para: string, falta: keyof typeof LEMBRETE): Promise<boolean> {
+  const l = LEMBRETE[falta];
   return enviar({
     from: "Credios Parceiros <parceiros@credios.com.br>",
     to: [para],
-    subject: "Seu cadastro de parceiro ficou pela metade",
+    subject: l.titulo,
     html: renderClientEmail({
-      preheader: "O que você já informou está guardado.",
-      title: "Seu cadastro de parceiro ficou pela metade",
-      bodyHtml:
-        '<p style="margin:0 0 16px;color:#475467;font-size:15px;line-height:1.65">O que você já informou está guardado. ' +
-        "Para terminar, é só continuar a conversa com a Heloísa no WhatsApp. Leva poucos minutos.</p>",
-      cta: { href: `https://wa.me/${NUMERO_HELOISA}?text=${texto}`, label: "Continuar no WhatsApp" },
-      footer: "Se você não começou este cadastro, pode ignorar este e-mail. Não vamos mandar outro.",
+      preheader: l.resumo,
+      title: l.titulo,
+      bodyHtml: `<p style="margin:0 0 16px;color:#475467;font-size:15px;line-height:1.65">${l.corpo}</p>`,
+      cta: { href: `https://wa.me/${NUMERO_HELOISA}?text=${encodeURIComponent(l.fala)}`, label: l.botao },
+      footer: "Se você não começou este cadastro, pode ignorar este e-mail.",
     }),
   });
 }

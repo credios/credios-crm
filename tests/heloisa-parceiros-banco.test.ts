@@ -66,6 +66,20 @@ const avisos = vi.hoisted(() => ({
   enviarLembretePorEmail: vi.fn(async () => true),
 }));
 vi.mock("@/lib/whatsapp/parceiros/avisos", () => avisos);
+const cadastro = vi.hoisted(() => ({ cadastrarParceiro: vi.fn() }));
+vi.mock("@/lib/parceiros/cadastro", async (original) => {
+  const real = await original<typeof import("@/lib/parceiros/cadastro")>();
+  cadastro.cadastrarParceiro.mockImplementation(real.cadastrarParceiro);
+  return { ...real, ...cadastro };
+});
+const bloqueio = vi.hoisted(() => ({ falha: false }));
+vi.mock("@/lib/whatsapp/bloqueio", async (original) => {
+  const real = await original<typeof import("@/lib/whatsapp/bloqueio")>();
+  return {
+    ...real,
+    bloquearContato: async (p: Parameters<typeof real.bloquearContato>[0]) => !bloqueio.falha && real.bloquearContato(p),
+  };
+});
 const relogio = vi.hoisted(() => ({ dentroHorarioComercial: vi.fn(() => true) }));
 vi.mock("@/lib/horario-comercial", async (original) => ({
   ...(await original<typeof import("@/lib/horario-comercial")>()),
@@ -81,6 +95,7 @@ import {
   whatsappAvulsas,
 } from "../db/schema";
 import { db } from "@/lib/db";
+import { registrarTentativa } from "@/lib/parceiros/cadastro";
 import { lerLinkCadastro } from "@/lib/parceiros/link-cadastro";
 import {
   assumirConversaParceiro,
@@ -89,7 +104,9 @@ import {
   processarConversaParceiro,
   registrarEntradaParceiro,
 } from "@/lib/whatsapp/parceiros";
+import { conversaPorId, conversasParaCuidar } from "@/lib/whatsapp/parceiros/banco";
 import { LEITURA_VAZIA, type Leitura } from "@/lib/whatsapp/parceiros/leitura";
+import { semDizer } from "@/lib/whatsapp/parceiros/nucleo";
 
 const TEL = "554799990000";
 let n = 0;
@@ -118,6 +135,18 @@ async function mandaEProcessa(texto: string, leitura: Partial<Leitura> = {}, p?:
 const conversa = async () => (await db.select().from(parceiroConversas))[0]!;
 const caixa = () => db.select().from(whatsappAvulsas).orderBy(asc(whatsappAvulsas.criadoEm));
 const enviadas = () => meta.enviarTextoWhatsApp.mock.calls.map((c) => c[1] as string);
+const tokenEnviado = () => enviadas().map((t) => t.match(/\/cadastro\/([\w-]{43})/)?.[1]).filter(Boolean).at(-1)!;
+/** Deixa a conversa com o cadastro inteiro, no último passo antes do resumo. */
+async function quaseNoResumo() {
+  await mandaEProcessa("quero ser parceiro");
+  await mandaEProcessa("garantia de imóvel, por aqui", { produtos: ["CGI"], canal: "aqui" });
+  await mandaEProcessa("529.982.247-25 Marina Souza marina@exemplo.com.br", {
+    campos: { documento: "529.982.247-25", nome: "Marina Souza", email: "marina@exemplo.com.br" },
+  });
+  await mandaEProcessa("Blumenau SC", { campos: { cidade: "Blumenau", estado: "SC" } });
+}
+const ultimoPasso = () => mandaEProcessa("sou corretora", { segmento: "corretor" });
+const recusa = async () => ({ ok: false, status: 500, error: "fora" });
 /** O tempo passa para a conversa: tudo o que ela tem de data vai para trás. */
 const passar = (horas: number) =>
   db.execute(sql`update parceiro_conversas set
@@ -265,6 +294,180 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
     expect(enviadas().at(-1)).toContain("Cadastro feito!");
   });
 
+  it("o cadastro leva a autorização que o resumo mostrou", async () => {
+    await quaseNoResumo();
+    await ultimoPasso();
+    expect(enviadas().at(-1)).toContain("Ao responder sim, você autoriza");
+    await mandaEProcessa("sim");
+    expect(cadastro.cadastrarParceiro).toHaveBeenCalledWith(expect.objectContaining({ email: "marina@exemplo.com.br" }), {
+      origem: "heloisa",
+      aceite: { versao: "conversa-2026-12-28", em: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), canal: "whatsapp" },
+    });
+  });
+
+  it("dois \"sim\" ao mesmo tempo fazem um cadastro só", async () => {
+    await quaseNoResumo();
+    await ultimoPasso();
+    const a = await registrada("sim");
+    const b = await registrada("isso mesmo");
+    await Promise.all([a, b, b].map((m) => processarConversaParceiro(m.conversaId, m.mensagemId)));
+    expect(await db.select().from(parceiros)).toHaveLength(1);
+    expect(enviadas().filter((t) => t.startsWith("Cadastro feito"))).toHaveLength(1);
+  });
+
+  it("resumo que não chegou: um \"sim\" não cadastra, e o resumo volta", async () => {
+    await quaseNoResumo();
+    meta.enviarTextoWhatsApp.mockImplementationOnce(recusa);
+    await ultimoPasso();
+    await mandaEProcessa("sim", { confirmacao: "sim" });
+    expect(await db.select().from(parceiros)).toHaveLength(0);
+    expect(enviadas().at(-1)).toContain("Ficou assim:");
+    await mandaEProcessa("sim", { confirmacao: "sim" });
+    expect(await db.select().from(parceiros)).toHaveLength(1);
+  });
+
+  it("mensagem recusada: o cron manda de novo uma vez, e o que ela dizia volta a valer", async () => {
+    await quaseNoResumo();
+    meta.enviarTextoWhatsApp.mockImplementationOnce(recusa);
+    await ultimoPasso();
+    const perdida = enviadas().at(-1)!;
+    const antes = enviadas().length;
+    await passar(1);
+    await Promise.all([lembrarConversasParadas(), lembrarConversasParadas()]);
+    expect(enviadas().slice(antes)).toEqual([perdida]);
+    await lembrarConversasParadas();
+    expect(enviadas()).toHaveLength(antes + 1);
+    expect(avisos.avisarEquipe).not.toHaveBeenCalled();
+    await mandaEProcessa("sim");
+    expect(await db.select().from(parceiros)).toHaveLength(1);
+  });
+
+  it("recusada duas vezes: a equipe é avisada, uma vez, e nada mais é tentado", async () => {
+    await quaseNoResumo();
+    meta.enviarTextoWhatsApp.mockImplementation(recusa);
+    await ultimoPasso();
+    const antes = enviadas().length;
+    await passar(1);
+    for (let i = 0; i < 3; i++) await lembrarConversasParadas();
+    expect(enviadas()).toHaveLength(antes + 1);
+    expect(avisos.avisarEquipe).toHaveBeenCalledTimes(1);
+    expect(avisos.avisarEquipe).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tipo: "nao_saiu" }));
+    meta.enviarTextoWhatsApp.mockImplementation(async () => ({ ok: true, status: 200, id: `saida.${++n}` }));
+    await mandaEProcessa("sim");
+    expect(await db.select().from(parceiros)).toHaveLength(0);
+    expect(enviadas().at(-1)).toContain("Ficou assim:");
+  });
+
+  it("só parte saiu: o que a pessoa já leu não é repetido", async () => {
+    await quaseNoResumo();
+    await ultimoPasso();
+    const e = (await conversaPorId((await conversa()).id))!;
+    const controle = semDizer({}, e.controle, ["Já lida.", "Perdida."], 1);
+    await db.update(parceiroConversas).set({ dados: { ...e.dados, _conversa: controle } as never });
+    const antes = enviadas().length;
+    await passar(1);
+    await lembrarConversasParadas();
+    expect(enviadas().slice(antes)).toEqual(["Perdida."]);
+  });
+
+  it("recusada e a janela de 24 h fechou: não tenta de novo, avisa a equipe", async () => {
+    await quaseNoResumo();
+    meta.enviarTextoWhatsApp.mockImplementationOnce(recusa);
+    await ultimoPasso();
+    const antes = enviadas().length;
+    await passar(25);
+    await lembrarConversasParadas();
+    expect(enviadas()).toHaveLength(antes);
+    expect(avisos.avisarEquipe).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tipo: "nao_saiu" }));
+  });
+
+  it("a equipe conversou nesse meio-tempo: a mensagem perdida não volta depois", async () => {
+    await quaseNoResumo();
+    meta.enviarTextoWhatsApp.mockImplementationOnce(recusa);
+    await ultimoPasso();
+    const antes = enviadas().length;
+    await assumirConversaParceiro("99990000");
+    await devolverConversaParceiro((await conversa()).id);
+    await passar(1);
+    await lembrarConversasParadas();
+    expect(enviadas()).toHaveLength(antes);
+  });
+
+  it("limite: o quarto cadastro do dia no mesmo telefone vai para a equipe", async () => {
+    await quaseNoResumo();
+    await ultimoPasso();
+    for (let i = 0; i < 3; i++) {
+      await registrarTentativa([{ chave: "heloisa:cadastro:telefone:4799990000", limites: [{ max: 3, minutos: 1440 }] }]);
+    }
+    await mandaEProcessa("sim");
+    expect(await db.select().from(parceiros)).toHaveLength(0);
+    expect(cadastro.cadastrarParceiro).not.toHaveBeenCalled();
+    expect(await conversa()).toMatchObject({ situacao: "humano", humanoMotivo: "Muitos cadastros em pouco tempo" });
+    expect(enviadas().at(-1)).toContain("preciso passar a conversa para a equipe");
+  });
+
+  it("limite do canal: 30 cadastros por dia, venham de onde vierem", async () => {
+    for (let i = 0; i < 30; i++) {
+      await registrarTentativa([{ chave: "heloisa:cadastro:total", limites: [{ max: 30, minutos: 1440 }] }]);
+    }
+    await quaseNoResumo();
+    await ultimoPasso();
+    await mandaEProcessa("sim");
+    expect(await db.select().from(parceiros)).toHaveLength(0);
+    expect((await conversa()).situacao).toBe("humano");
+  });
+
+  it("cadastro feito pela conversa: o link enviado antes não abre mais", async () => {
+    await mandaEProcessa("quero ser parceiro, garantia de imóvel", { produtos: ["CGI"], canal: "link" });
+    const token = tokenEnviado();
+    await mandaEProcessa("prefiro por aqui. 529.982.247-25 Marina Souza marina@exemplo.com.br Blumenau SC", {
+      canal: "aqui",
+      campos: {
+        documento: "529.982.247-25",
+        nome: "Marina Souza",
+        email: "marina@exemplo.com.br",
+        cidade: "Blumenau",
+        estado: "SC",
+      },
+    });
+    await ultimoPasso();
+    expect(await lerLinkCadastro(token)).not.toBeNull();
+    await mandaEProcessa("sim");
+    expect(await db.select().from(parceiros)).toHaveLength(1);
+    expect(await lerLinkCadastro(token)).toBeNull();
+    expect(await conversa()).toMatchObject({ tokenHash: null, tokenExpiraEm: null });
+  });
+
+  it("\"pare\" que o banco não guardou: a equipe é avisada", async () => {
+    await mandaEProcessa("quero ser parceiro");
+    bloqueio.falha = true;
+    await mandaEProcessa("pare");
+    bloqueio.falha = false;
+    expect((await conversa()).situacao).toBe("parou");
+    expect(avisos.avisarEquipe).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tipo: "parada" }));
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("bloqueio do contato"), expect.anything());
+  });
+
+  it("o cron cuida primeiro de quem espera resposta, e conversa antiga não segura as novas", async () => {
+    const antigas = Array.from({ length: 210 }, (_, i) => ({
+      fone: `47${70000000 + i}`,
+      telefone: `55479${70000000 + i}`,
+      chave: String(70000000 + i),
+      etapa: "aguardando_senha",
+      ultimaRecebidaEm: new Date(Date.now() - 10 * 24 * 3600_000 - i * 1000),
+      ultimaEnviadaEm: new Date(Date.now() - 9 * 24 * 3600_000),
+      lembretes: 2,
+      dados: { _conversa: { tratadaAte: new Date().toISOString() } },
+    }));
+    await db.insert(parceiroConversas).values(antigas as never);
+    await registrada("quero ser parceiro");
+    await passar(1);
+    const [primeira] = await conversasParaCuidar(5 * 60_000);
+    expect(primeira!.fone).toBe("4799990000");
+    await lembrarConversasParadas();
+    expect(enviadas()).toHaveLength(1);
+  });
+
   it("o link abre com o que já foi dito na conversa, e só com isso", async () => {
     await mandaEProcessa("quero ser parceiro, garantia de imóvel. CNPJ 11.222.333/0001-81, Silva Ltda, m@exemplo.com.br", {
       produtos: ["CGI"],
@@ -273,8 +476,7 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
       segmento: "corretor",
       campos: { documento: "11.222.333/0001-81", empresa: "Silva Ltda", email: "m@exemplo.com.br" },
     });
-    const token = enviadas().at(-1)!.match(/\/cadastro\/([\w-]{43})/)![1]!;
-    expect((await lerLinkCadastro(token))!.dados).toEqual({
+    expect((await lerLinkCadastro(tokenEnviado()))!.dados).toEqual({
       produtos: ["CGI"],
       documento: "11222333000181",
       empresa: "Silva Ltda",
@@ -401,7 +603,7 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
     expect(enviadas()).toHaveLength(antes + 1);
     await passar(80);
     expect(await lembrarConversasParadas()).toBe(1);
-    expect(avisos.enviarLembretePorEmail).toHaveBeenCalledWith("m@exemplo.com.br");
+    expect(avisos.enviarLembretePorEmail).toHaveBeenCalledWith("m@exemplo.com.br", "cadastro");
     await passar(80);
     expect(await lembrarConversasParadas()).toBe(0);
     expect(meta.enviarTemplateWhatsApp).not.toHaveBeenCalled();

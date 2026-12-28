@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirmou, temRessalva } from "@/lib/whatsapp/parceiros/confirmacao";
 import { completarLeitura, LEITURA_VAZIA, lerPorRegra } from "@/lib/whatsapp/parceiros/leitura";
 
-import { CNPJ, confereTextos, CPF, EMAIL, Mundo } from "./heloisa-parceiros-mundo";
+import { CNPJ, confereTextos, CPF, EMAIL, Mundo, PORTAL } from "./heloisa-parceiros-mundo";
 
 const OUTRO_CPF = "111.444.777-35";
 const SO_SIM = "Se os dados do resumo estiverem certos, responda só *sim*.";
@@ -198,6 +198,45 @@ describe("dado que não é da pessoa, ou que ela não escreveu", () => {
     expect(completarLeitura(LEITURA_VAZIA, fala, "email").campos).toEqual({ email: EMAIL });
     expect(completarLeitura(LEITURA_VAZIA, fala, "documento").campos).toEqual({ documento: "52998224725" });
     expect(completarLeitura(LEITURA_VAZIA, fala, null).campos).toEqual({});
+  });
+});
+
+describe("autorização, limite e parada", () => {
+  it("o resumo diz o que o sim autoriza, com a política de privacidade", async () => {
+    const m = await noResumo();
+    const resumo = m.enviadas.at(-1)!;
+    expect(resumo).toContain("Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato");
+    expect(resumo).toContain(`${PORTAL}/privacidade`);
+    expect(resumo.endsWith("Está tudo certo?")).toBe(true);
+    confereTextos(m);
+  });
+
+  it("cadastros demais: nada é gravado, e a equipe recebe", async () => {
+    const m = await noResumo();
+    m.resultado = { tipo: "limite" };
+    const [r] = await m.diz("sim");
+    expect(r).toContain("preciso passar a conversa para a equipe");
+    expect(m.conversa).toMatchObject({ situacao: "humano", parceiroId: null, humanoMotivo: "Muitos cadastros em pouco tempo" });
+    confereTextos(m);
+  });
+
+  it("\"pare\" que não ficou gravado: silêncio do mesmo jeito, e a equipe sabe", async () => {
+    const m = await noResumo();
+    m.bloqueioGrava = false;
+    await m.diz("não quero mais receber mensagens");
+    expect(m.conversa!.situacao).toBe("parou");
+    expect(m.avisos).toMatchObject([{ tipo: "parada" }]);
+  });
+
+  it("dúvida de quem está com o link: só diz que ele vale enquanto vale", async () => {
+    const m = new Mundo();
+    await m.diz("quero ser parceiro, condomínio", { produtos: ["CONDOMINIO"] });
+    await m.diz("manda o link", { canal: "link" });
+    expect((await m.diz("quando eu recebo?", { assuntos: ["quando_recebe"] }))[0]).toContain("O link que enviei continua valendo.");
+    m.passar(24 * 8, "Oito dias depois");
+    const [r] = await m.diz("quando eu recebo?", { assuntos: ["quando_recebe"] });
+    expect(r).toContain("O link que enviei já venceu. Quer um novo");
+    confereTextos(m);
   });
 });
 

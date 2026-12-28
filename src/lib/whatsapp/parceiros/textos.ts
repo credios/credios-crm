@@ -78,7 +78,11 @@ export const linkDoCadastro = (url: string) =>
 
 export const PERGUNTA_LINK = "O cadastro pelo link ainda não foi concluído. Quer um link novo ou prefere fazer por aqui?";
 
-export const RESSALVA_LINK = "O link que enviei continua valendo. Se preferir fazer o cadastro por aqui, é só me dizer.";
+/** O link já usado ou vencido não pode ser dado como válido. */
+export const linkValendo = (expiraEm: Date | null, agora: Date) =>
+  expiraEm && expiraEm > agora
+    ? "O link que enviei continua valendo. Se preferir fazer o cadastro por aqui, é só me dizer."
+    : "O link que enviei já venceu. Quer um novo ou prefere fazer o cadastro por aqui?";
 
 // ── Coleta ──────────────────────────────────────────────────────────────────
 
@@ -95,8 +99,8 @@ export const AVISO_CPF = `O CPF serve para começar. ${AVISO_VOLUME}`;
 /** Já ouviu a explicação e voltou a perguntar. */
 export const CNPJ_OU_CPF_CURTO = "Pode ser com o CPF ou com o CNPJ que você já tiver. O cadastro segue dos dois jeitos.";
 
-export const usoDosDados = (urlPrivacidade: string) =>
-  `Uso os seus dados só para o cadastro e o contrato: ${urlPrivacidade}`;
+const USO_DOS_DADOS = "Uso os seus dados só para o cadastro e o contrato:";
+export const usoDosDados = (urlPrivacidade: string) => `${USO_DOS_DADOS} ${urlPrivacidade}`;
 
 export function perguntaCampo(
   campo: CampoColeta,
@@ -144,9 +148,27 @@ export const ANOTADO = ["Anotado.", "Certo.", "Obrigada."] as const;
 export const PRECISA_DO_DADO = "Esse dado é necessário para o contrato, então sem ele não consigo concluir por aqui.";
 export const AJUDA_COM_O_CAMPO = "Se for mais fácil, posso mandar o link do cadastro ou chamar uma pessoa da equipe.";
 
-export function resumo(linhas: string[], corrigido: boolean): string {
-  return `${corrigido ? "Atualizado." : "Falta só conferir."} Ficou assim:\n\n${linhas.join("\n")}\n\nEstá tudo certo?`;
+/** Gravada com o cadastro. Mudou a frase da autorização, muda a versão. */
+export const VERSAO_ACEITE_CONVERSA = "conversa-2026-12-28";
+
+const FICOU_ASSIM = "Ficou assim:";
+
+/** O "sim" a esta mensagem cadastra e autoriza o uso dos dados. */
+export function resumo(linhas: string[], corrigido: boolean, urlPrivacidade: string): string {
+  return [
+    `${corrigido ? "Atualizado." : "Falta só conferir."} ${FICOU_ASSIM}`,
+    linhas.join("\n"),
+    `Ao responder sim, você autoriza a Credios a usar estes dados para o cadastro e o contrato, conforme a política de privacidade: ${urlPrivacidade}`,
+    "Está tudo certo?",
+  ].join("\n\n");
 }
+
+/** O que cada texto comprova ter dito, para quando a mensagem não chega. */
+export const DIZ = {
+  resumoDe: (t: string) => t.includes(FICOU_ASSIM),
+  avisouDocumento: (t: string) => t.includes(AVISO_VOLUME),
+  avisouDados: (t: string) => t.includes(USO_DOS_DADOS),
+};
 
 const CORRIGIR: [RegExp, string][] = [
   [/\bcnpj\b/, "o CNPJ certo"],

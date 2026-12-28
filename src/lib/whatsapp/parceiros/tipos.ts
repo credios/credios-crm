@@ -71,6 +71,8 @@ export type Controle = {
   semAvanco?: number;
   /** Impressão dos dados do último resumo mostrado. */
   resumoDe?: string;
+  /** O WhatsApp recusou: o cron tenta mais uma vez, se a pessoa não escrever antes. */
+  naoSaiu?: NaoSaiu | null;
   /** Já perguntamos se é crédito para a pessoa ou parceria. */
   perguntouAssunto?: boolean;
   /** Sem pedido de crédito em andamento quando a pergunta foi feita. */
@@ -87,6 +89,9 @@ export type Controle = {
   /** Último aviso de que a pessoa voltou a escrever depois do "pare". */
   avisoParadaEm?: string;
 };
+
+/** Mensagens que não chegaram e o que a conversa passa a dar como dito se chegarem. */
+export type NaoSaiu = { mensagens: string[]; dito: Partial<Controle> };
 
 /** Um dado escrito pela pessoa que só entra se ela disser que sim. */
 export type EmDuvida = { campo: CampoColeta; valor: string; troca: boolean };
@@ -109,6 +114,8 @@ export type EstadoConversa = {
   ultimoLembreteEm: Date | null;
   ultimaRecebidaEm: Date | null;
   ultimaEnviadaEm: Date | null;
+  /** Validade do último link do cadastro; null = nenhum, ou já usado. */
+  linkExpiraEm: Date | null;
 };
 
 /** Mensagem recebida, como ficou na caixa de entrada. */
@@ -140,7 +147,7 @@ export type SituacaoParceiro = {
 };
 
 export type AvisoEquipe = {
-  tipo: "passou" | "pergunta" | "voltou" | "cliente";
+  tipo: "passou" | "pergunta" | "voltou" | "cliente" | "nao_saiu" | "parada";
   motivo: string;
   /** Última mensagem da pessoa. O documento sai mascarado. */
   trecho: string;
@@ -155,7 +162,8 @@ export type DepsTurno = {
   interpretar(p: PedidoLeitura): Promise<Leitura>;
   /** Os prazos do crédito para condomínio que o admin configurou, em meses. */
   prazosCondominio(): Promise<readonly number[]>;
-  cadastrar(d: DadosCadastro): Promise<ResultadoCadastro>;
+  /** `limite`: cadastros demais em pouco tempo; nada foi gravado. */
+  cadastrar(d: DadosCadastro): Promise<ResultadoCadastro | { tipo: "limite" }>;
   concluir(parceiroId: string): Promise<{ ok: true } | { ok: false; erro: string }>;
   criarLink(conversaId: string): Promise<string>;
   /** `via` diz o que saiu: convite para criar a senha ou link para redefini-la. */
@@ -165,7 +173,8 @@ export type DepsTurno = {
   situacaoParceiro(parceiroId: string): Promise<SituacaoParceiro | null>;
   contato(): Promise<ContatoRelacionamento | null>;
   urlPortal(caminho?: string): string;
-  bloquear(telefone: string, mensagem: string): Promise<void>;
+  /** false = o pedido de parada não ficou gravado. */
+  bloquear(telefone: string, mensagem: string): Promise<boolean>;
   /** Grava na hora o cadastro que acabou de nascer (antes do e-mail). */
   ligarParceiro(conversaId: string, parceiroId: string): Promise<void>;
   /**

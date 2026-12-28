@@ -34,9 +34,11 @@ export class Mundo {
   leadAtivo: { criadoEm: Date } | null = null;
   cadastro: SituacaoParceiro | null = null;
   bloqueado = false;
+  bloqueioGrava = true;
   cadastrados: DadosCadastro[] = [];
-  resultado: ResultadoCadastro = { tipo: "criado", parceiroId: "p1" };
+  resultado: ResultadoCadastro | { tipo: "limite" } = { tipo: "criado", parceiroId: "p1" };
   conclui = true;
+  linkAte: Date | null = null;
   acessos = 0;
   acessoFalha = false;
   /** O que ficou na conversa de parceiros e o que foi devolvido ao atendimento de cliente. */
@@ -94,7 +96,10 @@ export class Mundo {
         return this.resultado;
       },
       concluir: async () => (this.conclui ? { ok: true } : { ok: false, erro: "x" }),
-      criarLink: async () => `${PORTAL}/cadastro/codigo-do-link`,
+      criarLink: async () => {
+        this.linkAte = new Date(this.agora.getTime() + 7 * 24 * HORA);
+        return `${PORTAL}/cadastro/codigo-do-link`;
+      },
       reenviarAcesso: async () => {
         if (this.acessoFalha) return { ok: false };
         this.acessos++;
@@ -104,7 +109,10 @@ export class Mundo {
       situacaoParceiro: async () => this.cadastro,
       contato: async () => CONTATO,
       urlPortal: (c = "") => `${PORTAL}${c}`,
-      bloquear: async () => void (this.bloqueado = true),
+      bloquear: async () => {
+        this.bloqueado = this.bloqueioGrava;
+        return this.bloqueioGrava;
+      },
       ligarParceiro: async (_, id) => {
         this.cadastro = {
           id,
@@ -128,6 +136,7 @@ export class Mundo {
       ...t.estado,
       ...(antes.etapa === t.estado.etapa ? {} : { lembretes: 0, ultimoLembreteEm: null }),
       ...(t.mensagens.length ? { ultimaEnviadaEm: this.agora } : {}),
+      linkExpiraEm: this.linkAte,
     };
     for (const m of t.mensagens) this.manda(m);
     if (t.mensagens.length === 0) this.linhas.push("_Sem resposta._");
@@ -184,6 +193,7 @@ export class Mundo {
       ultimoLembreteEm: null,
       ultimaRecebidaEm: null,
       ultimaEnviadaEm: null,
+      linkExpiraEm: null,
     };
     const r = d.tipo === "responder" ? d : ({} as Partial<Extract<typeof d, { tipo: "responder" }>>);
     this.conversa = {
@@ -236,7 +246,7 @@ export const EMAIL = "marina@exemplo.com.br";
 export function confereTextos(m: Mundo) {
   for (const texto of m.enviadas) {
     // O resumo repete o que a pessoa digitou: não é texto da Heloísa.
-    const proprio = texto.includes("Ficou assim:") ? texto.replace(/Ficou assim:[\s\S]*Está tudo certo\?/, "") : texto;
+    const proprio = texto.includes("Ficou assim:") ? texto.replace(/Ficou assim:[\s\S]*?(?=Ao responder sim)/, "") : texto;
     expect(violacoes(proprio), texto).toEqual([]);
     expect((texto.match(/\?/g) ?? []).length, `mais de uma pergunta: ${texto}`).toBeLessThanOrEqual(1);
   }
