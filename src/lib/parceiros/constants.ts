@@ -84,6 +84,8 @@ export const PARCEIRO_SEGMENTO_LABEL: Record<ParceiroSegmento, string> = {
 
 export const PARCEIRO_ORIGENS = [
   "site",
+  "heloisa",
+  "portal",
   "indicacao",
   "prospeccao",
   "evento",
@@ -92,6 +94,8 @@ export const PARCEIRO_ORIGENS = [
 
 export const PARCEIRO_ORIGEM_LABEL: Record<(typeof PARCEIRO_ORIGENS)[number], string> = {
   site: "Site",
+  heloisa: "WhatsApp (Heloísa)",
+  portal: "Cadastro no portal",
   indicacao: "Indicação",
   prospeccao: "Prospecção ativa",
   evento: "Evento",
@@ -144,4 +148,13 @@ export const COMISSAO_STATUS_LABEL: Record<ComissaoStatus, string> = {
   a_pagar: "A pagar",
   paga: "Paga",
   cancelada: "Cancelada",
+};
+
+/** O CNPJ do parceiro já tem a atividade de intermediação? (declarado por ele) */
+export const ATIVIDADE_INTERMEDIACAO = ["sim", "nao", "nao_sei"] as const;
+export type AtividadeIntermediacao = (typeof ATIVIDADE_INTERMEDIACAO)[number];
+export const ATIVIDADE_INTERMEDIACAO_LABEL: Record<AtividadeIntermediacao, string> = {
+  sim: "Já tem",
+  nao: "Ainda não tem",
+  nao_sei: "Não sabe",
 };

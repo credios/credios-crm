@@ -13,15 +13,40 @@ import { decidirResponsavel, REGRA_CARTEIRA } from "./carteira-regras";
 // roteamento — não gasta a vez do rodízio. Sem responsável válido, segue as
 // regras de sempre.
 
-export type ConfigParceiros = { condominioParaResponsavel: boolean; distribuirTriagem: boolean };
+export type ConfigParceiros = {
+  condominioParaResponsavel: boolean;
+  distribuirTriagem: boolean;
+  /** Rosto do relacionamento no portal. Não muda quem recebe os clientes. */
+  relacionamentoUserId: string | null;
+  relacionamentoCargo: string | null;
+  /** Null = sem aviso de volume para quem está em CPF. */
+  limiteVolumeCpfCentavos: number | null;
+  /** off | on | lista de telefones (teste). */
+  heloisaParceiros: string;
+  cadastroPublico: boolean;
+};
 
-const CONFIG_PADRAO: ConfigParceiros = { condominioParaResponsavel: true, distribuirTriagem: false };
+// Sem a linha no banco, tudo que é novo fica desligado.
+const CONFIG_PADRAO: ConfigParceiros = {
+  condominioParaResponsavel: true,
+  distribuirTriagem: false,
+  relacionamentoUserId: null,
+  relacionamentoCargo: null,
+  limiteVolumeCpfCentavos: null,
+  heloisaParceiros: "off",
+  cadastroPublico: false,
+};
 
 export async function lerConfigParceiros(): Promise<ConfigParceiros> {
   const [c] = await db
     .select({
       condominioParaResponsavel: parceirosConfig.condominioParaResponsavel,
       distribuirTriagem: parceirosConfig.distribuirTriagem,
+      relacionamentoUserId: parceirosConfig.relacionamentoUserId,
+      relacionamentoCargo: parceirosConfig.relacionamentoCargo,
+      limiteVolumeCpfCentavos: parceirosConfig.limiteVolumeCpfCentavos,
+      heloisaParceiros: parceirosConfig.heloisaParceiros,
+      cadastroPublico: parceirosConfig.cadastroPublico,
     })
     .from(parceirosConfig)
     .where(eq(parceirosConfig.id, 1))

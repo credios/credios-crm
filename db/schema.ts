@@ -1206,9 +1206,12 @@ export const parceiros = pgTable(
       .notNull()
       .default(sql`ARRAY['CGI']::text[]`),
     pixChave: text("pix_chave"),
-    /** Pontos-base (300 = 3%). NULL = sem regra padrão: comissão caso a caso. */
+    /**
+     * Pontos-base (300 = 3%) do CGI combinados com este parceiro. NULL = tabela
+     * vigente, por faixa (src/lib/parceiros/comissao-regras.ts).
+     */
     comissaoPadraoBps: integer("comissao_padrao_bps"),
-    /** Pontos-base do crédito para condomínio (0062). NULL = 3%. */
+    /** Pontos-base do crédito para condomínio (0062). NULL = tabela vigente. */
     comissaoCondominioBps: integer("comissao_condominio_bps"),
     /**
      * Produtos cobertos pelo contrato vigente (0062). Derivado: só
@@ -1227,6 +1230,10 @@ export const parceiros = pgTable(
     representanteCpf: text("representante_cpf"),
     /** Acesso ao portal do parceiro (0052): sem_acesso | convidado | ativo | suspenso */
     portalAcesso: text("portal_acesso").notNull().default("sem_acesso"),
+    /** O CNPJ já tem a atividade de intermediação? sim | nao | nao_sei (0068, declarado). */
+    atividadeIntermediacao: text("atividade_intermediacao").$type<"sim" | "nao" | "nao_sei">(),
+    /** Primeira vez que viu as boas-vindas do portal (0068). */
+    boasVindasEm: timestamp("boas_vindas_em", { withTimezone: true }),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -1453,6 +1460,13 @@ export const parceiroContratos = pgTable(
     produtos: text("produtos").array(),
     comissoesBps: jsonb("comissoes_bps"),
     emitidoPor: uuid("emitido_por").references(() => users.id, { onDelete: "set null" }),
+    /**
+     * 0068 — regra de comissão por produto (v7+): {"CGI": RegraComissao, …}.
+     * NULL = contrato antigo, vale `comissoes_bps`.
+     */
+    comissoesRegras: jsonb("comissoes_regras"),
+    /** De onde saiu a emissão: equipe | portal | autocadastro | heloisa (0068). */
+    origem: text("origem").$type<"equipe" | "portal" | "autocadastro" | "heloisa">(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1510,8 +1524,13 @@ export const parceiroSimulacoes = pgTable(
       .references(() => parceiros.id, { onDelete: "cascade" }),
     usuarioId: uuid("usuario_id").references(() => parceiroUsuarios.id, { onDelete: "set null" }),
     produto: text("produto").notNull().default("CONDOMINIO"),
-    condominioNome: text("condominio_nome").notNull(),
-    cnpj: text("cnpj").notNull(),
+    /** Só no condomínio (obrigatórios lá, por CHECK — 0068). */
+    condominioNome: text("condominio_nome"),
+    cnpj: text("cnpj"),
+    /** Só no CGI (0068). */
+    clienteNome: text("cliente_nome"),
+    valorImovelCentavos: bigint("valor_imovel_centavos", { mode: "number" }),
+    tipoImovel: text("tipo_imovel"),
     valorCreditoCentavos: bigint("valor_credito_centavos", { mode: "number" }).notNull(),
     numUnidades: integer("num_unidades"),
     finalidade: text("finalidade"),
@@ -1576,6 +1595,17 @@ export const parceirosConfig = pgTable("parceiros_config", {
   id: smallint("id").primaryKey().default(1),
   condominioParaResponsavel: boolean("condominio_para_responsavel").notNull().default(true),
   distribuirTriagem: boolean("distribuir_triagem").notNull().default(false),
+  /** Rosto do relacionamento no portal (0068). Não muda quem recebe os clientes. */
+  relacionamentoUserId: uuid("relacionamento_user_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  relacionamentoCargo: text("relacionamento_cargo"),
+  /** Avisa o admin quando o volume de quem está em CPF passa disto. NULL = sem aviso. */
+  limiteVolumeCpfCentavos: bigint("limite_volume_cpf_centavos", { mode: "number" }),
+  /** off | on | lista de telefones (teste). Ver src/lib/whatsapp/chaves.ts. */
+  heloisaParceiros: text("heloisa_parceiros").notNull().default("off"),
+  /** Página pública /portal-parceiro/cadastro aberta? */
+  cadastroPublico: boolean("cadastro_publico").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
 });
@@ -1610,6 +1640,8 @@ export const whatsappAvulsas = pgTable(
     midia: jsonb("midia").$type<MidiaAvulsa>(),
     entrega: text("entrega"),
     entregaErro: text("entrega_erro"),
+    /** Quem escreveu a automática (0068): NULL = resposta padrão | "parceiros". */
+    agente: text("agente"),
     criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -1638,4 +1670,56 @@ export const whatsappConversas = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.numero, table.chave] })],
+);
+
+// ============================================================================
+// Conversa da Heloísa com quem é ou quer ser parceiro (0068)
+// ============================================================================
+// Uma linha por telefone (DDD + 8 dígitos). As mensagens ficam em
+// `whatsapp_avulsas` (caixa de entrada); aqui vive a etapa do cadastro.
+
+export const parceiroConversas = pgTable(
+  "parceiro_conversas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fone: text("fone").notNull().unique(),
+    telefone: text("telefone").notNull(),
+    chave: text("chave").notNull(),
+    parceiroId: uuid("parceiro_id").references(() => parceiros.id, { onDelete: "set null" }),
+    etapa: text("etapa").notNull().default("apresentacao"),
+    situacao: text("situacao")
+      .$type<"ativa" | "humano" | "parou" | "concluida">()
+      .notNull()
+      .default("ativa"),
+    dados: jsonb("dados").notNull().default({}),
+    /** Link do cadastro: aqui fica só o hash. */
+    tokenHash: text("token_hash").unique(),
+    tokenExpiraEm: timestamp("token_expira_em", { withTimezone: true }),
+    humanoDesde: timestamp("humano_desde", { withTimezone: true }),
+    humanoMotivo: text("humano_motivo"),
+    falhas: integer("falhas").notNull().default(0),
+    lembretes: integer("lembretes").notNull().default(0),
+    ultimoLembreteEm: timestamp("ultimo_lembrete_em", { withTimezone: true }),
+    ultimaRecebidaEm: timestamp("ultima_recebida_em", { withTimezone: true }),
+    ultimaEnviadaEm: timestamp("ultima_enviada_em", { withTimezone: true }),
+    processandoAte: timestamp("processando_ate", { withTimezone: true }),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+    atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_parceiro_conversas_chave").on(table.chave),
+    index("idx_parceiro_conversas_parceiro").on(table.parceiroId),
+    index("idx_parceiro_conversas_situacao").on(table.situacao, table.atualizadoEm),
+  ],
+);
+
+/** Tentativas do cadastro público (0068): limite que vale entre instâncias. */
+export const parceiroTentativas = pgTable(
+  "parceiro_tentativas",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    chaveHash: text("chave_hash").notNull(),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_parceiro_tentativas").on(table.chaveHash, sql`${table.criadoEm} DESC`)],
 );
