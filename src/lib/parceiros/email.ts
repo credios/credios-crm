@@ -18,7 +18,8 @@ import {
 } from "@/lib/parceiros/constants";
 
 // E-mails do módulo de Parceiros. Duas pontas:
-//   - admin: candidato novo chegou (triagem é do admin, não roteia)
+//   - admin: candidato novo chegou (triagem é do admin, não roteia); cadastro
+//     feito pelo próprio parceiro, e o que nele precisa de gente
 //   - candidato: auto-reply "recebemos, retornamos em 1 dia útil"
 // Falha silenciosa (loga e segue) — webhook nunca quebra por e-mail.
 
@@ -87,37 +88,165 @@ export async function sendParceiroCandidatoEmail(
   }
 }
 
-/** Auto-reply ao candidato: recebemos, retornamos em 1 dia útil. */
+type AvisoCadastro = {
+  tipo: "criado" | "completado" | "conflito" | "sem_contrato" | "sem_acesso";
+  id: string;
+  nome: string;
+  /** Produtos escolhidos, o que é diferente ou o que impediu. */
+  detalhe: string;
+  /** "pela página de cadastro do portal" */
+  deOnde?: string;
+};
+
+const TEXTO_CADASTRO: Record<
+  AvisoCadastro["tipo"],
+  { assunto: string; titulo: string; intro: (deOnde: string) => string; rotulo: string; precisaDeGente: boolean }
+> = {
+  criado: {
+    assunto: "Novo cadastro de parceiro",
+    titulo: "Novo cadastro de parceiro",
+    intro: (d) => `O cadastro foi feito ${d}. O contrato e o convite saem sozinhos. Não precisa fazer nada agora.`,
+    rotulo: "Produtos",
+    precisaDeGente: false,
+  },
+  completado: {
+    assunto: "Candidato completou o cadastro",
+    titulo: "Candidato completou o cadastro",
+    intro: (d) => `Os dados que faltavam chegaram ${d}. O contrato e o convite saem sozinhos. Não precisa fazer nada agora.`,
+    rotulo: "Produtos",
+    precisaDeGente: false,
+  },
+  conflito: {
+    assunto: "Cadastro de parceiro para conferir",
+    titulo: "Cadastro de parceiro para conferir",
+    intro: (d) =>
+      `Alguém tentou se cadastrar ${d} com dados diferentes dos que já temos. Nada foi mudado. O que foi informado está no histórico da ficha. A pessoa espera um retorno em até 1 dia útil.`,
+    rotulo: "O que não bate",
+    precisaDeGente: true,
+  },
+  sem_contrato: {
+    assunto: "Cadastro de parceiro parado",
+    titulo: "Cadastro de parceiro parado",
+    intro: () =>
+      "O cadastro está salvo, mas o contrato ou o convite não foi enviado. Confira e envie pela ficha do parceiro. A pessoa está esperando.",
+    rotulo: "O que impediu",
+    precisaDeGente: true,
+  },
+  sem_acesso: {
+    assunto: "Parceiro sem acesso tentou se cadastrar de novo",
+    titulo: "Parceiro sem acesso tentou se cadastrar de novo",
+    intro: () => "O cadastro já existe e não foi mudado. O e-mail de acesso não pôde ser enviado.",
+    rotulo: "Motivo",
+    precisaDeGente: true,
+  },
+};
+
+/** Avisa os admins sobre um cadastro feito pelo próprio parceiro. */
+export async function sendCadastroParceiroEquipeEmail(
+  a: AvisoCadastro,
+  recipients: string[],
+): Promise<void> {
+  if (!resend || recipients.length === 0) return;
+  const t = TEXTO_CADASTRO[a.tipo];
+  try {
+    const r = await resend.emails.send({
+      from,
+      to: recipients,
+      replyTo,
+      subject: `${t.assunto}: ${a.nome.replace(/[\r\n]/g, " ")}`,
+      html: renderEmailLayout({
+        preheader: `${t.titulo}: ${a.nome}`,
+        eyebrow: "Parceiros",
+        eyebrowTone: t.precisaDeGente ? "warning" : undefined,
+        title: t.titulo,
+        intro: t.intro(a.deOnde ?? ""),
+        contentHtml: detailsSection("Cadastro", [
+          ["Parceiro", a.nome],
+          [t.rotulo, a.detalhe],
+        ]),
+        ctas: [{ href: appUrl(`/parceiros/${a.id}`), label: "Abrir a ficha do parceiro" }],
+      }),
+    });
+    if (r.error) console.error("[parceiros/email] cadastro:", r.error);
+  } catch (err) {
+    console.error("[parceiros/email] cadastro falhou:", err);
+  }
+}
+
+const PARAGRAFO = 'style="margin:0 0 16px;color:#475467;font-size:15px;line-height:1.65"';
+
+function primeiroNomeSeguro(nome: string): string {
+  return escape(nome.trim().split(/\s+/)[0] || nome);
+}
+
+/**
+ * Auto-reply ao candidato do site: recebemos, retornamos em 1 dia útil. Com o
+ * cadastro público aberto, leva também o convite para adiantar o cadastro.
+ */
 export async function sendParceiroAutoReplyEmail(candidato: {
   nome: string;
   email: string;
+  /** Endereço da página de cadastro. Null = página fechada. */
+  cadastroUrl?: string | null;
 }): Promise<void> {
   if (!resend) return;
-  const primeiroNome = candidato.nome.trim().split(/\s+/)[0] || candidato.nome;
+  const { cadastroUrl } = candidato;
   try {
     const html = renderClientEmail({
-      preheader: "Nosso time comercial retorna em até 1 dia útil.",
-      title: `${primeiroNome}, recebemos o seu interesse!`,
+      preheader: cadastroUrl
+        ? "Você já pode completar o seu cadastro. Nosso time retorna em até 1 dia útil."
+        : "Nosso time comercial retorna em até 1 dia útil.",
+      title: `${primeiroNomeSeguro(candidato.nome)}, recebemos o seu interesse!`,
       bodyHtml:
-        `<p style="margin:0 0 16px;color:#475467;font-size:15px;line-height:1.65">` +
-        `Obrigado por querer fazer parte do programa de parceiros da Credios. ` +
-        `Nosso time comercial vai analisar o seu perfil e entrar em contato em até ` +
-        `<strong>1 dia útil</strong> para conversar sobre a parceria — remuneração ` +
-        `atrativa, transparência total e todo o processo de crédito por nossa conta.</p>`,
+        `<p ${PARAGRAFO}>Obrigado por querer fazer parte do programa de parceiros da Credios. ` +
+        `Nosso time comercial entra em contato em até <strong>1 dia útil</strong> para conversar sobre a parceria.</p>` +
+        (cadastroUrl
+          ? `<p ${PARAGRAFO}>Se quiser adiantar, complete o seu cadastro agora. Leva poucos minutos. ` +
+            `Depois você recebe por e-mail o acesso ao portal e o contrato para ler e assinar.</p>`
+          : `<p ${PARAGRAFO}>Você indica o cliente e nós cuidamos de todo o processo de crédito.</p>`),
+      ...(cadastroUrl ? { cta: { href: cadastroUrl, label: "Completar o meu cadastro" } } : {}),
       footer:
-        "Credios · Crédito com Garantia de Imóvel · Blumenau/SC — você recebeu " +
-        "este e-mail porque preencheu o formulário de parceiros em credios.com.br",
+        "Credios · Blumenau/SC. Você recebeu este e-mail porque preencheu o " +
+        "formulário de parceiros em credios.com.br",
     });
     const r = await resend.emails.send({
       from: CLIENT_EMAIL_FROM,
       to: [candidato.email],
       replyTo,
-      subject: "Recebemos o seu interesse — Programa de Parceiros Credios",
+      subject: "Recebemos o seu interesse no Programa de Parceiros da Credios",
       html,
     });
     if (r.error) console.error("[parceiros/email] auto-reply:", r.error);
   } catch (err) {
     console.error("[parceiros/email] auto-reply falhou:", err);
+  }
+}
+
+/**
+ * Cadastro que a equipe vai conferir. Não diz o motivo: contar que o documento
+ * ou o telefone já existe revelaria o cadastro de outra pessoa.
+ */
+export async function sendCadastroEmConferenciaEmail(pessoa: { nome: string; email: string }): Promise<void> {
+  if (!resend) return;
+  try {
+    const r = await resend.emails.send({
+      from: CLIENT_EMAIL_FROM,
+      to: [pessoa.email],
+      replyTo,
+      subject: "Recebemos o seu cadastro de parceiro na Credios",
+      html: renderClientEmail({
+        preheader: "Vamos conferir os dados e falar com você em até 1 dia útil.",
+        title: `${primeiroNomeSeguro(pessoa.nome)}, recebemos o seu cadastro`,
+        bodyHtml:
+          `<p ${PARAGRAFO}>Nosso time vai conferir os dados e falar com você em até <strong>1 dia útil</strong>, ` +
+          `pelo WhatsApp ou por este e-mail.</p>` +
+          `<p ${PARAGRAFO}>Se quiser adiantar algo, é só responder esta mensagem.</p>`,
+        footer: "Se você não fez este cadastro, pode ignorar este e-mail.",
+      }),
+    });
+    if (r.error) console.error("[parceiros/email] conferência:", r.error);
+  } catch (err) {
+    console.error("[parceiros/email] conferência falhou:", err);
   }
 }
 

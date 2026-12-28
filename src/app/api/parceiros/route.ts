@@ -1,12 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { eq, or, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { parceiroInteracoes, parceiros, users } from "../../../../db/schema";
 import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { podeAtribuirParceiros, podeCadastrarParceiro } from "@/lib/parceiros/acesso";
+import {
+  buscarCadastros,
+  principalEntre,
+  travarCadastro,
+  whatsappDoCadastro,
+} from "@/lib/parceiros/cadastro";
 import { registrarPeriodoNaCarteira } from "@/lib/parceiros/carteira";
 import { db } from "@/lib/db";
 import { limparDocumento } from "@/lib/formatters/cpf-cnpj";
@@ -20,7 +26,8 @@ import { PRODUTOS_ATIVOS } from "@/lib/produtos";
 // Quem tem o módulo de parceiros cadastra e vira o responsável (plano de
 // 04/12/2026); admin e gerente escolhem o responsável ou deixam na triagem.
 // Antes de salvar, procura o mesmo parceiro por CPF/CNPJ, e-mail e WhatsApp:
-// vale quem cadastrou primeiro. Candidatos do site entram pelo webhook.
+// vale quem cadastrou primeiro. A trava e a busca são as mesmas do cadastro
+// público, da Heloísa e do site (src/lib/parceiros/cadastro.ts).
 
 const createSchema = z.object({
   nome: z.string().min(2).max(160),
@@ -37,29 +44,6 @@ const createSchema = z.object({
   consultorId: z.string().uuid().optional().nullable(),
   produtosHabilitados: z.array(z.enum(PRODUTOS_ATIVOS)).min(1).optional(),
 });
-
-/** Parceiro já cadastrado com o mesmo documento, e-mail ou WhatsApp. */
-async function buscarExistente(doc: string | null, email: string | null, whatsapp: string | null) {
-  const conds = [];
-  if (doc) conds.push(eq(parceiros.cpfCnpj, doc));
-  if (email) conds.push(sql`lower(${parceiros.email}) = ${email}`);
-  if (whatsapp) conds.push(eq(parceiros.whatsapp, whatsapp));
-  if (conds.length === 0) return null;
-  const [p] = await db
-    .select({ id: parceiros.id, nome: parceiros.nome, responsavel: users.nome })
-    .from(parceiros)
-    .leftJoin(users, eq(users.id, parceiros.consultorId))
-    .where(or(...conds))
-    .limit(1);
-  return p ?? null;
-}
-
-function normalizaWhatsapp(v: string | null | undefined): string | null {
-  if (!v) return null;
-  const d = v.replace(/\D/g, "");
-  if (d.length < 10) return null;
-  return d.startsWith("55") ? `+${d}` : `+55${d}`;
-}
 
 export async function POST(request: NextRequest) {
   const user = await getAppUser();
@@ -94,9 +78,65 @@ export async function POST(request: NextRequest) {
 
   const doc = limparDocumento(data.cpfCnpj) || null;
   const email = data.email?.trim().toLowerCase() || null;
-  const whatsapp = normalizaWhatsapp(data.whatsapp);
-  const existente = await buscarExistente(doc, email, whatsapp);
-  if (existente) {
+  const whatsapp = whatsappDoCadastro(data.whatsapp);
+  const chaves = { documento: doc, email, whatsapp };
+
+  const r = await db.transaction(async (tx) => {
+    await travarCadastro(tx, chaves);
+    const existente = principalEntre(await buscarCadastros(tx, chaves), doc);
+    if (existente) {
+      const [responsavel] = existente.consultorId
+        ? await tx.select({ nome: users.nome }).from(users).where(eq(users.id, existente.consultorId)).limit(1)
+        : [];
+      return { existente: { id: existente.id, nome: existente.nome, responsavel: responsavel?.nome } };
+    }
+
+    const [criado] = await tx
+      .insert(parceiros)
+      .values({
+        nome: data.nome.trim(),
+        empresa: data.empresa?.trim() ?? null,
+        email,
+        whatsapp,
+        segmento: data.segmento ?? null,
+        cidade: data.cidade?.trim() ?? null,
+        estado: data.estado?.toUpperCase() ?? null,
+        cpfCnpj: doc,
+        origem: data.origem,
+        notas: data.notas?.trim() ?? null,
+        ...(produtosHabilitados ? { produtosHabilitados } : {}),
+        consultorId,
+        atribuidoEm: consultorId ? new Date() : null,
+        atribuidoPor: consultorId ? user.id : null,
+        // Quem cadastra para a própria carteira já está em contato.
+        ...(consultorId && consultorId === user.id && !podeAtribuirParceiros(user)
+          ? { status: "em_contato" }
+          : {}),
+        createdBy: user.id,
+      })
+      .returning({ id: parceiros.id });
+
+    const id = criado!.id;
+    if (consultorId) {
+      await registrarPeriodoNaCarteira(tx, {
+        parceiroId: id,
+        userId: consultorId,
+        motivo: consultorId === user.id ? "Cadastrou o parceiro" : "Atribuído no cadastro",
+        feitoPor: user.id,
+      });
+    }
+    await tx.insert(parceiroInteracoes).values({
+      parceiroId: id,
+      autorId: user.id,
+      tipo: "evento_sistema",
+      conteudo: `Parceiro cadastrado manualmente por ${user.nome}.`,
+      metadata: { kind: "criacao_manual" },
+    });
+    return { id };
+  });
+
+  if ("existente" in r && r.existente) {
+    const { existente } = r;
     return NextResponse.json(
       {
         error: existente.responsavel
@@ -107,48 +147,7 @@ export async function POST(request: NextRequest) {
       { status: 409 },
     );
   }
-
-  const [criado] = await db
-    .insert(parceiros)
-    .values({
-      nome: data.nome.trim(),
-      empresa: data.empresa?.trim() ?? null,
-      email,
-      whatsapp,
-      segmento: data.segmento ?? null,
-      cidade: data.cidade?.trim() ?? null,
-      estado: data.estado?.toUpperCase() ?? null,
-      cpfCnpj: doc,
-      origem: data.origem,
-      notas: data.notas?.trim() ?? null,
-      ...(produtosHabilitados ? { produtosHabilitados } : {}),
-      consultorId,
-      atribuidoEm: consultorId ? new Date() : null,
-      atribuidoPor: consultorId ? user.id : null,
-      // Quem cadastra para a própria carteira já está em contato.
-      ...(consultorId && consultorId === user.id && !podeAtribuirParceiros(user)
-        ? { status: "em_contato" }
-        : {}),
-      createdBy: user.id,
-    })
-    .returning({ id: parceiros.id });
-
-  const id = criado!.id;
-  if (consultorId) {
-    await registrarPeriodoNaCarteira(db, {
-      parceiroId: id,
-      userId: consultorId,
-      motivo: consultorId === user.id ? "Cadastrou o parceiro" : "Atribuído no cadastro",
-      feitoPor: user.id,
-    });
-  }
-  await db.insert(parceiroInteracoes).values({
-    parceiroId: id,
-    autorId: user.id,
-    tipo: "evento_sistema",
-    conteudo: `Parceiro cadastrado manualmente por ${user.nome}.`,
-    metadata: { kind: "criacao_manual" },
-  });
+  const { id } = r;
 
   const meta = extractRequestMeta(request);
   void logAction(null, user.id, "parceiro_criado", "parceiro", id, {}, meta);

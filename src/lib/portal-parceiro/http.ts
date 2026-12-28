@@ -56,9 +56,9 @@ export async function lerJson(request: NextRequest): Promise<unknown | null> {
 // como "unauthorized" na tela, sem dizer o que fazer.
 const MENSAGEM_AO_PARCEIRO: Record<string, string> = {
   unauthorized:
-    "Sua sessão expirou. Entre de novo no portal em outra aba e volte aqui — o que você digitou continua nesta tela.",
+    "Sua sessão expirou. Entre de novo no portal em outra aba e volte aqui. O que você digitou continua nesta tela.",
   forbidden: "Não conseguimos confirmar o envio. Recarregue a página e tente de novo.",
-  "não encontrado": "Não encontramos este item. Ele pode ter sido removido — recarregue a página.",
+  "não encontrado": "Não encontramos este item. Ele pode ter sido removido. Recarregue a página.",
   inválido: "Algo não saiu como esperado. Recarregue a página e tente de novo.",
 };
 

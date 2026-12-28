@@ -72,7 +72,17 @@ export function rotaNoHostDoPortal(pathname: string): Decisao {
 }
 
 // Páginas do portal que NÃO exigem sessão.
-const PUBLICAS = ["entrar", "convite", "recuperar-senha", "redefinir-senha", "verificar", "termos", "privacidade"];
+const PUBLICAS = [
+  "entrar",
+  "convite",
+  "recuperar-senha",
+  "redefinir-senha",
+  "cadastro",
+  "duvidas",
+  "verificar",
+  "termos",
+  "privacidade",
+];
 
 /**
  * Página da área logada do portal pedida sem o cookie de sessão: o proxy manda

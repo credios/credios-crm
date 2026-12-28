@@ -1,15 +1,10 @@
 import crypto from "node:crypto";
 
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import {
-  parceiroInteracoes,
-  parceiros,
-  users as usersTable,
-  webhookIdempotency,
-} from "../../../../../db/schema";
+import { parceiroInteracoes, parceiros, webhookIdempotency } from "../../../../../db/schema";
 import { db } from "@/lib/db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import {
@@ -17,9 +12,19 @@ import {
   sendParceiroCandidatoEmail,
   sendParceirosNaCarteiraEmail,
 } from "@/lib/parceiros/email";
+import { limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
-import { escolherResponsavelDaTriagem, registrarPeriodoNaCarteira } from "@/lib/parceiros/carteira";
+import {
+  buscarCadastros,
+  emailsDosAdmins,
+  principalEntre,
+  responsavelPelaTriagem,
+  travarCadastro,
+  whatsappDoCadastro,
+} from "@/lib/parceiros/cadastro";
+import { registrarPeriodoNaCarteira } from "@/lib/parceiros/carteira";
 import { PARCEIRO_SEGMENTOS } from "@/lib/parceiros/constants";
+import { portalParceiroUrl } from "@/lib/portal-parceiro/email";
 
 // Webhook do módulo de Parceiros. Dois emissores, mesmo secret do ecossistema
 // (x-webhook-secret = WEBHOOK_SECRET, o mesmo que o site e o portal já usam
@@ -102,20 +107,6 @@ function targetStage(portalStatus: string | null | undefined): "convidado_portal
   }
 }
 
-function normalizaWhatsapp(v: string): string | null {
-  const d = v.replace(/\D/g, "");
-  if (d.length < 10) return null;
-  return d.startsWith("55") ? `+${d}` : `+55${d}`;
-}
-
-async function adminEmails(): Promise<string[]> {
-  const rows = await db
-    .select({ email: usersTable.email })
-    .from(usersTable)
-    .where(sql`${usersTable.perfil} = 'admin' AND ${usersTable.ativo} = true`);
-  return rows.map((r) => r.email);
-}
-
 export async function POST(request: NextRequest) {
   if (!rateLimit(`webhook-parceiro:${clientIp(request.headers)}`, 30, 60_000)) {
     return NextResponse.json({ error: "rate limited" }, { status: 429 });
@@ -144,8 +135,8 @@ export async function POST(request: NextRequest) {
     const stage = targetStage(portalStatus);
 
     const email = ev.email?.trim().toLowerCase() || null;
-    const whatsapp = ev.whatsapp ? normalizaWhatsapp(ev.whatsapp) : null;
-    const documento = ev.documento?.replace(/\D/g, "") || null;
+    const whatsapp = whatsappDoCadastro(ev.whatsapp);
+    const documento = limparDocumento(ev.documento) || null;
     const segmento =
       ev.segmento && (PARCEIRO_SEGMENTOS as readonly string[]).includes(ev.segmento)
         ? ev.segmento
@@ -183,38 +174,37 @@ export async function POST(request: NextRequest) {
       rawPayload: parceiros.rawPayload,
     };
 
-    let [match] = await db
-      .select(matchCols)
-      .from(parceiros)
-      .where(
+    // Mesma trava do cadastro: um candidato que se cadastra neste instante não
+    // vira uma segunda linha.
+    const insertStatus = stage ?? "convidado_portal";
+    const isAtivo = insertStatus === "ativo";
+    const { match, criadoId } = await db.transaction(async (tx) => {
+      await travarCadastro(tx, { documento, email, whatsapp });
+      const porId = (condicao: ReturnType<typeof eq>) =>
+        tx.select(matchCols).from(parceiros).where(condicao).limit(1);
+
+      let [match] = await porId(
         ev.crm_parceiro_ref
           ? eq(parceiros.id, ev.crm_parceiro_ref)
           : eq(parceiros.portalPartnerId, ev.portal_partner_id),
-      )
-      .limit(1);
+      );
 
-    // Sem vínculo ainda: tenta casar um CANDIDATO do site (sem portal_partner_id)
-    // pelo mesmo CPF/CNPJ ou e-mail. Sem este passo, o candidato que vira
-    // parceiro no portal vira uma SEGUNDA linha — o mesmo nome duas vezes na
-    // lista, e o ativo continuando a aparecer como "aguardando triagem".
-    if (!match && (documento || email)) {
-      const ident = [
-        ...(documento ? [eq(parceiros.cpfCnpj, documento)] : []),
-        ...(email ? [eq(parceiros.email, email)] : []),
-      ];
-      [match] = await db
-        .select(matchCols)
-        .from(parceiros)
-        .where(and(isNull(parceiros.portalPartnerId), or(...ident)))
-        .limit(1);
-    }
+      // Sem vínculo ainda: tenta casar um CANDIDATO do site (sem portal_partner_id)
+      // pelo mesmo CPF/CNPJ ou e-mail. Sem este passo, o candidato que vira
+      // parceiro no portal vira uma SEGUNDA linha — o mesmo nome duas vezes na
+      // lista, e o ativo continuando a aparecer como "aguardando triagem".
+      if (!match) {
+        const semVinculo = (await buscarCadastros(tx, { documento, email })).filter(
+          (p) => !p.portalPartnerId,
+        );
+        const candidato = principalEntre(semVinculo, documento);
+        if (candidato) [match] = await porId(eq(parceiros.id, candidato.id));
+      }
+      if (match) return { match, criadoId: null };
 
-    if (!match) {
       // Parceiro sem registro no CRM (criado direto no portal). Cria já no
       // estágio-alvo (convidado_portal ou ativo) com os dados que vieram.
-      const insertStatus = stage ?? "convidado_portal";
-      const isAtivo = insertStatus === "ativo";
-      const [criado] = await db
+      const [criado] = await tx
         .insert(parceiros)
         .values({
           nome,
@@ -233,9 +223,13 @@ export async function POST(request: NextRequest) {
           rawPayload: extras,
         })
         .returning({ id: parceiros.id });
+      return { match: null, criadoId: criado!.id };
+    });
+
+    if (!match) {
       after(async () => {
         await db.insert(parceiroInteracoes).values({
-          parceiroId: criado!.id,
+          parceiroId: criadoId,
           tipo: isAtivo ? "mudanca_status" : "evento_sistema",
           conteudo: isAtivo
             ? "Contrato assinado no portal — parceria ATIVA. 🎉"
@@ -325,67 +319,64 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, duplicate: true }, { status: 200 });
   }
 
-  const whatsapp = normalizaWhatsapp(data.whatsapp);
+  const whatsapp = whatsappDoCadastro(data.whatsapp);
   if (!whatsapp) {
     return NextResponse.json({ error: "whatsapp inválido" }, { status: 400 });
   }
-
-  // Mesmo candidato de novo (mesmo WhatsApp ou e-mail): não duplica — registra
-  // no histórico do cadastro que já existe, para quem cuida dele ver.
-  const emailNorm = data.email?.trim().toLowerCase() || null;
-  const [jaExiste] = await db
-    .select({ id: parceiros.id })
-    .from(parceiros)
-    .where(
-      emailNorm
-        ? or(eq(parceiros.whatsapp, whatsapp), sql`lower(${parceiros.email}) = ${emailNorm}`)
-        : eq(parceiros.whatsapp, whatsapp),
-    )
-    .limit(1);
-  if (jaExiste) {
-    await db.insert(parceiroInteracoes).values({
-      parceiroId: jaExiste.id,
-      tipo: "evento_sistema",
-      conteudo: `Preencheu de novo o formulário de parceiros do site${data.mensagem?.trim() ? `: "${data.mensagem.trim().slice(0, 500)}"` : "."}`,
-      metadata: { kind: "candidato_site_repetido" },
-    });
-    return NextResponse.json({ ok: true, parceiro_id: jaExiste.id, existente: true }, { status: 200 });
-  }
+  const chaves = { email: data.email, whatsapp };
 
   // Distribuição automática (se ligada em Parceiros → Configurações).
-  const config = await lerConfigParceiros().catch(() => null);
-  const distribuido = config?.distribuirTriagem
-    ? await escolherResponsavelDaTriagem().catch(() => null)
-    : null;
+  const distribuido = await responsavelPelaTriagem();
 
-  const [criado] = await db
-    .insert(parceiros)
-    .values({
-      nome: data.nome.trim(),
-      email: data.email?.trim().toLowerCase() ?? null,
-      whatsapp,
-      segmento: data.segmento ?? null,
-      cidade: data.cidade?.trim() ?? null,
-      estado: data.estado?.toUpperCase() ?? null,
-      mensagem: data.mensagem?.trim() ?? null,
-      origem: data.origem ?? "site",
-      rawPayload: raw,
-      // Sem distribuição automática, fica sem dono: a triagem é do admin.
-      ...(distribuido
-        ? { consultorId: distribuido.id, atribuidoEm: new Date() }
-        : {}),
-    })
-    .returning({ id: parceiros.id });
+  const r = await db.transaction(async (tx) => {
+    await travarCadastro(tx, chaves);
+    // Mesmo candidato de novo (mesmo WhatsApp ou e-mail): não duplica — registra
+    // no histórico do cadastro que já existe, para quem cuida dele ver.
+    const jaExiste = principalEntre(await buscarCadastros(tx, chaves));
+    if (jaExiste) {
+      await tx.insert(parceiroInteracoes).values({
+        parceiroId: jaExiste.id,
+        tipo: "evento_sistema",
+        conteudo: `Preencheu de novo o formulário de parceiros do site${data.mensagem?.trim() ? `: "${data.mensagem.trim().slice(0, 500)}"` : "."}`,
+        metadata: { kind: "candidato_site_repetido" },
+      });
+      return { id: jaExiste.id, existente: true };
+    }
 
-  const id = criado!.id;
-  if (distribuido) {
-    await registrarPeriodoNaCarteira(db, {
-      parceiroId: id,
-      userId: distribuido.id,
-      motivo: "Distribuição automática da triagem",
-      feitoPor: null,
-    });
+    const [criado] = await tx
+      .insert(parceiros)
+      .values({
+        nome: data.nome.trim(),
+        email: data.email?.trim().toLowerCase() ?? null,
+        whatsapp,
+        segmento: data.segmento ?? null,
+        cidade: data.cidade?.trim() ?? null,
+        estado: data.estado?.toUpperCase() ?? null,
+        mensagem: data.mensagem?.trim() ?? null,
+        origem: data.origem ?? "site",
+        rawPayload: raw,
+        // Sem distribuição automática, fica sem dono: a triagem é do admin.
+        ...(distribuido
+          ? { consultorId: distribuido.id, atribuidoEm: new Date() }
+          : {}),
+      })
+      .returning({ id: parceiros.id });
+    const novoId = criado!.id;
+    if (distribuido) {
+      await registrarPeriodoNaCarteira(tx, {
+        parceiroId: novoId,
+        userId: distribuido.id,
+        motivo: "Distribuição automática da triagem",
+        feitoPor: null,
+      });
+    }
+    return { id: novoId, existente: false };
+  });
+  if (r.existente) {
+    return NextResponse.json({ ok: true, parceiro_id: r.id, existente: true }, { status: 200 });
   }
+
+  const { id } = r;
   after(async () => {
     try {
       await db.insert(parceiroInteracoes).values({
@@ -403,7 +394,7 @@ export async function POST(request: NextRequest) {
           motivo: "candidato novo pelo site (distribuição automática)",
         });
       }
-      const admins = await adminEmails();
+      const admins = await emailsDosAdmins();
       await sendParceiroCandidatoEmail(
         {
           id,
@@ -418,7 +409,13 @@ export async function POST(request: NextRequest) {
         admins,
       );
       if (data.email) {
-        await sendParceiroAutoReplyEmail({ nome: data.nome, email: data.email });
+        // Página de cadastro aberta: a pessoa já pode adiantar os dados.
+        const config = await lerConfigParceiros().catch(() => null);
+        await sendParceiroAutoReplyEmail({
+          nome: data.nome,
+          email: data.email,
+          cadastroUrl: config?.cadastroPublico ? portalParceiroUrl("/cadastro") : null,
+        });
       }
     } catch (err) {
       console.error("[webhook/parceiro] pós-processamento falhou:", err);

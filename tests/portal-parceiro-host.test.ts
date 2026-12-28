@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ehHostDoPortal, rotaNoHostDoPortal } from "@/lib/portal-parceiro/host";
+import { ehHostDoPortal, loginSemCookie, rotaNoHostDoPortal } from "@/lib/portal-parceiro/host";
 
 describe("host do portal de parceiros", () => {
   it("reconhece só o domínio do portal", () => {
@@ -57,6 +57,17 @@ describe("host do portal de parceiros", () => {
     for (const p of ["/leads", "/login", "/parceiros", "/api/leads", "/api/webhooks/lead", "/configuracoes"]) {
       expect(rotaNoHostDoPortal(p)).toEqual({ tipo: "redirecionar", destino: "/portal-parceiro" });
     }
+  });
+
+  it("cadastro e dúvidas abrem sem login; a área do parceiro não", () => {
+    for (const p of ["/cadastro", "/cadastro/codigo-do-link", "/duvidas", "/entrar", "/privacidade"]) {
+      expect(rotaNoHostDoPortal(`/portal-parceiro${p}`)).toEqual({ tipo: "seguir" });
+      expect(loginSemCookie(`/portal-parceiro${p}`, false)).toBeNull();
+    }
+    expect(loginSemCookie("/portal-parceiro/clientes", false)).toBe(
+      "/portal-parceiro/entrar?voltar=%2Fportal-parceiro%2Fclientes",
+    );
+    expect(loginSemCookie("/portal-parceiro/cadastros", false)).not.toBeNull();
   });
 
   it("prefixo parecido não engana", () => {
