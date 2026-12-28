@@ -1,11 +1,11 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Loader2, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +25,7 @@ import {
   type AtividadeIntermediacao,
   type ParceiroSegmento,
 } from "@/lib/parceiros/constants";
+import { linkHeloisa } from "@/lib/portal-parceiro/heloisa";
 import { PRODUTO_LABEL } from "@/lib/produtos";
 import { cn } from "@/lib/utils";
 import {
@@ -199,9 +200,12 @@ export type LinkDaConversa = {
 export function CadastroForm({
   link,
   linkVencido = false,
+  comHeloisa = false,
 }: {
   link?: LinkDaConversa;
   linkVencido?: boolean;
+  /** A Heloísa atende parceiros: a tela final leva para a conversa com ela. */
+  comHeloisa?: boolean;
 }) {
   const [f, setF] = useState<Tela>(() => telaInicial(link));
   const [etapa, setEtapa] = useState(0);
@@ -331,8 +335,31 @@ export function CadastroForm({
     return (
       <div className="space-y-4">
         <h1 ref={tituloRef} tabIndex={-1} className="text-lg font-semibold outline-none">
-          Enviamos um e-mail com o próximo passo
+          {comHeloisa ? "Cadastro recebido. Agora chame a Heloísa" : "Enviamos um e-mail com o próximo passo"}
         </h1>
+        {comHeloisa && (
+          <>
+            <p className="text-sm">
+              Ela é a assistente virtual da Credios. Tira as suas dúvidas sobre a parceria e ajuda você até a assinatura
+              do contrato.
+            </p>
+            <div className="space-y-2">
+              <a
+                href={linkHeloisa("cadastro")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(buttonVariants(), "h-11 w-full")}
+              >
+                <MessageCircle aria-hidden="true" />
+                Chamar a Heloísa no WhatsApp
+              </a>
+              <p className="text-xs text-muted-foreground">
+                A mensagem já vai escrita. Use o mesmo número que você informou no cadastro.
+              </p>
+            </div>
+            <h2 className="pt-2 text-sm font-semibold">Também enviamos um e-mail com o próximo passo</h2>
+          </>
+        )}
         <ol className="list-decimal space-y-2 pl-5 text-sm">
           <li>Abra o e-mail e crie a sua senha do portal.</li>
           <li>Leia o contrato de parceria e assine pelo próprio portal, com um código enviado ao seu e-mail.</li>

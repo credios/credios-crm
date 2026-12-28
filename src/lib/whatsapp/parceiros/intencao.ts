@@ -253,6 +253,22 @@ export function escolherAssunto(texto: string, temPedido: boolean): Assunto {
 
 // ── Parar, apagar os dados, voltar ──────────────────────────────────────────
 
+/**
+ * "Fiz o meu cadastro", "já me cadastrei", "recebi o e-mail do cadastro". Vale
+ * para quem escreve de um número que não é o do cadastro: o roteiro não recomeça.
+ */
+export function disseQueSeCadastrou(texto: string): boolean {
+  const t = semAcento(texto).replace(/\s+/g, " ");
+  if (/\bnao (?:\w+ ){0,2}(?:fiz|terminei|conclui|consegui|preenchi|enviei|cadastrei)\b|\bcadastro (?:de|do|da) (?:um |uma |meu |minha )?cliente\b/.test(t)) {
+    return false;
+  }
+  return (
+    /\b(?:fiz|terminei|conclui|completei|enviei|mandei|preenchi|acabei de (?:fazer|terminar|concluir|completar|enviar|mandar|preencher)) (?:\w+ ){0,2}cadastro\b/.test(t) ||
+    /\bme cadastrei\b/.test(t) ||
+    /\brecebi o e ?-?mail (?:\w+ ){1,2}cadastro\b/.test(t)
+  );
+}
+
 /** Direito de exclusão (LGPD). Vem antes do "pare": apagar o cadastro é mais que silêncio. */
 export function pediuExclusao(texto: string): boolean {
   const t = arrumar(texto);

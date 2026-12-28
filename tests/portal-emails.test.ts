@@ -69,12 +69,26 @@ describe("boas-vindas por e-mail", () => {
   });
 });
 
+describe("convite para chamar a Heloísa", () => {
+  it("vai no convite, com a mensagem pronta, só enquanto ela atende parceiros", async () => {
+    await email.sendConviteParceiroEmail({ ...quem, token: "t", contratoProdutos: ["CGI"], comHeloisa: true });
+    await email.sendConviteParceiroEmail({ ...quem, token: "t", contratoProdutos: ["CGI"], comHeloisa: false });
+    expect(enviados[0]!.html).toContain("https://wa.me/554720171026?text=");
+    expect(texto(enviados[0]!.html)).toContain("Chamar a Heloísa no WhatsApp");
+    // O botão principal continua sendo criar a senha.
+    expect(texto(enviados[0]!.html)).toContain("Criar minha senha");
+    expect(enviados[1]!.html).not.toContain("wa.me");
+  });
+});
+
 describe("todos os e-mails do portal", () => {
   it("sem travessão, sem percentual de comissão e sem palavra proibida de condomínio", async () => {
     const produtos = ["CGI", "CONDOMINIO"];
     const cliente = { clienteNome: "Condomínio Exemplo", leadId: "lead-1" };
     await email.sendConviteParceiroEmail({ ...quem, token: "t" });
     await email.sendConviteParceiroEmail({ ...quem, token: "t", contratoProdutos: produtos });
+    await email.sendConviteParceiroEmail({ ...quem, token: "t", contratoProdutos: produtos, comHeloisa: true });
+    await email.sendBoasVindasParceiroEmail({ ...quem, produtos, contato, comHeloisa: true });
     await email.sendBoasVindasParceiroEmail({ ...quem, produtos, contato });
     await email.sendResetSenhaParceiroEmail({ ...quem, token: "t" });
     await email.sendAvisoSegurancaParceiroEmail({ ...quem, oque: "senha" });
@@ -88,13 +102,13 @@ describe("todos os e-mails do portal", () => {
       await email.sendNovoContratoParceiroEmail({ ...quem, produtos, novaVersao });
     }
     await email.sendLembreteContratoEmail({ ...quem, produtos, ordem: 1 });
-    await email.sendLembreteContratoEmail({ ...quem, produtos, ordem: 2 });
+    await email.sendLembreteContratoEmail({ ...quem, produtos, ordem: 2, comHeloisa: true });
     await email.sendLembreteNotaFiscalEmail({ ...quem, clientes: ["Ana", "Bruno"] });
     await email.sendOtpContratoEmail({ ...quem, otp: "123456" });
     await email.sendContratoAssinadoParceiroEmail({ ...quem, codigo: "CRD-1" });
     await email.sendContratoConcluidoEmail({ nome: "Marina", para: [quem.email], codigo: "CRD-1", hash: "ab", pdf: Buffer.from("x") });
     await email.sendPedidoContraAssinaturaEmail({ para: [quem.email], parceiroNome: "Marina", parceiroId: "p" });
-    expect(enviados).toHaveLength(22);
+    expect(enviados).toHaveLength(24);
 
     for (const e of enviados) {
       const lido = `${e.subject} ${texto(e.html)}`;

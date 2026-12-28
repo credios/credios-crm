@@ -4,6 +4,8 @@
 // ou por e-mail. Nada para quem pediu para parar, está com a equipe, pediu para
 // continuar depois ou é cliente em atendimento.
 
+import { minutosUteisEntre } from "@/lib/horario-comercial";
+
 import { proximoCampo } from "./campos";
 import { etapaDeCadastrado } from "./etapas";
 import type { ChaveModelo } from "./modelos-meta";
@@ -23,6 +25,28 @@ export type Lembrete =
   | { via: "texto"; texto: string }
   | { via: "modelo"; modelo: ChaveModelo }
   | { via: "email"; para: string; falta: "cadastro" | "senha" };
+
+/**
+ * Quem se cadastra pelo portal é convidado a chamar a Heloísa. Ela só escreve
+ * primeiro depois de um dia útil inteiro (as 10 horas de atendimento, das 8h às
+ * 18h) sem mensagem da pessoa (owner, 28/12/2026).
+ */
+export const ESPERA_CHAMAR_MIN_UTEIS = 10 * 60;
+
+export const deuTempoDeChamar = (cadastroEm: Date, agora: Date): boolean =>
+  minutosUteisEntre(cadastroEm, agora) >= ESPERA_CHAMAR_MIN_UTEIS;
+
+/** O que dizer a quem se cadastrou e não chamou. Uma mensagem só, conforme o que falta. */
+export function primeiroContato(
+  p: SituacaoParceiro,
+  aprovado: (m: ChaveModelo) => boolean,
+): { modelo: ChaveModelo } | { modelo: null; falta: "senha" } | null {
+  // Candidato: o convite ainda não saiu, e a equipe já foi avisada.
+  if (p.bloqueio || p.candidato) return null;
+  if (!p.temSenha) return aprovado("cadastroRecebido") ? { modelo: "cadastroRecebido" } : { modelo: null, falta: "senha" };
+  const modelo = p.contratoAssinado ? "boasVindas" : "assinarContrato";
+  return aprovado(modelo) ? { modelo } : null;
+}
 
 /** A pergunta que ficou sem resposta, do jeito curto. */
 export function perguntaPendente(e: EstadoConversa, agora: Date): string {

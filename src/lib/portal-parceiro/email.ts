@@ -5,6 +5,7 @@ import { Resend } from "resend";
 import { renderClientEmail } from "@/lib/notifications/client-email";
 
 import { linkWhatsAppContato, primeiroNomeDe, type ContatoRelacionamento } from "./contato";
+import { linkHeloisa, type FalaHeloisa } from "./heloisa";
 import { listaDeProdutos } from "./produtos-texto";
 import { metaDaEtapa, type Etapa } from "./status";
 
@@ -38,6 +39,14 @@ function esc(s: string): string {
 
 function p(texto: string): string {
   return `<p style="margin:0 0 16px;color:#475467;font-size:16px;line-height:1.65;font-family:${FONT}">${texto}</p>`;
+}
+
+/** Convite para a conversa com a Heloísa, com a mensagem já escrita. */
+function blocoHeloisa(texto: string, fala: FalaHeloisa): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 22px;background:#f5f7fb;border-radius:14px"><tr><td style="padding:18px">
+    <p style="margin:0 0 10px;color:#475467;font-size:15px;line-height:1.6;font-family:${FONT}">${texto}</p>
+    <p style="margin:0;font-size:15px;line-height:1.6;font-family:${FONT}"><a href="${linkHeloisa(fala)}" style="color:#2f55c7;text-decoration:none;font-weight:700">Chamar a Heloísa no WhatsApp</a></p>
+  </td></tr></table>`;
 }
 
 async function enviar(input: {
@@ -74,6 +83,8 @@ export async function sendConviteParceiroEmail(input: {
   token: string;
   /** Contrato emitido junto com o convite: produtos que ele cobre. */
   contratoProdutos?: string[] | null;
+  /** A Heloísa está atendendo parceiros: o e-mail convida a chamá-la. */
+  comHeloisa?: boolean;
 }) {
   const nome = primeiroNome(input.nome);
   const contrato = input.contratoProdutos?.length
@@ -89,6 +100,12 @@ export async function sendConviteParceiroEmail(input: {
         "Este é o seu acesso ao <strong style=\"color:#0f1b3d\">portal de parceiros da Credios</strong>. Por lá você indica clientes, acompanha cada operação e vê as suas comissões.",
       ) +
       contrato +
+      (input.comHeloisa
+        ? blocoHeloisa(
+            "<strong style=\"color:#0f1b3d\">Continue com a Heloísa pelo WhatsApp.</strong> Ela é a assistente virtual da Credios, tira as suas dúvidas sobre a parceria e ajuda até a assinatura do contrato.",
+            "email",
+          )
+        : "") +
       p("O link abaixo vale por 7 dias e só pode ser usado uma vez."),
     cta: { href: portalParceiroUrl(`/convite/${input.token}`), label: "Criar minha senha" },
     footer: "Se você não esperava este e-mail, pode ignorá-lo.",
@@ -130,6 +147,7 @@ export async function sendBoasVindasParceiroEmail(input: {
   email: string;
   produtos: string[];
   contato: ContatoRelacionamento | null;
+  comHeloisa?: boolean;
 }): Promise<{ ok: boolean; reason?: string }> {
   const { contato } = input;
   const produtos = listaDeProdutos(input.produtos);
@@ -156,6 +174,9 @@ export async function sendBoasVindasParceiroEmail(input: {
       `<ol style="margin:0 0 16px;padding-left:22px;color:#475467;font-size:16px;line-height:1.65;font-family:${FONT}">${passos
         .map((x) => `<li style="margin:0 0 6px">${x}</li>`)
         .join("")}</ol>` +
+      (input.comHeloisa
+        ? blocoHeloisa("Para dúvidas do dia a dia, a Heloísa, nossa assistente virtual, responde pelo WhatsApp.", "duvida")
+        : "") +
       p("No portal você também encontra como funciona a sua remuneração e as dúvidas mais comuns."),
     cta: { href: portalParceiroUrl("/boas-vindas"), label: "Abrir o portal" },
   });
@@ -323,6 +344,7 @@ export async function sendLembreteContratoEmail(input: {
   produtos: string[];
   /** 1º ou 2º lembrete (o 2º é o último). */
   ordem: 1 | 2;
+  comHeloisa?: boolean;
 }) {
   const html = renderClientEmail({
     preheader: "Seu contrato de parceria está esperando a sua assinatura.",
@@ -335,7 +357,10 @@ export async function sendLembreteContratoEmail(input: {
         input.ordem === 2
           ? "Este é o último lembrete. Se ficou alguma dúvida sobre o contrato, é só responder este e-mail."
           : "Ficou alguma dúvida? É só responder este e-mail.",
-      ),
+      ) +
+      (input.comHeloisa
+        ? blocoHeloisa("Se preferir o WhatsApp, a Heloísa, nossa assistente virtual, ajuda você por lá.", "duvida")
+        : ""),
     cta: { href: portalParceiroUrl("/contrato"), label: "Ler e assinar" },
   });
   return enviar({

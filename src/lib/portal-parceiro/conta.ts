@@ -9,6 +9,7 @@ import {
   parceiros,
 } from "../../../db/schema";
 import { db } from "@/lib/db";
+import { heloisaAtendeParceiros } from "@/lib/parceiros/atribuicao";
 
 import { contatoRelacionamento } from "./contato";
 import {
@@ -249,6 +250,7 @@ export async function convidarParceiro(
     email,
     token,
     contratoProdutos: opts.contratoProdutos ?? null,
+    comHeloisa: await heloisaAtendeParceiros(),
   });
   await db.insert(parceiroInteracoes).values({
     parceiroId,
@@ -377,6 +379,7 @@ async function enviarBoasVindas(parceiroId: string): Promise<void> {
     email: p.email,
     produtos: p.produtos,
     contato: await contatoRelacionamento(),
+    comHeloisa: await heloisaAtendeParceiros(),
   });
 }
 
@@ -427,7 +430,12 @@ export async function solicitarResetSenha(emailRaw: string): Promise<void> {
         updatedAt: new Date(),
       })
       .where(eq(parceiroUsuarios.id, u.id));
-    const envio = await sendConviteParceiroEmail({ nome: u.nome, email, token });
+    const envio = await sendConviteParceiroEmail({
+      nome: u.nome,
+      email,
+      token,
+      comHeloisa: await heloisaAtendeParceiros(),
+    });
     await db.insert(parceiroInteracoes).values({
       parceiroId: u.parceiroId,
       tipo: "evento_sistema",

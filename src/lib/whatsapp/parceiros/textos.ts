@@ -253,6 +253,15 @@ export function situacaoDoCadastrado(p: SituacaoParceiro, urls: { portal: string
 
 export const COMO_POSSO_AJUDAR = "Como posso ajudar?";
 
+export const PODE_PERGUNTAR = "Se tiver qualquer dúvida sobre a parceria, pode me perguntar por aqui.";
+
+/**
+ * Preencheu a página e este número não é o de nenhum cadastro, ou a equipe ainda
+ * está conferindo. O texto é o mesmo nos dois casos: não diz se o cadastro existe.
+ */
+export const JA_SE_CADASTROU =
+  "O próximo passo chega no e-mail que você informou no cadastro: por ele você cria a senha do portal e assina o contrato. Se não chegar em alguns minutos, olhe a caixa de spam e me avise.";
+
 /** O convite cria a primeira senha; quem já tem uma recebe o link para trocá-la. */
 export const acessoEnviado = (via: "convite" | "senha", email: string | null) =>
   `Enviei o link para ${via === "convite" ? "criar a sua senha" : "redefinir a sua senha"} para o e-mail do seu cadastro${email ? `, ${email}` : ""}. Pode levar alguns minutos, e vale olhar a caixa de spam.`;

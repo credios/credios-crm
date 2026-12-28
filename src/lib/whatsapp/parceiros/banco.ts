@@ -77,9 +77,10 @@ export async function abrirConversa(p: {
   etapa: EtapaConversa;
   parceiroId: string | null;
 }): Promise<EstadoConversa> {
+  const { fone, etapa, parceiroId } = p;
   await db
     .insert(parceiroConversas)
-    .values({ ...p, telefone: p.telefone.replace(/\D/g, ""), chave: p.fone.slice(-8) })
+    .values({ fone, etapa, parceiroId, telefone: p.telefone.replace(/\D/g, ""), chave: fone.slice(-8) })
     .onConflictDoNothing({ target: parceiroConversas.fone });
   return (await conversaPorFone(p.fone))!;
 }
@@ -503,6 +504,91 @@ export async function reservarLembrete(e: EstadoConversa): Promise<boolean> {
     )
     .returning({ id: parceiroConversas.id });
   return rows.length > 0;
+}
+
+/**
+ * Quem se cadastrou sozinho pela página do portal nos últimos dias. Cadastro
+ * feito com a Heloísa não entra (a pessoa já chamou). Quem recebeu hoje o e-mail
+ * de lembrete do contrato espera: os dois canais não falam no mesmo dia.
+ */
+export async function cadastrosDoPortal(): Promise<
+  { parceiroId: string; whatsapp: string; email: string; primeiroEm: Date; ultimoEm: Date }[]
+> {
+  const rows = await db.execute<{ id: string; whatsapp: string; email: string; primeiro: number; ultimo: number }>(sql`
+    with feitos as (
+      select parceiro_id, min(criado_em) as primeiro, max(criado_em) as ultimo
+      from public.parceiro_interacoes
+      where metadata ->> 'kind' in ('autocadastro_criado', 'autocadastro_completado')
+        and metadata ->> 'origem' = 'portal'
+      group by parceiro_id
+      having max(criado_em) > now() - interval '10 days'
+    )
+    select p.id, p.whatsapp, p.email,
+      (extract(epoch from f.primeiro) * 1000)::float8 as primeiro,
+      (extract(epoch from f.ultimo) * 1000)::float8 as ultimo
+    from feitos f
+    join public.parceiros p on p.id = f.parceiro_id
+    where f.ultimo < now() - interval '10 hours'
+      and p.status not in ('perdido', 'encerrado')
+      and p.whatsapp is not null and p.email is not null
+      and not exists (
+        select 1 from public.parceiro_conversas v
+        where v.parceiro_id = p.id
+          and greatest(v.ultima_recebida_em, v.ultima_enviada_em, v.ultimo_lembrete_em) >= f.primeiro)
+      and not exists (
+        select 1 from public.parceiro_contrato_eventos e
+        join public.parceiro_contratos c on c.id = e.contrato_id
+        where c.parceiro_id = p.id and e.evento = 'REMINDER_SENT' and e.criado_em > now() - interval '24 hours')
+    order by f.primeiro
+    limit 200`);
+  return [...rows].map((r) => ({
+    parceiroId: r.id,
+    whatsapp: r.whatsapp,
+    email: r.email,
+    primeiroEm: new Date(r.primeiro),
+    ultimoEm: new Date(r.ultimo),
+  }));
+}
+
+/**
+ * Abre (ou retoma) a conversa para a Heloísa escrever primeiro, uma vez só. Null
+ * = já houve contato depois do cadastro, a conversa está com a equipe ou parada,
+ * ou outra rodada do cron pegou antes.
+ */
+export async function reservarPrimeiroContato(p: {
+  fone: string;
+  telefone: string;
+  parceiroId: string;
+  etapa: EtapaConversa;
+  apresentou: boolean;
+  desde: Date;
+}): Promise<EstadoConversa | null> {
+  const c = parceiroConversas;
+  await abrirConversa(p);
+  const memoria = JSON.stringify({ apresentou: p.apresentou, assunto: null, pausou: false });
+  const [linha] = await db
+    .update(c)
+    .set({
+      parceiroId: p.parceiroId,
+      etapa: p.etapa,
+      situacao: "ativa",
+      // Sem outro lembrete por aqui até a pessoa escrever.
+      lembretes: MAX_LEMBRETES,
+      ultimoLembreteEm: new Date(),
+      ...SEM_LINK,
+      dados: sql`${c.dados} || jsonb_build_object('_conversa', coalesce(${c.dados} -> '_conversa', '{}'::jsonb) || ${memoria}::jsonb)`,
+      atualizadoEm: new Date(),
+    })
+    .where(
+      and(
+        eq(c.fone, p.fone),
+        inArray(c.situacao, ["ativa", "concluida"]),
+        sql`coalesce(greatest(${c.ultimaRecebidaEm}, ${c.ultimaEnviadaEm}, ${c.ultimoLembreteEm}), '-infinity'::timestamptz)
+          < ${p.desde.toISOString()}::timestamptz`,
+      ),
+    )
+    .returning();
+  return linha ? lerEstado(linha) : null;
 }
 
 /** Passa a "ativo" uma vez só. Verdadeiro = foi agora. */

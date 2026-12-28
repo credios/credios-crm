@@ -415,6 +415,7 @@ export async function POST(request: NextRequest) {
           nome: data.nome,
           email: data.email,
           cadastroUrl: config?.cadastroPublico ? portalParceiroUrl("/cadastro") : null,
+          comHeloisa: config?.heloisaParceiros.trim() === "on",
         });
       }
     } catch (err) {

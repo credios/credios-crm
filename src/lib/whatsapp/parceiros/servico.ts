@@ -26,7 +26,7 @@ import { esconderDocumentos } from "./campos";
 import { decidirEntrada } from "./entrada";
 import { interpretarMensagem, prazosCondominio } from "./ia";
 import { pediuExclusao, pediuParada } from "./intencao";
-import { decidirLembrete, JANELA_ATE_MS, type Lembrete } from "./lembretes";
+import { decidirLembrete, deuTempoDeChamar, JANELA_ATE_MS, primeiroContato, type Lembrete } from "./lembretes";
 import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo, type ChaveModelo } from "./modelos-meta";
 import { conduzirTurno, semDizer, type Turno } from "./nucleo";
 import * as T from "./textos";
@@ -409,8 +409,9 @@ export async function devolverConversaParceiro(conversaId: string): Promise<void
 const ESQUECIDA_APOS_MS = 5 * 60 * 1000;
 
 /**
- * Rode de hora em hora. Responde o que ficou sem resposta e lembra quem parou
- * no meio. Devolve quantas mensagens de lembrete ou boas-vindas saíram.
+ * Rode de hora em hora. Responde o que ficou sem resposta, lembra quem parou no
+ * meio e chama quem se cadastrou e não escreveu em um dia útil. Devolve quantas
+ * mensagens dessas duas últimas saíram.
  */
 export async function lembrarConversasParadas(): Promise<number> {
   const { heloisaParceiros } = await lerConfigParceiros();
@@ -438,11 +439,74 @@ export async function lembrarConversasParadas(): Promise<number> {
       log("lembrete", e);
     }
   }
+  if (dentroHorarioComercial(agora)) enviados += await chamarQuemNaoChamou(agora, heloisaParceiros);
   return enviados;
+}
+
+/**
+ * O parceiro é convidado a chamar a Heloísa na tela final do cadastro e no
+ * e-mail. Passou um dia útil sem mensagem dele? Ela escreve, uma vez.
+ */
+async function chamarQuemNaoChamou(agora: Date, chave: string): Promise<number> {
+  const cadastros = await banco.cadastrosDoPortal().catch((e) => {
+    log("cadastros sem contato", e);
+    return [];
+  });
+  let enviados = 0;
+  for (const c of cadastros) {
+    try {
+      if (deuTempoDeChamar(c.ultimoEm, agora) && chaveLigadaPara(chave, c.whatsapp) && (await chamar(c))) enviados++;
+    } catch (e) {
+      log("primeiro contato", e);
+    }
+  }
+  return enviados;
+}
+
+async function chamar(c: Awaited<ReturnType<typeof banco.cadastrosDoPortal>>[number]): Promise<boolean> {
+  const fone = chaveDoTelefone(c.whatsapp);
+  const telefone = c.whatsapp.replace(/\D/g, "");
+  if (!fone || (await ehNumeroDaEquipe(telefone))) return false;
+  const parceiro = await banco.parceiroDoFone(fone);
+  // Dois cadastros com este WhatsApp: vale o que já é parceiro.
+  if (parceiro?.id !== c.parceiroId) return false;
+  const oQue = primeiroContato(parceiro, modeloAprovado);
+  if (!oQue || (await contatoBloqueado(telefone)) || (await banco.leadAtivoDe(fone))) return false;
+
+  const nome = await banco.primeiroNomeDoParceiro(parceiro.id);
+  const contato = oQue.modelo === "boasVindas" ? await contatoRelacionamento() : null;
+  if (!nome || (oQue.modelo === "boasVindas" && !contato)) return false;
+
+  const conversa = await banco.reservarPrimeiroContato({
+    fone,
+    telefone,
+    parceiroId: parceiro.id,
+    etapa: !parceiro.temSenha ? "aguardando_senha" : parceiro.contratoAssinado ? "ativo" : "aguardando_assinatura",
+    // Só este modelo diz quem ela é.
+    apresentou: oQue.modelo === "cadastroRecebido",
+    desde: c.primeiroEm,
+  });
+  if (!conversa) return false;
+
+  const saiu = oQue.modelo
+    ? await enviarModelo(conversa, oQue.modelo, contato ? [nome, contato.nome] : [nome])
+    : await enviarLembretePorEmail(c.email, oQue.falta);
+  if (saiu) {
+    await banco
+      .eventoDoParceiro(
+        parceiro.id,
+        "heloisa_chamou",
+        `Um dia útil depois do cadastro, sem mensagem do parceiro: a Heloísa ${oQue.modelo ? "chamou pelo WhatsApp" : "mandou um e-mail"}.`,
+      )
+      .catch((e) => log("histórico do parceiro", e));
+  }
+  return saiu;
 }
 
 async function lembrar(c: EstadoConversa, agora: Date, naJanela: boolean): Promise<boolean> {
   const parceiro = c.parceiroId ? await banco.parceiroPorId(c.parceiroId) : null;
+  // Largou a conversa e se cadastrou pela página: não há mais o que terminar aqui.
+  if (!parceiro && (await banco.parceiroDoFone(c.fone))?.candidato === false) return false;
   const assinou = !!parceiro?.temSenha && parceiro.contratoAssinado && !parceiro.bloqueio;
   const esperando = c.etapa === "aguardando_senha" || c.etapa === "aguardando_assinatura";
   const lembrete =

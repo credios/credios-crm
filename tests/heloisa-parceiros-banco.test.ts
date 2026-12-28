@@ -80,7 +80,7 @@ vi.mock("@/lib/whatsapp/bloqueio", async (original) => {
     bloquearContato: async (p: Parameters<typeof real.bloquearContato>[0]) => !bloqueio.falha && real.bloquearContato(p),
   };
 });
-const relogio = vi.hoisted(() => ({ dentroHorarioComercial: vi.fn(() => true) }));
+const relogio = vi.hoisted(() => ({ dentroHorarioComercial: vi.fn(() => true), minutosUteisEntre: vi.fn(() => 600) }));
 vi.mock("@/lib/horario-comercial", async (original) => ({
   ...(await original<typeof import("@/lib/horario-comercial")>()),
   ...relogio,
@@ -90,8 +90,10 @@ import {
   contatosBloqueados,
   leads,
   parceiroConversas,
+  parceiroInteracoes,
   parceiros,
   parceirosConfig,
+  parceiroUsuarios,
   whatsappAvulsas,
 } from "../db/schema";
 import { db } from "@/lib/db";
@@ -164,6 +166,8 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
     meta.enviarTemplateWhatsApp.mockReset().mockImplementation(saiu);
     cliente.registrarEntrada.mockReset().mockResolvedValue({ tipo: "ignorada" });
     relogio.dentroHorarioComercial.mockReturnValue(true);
+    relogio.minutosUteisEntre.mockReturnValue(600);
+    process.env.HELOISA_PARCEIROS_MODELOS = "off";
     await db.execute(
       sql`truncate parceiro_conversas, whatsapp_avulsas, whatsapp_conversas, contatos_bloqueados, parceiros, leads, parceiro_tentativas cascade`,
     );
@@ -607,6 +611,119 @@ describe.skipIf(!BANCO)("Heloísa para parceiros no banco", () => {
     await passar(80);
     expect(await lembrarConversasParadas()).toBe(0);
     expect(meta.enviarTemplateWhatsApp).not.toHaveBeenCalled();
+  });
+
+  // ── Quem se cadastrou pelo portal ─────────────────────────────────────────
+  const MODELOS = "parceiro_cadastro_recebido,parceiro_contrato_assinar,parceiro_boas_vindas";
+  /** Cadastro pela página, com o convite já enviado, feito há tantas horas. */
+  async function cadastrado(o: { horas?: number; senha?: boolean; origem?: string; fone?: string; convite?: boolean } = {}) {
+    const [p] = await db
+      .insert(parceiros)
+      .values({
+        nome: "Marina Souza", email: `marina${++n}@exemplo.com.br`, whatsapp: o.fone ?? `+${TEL}`,
+        origem: "portal", status: o.convite === false ? "novo" : "convidado_portal",
+        portalAcesso: o.convite === false ? "sem_acesso" : "convidado", produtosHabilitados: ["CGI"],
+      })
+      .returning({ id: parceiros.id, email: parceiros.email });
+    if (o.senha) await db.insert(parceiroUsuarios).values({ parceiroId: p!.id, nome: "Marina Souza", email: p!.email!, senhaHash: "x" });
+    await db.insert(parceiroInteracoes).values({
+      parceiroId: p!.id, tipo: "evento_sistema", conteudo: "Cadastro",
+      metadata: { kind: "autocadastro_criado", origem: o.origem ?? "portal" },
+      criadoEm: new Date(Date.now() - (o.horas ?? 30) * 3_600_000),
+    });
+    return p!;
+  }
+  const modelos = () => meta.enviarTemplateWhatsApp.mock.calls.map((c) => [c[1], c[3]]);
+
+  it("cadastrou e não chamou: ela escreve uma vez, e a resposta segue a conversa", async () => {
+    process.env.HELOISA_PARCEIROS_MODELOS = MODELOS;
+    const p = await cadastrado();
+    // Ainda não deu um dia útil, ou fora do horário: nada.
+    relogio.minutosUteisEntre.mockReturnValue(599);
+    expect(await lembrarConversasParadas()).toBe(0);
+    relogio.minutosUteisEntre.mockReturnValue(600);
+    relogio.dentroHorarioComercial.mockReturnValue(false);
+    expect(await lembrarConversasParadas()).toBe(0);
+    relogio.dentroHorarioComercial.mockReturnValue(true);
+    // Dois crons ao mesmo tempo: só um chama.
+    expect((await Promise.all([lembrarConversasParadas(), lembrarConversasParadas()])).sort()).toEqual([0, 1]);
+    expect(modelos()).toEqual([["parceiro_cadastro_recebido", ["Marina"]]]);
+    expect(await conversa()).toMatchObject({ etapa: "aguardando_senha", situacao: "ativa", parceiroId: p.id });
+    expect((await caixa())[0]).toMatchObject({ direcao: "enviada", agente: "parceiros", automatica: true });
+    const eventos = await db.select().from(parceiroInteracoes);
+    expect(eventos.filter((x) => (x.metadata as { kind?: string }).kind === "heloisa_chamou")).toHaveLength(1);
+    // Sem resposta, ela não insiste, nem se a pessoa mandar o cadastro de novo.
+    await passar(100);
+    await db.execute(sql`update parceiro_interacoes set criado_em = criado_em - interval '100 hours'`);
+    await db.insert(parceiroInteracoes).values({
+      parceiroId: p.id, tipo: "evento_sistema", conteudo: "Cadastro",
+      metadata: { kind: "autocadastro_completado", origem: "portal" }, criadoEm: new Date(Date.now() - 20 * 3_600_000),
+    });
+    expect(await lembrarConversasParadas()).toBe(0);
+    // Respondeu pelo botão: o link sai de novo, sem outra apresentação.
+    await mandaEProcessa("Preciso de um novo link");
+    expect(portal.sendConviteParceiroEmail).toHaveBeenCalledTimes(1);
+    expect(enviadas().at(-1)).toContain("Enviei o link");
+    expect(enviadas().at(-1)).not.toContain("Sou a Heloísa");
+    expect(ia.interpretarMensagem).not.toHaveBeenCalled();
+  });
+
+  it("quem chamou antes não é chamado", async () => {
+    process.env.HELOISA_PARCEIROS_MODELOS = MODELOS;
+    await cadastrado();
+    await mandaEProcessa("Olá, Heloísa! Fiz o meu cadastro de parceiro da Credios.");
+    expect(enviadas().at(-1)).toContain("Falta criar a senha");
+    expect(await lembrarConversasParadas()).toBe(0);
+    expect(modelos()).toEqual([]);
+  });
+
+  it("com a senha criada, a mensagem é a do contrato", async () => {
+    process.env.HELOISA_PARCEIROS_MODELOS = MODELOS;
+    await cadastrado({ senha: true });
+    expect(await lembrarConversasParadas()).toBe(1);
+    expect(modelos()).toEqual([["parceiro_contrato_assinar", ["Marina"]]]);
+    expect((await conversa()).etapa).toBe("aguardando_assinatura");
+  });
+
+  it("modelo sem aprovação: vai o e-mail, uma vez", async () => {
+    const p = await cadastrado();
+    expect(await lembrarConversasParadas()).toBe(1);
+    expect(avisos.enviarLembretePorEmail).toHaveBeenCalledWith(p.email, "senha");
+    expect(await lembrarConversasParadas()).toBe(0);
+    expect(modelos()).toEqual([]);
+  });
+
+  it("não chama: cadastro feito com ela, com a equipe, bloqueado, cliente em andamento ou WhatsApp recusado antes", async () => {
+    process.env.HELOISA_PARCEIROS_MODELOS = MODELOS;
+    await cadastrado({ origem: "heloisa", fone: "+5547999990001" });
+    await cadastrado({ convite: false, fone: "+5547999990002" });
+    await cadastrado({ fone: "+5547999990003" });
+    await db.insert(contatosBloqueados).values({ chave: "99990003", telefone: "5547999990003" });
+    await cadastrado({ fone: "+5547999990004" });
+    await db.insert(leads).values({ nome: "Cliente", whatsapp: "+5547999990004", status: "novo" });
+    expect(await lembrarConversasParadas()).toBe(0);
+    expect(modelos()).toEqual([]);
+    // Recusado pelo WhatsApp: não tenta de hora em hora.
+    await cadastrado({ fone: "+5547999990005" });
+    meta.enviarTemplateWhatsApp.mockImplementation(recusa);
+    expect(await lembrarConversasParadas()).toBe(0);
+    expect(await lembrarConversasParadas()).toBe(0);
+    expect(modelos()).toHaveLength(1);
+  });
+
+  it("parou no meio da conversa e se cadastrou pela página: não ouve que falta terminar o cadastro", async () => {
+    process.env.HELOISA_PARCEIROS_MODELOS = MODELOS;
+    await mandaEProcessa("quero ser parceiro");
+    await passar(21);
+    await cadastrado({ horas: 20 });
+    const antes = enviadas().length;
+    relogio.minutosUteisEntre.mockReturnValue(300);
+    expect(await lembrarConversasParadas()).toBe(0);
+    relogio.minutosUteisEntre.mockReturnValue(600);
+    expect(await lembrarConversasParadas()).toBe(1);
+    expect(enviadas()).toHaveLength(antes);
+    expect(modelos()).toEqual([["parceiro_cadastro_recebido", ["Marina"]]]);
+    expect((await db.select().from(parceiroConversas))).toHaveLength(1);
   });
 
   it("mensagem que ficou sem resposta é respondida pelo cron", async () => {

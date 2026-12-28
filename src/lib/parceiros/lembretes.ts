@@ -14,6 +14,7 @@ import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 
 import { podeSerResponsavel } from "./acesso";
 import { alertasDeParceiros } from "./alertas";
+import { heloisaAtendeParceiros } from "./atribuicao";
 import { sendResumoSemanalCarteiraEmail } from "./email";
 
 // Lembretes automáticos do programa de parceiros (plano de 04/12/2026, fase C),
@@ -65,6 +66,7 @@ export async function lembrarContratosParados(): Promise<number> {
   `);
 
   let enviados = 0;
+  const comHeloisa = pendentes.length > 0 && (await heloisaAtendeParceiros());
   for (const c of pendentes) {
     // 1º lembrete a partir do 3º dia; 2º (último) a partir do 7º.
     const ordem = c.lembretes === 0 ? 1 : c.lembretes === 1 && c.dias >= 7 ? 2 : null;
@@ -77,7 +79,7 @@ export async function lembrarContratosParados(): Promise<number> {
     }
     // Quem ainda não criou a senha não tem como assinar: o lembrete é um convite novo.
     const r = c.tem_senha
-      ? await sendLembreteContratoEmail({ nome: c.nome, email: c.email!, produtos, ordem })
+      ? await sendLembreteContratoEmail({ nome: c.nome, email: c.email!, produtos, ordem, comHeloisa })
       : await convidarParceiro(c.parceiro_id, null, { contratoProdutos: produtos });
     if (!r.ok) continue;
     await db

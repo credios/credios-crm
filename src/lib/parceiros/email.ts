@@ -2,6 +2,7 @@ import "server-only";
 
 import { Resend } from "resend";
 
+import { linkHeloisa } from "@/lib/portal-parceiro/heloisa";
 import {
   CLIENT_EMAIL_FROM,
   renderClientEmail,
@@ -188,6 +189,8 @@ export async function sendParceiroAutoReplyEmail(candidato: {
   email: string;
   /** Endereço da página de cadastro. Null = página fechada. */
   cadastroUrl?: string | null;
+  /** A Heloísa está atendendo parceiros: o cadastro também pode ser feito com ela. */
+  comHeloisa?: boolean;
 }): Promise<void> {
   if (!resend) return;
   const { cadastroUrl } = candidato;
@@ -203,7 +206,11 @@ export async function sendParceiroAutoReplyEmail(candidato: {
         (cadastroUrl
           ? `<p ${PARAGRAFO}>Se quiser adiantar, complete o seu cadastro agora. Leva poucos minutos. ` +
             `Depois você recebe por e-mail o acesso ao portal e o contrato para ler e assinar.</p>`
-          : `<p ${PARAGRAFO}>Você indica o cliente e nós cuidamos de todo o processo de crédito.</p>`),
+          : `<p ${PARAGRAFO}>Você indica o cliente e nós cuidamos de todo o processo de crédito.</p>`) +
+        (candidato.comHeloisa
+          ? `<p ${PARAGRAFO}>Prefere o WhatsApp? <a href="${linkHeloisa("interesse")}" style="color:#2f55c7;font-weight:700;text-decoration:none">Chame a Heloísa</a>, ` +
+            `nossa assistente virtual. Ela tira as suas dúvidas e faz o cadastro com você.</p>`
+          : ""),
       ...(cadastroUrl ? { cta: { href: cadastroUrl, label: "Completar o meu cadastro" } } : {}),
       footer:
         "Credios · Blumenau/SC. Você recebeu este e-mail porque preencheu o " +

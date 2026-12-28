@@ -54,6 +54,15 @@ export async function lerConfigParceiros(): Promise<ConfigParceiros> {
   return c ?? CONFIG_PADRAO;
 }
 
+/**
+ * A Heloísa atende qualquer parceiro? Só assim as telas e os e-mails convidam a
+ * chamá-la. Em teste (lista de telefones) ou desligada, não.
+ */
+export async function heloisaAtendeParceiros(): Promise<boolean> {
+  const c = await lerConfigParceiros().catch(() => null);
+  return c?.heloisaParceiros.trim() === "on";
+}
+
 /** Id do responsável que deve receber um lead deste parceiro, ou null. */
 export async function responsavelParaLead(
   parceiroId: string,

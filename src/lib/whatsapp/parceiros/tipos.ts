@@ -80,6 +80,8 @@ export type Controle = {
   /** Primeira mensagem antes da pergunta: se for crédito, tudo desde ela volta ao atendimento de cliente. */
   perguntaDe?: string;
   assunto?: "credito" | "parceiro" | null;
+  /** Disse que já se cadastrou, mas este número não é o de nenhum cadastro. */
+  jaCadastrou?: boolean;
   /** Pediu para continuar depois: nada de lembrete até escrever de novo. */
   pausou?: boolean;
   /** O "pare" foi dito nesta conversa (e só por isso ela pode desfazer). */

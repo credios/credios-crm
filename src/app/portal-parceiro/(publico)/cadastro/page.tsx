@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { CadastroForm } from "@/components/portal-parceiro/cadastro-form";
-import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
+import { heloisaAtendeParceiros, lerConfigParceiros } from "@/lib/parceiros/atribuicao";
 import { getParceiroSessao } from "@/lib/portal-parceiro/sessao";
 
 import { CadastroFechado } from "./fechado";
@@ -17,6 +17,6 @@ export const dynamic = "force-dynamic";
 
 export default async function CadastroPage() {
   if (await getParceiroSessao()) redirect("/portal-parceiro");
-  const config = await lerConfigParceiros().catch(() => null);
-  return config?.cadastroPublico ? <CadastroForm /> : <CadastroFechado />;
+  const [config, comHeloisa] = await Promise.all([lerConfigParceiros().catch(() => null), heloisaAtendeParceiros()]);
+  return config?.cadastroPublico ? <CadastroForm comHeloisa={comHeloisa} /> : <CadastroFechado />;
 }

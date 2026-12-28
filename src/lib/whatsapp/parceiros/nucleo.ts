@@ -3,6 +3,7 @@
 // e quem escreve é este código. Sem banco e sem rede: tudo vem em `deps`.
 
 import type { DadosCadastro } from "@/lib/validators/cadastro-parceiro";
+import { ehFalaPronta } from "@/lib/portal-parceiro/heloisa";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 import { ehCortesia } from "@/lib/whatsapp/guardas";
 
@@ -20,7 +21,14 @@ import {
 } from "./campos";
 import { confirmou, temRessalva } from "./confirmacao";
 import { etapaDeCadastrado, ETAPA_CONVERSA_LABEL } from "./etapas";
-import { escolherAssunto, intencaoDeParceria, pediuExclusao, pediuParada, semAcento } from "./intencao";
+import {
+  disseQueSeCadastrou,
+  escolherAssunto,
+  intencaoDeParceria,
+  pediuExclusao,
+  pediuParada,
+  semAcento,
+} from "./intencao";
 import {
   completarLeitura,
   LEITURA_VAZIA,
@@ -29,6 +37,7 @@ import {
   type Leitura,
   type Pedido,
 } from "./leitura";
+import { BOTAO_NOVO_LINK } from "./modelos-meta";
 import * as T from "./textos";
 import type {
   AvisoEquipe,
@@ -247,6 +256,11 @@ export async function conduzirTurno(
   if (duvida && confirmou(texto)) {
     l = { ...LEITURA_VAZIA, campos: campoDaDuvida(duvida) };
     ap = aplicarLeitura(e.dados, l, duvida.valor, duvida.campo, true);
+  } else if (ehFalaPronta(texto)) {
+    // Veio pelo botão da tela ou do e-mail: é o começo da conversa, não há o que ler.
+    l = { ...LEITURA_VAZIA, social: true };
+  } else if (cadastrado && texto === BOTAO_NOVO_LINK) {
+    l = { ...LEITURA_VAZIA, pedidos: ["novo_acesso"] };
   } else {
     try {
       const lida = await deps.interpretar({ contexto: contexto(), historico, mensagem: texto });
@@ -345,13 +359,19 @@ export async function conduzirTurno(
     return junta(
       comSaudacao && saudacao(),
       T.situacaoDoCadastrado(p, urls),
-      comSaudacao && p.temSenha && p.contratoAssinado && T.COMO_POSSO_AJUDAR,
+      comSaudacao && (p.temSenha && p.contratoAssinado ? T.COMO_POSSO_AJUDAR : T.PODE_PERGUNTAR),
     );
   }
 
   // ═════════════════════════ quem está se cadastrando ═══════════════════════
 
   async function seguirCadastro(): Promise<Turno> {
+    // Já preencheu a página: o roteiro só recomeça se a pessoa quiser fazer por aqui.
+    const acabouDeDizer = !e.dados.documento && disseQueSeCadastrou(texto);
+    const querPorAqui = !!l.canal || ap.erros.length > 0 || ap.novos.length > 0;
+    if (acabouDeDizer) c.jaCadastrou = true;
+    else if (querPorAqui) c.jaCadastrou = false;
+
     // Fala em senha, mas este número não é o de nenhum cadastro.
     if (l.pedidos.includes("novo_acesso") && !mudou) {
       return fim(junta(saudacao(), T.recuperarNoPortal(deps.urlPortal("/recuperar-senha"))));
@@ -405,6 +425,12 @@ export async function conduzirTurno(
    * fim. A explicação de cada produto vai em mensagem separada.
    */
   async function avancar(respostas: string[]): Promise<string[]> {
+    if (c.jaCadastrou) {
+      e.etapa = "apresentacao";
+      const ola = saudacao();
+      const passo = disseQueSeCadastrou(texto) && T.JA_SE_CADASTROU;
+      return [junta(ola, ...respostas, passo, passo && T.PODE_PERGUNTAR) || T.COMO_POSSO_AJUDAR];
+    }
     const primeira = !c.apresentou;
     const produtos = e.dados.produtos ?? [];
     c.apresentou = true;
@@ -416,7 +442,8 @@ export async function conduzirTurno(
       if (primeira && respostas.length === 0) return [T.apresentacao(true, c.saudou)];
       return primeira
         ? [T.apresentacao(false, c.saudou), junta(...respostas, T.perguntaProduto(1))]
-        : [junta(abertura(respostas), ...respostas, T.perguntaProduto(vez))];
+        : // "Qual dos dois" só faz sentido logo depois da apresentação, que cita os produtos.
+          [junta(abertura(respostas), ...respostas, T.perguntaProduto(Math.max(vez, 1)))];
     }
 
     const baloes: string[] = primeira ? [T.apresentacao(false, c.saudou)] : [];

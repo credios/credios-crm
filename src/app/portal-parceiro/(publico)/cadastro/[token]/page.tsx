@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { CadastroForm } from "@/components/portal-parceiro/cadastro-form";
-import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
+import { heloisaAtendeParceiros, lerConfigParceiros } from "@/lib/parceiros/atribuicao";
 import { lerLinkCadastro } from "@/lib/parceiros/link-cadastro";
 
 import { CadastroFechado } from "../fechado";
@@ -21,8 +21,10 @@ type Props = { params: Promise<{ token: string }> };
 
 export default async function CadastroPeloLinkPage({ params }: Props) {
   const { token } = await params;
-  const link = await lerLinkCadastro(token).catch(() => null);
-  if (link) return <CadastroForm link={{ token, telefone: link.telefone, dados: link.dados }} />;
+  const [link, comHeloisa] = await Promise.all([lerLinkCadastro(token).catch(() => null), heloisaAtendeParceiros()]);
+  if (link) {
+    return <CadastroForm link={{ token, telefone: link.telefone, dados: link.dados }} comHeloisa={comHeloisa} />;
+  }
   const config = await lerConfigParceiros().catch(() => null);
-  return config?.cadastroPublico ? <CadastroForm linkVencido /> : <CadastroFechado linkVencido />;
+  return config?.cadastroPublico ? <CadastroForm linkVencido comHeloisa={comHeloisa} /> : <CadastroFechado linkVencido />;
 }
