@@ -1522,6 +1522,31 @@ export const parceiroSimulacoes = pgTable(
 );
 
 // ============================================================================
+// Link de simulação do condomínio (0067) — um por lead; a equipe define a taxa
+// de cada prazo e o síndico simula em /condominio/[token].
+// ============================================================================
+
+export const condominioLinks = pgTable("condominio_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  leadId: uuid("lead_id")
+    .notNull()
+    .unique()
+    .references(() => leads.id, { onDelete: "cascade" }),
+  token: text("token").notNull().unique(),
+  /** CondicoesCondominio (src/lib/condominio/simulacao.ts). */
+  condicoes: jsonb("condicoes").notNull(),
+  valorInicialCentavos: bigint("valor_inicial_centavos", { mode: "number" }),
+  geradaEm: date("gerada_em").notNull(),
+  validaAte: date("valida_ate").notNull(),
+  criadoPor: uuid("criado_por").references(() => users.id, { onDelete: "set null" }),
+  criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
+  revogadoEm: timestamp("revogado_em", { withTimezone: true }),
+  acessos: integer("acessos").notNull().default(0),
+  ultimoAcessoEm: timestamp("ultimo_acesso_em", { withTimezone: true }),
+});
+
+// ============================================================================
 // Carteira de parceiros (0062) — quem foi responsável por cada parceiro.
 // ============================================================================
 

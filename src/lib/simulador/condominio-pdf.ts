@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 
+import { DOCS_APROVACAO, DOCS_ASSINATURA, type DocumentoCondominio } from "@/lib/condominio/textos";
 import { maskCnpj } from "@/lib/formatters/cpf-cnpj";
 
 import type { SimulacaoCondominioResult } from "./condominio";
@@ -43,6 +44,10 @@ import {
 // ═══════════════════════════════════════════════════════════
 
 // ───────────────────────── blocos ─────────────────────────
+
+/** "cartão do CNPJ do condomínio; convenção do condomínio; …", para usar no meio da frase. */
+const nomes = (docs: DocumentoCondominio[]) =>
+  docs.map((d) => d.nome.charAt(0).toLowerCase() + d.nome.slice(1)).join("; ");
 
 function cabecalho(ctx: Ctx, sim: SimulacaoCondominioResult, direita: string[]): number {
   void sim;
@@ -322,7 +327,7 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
     ctx,
     5,
     "Documentos para a análise",
-    "Convenção do condomínio, ata de eleição do síndico, últimos 3 balancetes, relação de inadimplência e, quando já houver, a ata da assembleia que aprovou a contratação.",
+    `Para a análise: ${nomes(DOCS_APROVACAO)}. Depois da aprovação: ${nomes(DOCS_ASSINATURA)}.`,
     y,
   );
   y = itemInfo(

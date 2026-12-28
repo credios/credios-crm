@@ -23,6 +23,7 @@ import {
   LeadCondominioOperacaoCard,
   LeadSindicoCard,
 } from "@/components/leads/lead-condominio-cards";
+import { LeadCondominioLinkCard } from "@/components/leads/lead-condominio-link-card";
 import { LeadAtividade } from "@/components/leads/lead-atividade";
 import { LeadDetailHeader } from "@/components/leads/lead-detail-header";
 import {
@@ -59,11 +60,13 @@ import type { SimulacaoFundoDefaults } from "@/components/leads/simulacao-fundo-
 import { ValoresSuspeitosBanner } from "@/components/leads/valores-suspeitos-banner";
 import { Section } from "@/components/shared/section";
 import { SkeletonTimeline } from "@/components/shared/skeletons";
+import { Button } from "@/components/ui/button";
 import { getAppUser, type AppUser } from "@/lib/auth/get-app-user";
 import { maskLeadForPerfil, maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
 import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
 import { STATUS_LEAD_LABEL } from "@/lib/constants";
+import { linkDoLead } from "@/lib/condominio/link";
 import { buscarCondominio } from "@/lib/condominio/persist";
 import { db } from "@/lib/db";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
@@ -93,7 +96,7 @@ import { ehCgi } from "@/lib/produtos";
 import { INICIO_OBRIGATORIO, nivelDaPendencia, quandoFalado } from "@/lib/reunioes/desfecho";
 import type { CadastroPf } from "@/lib/score/cadastro-pf";
 import { ultimaConsultaScore } from "@/lib/score/directd";
-import { getSimulacaoConfig } from "@/lib/simulador/config";
+import { getSimulacaoCondominioConfig, getSimulacaoConfig } from "@/lib/simulador/config";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { listAllStatuses } from "@/lib/status/queries";
 import { consultorFezContato } from "@/lib/whatsapp/handoff";
@@ -990,8 +993,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
   }
 
   // Crédito: score e cadastro PF (todos os perfis, marketing incluído), e para
-  // quem opera: pré-análise, bancos e proposta. Condomínio é crédito próprio e
-  // não tem bancos nem proposta em faixa (decisão 36): sem esta aba.
+  // quem opera: pré-análise, bancos e proposta. Condomínio é crédito próprio, sem
+  // bancos nem proposta em faixa (decisão 36): a aba traz a simulação do síndico.
   if (cgi) {
     const proposta = operacional && simConfig ? propostaDe(simConfig, lead) : null;
     abas.push({
@@ -1076,6 +1079,18 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
             </Section>
           )}
         </div>
+      ),
+    });
+  }
+
+  if (condominio && operacional) {
+    abas.push({
+      id: "credito",
+      rotulo: "Crédito",
+      conteudo: (
+        <Suspense fallback={<AbaSkeleton />}>
+          <CreditoCondominioBlock ctx={ctx} encerrado={encerrado} />
+        </Suspense>
       ),
     });
   }
@@ -1216,6 +1231,56 @@ async function ConversaBlock({ leadId }: { leadId: string }) {
         autorNome: r.autorNome ?? null,
       }))}
     />
+  );
+}
+
+async function CreditoCondominioBlock({ ctx, encerrado }: { ctx: Contexto; encerrado: boolean }) {
+  const { lead, condominio, canEdit } = ctx;
+  const dados = await Promise.all([linkDoLead(lead.id), getSimulacaoCondominioConfig()]).catch(
+    () => null,
+  );
+
+  return (
+    <div>
+      {dados ? (
+        <LeadCondominioLinkCard
+          leadId={lead.id}
+          condominio={lead.nome}
+          sindico={condominio?.sindicoNome ?? null}
+          whatsapp={lead.whatsapp}
+          valorCreditoCentavos={lead.valorCreditoCentavos}
+          link={dados[0]}
+          limites={{ minimo: dados[1].valorMinimo, maximo: dados[1].valorMaximo }}
+          podeEditar={canEdit}
+          encerrado={encerrado}
+        />
+      ) : (
+        <Section bare title="Simulação para o síndico">
+          <SecaoErro o_que="o link de simulação" />
+        </Section>
+      )}
+      <Section
+        title="Passo a passo em PDF"
+        className="mt-4 pt-4"
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={
+              <a href={`/api/leads/${lead.id}/passo-a-passo`} download>
+                Baixar PDF
+              </a>
+            }
+          />
+        }
+      >
+        <p className="text-sm text-fg-secondary">
+          Uma página com os documentos e as etapas até a liberação do crédito, para mandar ao síndico.
+          Se houver link válido, ele já vai no arquivo.
+        </p>
+      </Section>
+    </div>
   );
 }
 
