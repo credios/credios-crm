@@ -55,10 +55,27 @@ describe("simulação do fundo — cálculo", () => {
     expect(l.cetAm).toBeCloseTo(2, 4);
   });
 
-  it("PJ paga mais IOF que PF", () => {
+  it("IOF: PF e PJ pagam a mesma alíquota (Decreto 6.306, art. 7º, § 15)", () => {
     const pf = buildSimulacaoFundo({ ...base, iof: "PF" }, { codigo: "x", geradaEm: "2026-10-28" });
     const pj = buildSimulacaoFundo({ ...base, iof: "PJ" }, { codigo: "x", geradaEm: "2026-10-28" });
-    expect(pj.linhas[0]!.iof).toBeGreaterThan(pf.linhas[0]!.iof);
+    expect(pj.linhas).toEqual(pf.linhas);
+    // Prazo longo: 0,38% + diária quase toda no teto de 365 dias (2,993%).
+    const longo = buildSimulacaoFundo(
+      { ...base, iof: "PJ", valorCredito: 1_000_000, prazos: [{ meses: 60, taxaAm: 2.5 }] },
+      { codigo: "x", geradaEm: "2026-10-28" },
+    ).linhas[0]!;
+    expect(longo.iof).toBeGreaterThan(3_800 + 20_000);
+    expect(longo.iof).toBeLessThan(3_800 + 29_930);
+  });
+
+  it("condomínio nunca tem IOF, mesmo que o pedido traga", () => {
+    const pedido = { ...base, produto: "CONDOMINIO" as const, iof: "PJ" as const };
+    const sim = buildSimulacaoFundo(pedido, { codigo: "x", geradaEm: "2026-10-28" });
+    expect(sim.iof).toBe("nenhum");
+    for (const l of sim.linhas) {
+      expect(l.iof).toBe(0);
+      expect(l.cetAm).toBeCloseTo(l.taxaAm, 6);
+    }
   });
 
   it("validade de 30 dias, atravessando mês e ano", () => {

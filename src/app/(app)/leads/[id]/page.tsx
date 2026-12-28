@@ -415,7 +415,7 @@ async function CabecalhoBlock({ ctx }: { ctx: Contexto }) {
       ? {
           valorCreditoCentavos: lead.valorCreditoCentavos,
           produto: condominio ? "CONDOMINIO" : "CGI",
-          tomador: condominio || row.tipoPessoa === "Pessoa Jurídica" ? "PJ" : "PF",
+          tomador: row.tipoPessoa === "Pessoa Jurídica" ? "PJ" : "PF",
         }
       : null;
 

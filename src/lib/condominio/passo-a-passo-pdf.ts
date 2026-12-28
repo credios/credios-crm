@@ -94,19 +94,19 @@ function etapa(f: Folha, n: number, e: Etapa, inicio: number): number {
   escreve(f, e.titulo, X, baseTitulo, { size: 16, forte: true, spacing: -0.2 });
   let y = escreveParagrafo(f, e.texto, X, baseTitulo + 17, COLUNA, { size: 11, entrelinha: 14.5 });
   if (e.lista) {
-    y += 21;
+    y += 19;
     escreve(f, e.lista, X, y, { size: 12.5, forte: true, cor: COR.azul });
   }
   const andares: { topo: number; fim: number }[] = [];
   for (const d of e.documentos ?? []) {
-    y += 21.5;
-    const inicioAndar = y - 17;
+    y += 19;
+    const inicioAndar = y - 15.5;
     escreve(f, d.nome, X, y, { size: 12.5, forte: true });
     y = escreveParagrafo(f, d.detalhe, X, y + 14.5, COLUNA, { size: 11, entrelinha: 14 });
-    andares.push({ topo: inicioAndar, fim: y + 4.5 });
+    andares.push({ topo: inicioAndar, fim: y + 3.5 });
   }
   // O térreo é mais alto: tem a porta embaixo do número.
-  const fim = y + (n === ETAPAS.length ? 21 : 15);
+  const fim = y + (n === ETAPAS.length ? 21 : 13);
 
   caixa(f.ctx, M, inicio, TORRE, fim - inicio, { fill: e.nossa ? COR.azul : COR.azulClaro });
   if (!e.nossa) {
@@ -160,13 +160,13 @@ function pagina(f: Folha, p: PassoAPasso): number {
   const { aprovacao, assinatura } = PASSOS;
   escreve(
     f,
-    `${aprovacao.documentos.length} documentos para aprovar e ${assinatura.documentos.length} para assinar`,
+    `Até ${aprovacao.documentos.length} documentos para aprovar e ${assinatura.documentos.length} para assinar`,
     M,
     y,
     { size: 12, cor: COR.apoio },
   );
 
-  y += 37;
+  y += 33;
   telhado(f, y);
   ETAPAS.forEach((e, i) => {
     y = etapa(f, i + 1, e, y);
@@ -174,7 +174,7 @@ function pagina(f: Folha, p: PassoAPasso): number {
   porta(f, y);
 
   fundoAteOFim(f, y, COR.azulClaro);
-  y = chamada(f, y + 18, {
+  y = chamada(f, y + 16, {
     titulo: `Fale com ${p.contato.nome ? `${p.contato.nome}, da Credios` : "a Credios"}`,
     apoio: "Mande as fotos ou os arquivos por aqui.",
     texto: `WhatsApp ${formatPhoneNacional(p.contato.numero)}`,
@@ -189,7 +189,7 @@ function pagina(f: Folha, p: PassoAPasso): number {
       url: p.linkSimulacao,
     });
   }
-  return y + 19;
+  return y + 17;
 }
 
 /** "Passo_a_passo_Credios_Edificio_Aurora.pdf" */

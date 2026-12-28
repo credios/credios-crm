@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { MOTIVO_SEM_IOF } from "@/lib/condominio/textos";
 import {
   buildSimulacaoFundo,
   INDEXACAO_FUNDO_LABEL,
@@ -40,7 +41,7 @@ import {
 
 // ═══════════════════════════════════════════════════════════
 // Simulação do fundo — valor, pré-fixada ou IPCA +, um ou mais prazos (até
-// 90 meses) com a taxa de cada um e IOF opcional; o servidor calcula e
+// 90 meses) com a taxa de cada um e IOF opcional (nunca no condomínio); o servidor calcula e
 // devolve o PDF pronto pra enviar ao cliente. Abre com 6 a 60 meses a 2,3%
 // a.m.; a parcela de cada linha aparece aqui antes de gerar.
 // ═══════════════════════════════════════════════════════════
@@ -93,8 +94,9 @@ export function SimulacaoFundoDialog({
   const [valor, setValor] = useState<number>(
     defaults.valorCreditoCentavos ? Math.round(defaults.valorCreditoCentavos / 100) : 0,
   );
-  // Sem IOF: cessão de crédito (condomínio) ou nota comercial (algumas PJ).
-  const [comIof, setComIof] = useState(true);
+  const condominio = defaults.produto === "CONDOMINIO";
+  // Desmarcado: nota comercial (algumas PJ). Condomínio não tem IOF nem a opção.
+  const [comIof, setComIof] = useState(!condominio);
   const [tomador, setTomador] = useState<Tomador>(defaults.tomador);
   const iof = comIof ? tomador : "nenhum";
   const [indexacao, setIndexacao] = useState<IndexacaoFundo>("pre");
@@ -241,31 +243,37 @@ export function SimulacaoFundoDialog({
               </Select>
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <Label className="flex items-center gap-2 font-normal">
-                <Checkbox
-                  checked={comIof}
-                  onCheckedChange={(v) => setComIof(v === true)}
-                  disabled={pending}
-                />
-                Adicionar IOF (Decreto 12.499/2025)
-              </Label>
-              {comIof ? (
-                <Select value={tomador} onValueChange={(v) => setTomador((v ?? "PF") as Tomador)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue>{(v: unknown) => IOF_TOMADOR_LABEL[v as Tomador]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(IOF_TOMADOR_LABEL) as Tomador[]).map((k) => (
-                      <SelectItem key={k} value={k}>
-                        {IOF_TOMADOR_LABEL[k]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              {condominio ? (
+                <p className="text-sm text-fg-secondary">{MOTIVO_SEM_IOF}</p>
               ) : (
-                <p className="text-xs text-fg-secondary">
-                  Sem IOF — para cessão de crédito ou nota comercial.
-                </p>
+                <>
+                  <Label className="flex items-center gap-2 font-normal">
+                    <Checkbox
+                      checked={comIof}
+                      onCheckedChange={(v) => setComIof(v === true)}
+                      disabled={pending}
+                    />
+                    Adicionar IOF (Decreto 12.499/2025)
+                  </Label>
+                  {comIof ? (
+                    <Select value={tomador} onValueChange={(v) => setTomador((v ?? "PF") as Tomador)}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue>{(v: unknown) => IOF_TOMADOR_LABEL[v as Tomador]}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(IOF_TOMADOR_LABEL) as Tomador[]).map((k) => (
+                          <SelectItem key={k} value={k}>
+                            {IOF_TOMADOR_LABEL[k]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <p className="text-xs text-fg-secondary">
+                      Sem IOF, para nota comercial.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>

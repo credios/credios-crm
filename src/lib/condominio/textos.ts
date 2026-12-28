@@ -65,9 +65,15 @@ export const DOCS_APROVACAO: DocumentoCondominio[] = [
     detalhe: "Completa, com as alterações. A administradora costuma ter; se não, peça no Cartório de Registro de Imóveis.",
   },
   {
+    id: "balancetes",
+    nome: "Balancetes dos últimos 3 meses",
+    detalhe: "Um por mês, com as receitas e as despesas. Peça à administradora.",
+  },
+  {
+    // A administradora que recebe na conta dela não costuma dar extrato (owner, 28/12/2026).
     id: "extratos",
-    nome: "Extratos bancários dos últimos 3 meses",
-    detalhe: "De todas as contas. Se o condomínio não tem conta própria, valem os extratos emitidos pela administradora.",
+    nome: "Extratos bancários, se houver conta própria",
+    detalhe: "Dos últimos 3 meses, de todas as contas. Se a conta é da administradora, não precisa: bastam os balancetes.",
   },
   {
     id: "inadimplencia",
@@ -99,7 +105,7 @@ export const DEPENDE =
 export const SUJEITA = "Sujeita à análise da Credios e à aprovação em assembleia.";
 
 export const ORDEM_DOS_DOCUMENTOS =
-  "Primeiro a Credios analisa os 4 documentos. Com a aprovação, você convoca a assembleia e junta os outros 2.";
+  "Primeiro a Credios analisa os documentos do condomínio. Com a aprovação, você convoca a assembleia e junta as 2 atas.";
 
 /** A primeira pergunta de um morador que lê a ata. */
 export const SOBRE_A_CESSAO =
@@ -112,8 +118,12 @@ export const SOBRE_A_ASSEMBLEIA =
 export const validade = (validaAte: string, dias: number) => `Proposta válida até ${dia(validaAte)} (${dias} dias)`;
 
 /** Nunca dizer que é "igual a um empréstimo": a frase enfraquece o motivo de não haver IOF. */
+export const MOTIVO_SEM_IOF = "Sem IOF: o contrato é de antecipação de receita condominial.";
+
+/** Só onde as parcelas são fixas (não no IPCA + da simulação da ficha). */
 export const SEM_IOF =
-  "Sem IOF: o contrato é de antecipação de receita condominial. Na prática, nada muda para o condomínio: recebe o valor e paga em parcelas fixas.";
+  MOTIVO_SEM_IOF +
+  " Na prática, nada muda para o condomínio: recebe o valor e paga em parcelas fixas.";
 
 export const SOBRE_O_CET =
   "O Custo Efetivo Total (CET) junta tudo o que se paga em um número só. Aqui ele é igual à taxa de juros, porque não há IOF nem tarifa. É por ele que se comparam propostas.";
@@ -223,7 +233,7 @@ export function textoDaAta(p: {
 export const PASSOS = {
   aprovacao: {
     titulo: "Para a Credios aprovar",
-    apoio: "Com estes 4 documentos a Credios faz a análise.",
+    apoio: "Com estes documentos a Credios faz a análise.",
     documentos: DOCS_APROVACAO,
   },
   assinatura: {

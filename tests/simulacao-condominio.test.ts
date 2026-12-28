@@ -7,7 +7,6 @@ import {
   buildSimulacaoCondominio,
   CODIGO_SIMULACAO_CONDOMINIO_REGEX,
   gerarCodigoSimulacaoCondominio,
-  iofPrice,
 } from "@/lib/simulador/condominio";
 import {
   SIMULACAO_CONDOMINIO_DEFAULTS,
@@ -62,26 +61,27 @@ describe("motor da simulação de condomínio", () => {
     geradaEm: new Date("2026-10-20T12:00:00Z"),
   });
 
-  it("uma linha por prazo, com Price sobre crédito + IOF", () => {
+  it("uma linha por prazo, com Price sobre o crédito, sem IOF", () => {
     expect(sim.linhas).toHaveLength(7);
     const l60 = sim.linhas.at(-1)!;
-    // PMT(850.000 + IOF PJ 0,95% + 0,0082% a.d., 2,5%, 60) — conferido à mão: ≈ 28.548
-    expect(l60.parcela).toBeCloseTo(28_547.85, 1);
+    // PMT(850.000, 2,5%, 60) = 850.000 × 0,025 ÷ (1 − 1,025^−60)
+    expect(l60.parcela).toBeCloseTo((850_000 * 0.025) / (1 - 1.025 ** -60), 6);
+    expect(l60.parcela).toBeCloseTo(27_500.4, 0);
     expect(l60.totalPago).toBeCloseTo(l60.parcela * 60, 6);
     expect(l60.porUnidade).toBeCloseTo(l60.parcela / 120, 6);
   });
 
-  it("CET acima da taxa nominal quando há IOF", () => {
-    for (const l of sim.linhas) expect(l.cetAm).toBeGreaterThan(l.taxaAm);
+  it("sem IOF nem tarifa, o CET é a própria taxa", () => {
+    for (const l of sim.linhas) expect([l.cetAm, l.cetAa]).toEqual([l.taxaAm, l.taxaAa]);
   });
 
-  it("IOF PJ (Decreto 12.499/2025): 0,95% + diária com teto de 365 dias", () => {
-    const cfg = { iofAdicionalPct: 0.95, iofDiarioPct: 0.0082 };
-    // Prazo longo: diária quase toda no teto → perto de 0,95% + 2,993%.
-    const iof = iofPrice(1_000_000, 2.5, 60, cfg);
-    expect(iof).toBeGreaterThan(9_500 + 20_000);
-    expect(iof).toBeLessThan(9_500 + 29_930);
-    expect(iofPrice(1_000_000, 2.5, 60, { iofAdicionalPct: 0, iofDiarioPct: 0 })).toBe(0);
+  it("IOF que ficou na configuração salva antes de 28/12/2026 não entra na conta", () => {
+    const antiga = saneSimulacaoCondominioConfig({
+      ...SIMULACAO_CONDOMINIO_DEFAULTS,
+      iofAdicionalPct: 0.38,
+      iofDiarioPct: 0.0041,
+    });
+    expect(antiga).toEqual(SIMULACAO_CONDOMINIO_DEFAULTS);
   });
 
   it("taxa diferente por prazo sai em cada linha", () => {

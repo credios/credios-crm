@@ -8,8 +8,9 @@
 // Marca: CGI sai como Musashi Capital; condomínio sai como Credios — o
 // condomínio não vê quem financia (decisão do owner, 2026-10-29).
 //
-// Por prazo: Tabela Price sobre crédito + IOF financiado (mesma conta da
-// simulação de condomínio do portal — `iofPrice`).
+// Por prazo: Tabela Price sobre crédito + IOF financiado (`iofPrice`).
+// Condomínio nunca tem IOF, venha o que vier no pedido: o contrato é de
+// antecipação de receita condominial (owner, 28/12/2026).
 //   CET = TIR do fluxo do cliente: recebe o crédito, paga as parcelas.
 //
 // IPCA +: mesma conta sobre a taxa real, sem projetar inflação (convenção da
@@ -17,7 +18,7 @@
 // parcelas e saldo são corrigidos pelo IPCA.
 // ═══════════════════════════════════════════════════════════
 
-import { anualiza, iofPrice } from "./condominio";
+import { anualiza } from "./condominio";
 import { calculateIRR, calculatePricePMT } from "./financial";
 
 export const VALIDADE_SIMULACAO_FUNDO_DIAS = 30;
@@ -36,22 +37,24 @@ export const INDEXACAO_FUNDO_LABEL: Record<IndexacaoFundo, string> = {
 };
 
 /**
- * IOF-crédito (Decreto 6.306/2007, alíquotas do Decreto 12.499/2025):
- * adicional sobre o valor + diária sobre cada amortização, até 365 dias.
+ * IOF-crédito (Decreto 6.306/2007, art. 7º, I e § 15, na redação do Decreto
+ * 12.499/2025): adicional sobre o valor + diária sobre cada amortização, até
+ * 365 dias. A mesma alíquota para pessoa física e jurídica; o adicional de
+ * 0,95% para PJ era do Decreto 12.466, revogado.
  */
 export const IOF_FUNDO = {
   PF: { iofAdicionalPct: 0.38, iofDiarioPct: 0.0082 },
-  PJ: { iofAdicionalPct: 0.95, iofDiarioPct: 0.0082 },
+  PJ: { iofAdicionalPct: 0.38, iofDiarioPct: 0.0082 },
   nenhum: { iofAdicionalPct: 0, iofDiarioPct: 0 },
 } as const;
 
 export type IofFundo = keyof typeof IOF_FUNDO;
 
-/** Tomador para a alíquota do IOF ("nenhum" = caixinha de IOF desmarcada:
- *  cessão de crédito, nota comercial). */
+/** Tomador para a alíquota do IOF ("nenhum" = condomínio ou caixinha de IOF
+ *  desmarcada, como na nota comercial). */
 export const IOF_TOMADOR_LABEL: Record<Exclude<IofFundo, "nenhum">, string> = {
   PF: "Pessoa física (0,38% + 0,0082% a.d.)",
-  PJ: "Pessoa jurídica (0,95% + 0,0082% a.d.)",
+  PJ: "Pessoa jurídica (0,38% + 0,0082% a.d.)",
 };
 
 export type ProdutoSimulacaoFundo = "CGI" | "CONDOMINIO";
@@ -123,6 +126,30 @@ export function somaDiasYmd(ymd: string, dias: number): string {
   return new Date(Date.UTC(y!, m! - 1, d! + dias)).toISOString().slice(0, 10);
 }
 
+/**
+ * IOF de um crédito amortizado pela Price (sem financiar o próprio IOF):
+ * adicional × crédito + Σ amortizaçãoₖ × diária × min(30·k, 365).
+ */
+function iofPrice(
+  principal: number,
+  taxaAmPct: number,
+  meses: number,
+  cfg: { iofAdicionalPct: number; iofDiarioPct: number },
+): number {
+  const adicional = principal * (cfg.iofAdicionalPct / 100);
+  if (cfg.iofDiarioPct <= 0) return adicional;
+  const pmt = calculatePricePMT(principal, taxaAmPct, meses);
+  const i = taxaAmPct / 100;
+  let saldo = principal;
+  let diario = 0;
+  for (let k = 1; k <= meses; k++) {
+    const amort = pmt - saldo * i;
+    saldo -= amort;
+    diario += amort * (cfg.iofDiarioPct / 100) * Math.min(30 * k, 365);
+  }
+  return adicional + diario;
+}
+
 function cetAm(credito: number, parcela: number, meses: number, taxaAmPct: number): number {
   const fluxo = [-credito, ...Array.from({ length: meses }, () => parcela)];
   const irr = calculateIRR(fluxo, taxaAmPct / 100);
@@ -134,7 +161,8 @@ export function buildSimulacaoFundo(
   opts: { codigo: string; geradaEm: string },
 ): SimulacaoFundoResult {
   const P = input.valorCredito;
-  const iofCfg = IOF_FUNDO[input.iof];
+  const tomador: IofFundo = input.produto === "CONDOMINIO" ? "nenhum" : input.iof;
+  const iofCfg = IOF_FUNDO[tomador];
 
   const linhas: LinhaSimulacaoFundo[] = [...input.prazos]
     .sort((a, b) => a.meses - b.meses || a.taxaAm - b.taxaAm)
@@ -158,6 +186,7 @@ export function buildSimulacaoFundo(
 
   return {
     ...input,
+    iof: tomador,
     codigo: opts.codigo,
     geradaEm: opts.geradaEm,
     validaAte: somaDiasYmd(opts.geradaEm, VALIDADE_SIMULACAO_FUNDO_DIAS),

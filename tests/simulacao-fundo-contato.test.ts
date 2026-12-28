@@ -40,7 +40,12 @@ async function contatoNoPdf(email: string) {
   });
   const r = await POST(pedido as never, { params: Promise.resolve({ id: "l1" }) });
   expect(r.status).toBe(200);
-  const sim = render.mock.calls.at(-1)![0] as { contato: { nome: string; email: string; whatsapp: string | null } };
+  const sim = render.mock.calls.at(-1)![0] as {
+    iof: string;
+    contato: { nome: string; email: string; whatsapp: string | null };
+  };
+  // O pedido traz IOF nos dois casos; o condomínio não paga.
+  expect(sim.iof).toBe(produto.atual === "CONDOMINIO" ? "nenhum" : "PF");
   expect(JSON.stringify(sim)).not.toContain("88887777");
   return sim.contato;
 }

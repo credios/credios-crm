@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
+import { MOTIVO_SEM_IOF } from "@/lib/condominio/textos";
 import { mensagemDeErro } from "@/lib/mensagens-erro";
 import { anualiza, buildSimulacaoCondominio } from "@/lib/simulador/condominio";
 import {
@@ -37,8 +38,6 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
     initial.prazos.map((p) => ({ key: seq++, meses: String(p.meses), taxa: decimal(p.taxaAm) })),
   );
   const [validade, setValidade] = useState(String(initial.validadeDias));
-  const [iofAd, setIofAd] = useState(decimal(initial.iofAdicionalPct));
-  const [iofDia, setIofDia] = useState(decimal(initial.iofDiarioPct));
   const [minimo, setMinimo] = useState(String(Math.round(initial.valorMinimo)));
   const [maximo, setMaximo] = useState(String(Math.round(initial.valorMaximo)));
   const [exemplo, setExemplo] = useState("500000");
@@ -51,23 +50,21 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
   // Prévia: só linhas válidas, mesmo motor do PDF.
   const previa = useMemo(() => {
     const valor = Number(exemplo) || 0;
-    const ad = taxaNum(iofAd);
-    const dia = taxaNum(iofDia);
     const mapa = new Map<number, { parcela: number; cet: number }>();
-    if (!(valor > 0) || !(ad >= 0) || !(dia >= 0)) return mapa;
+    if (!(valor > 0)) return mapa;
     for (const l of linhas) {
       const meses = num(l.meses);
       const taxa = taxaNum(l.taxa);
       if (!Number.isInteger(meses) || meses < 1 || !(taxa > 0)) continue;
       const r = buildSimulacaoCondominio(
         { condominioNome: "-", cnpj: "", valorCredito: valor, parceiro: { nome: "-" } },
-        { prazos: [{ meses, taxaAm: taxa }], validadeDias: 1, iofAdicionalPct: ad, iofDiarioPct: dia },
+        { prazos: [{ meses, taxaAm: taxa }], validadeDias: 1 },
         { codigo: "-" },
       ).linhas[0]!;
       mapa.set(l.key, { parcela: r.parcela, cet: r.cetAm });
     }
     return mapa;
-  }, [linhas, exemplo, iofAd, iofDia]);
+  }, [linhas, exemplo]);
 
   function aplicarATodos() {
     const t = taxaNum(taxaTodos);
@@ -85,8 +82,6 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
     const body = {
       prazos,
       validadeDias: num(validade),
-      iofAdicionalPct: taxaNum(iofAd),
-      iofDiarioPct: taxaNum(iofDia),
       valorMinimo: Number(minimo) || 0,
       valorMaximo: Number(maximo) || 0,
     };
@@ -244,19 +239,9 @@ export function SimulacaoCondominioEditor({ initial }: { initial: SimulacaoCondo
             <Label htmlFor="sc-max">Valor máximo simulável</Label>
             <InputReais id="sc-max" value={maximo} onChange={setMaximo} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="sc-iof-ad">IOF adicional (% do crédito)</Label>
-            <Input id="sc-iof-ad" inputMode="decimal" value={iofAd} onChange={(e) => setIofAd(e.currentTarget.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="sc-iof-dia">IOF diário (% ao dia)</Label>
-            <Input id="sc-iof-dia" inputMode="decimal" value={iofDia} onChange={(e) => setIofDia(e.currentTarget.value)} />
-          </div>
         </div>
         <p className="mt-3 text-xs text-fg-secondary">
-          IOF de pessoa jurídica (Decreto 12.499/2025): 0,95% mais 0,0082% ao dia sobre cada
-          amortização (limite de 365 dias), financiado junto com o crédito. Zere os dois campos
-          para simular sem IOF; o PDF passa a dizer que as parcelas não incluem IOF.
+          {MOTIVO_SEM_IOF} Por isso o CET é igual à taxa de juros.
         </p>
       </Section>
 

@@ -25,10 +25,7 @@ import type { ParceiroSessao } from "./sessao";
 // filtra pelo parceiro_id da sessão. A linha congela as taxas do momento
 // (`parametros`): o PDF baixado de novo sai igual ao primeiro.
 
-type Parametros = Pick<
-  SimulacaoCondominioConfig,
-  "prazos" | "validadeDias" | "iofAdicionalPct" | "iofDiarioPct"
->;
+type Parametros = Pick<SimulacaoCondominioConfig, "prazos" | "validadeDias">;
 
 export function podeSimularCondominio(sessao: Pick<ParceiroSessao, "produtosLiberados">): boolean {
   return sessao.produtosLiberados.includes("CONDOMINIO");
@@ -66,8 +63,6 @@ export async function criarSimulacao(
   const parametros: Parametros = {
     prazos: config.prazos,
     validadeDias: config.validadeDias,
-    iofAdicionalPct: config.iofAdicionalPct,
-    iofDiarioPct: config.iofDiarioPct,
   };
 
   // Código aleatório com unicidade garantida pelo índice — tenta de novo na colisão.

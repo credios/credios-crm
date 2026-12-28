@@ -94,14 +94,17 @@ Para eu entender melhor: qual é a obra ou a necessidade do condomínio hoje?`,
 
 Vocês já falaram sobre isso em alguma assembleia?`,
 
-  C3: `{{sindico}}, para a análise do {{nome}} preciso de quatro documentos, e a administradora costuma ter todos:
+  C3: `{{sindico}}, para a análise do {{nome}} preciso destes documentos, e a administradora costuma ter quase todos:
 
-• Convenção do condomínio
-• Ata da eleição do síndico
-• Últimos 3 balancetes
-• Relação de inadimplência
+• Cartão do CNPJ do condomínio
+• Convenção, com as alterações
+• Balancetes dos últimos 3 meses
+• Extratos bancários dos últimos 3 meses, se o condomínio tiver conta própria
+• Relatório detalhado da inadimplência
 
-Se já houver ata aprovando o crédito, pode mandar junto. Quer que eu escreva um texto para você encaminhar à administradora?`,
+Se a conta é da administradora, não precisa de extrato: os balancetes já bastam. A ata de eleição do síndico e a ata que aprova o crédito ficam para depois da aprovação.
+
+Quer que eu escreva um texto para você encaminhar à administradora?`,
 
   C4: `Oi, {{sindico}}! Passando para você não ficar sem notícia. Nossa equipe está na parte de [análise dos balancetes] do {{nome}}, e da sua parte [não falta nada]. Volto a te falar até [dia].`,
 

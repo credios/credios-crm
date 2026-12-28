@@ -44,8 +44,6 @@ const configSchema = z
         message: "Há prazos repetidos.",
       }),
     validadeDias: z.number().int().min(1, "Validade mínima: 1 dia.").max(180, "Validade máxima: 180 dias."),
-    iofAdicionalPct: z.number().min(0).max(5, "IOF adicional acima de 5%? Confira."),
-    iofDiarioPct: z.number().min(0).max(0.1, "IOF diário acima de 0,1%? Confira."),
     valorMinimo: z.number().min(1_000, "Valor mínimo: R$ 1.000."),
     valorMaximo: z.number().positive(),
   })

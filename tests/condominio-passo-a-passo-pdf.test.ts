@@ -53,10 +53,10 @@ describe("passo a passo do condomínio em PDF", () => {
     expect(texto).toContain(p.nome);
   });
 
-  it.each(CASOS)("%s: os 6 documentos e os avisos, sem termo proibido", async (_, p) => {
+  it.each(CASOS)("%s: os 7 documentos e os avisos, sem termo proibido", async (_, p) => {
     const { texto } = await gerar(p);
     const docs = [...DOCS_APROVACAO, ...DOCS_ASSINATURA];
-    expect(docs).toHaveLength(6);
+    expect(docs).toHaveLength(7);
     for (const d of docs) {
       expect(texto).toContain(d.nome);
       expect(texto).toContain(d.detalhe);

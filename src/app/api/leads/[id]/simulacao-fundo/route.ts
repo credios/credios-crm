@@ -122,7 +122,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       "simulacao_fundo_gerada",
       "lead",
       id,
-      { codigo, valor_credito: sim.valorCredito, prazos: data.prazos, indexacao: data.indexacao, iof: data.iof },
+      { codigo, valor_credito: sim.valorCredito, prazos: data.prazos, indexacao: data.indexacao, iof: sim.iof },
       extractRequestMeta(request),
     ),
   );

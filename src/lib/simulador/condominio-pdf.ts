@@ -1,6 +1,12 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 
-import { DOCS_APROVACAO, DOCS_ASSINATURA, type DocumentoCondominio } from "@/lib/condominio/textos";
+import {
+  DOCS_APROVACAO,
+  DOCS_ASSINATURA,
+  type DocumentoCondominio,
+  MOTIVO_SEM_IOF,
+  SOBRE_O_CET,
+} from "@/lib/condominio/textos";
 import { maskCnpj } from "@/lib/formatters/cpf-cnpj";
 
 import type { SimulacaoCondominioResult } from "./condominio";
@@ -218,7 +224,7 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
   y +=
     paragrafo(
       ctx,
-      `Preparada para ${sim.condominioNome}. Os valores abaixo mostram, para cada prazo, quanto o condomínio pagaria por mês para realizar o projeto sem chamada extra de uma só vez: o custo é diluído em parcelas fixas. Taxas, IOF e CET são estimativas e podem variar após a análise de crédito.`,
+      `Preparada para ${sim.condominioNome}. Os valores abaixo mostram, para cada prazo, quanto o condomínio pagaria por mês para realizar o projeto sem chamada extra de uma só vez: o custo é diluído em parcelas fixas. Taxas e parcelas são estimativas e podem variar após a análise de crédito.`,
       MX,
       y,
       CW,
@@ -250,16 +256,13 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
   y = destaque(ctx, sim, y) + 18;
   y = tabela(ctx, sim, y) + 10;
 
-  const notaIof = sim.iofIncluido
-    ? "As parcelas já incluem o IOF estimado, financiado junto com o crédito."
-    : "As parcelas não incluem IOF.";
   const notaUnidade = sim.numUnidades
     ? ` "Por unidade" é a parcela dividida igualmente entre as ${inteiro(sim.numUnidades)} unidades; o rateio real segue a convenção do condomínio (fração ideal, por exemplo).`
     : "";
   y +=
     paragrafo(
       ctx,
-      `Tabela Price: a parcela é a mesma do primeiro ao último mês. ${notaIof} O CET (Custo Efetivo Total) reúne juros e IOF em uma única taxa mensal.${notaUnidade}`,
+      `Tabela Price: a parcela é a mesma do primeiro ao último mês. ${MOTIVO_SEM_IOF} Sem imposto nem tarifa, o CET (Custo Efetivo Total) é a própria taxa de juros.${notaUnidade}`,
       MX,
       y,
       CW,
@@ -267,7 +270,7 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
     ) + 10;
 
   const avisoTxt =
-    "Aviso. Simulação preliminar, sujeita à análise de crédito do condomínio e à aprovação da contratação em assembleia. As condições podem ser alteradas sem aviso prévio. Não contempla eventuais tarifas, custos de registro e garantias, informados na proposta formal após a análise.";
+    "Aviso. Simulação preliminar, sujeita à análise de crédito do condomínio e à aprovação da contratação em assembleia. As condições podem ser alteradas sem aviso prévio. Não contempla custos de cartório, como o registro das atas.";
   const avisoLinhas = quebra(ctx, avisoTxt, 7.4, CW - 26);
   const avisoH = avisoLinhas.length * 11 + 14;
   caixa(ctx, MX, y, CW, avisoH, { r: 6, border: C.grayBorder });
@@ -327,14 +330,14 @@ export async function renderSimulacaoCondominioPdf(sim: SimulacaoCondominioResul
     ctx,
     5,
     "Documentos para a análise",
-    `Para a análise: ${nomes(DOCS_APROVACAO)}. Depois da aprovação: ${nomes(DOCS_ASSINATURA)}.`,
+    `Para a análise: ${nomes(DOCS_APROVACAO)}. Os extratos são dos últimos 3 meses; sem conta própria, os balancetes da administradora já bastam. Depois da aprovação: ${nomes(DOCS_ASSINATURA)}.`,
     y,
   );
   y = itemInfo(
     ctx,
     6,
-    "Taxa, IOF e CET",
-    "A taxa de juros remunera a operação. O IOF é um imposto federal sobre operações de crédito. O CET (Custo Efetivo Total) reúne esses custos em uma única taxa e é o número certo para comparar propostas.",
+    "Taxa e CET",
+    `A taxa de juros remunera a operação. ${SOBRE_O_CET}`,
     y,
   );
 

@@ -11,6 +11,7 @@ import {
   type RGB,
 } from "pdf-lib";
 
+import { MOTIVO_SEM_IOF } from "@/lib/condominio/textos";
 import { maskCnpj } from "@/lib/formatters/cpf-cnpj";
 import { formatPhoneBr } from "@/lib/formatters/phone";
 
@@ -400,14 +401,19 @@ function tabela(ctx: Ctx, sim: SimulacaoFundoResult, yTop: number): number {
 function notas(ctx: Ctx, sim: SimulacaoFundoResult, yTop: number): number {
   const iof = IOF_FUNDO[sim.iof];
   const pctIof = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) + "%";
+  const condominio = sim.produto === "CONDOMINIO";
   const itens = [
     sim.indexacao === "ipca"
       ? "Taxa IPCA + juros, pela Tabela Price: parcelas e saldo devedor são corrigidos mensalmente pela variação do IPCA. Os valores estão em reais de hoje, sem projeção de inflação; juros e CET são acrescidos do IPCA."
       : "Taxa pré-fixada, pela Tabela Price: as parcelas são fixas do primeiro ao último mês, sem correção monetária.",
     sim.iof === "nenhum"
-      ? "As parcelas não incluem IOF."
+      ? condominio
+        ? MOTIVO_SEM_IOF
+        : "As parcelas não incluem IOF."
       : `O IOF estimado (${pctIof(iof.iofAdicionalPct)} sobre o valor + ${pctIof(iof.iofDiarioPct)} ao dia, limitado a 365 dias) é financiado junto com o crédito e já está nas parcelas. O valor do crédito chega integral.`,
-    "CET (Custo Efetivo Total): reúne juros e IOF em uma única taxa anual. É o número certo para comparar propostas.",
+    condominio
+      ? "CET (Custo Efetivo Total): igual à taxa de juros, porque não há IOF nem tarifa. É o número certo para comparar propostas."
+      : "CET (Custo Efetivo Total): reúne juros e IOF em uma única taxa anual. É o número certo para comparar propostas.",
   ];
   let y = yTop;
   for (const t of itens) {
@@ -433,7 +439,12 @@ function aviso(ctx: Ctx, sim: SimulacaoFundoResult, yTop: number): number {
     sim.produto === "CONDOMINIO"
       ? "à análise de crédito do condomínio e à aprovação da contratação em assembleia"
       : "à análise de crédito e à avaliação do imóvel oferecido em garantia";
-  const t = `Simulação ilustrativa, válida por ${VALIDADE_SIMULACAO_FUNDO_DIAS} dias, até ${dataBr(sim.validaAte)}. Não constitui proposta, oferta firme ou aprovação de crédito: a concessão está sujeita ${especifico}. Taxas e condições podem mudar após a análise. Não inclui tarifas, seguros, custos de avaliação, registro e garantias, informados na proposta formal.`;
+  // No condomínio não há tarifa, seguro nem avaliação: o que sobra é o cartório.
+  const naoInclui =
+    sim.produto === "CONDOMINIO"
+      ? "custos de cartório, como o registro das atas"
+      : "tarifas, seguros, custos de avaliação, registro e garantias, informados na proposta formal";
+  const t = `Simulação ilustrativa, válida por ${VALIDADE_SIMULACAO_FUNDO_DIAS} dias, até ${dataBr(sim.validaAte)}. Não constitui proposta, oferta firme ou aprovação de crédito: a concessão está sujeita ${especifico}. Taxas e condições podem mudar após a análise. Não inclui ${naoInclui}.`;
   const o = { size: 7, color: ctx.c.grafite, lh: 10.4 } as const;
   const linhas = quebra(ctx, t, o, CW - 28);
   const h = linhas.length * o.lh + 18;

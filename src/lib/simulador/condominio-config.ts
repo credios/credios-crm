@@ -15,10 +15,6 @@ export type SimulacaoCondominioConfig = {
   prazos: PrazoTaxa[];
   /** Validade da simulação, em dias. */
   validadeDias: number;
-  /** IOF: alíquota adicional sobre o valor do crédito, em % (PJ: 0,95% — Decreto 12.499/2025). */
-  iofAdicionalPct: number;
-  /** IOF: alíquota diária sobre cada amortização, em % a.d. (PJ: 0,0082% — Decreto 12.499/2025). */
-  iofDiarioPct: number;
   /** Faixa de valor que o parceiro pode simular, em reais. */
   valorMinimo: number;
   valorMaximo: number;
@@ -32,8 +28,6 @@ export const MAX_PRAZOS = 12;
 export const SIMULACAO_CONDOMINIO_DEFAULTS: SimulacaoCondominioConfig = {
   prazos: [6, 12, 18, 24, 36, 48, 60].map((meses) => ({ meses, taxaAm: 2.5 })),
   validadeDias: 15,
-  iofAdicionalPct: 0.95,
-  iofDiarioPct: 0.0082,
   valorMinimo: 20_000,
   valorMaximo: 20_000_000,
 };
@@ -59,8 +53,6 @@ export function saneSimulacaoCondominioConfig(raw: unknown): SimulacaoCondominio
   prazos.sort((a, b) => a.meses - b.meses);
 
   const validade = num(c.validadeDias);
-  const iofAd = num(c.iofAdicionalPct);
-  const iofDia = num(c.iofDiarioPct);
   const min = num(c.valorMinimo);
   const max = num(c.valorMaximo);
   const minOk = Number.isFinite(min) && min >= 1_000 ? min : d.valorMinimo;
@@ -70,8 +62,6 @@ export function saneSimulacaoCondominioConfig(raw: unknown): SimulacaoCondominio
     prazos: prazos.length > 0 ? prazos.slice(0, MAX_PRAZOS) : d.prazos,
     validadeDias:
       Number.isInteger(validade) && validade >= 1 && validade <= 180 ? validade : d.validadeDias,
-    iofAdicionalPct: Number.isFinite(iofAd) && iofAd >= 0 && iofAd <= 5 ? iofAd : d.iofAdicionalPct,
-    iofDiarioPct: Number.isFinite(iofDia) && iofDia >= 0 && iofDia <= 0.1 ? iofDia : d.iofDiarioPct,
     valorMinimo: minOk,
     valorMaximo: maxOk,
   };

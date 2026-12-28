@@ -28,9 +28,13 @@ describe("textos do condomínio", () => {
   });
 
   it("listas de documentos: 4 para aprovar, 2 para assinar", () => {
-    expect(T.DOCS_APROVACAO.map((d) => d.id)).toEqual(["cnpj", "convencao", "extratos", "inadimplencia"]);
+    expect(T.DOCS_APROVACAO.map((d) => d.id)).toEqual(["cnpj", "convencao", "balancetes", "extratos", "inadimplencia"]);
     expect(T.DOCS_ASSINATURA.map((d) => d.id)).toEqual(["ata_eleicao", "ata_credito"]);
-    expect(T.PASSOS.aprovacao.apoio).toContain(String(T.DOCS_APROVACAO.length));
+    // Sem conta própria não há extrato: a página não promete um número fixo (owner, 28/12/2026).
+    expect(T.PASSOS.aprovacao.apoio + T.ORDEM_DOS_DOCUMENTOS).not.toMatch(/[45] documentos/);
+    const extratos = T.DOCS_APROVACAO.find((d) => d.id === "extratos")!;
+    expect(extratos.nome).toContain("se houver conta própria");
+    expect(extratos.detalhe).toContain("bastam os balancetes");
     expect(T.PASSOS.assinatura.apoio).toContain(String(T.DOCS_ASSINATURA.length));
   });
 
