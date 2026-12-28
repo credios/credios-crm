@@ -1,0 +1,75 @@
+// Os três modelos de WhatsApp desta conversa, com o texto exato para cadastrar
+// no Meta (categoria utilidade, pt_BR). Mudou uma palavra aqui: cadastre um
+// modelo novo com outro nome.
+//
+// Só são usados depois de aprovados E listados em HELOISA_PARCEIROS_MODELOS, na
+// Vercel (nomes separados por vírgula). Fora da lista, o aviso sai por e-mail
+// ou não sai.
+
+export type ModeloParceiros = {
+  nome: string;
+  categoria: "UTILITY";
+  idioma: "pt_BR";
+  corpo: string;
+  /** O que entra em cada {{n}}, com o exemplo que o Meta pede. */
+  variaveis: { descricao: string; exemplo: string }[];
+  /** O botão de link vem primeiro: o envio completa o sufixo pelo índice 0. */
+  botoes: ({ tipo: "URL"; texto: string; url: string; exemplo?: string } | { tipo: "QUICK_REPLY"; texto: string })[];
+};
+
+const PORTAL = "https://parceiros.credios.com.br/portal-parceiro";
+
+export const MODELOS_PARCEIROS = {
+  continuarCadastro: {
+    nome: "parceiro_continuar_cadastro",
+    categoria: "UTILITY",
+    idioma: "pt_BR",
+    corpo:
+      "Oi! Aqui é a Heloísa, assistente virtual da Credios. O cadastro de parceiro que você começou ainda não foi concluído, e o que você já informou está guardado.\n\nVocê pode terminar pelo link abaixo ou responder por aqui. Para não receber mais lembretes, responda PARE.",
+    variaveis: [],
+    botoes: [
+      {
+        tipo: "URL",
+        texto: "Terminar o cadastro",
+        url: `${PORTAL}/cadastro/{{1}}`,
+        exemplo: `${PORTAL}/cadastro/codigo-de-exemplo`,
+      },
+      { tipo: "QUICK_REPLY", texto: "Continuar por aqui" },
+    ],
+  },
+  assinarContrato: {
+    nome: "parceiro_contrato_assinar",
+    categoria: "UTILITY",
+    idioma: "pt_BR",
+    corpo:
+      "Oi, {{1}}! O seu contrato de parceria com a Credios está pronto e falta só a sua assinatura. Você lê e assina pelo portal, com um código que chega no seu e-mail.\n\nSe precisar de um novo link de acesso, é só responder aqui. Para não receber mais lembretes, responda PARE.",
+    variaveis: [{ descricao: "Primeiro nome do parceiro", exemplo: "Marina" }],
+    botoes: [{ tipo: "URL", texto: "Ler e assinar", url: `${PORTAL}/contrato` }],
+  },
+  boasVindas: {
+    nome: "parceiro_boas_vindas",
+    categoria: "UTILITY",
+    idioma: "pt_BR",
+    corpo:
+      "Oi, {{1}}! O seu contrato de parceria com a Credios foi assinado e o seu acesso ao portal está liberado. Por lá você indica clientes, faz simulações e acompanha cada etapa.\n\nQuem cuida do relacionamento com os parceiros é {{2}}. Se tiver dúvida, pode responder aqui.",
+    variaveis: [
+      { descricao: "Primeiro nome do parceiro", exemplo: "Marina" },
+      { descricao: "Nome de quem cuida do relacionamento", exemplo: "Gabriel Meirelles" },
+    ],
+    botoes: [{ tipo: "URL", texto: "Abrir o portal", url: PORTAL }],
+  },
+} as const satisfies Record<string, ModeloParceiros>;
+
+export type ChaveModelo = keyof typeof MODELOS_PARCEIROS;
+
+export function modeloAprovado(m: ChaveModelo, lista = process.env.HELOISA_PARCEIROS_MODELOS): boolean {
+  return (lista ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .includes(MODELOS_PARCEIROS[m].nome);
+}
+
+/** O texto como a pessoa recebe, para ficar registrado na caixa de entrada. */
+export function textoDoModelo(m: ChaveModelo, variaveis: string[]): string {
+  return MODELOS_PARCEIROS[m].corpo.replace(/\{\{(\d+)\}\}/g, (_, n: string) => variaveis[Number(n) - 1] ?? "");
+}

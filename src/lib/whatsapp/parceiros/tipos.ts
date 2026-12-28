@@ -1,0 +1,163 @@
+import type { DadosCadastro, ProdutoCadastro } from "@/lib/validators/cadastro-parceiro";
+import type { ResultadoCadastro } from "@/lib/parceiros/cadastro";
+import type { ContatoRelacionamento } from "@/lib/portal-parceiro/contato";
+import type { MidiaRecebida } from "@/lib/whatsapp/responder";
+
+import type { EtapaConversa, SituacaoConversa } from "./etapas";
+import type { Leitura } from "./leitura";
+
+export type Produto = ProdutoCadastro;
+
+export type EntradaParceiro = {
+  telefone: string;
+  wamid?: string;
+  texto: string;
+  eraAudio: boolean;
+  midia?: MidiaRecebida;
+  nomePerfil?: string;
+};
+
+export type ResultadoEntradaParceiro =
+  | { tipo: "nao_e_parceiro" }
+  | { tipo: "ignorada" }
+  | { tipo: "registrada"; conversaId: string; mensagemId: string };
+
+/**
+ * O que a pessoa já informou. Fica no primeiro nível de
+ * `parceiro_conversas.dados`: é de lá que a página do link lê
+ * (`lerLinkCadastro`). O WhatsApp é sempre o da conversa.
+ */
+export type DadosColetados = Partial<Omit<DadosCadastro, "whatsapp">>;
+
+export type CampoColeta =
+  | "documento"
+  | "empresa"
+  | "representante"
+  | "atividade"
+  | "nome"
+  | "email"
+  | "cidade"
+  | "segmento";
+
+/** Memória da conversa, em `dados._conversa`. */
+export type Controle = {
+  /** Mensagens recebidas até aqui já foram tratadas (carimbo do banco). */
+  tratadaAte?: string;
+  apresentou?: boolean;
+  /** Produtos cuja remuneração já foi explicada. */
+  explicou?: Produto[];
+  /** Já ouviu que o CNPJ é o ideal e que o CPF serve para começar. */
+  avisouDocumento?: boolean;
+  /** Já recebeu a linha sobre o uso dos dados. */
+  avisouDados?: boolean;
+  /** Já ouviu os percentuais numa resposta: os benefícios saem sem repeti-los. */
+  falouComissao?: boolean;
+  canal?: "aqui" | "link";
+  /** Quantas vezes cada pergunta já foi feita. */
+  vezes?: Partial<Record<CampoColeta | "produto" | "canal" | "confirmacao", number>>;
+  /** Campos opcionais que a pessoa não quis ou não soube informar. */
+  pulou?: CampoColeta[];
+  /** Dado inválido ou recusado em seguida: na 2ª oferecemos ajuda, na 3ª vai para a equipe. */
+  errosSeguidos?: number;
+  /** Perguntas que foram para a equipe nesta conversa. */
+  duvidasFora?: number;
+  /** Impressão dos dados do último resumo mostrado. */
+  resumoDe?: string;
+  /** Cliente em atendimento: já perguntamos se é crédito ou parceria. */
+  perguntouAssunto?: boolean;
+  assunto?: "credito" | "parceiro";
+  /** Pediu para continuar depois: nada de lembrete até escrever de novo. */
+  pausou?: boolean;
+  /** O "pare" foi dito nesta conversa (e só por isso ela pode desfazer). */
+  parouAqui?: boolean;
+  /** Último e-mail de acesso pedido por aqui. */
+  acessoEm?: string;
+  /** Último aviso de que a pessoa voltou a escrever depois do "pare". */
+  avisoParadaEm?: string;
+};
+
+export type EstadoConversa = {
+  id: string;
+  /** DDD + 8 dígitos. */
+  fone: string;
+  /** Como o Meta mandou: é para ele que a resposta vai. */
+  telefone: string;
+  parceiroId: string | null;
+  etapa: EtapaConversa;
+  situacao: SituacaoConversa;
+  dados: DadosColetados;
+  controle: Controle;
+  humanoDesde: Date | null;
+  humanoMotivo: string | null;
+  falhas: number;
+  lembretes: number;
+  ultimoLembreteEm: Date | null;
+  ultimaRecebidaEm: Date | null;
+  ultimaEnviadaEm: Date | null;
+};
+
+/** Mensagem recebida, como ficou na caixa de entrada. */
+export type MensagemRecebida = {
+  id: string;
+  /** Carimbo do banco com toda a precisão: ordena e marca o que já foi tratado. */
+  em: string;
+  texto: string;
+  /** O que veio no lugar de texto (com legenda, `texto` leva a legenda). */
+  anexo: "audio" | "figurinha" | "arquivo" | null;
+};
+
+export type FalaHistorico = { de: "pessoa" | "credios"; texto: string };
+
+/** O cadastro de quem escreve, já sem nada que não possa sair na conversa. */
+export type SituacaoParceiro = {
+  id: string;
+  /** Interessado que ainda não tem contrato, login nem parceria: segue o cadastro. */
+  candidato: boolean;
+  bloqueio: "suspenso" | "encerrado" | null;
+  temSenha: boolean;
+  contratoAssinado: boolean;
+  /** Percentual de contrato assinado ou combinado à parte: quem mostra é o portal. */
+  percentualProprio: boolean;
+  /** "ma***@gmail.com" */
+  emailMascarado: string | null;
+  fone: string | null;
+};
+
+export type AvisoEquipe = {
+  tipo: "passou" | "pergunta" | "voltou";
+  motivo: string;
+  /** Última mensagem da pessoa. O documento sai mascarado. */
+  trecho: string;
+  /** A equipe já foi avisada por outro caminho: fica só o histórico. */
+  semEmail?: boolean;
+};
+
+/** O que o turno pede ao mundo de fora. Tudo injetado: os testes simulam. */
+export type DepsTurno = {
+  agora(): Date;
+  /** Lança se a IA falhar (as repetições ficam por conta de quem implementa). */
+  interpretar(p: PedidoLeitura): Promise<Leitura>;
+  cadastrar(d: DadosCadastro): Promise<ResultadoCadastro>;
+  concluir(parceiroId: string): Promise<{ ok: true } | { ok: false; erro: string }>;
+  criarLink(conversaId: string): Promise<string>;
+  /** `via` diz o que saiu: convite para criar a senha ou link para redefini-la. */
+  reenviarAcesso(parceiroId: string): Promise<{ ok: true; via: "convite" | "senha" } | { ok: false }>;
+  /** Log de falha. Recebe o erro inteiro e grava só o código, sem dado de ninguém. */
+  registrarFalha(onde: string, erro: unknown): void;
+  situacaoParceiro(parceiroId: string): Promise<SituacaoParceiro | null>;
+  contato(): Promise<ContatoRelacionamento | null>;
+  urlPortal(caminho?: string): string;
+  bloquear(telefone: string, mensagem: string): Promise<void>;
+  /** Grava na hora o cadastro que acabou de nascer (antes do e-mail). */
+  ligarParceiro(conversaId: string, parceiroId: string): Promise<void>;
+  /** Entrega a mensagem ao atendimento de cliente. false = não há pedido em andamento. */
+  passarParaCliente(telefone: string, texto: string): Promise<boolean>;
+};
+
+export type PedidoLeitura = {
+  /** Situação da conversa, para a IA saber o que foi perguntado. */
+  contexto: string;
+  historico: FalaHistorico[];
+  /** As mensagens novas, juntas. */
+  mensagem: string;
+};

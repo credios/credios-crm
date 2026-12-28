@@ -1,0 +1,413 @@
+import "server-only";
+
+import { chaveLigadaPara } from "@/lib/whatsapp/chaves";
+import { dentroHorarioComercial } from "@/lib/horario-comercial";
+import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
+import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
+import {
+  cadastrarParceiro,
+  concluirAutocadastro,
+  erroSemDados,
+  registrarTentativa,
+} from "@/lib/parceiros/cadastro";
+import { criarLinkCadastro } from "@/lib/parceiros/link-cadastro";
+import { reenviarAcesso } from "@/lib/portal-parceiro/conta";
+import { contatoRelacionamento } from "@/lib/portal-parceiro/contato";
+import { portalParceiroUrl } from "@/lib/portal-parceiro/email";
+import { chaveDoTelefone } from "@/lib/validators/cadastro-parceiro";
+import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
+import { ehPedidoDeParada } from "@/lib/whatsapp/guardas";
+import { registrarAvulsaRecebida } from "@/lib/whatsapp/inbox/avulsas";
+import { enviarTemplateWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
+import { processarConversa, registrarEntrada } from "@/lib/whatsapp/responder";
+
+import * as banco from "./banco";
+import { avisarEquipe, enviarLembretePorEmail } from "./avisos";
+import { esconderDocumentos } from "./campos";
+import { decidirEntrada } from "./entrada";
+import { interpretarMensagem } from "./ia";
+import { decidirLembrete, DESISTE_APOS_MS, JANELA_ATE_MS, type Lembrete } from "./lembretes";
+import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo, type ChaveModelo } from "./modelos-meta";
+import { conduzirTurno, type Turno } from "./nucleo";
+import * as T from "./textos";
+import type {
+  Controle,
+  DepsTurno,
+  EntradaParceiro,
+  EstadoConversa,
+  MensagemRecebida,
+  ResultadoEntradaParceiro,
+} from "./tipos";
+
+const NAO_E_PARCEIRO: ResultadoEntradaParceiro = { tipo: "nao_e_parceiro" };
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+/** Só o código do erro: a mensagem do banco traz nome, CPF e e-mail. */
+function log(onde: string, e: unknown): void {
+  const status = (e as { status?: unknown } | null)?.status;
+  console.error(`[heloisa/parceiros] ${onde}:`, erroSemDados(e), ...(typeof status === "number" ? [status] : []));
+}
+
+// ── Entrada ─────────────────────────────────────────────────────────────────
+
+/**
+ * Decide se a mensagem é da conversa de parceiros e a grava. Com a chave
+ * desligada só a configuração é lida. Qualquer falha antes de gravar devolve a
+ * mensagem ao atendimento de cliente, que é o de sempre.
+ */
+export async function registrarEntradaParceiro(m: EntradaParceiro): Promise<ResultadoEntradaParceiro> {
+  let fatos;
+  try {
+    const { heloisaParceiros } = await lerConfigParceiros();
+    if (!chaveLigadaPara(heloisaParceiros, m.telefone)) return NAO_E_PARCEIRO;
+    const fone = chaveDoTelefone(m.telefone);
+    if (!fone || (await ehNumeroDaEquipe(m.telefone))) return NAO_E_PARCEIRO;
+    const [conversa, leadAtivo, parceiro, bloqueado] = await Promise.all([
+      banco.conversaPorFone(fone),
+      banco.leadAtivoDe(fone),
+      banco.parceiroDoFone(fone),
+      contatoBloqueado(m.telefone),
+    ]);
+    fatos = { fone, conversa, leadAtivo, parceiro, bloqueado };
+  } catch (e) {
+    log("não deu para decidir a entrada", e);
+    return NAO_E_PARCEIRO;
+  }
+
+  const { fone, conversa, parceiro } = fatos;
+  const agora = new Date();
+  const texto = m.midia?.legenda?.trim() || m.texto;
+  const d = decidirEntrada({
+    texto,
+    conversa: conversa && { ...conversa, ultimaAtividadeEm: maisRecente(conversa) },
+    leadAtivo: fatos.leadAtivo,
+    temCadastro: !!parceiro,
+    bloqueado: fatos.bloqueado,
+    agora,
+  });
+  if (d.tipo === "nao_e_parceiro") {
+    if (d.escolheuCredito && conversa) {
+      await banco.atualizarConversa(conversa.id, {}, { assunto: "credito" }).catch((e) => log("escolha", e));
+    }
+    return NAO_E_PARCEIRO;
+  }
+
+  // Reentrega do Meta para aqui, antes de qualquer mudança na conversa.
+  const gravada = await registrarAvulsaRecebida({
+    telefone: m.telefone,
+    wamid: m.wamid,
+    texto: m.texto,
+    eraAudio: m.eraAudio,
+    midia: m.midia,
+    nomePerfil: m.nomePerfil,
+  });
+  if (!gravada) return NAO_E_PARCEIRO;
+  if (!gravada.nova) return { tipo: "ignorada" };
+  const mensagem = await banco.mensagemGravada(fone, m.wamid);
+  if (!mensagem) return { tipo: "ignorada" };
+
+  const c =
+    conversa ??
+    (await banco.abrirConversa({
+      fone,
+      telefone: m.telefone,
+      etapa: (d.tipo === "responder" && d.etapa) || "apresentacao",
+      parceiroId: parceiro?.id ?? null,
+    }));
+
+  // Conversa nova ou reaberta: o que veio antes não é lote, é passado.
+  const recomeca = !c.controle.tratadaAte || (d.tipo === "responder" && !!d.reabrir);
+  const controle: Partial<Omit<Controle, "tratadaAte">> = {
+    ...(d.tipo === "responder" && d.escolheuParceria ? { assunto: "parceiro" as const } : {}),
+    // `pausou` faz a resposta dizer que segue de onde parou.
+    ...(d.tipo === "responder" && d.desbloquear ? { parouAqui: false, pausou: true } : {}),
+  };
+  const avisarVolta =
+    d.tipo === "guardar" &&
+    !!d.avisarVolta &&
+    !(c.controle.avisoParadaEm && agora.getTime() - Date.parse(c.controle.avisoParadaEm) < 7 * DIA_MS);
+  if (avisarVolta) controle.avisoParadaEm = agora.toISOString();
+
+  await banco.atualizarConversa(
+    c.id,
+    {
+      telefone: m.telefone.replace(/\D/g, ""),
+      ultimaRecebidaEm: agora,
+      ...(c.parceiroId || !parceiro ? {} : { parceiroId: parceiro.id }),
+      // Respondeu: os lembretes contam de novo se parar outra vez.
+      lembretes: 0,
+      ultimoLembreteEm: null,
+      ...(d.tipo === "responder" && d.etapa ? { etapa: d.etapa } : {}),
+      ...(d.tipo === "responder" && d.reabrir
+        ? { situacao: "ativa" as const, humanoDesde: null, humanoMotivo: null, falhas: 0 }
+        : {}),
+    },
+    controle,
+    recomeca ? umInstanteAntes(mensagem.em) : undefined,
+  );
+  if (d.tipo === "responder" && d.desbloquear) await banco.desbloquearConversa(fone);
+
+  if (d.tipo === "guardar") {
+    if (avisarVolta) {
+      await avisarEquipe(c, {
+        tipo: "voltou",
+        motivo: "Escreveu depois de pedir para parar",
+        trecho: esconderDocumentos(texto).slice(0, 300),
+      }).catch((e) => log("aviso à equipe", e));
+    }
+    return { tipo: "ignorada" };
+  }
+  return { tipo: "registrada", conversaId: c.id, mensagemId: mensagem.id };
+}
+
+function maisRecente(c: EstadoConversa): Date | null {
+  const datas = [c.ultimaRecebidaEm, c.ultimaEnviadaEm].filter((x): x is Date => !!x);
+  return datas.length ? new Date(Math.max(...datas.map((x) => x.getTime()))) : null;
+}
+
+/** "…:07.123456Z" menos um microssegundo, no mesmo formato. */
+function umInstanteAntes(em: string): string {
+  const micro = Number(em.slice(-7, -1));
+  if (micro > 0) return `${em.slice(0, -7)}${String(micro - 1).padStart(6, "0")}Z`;
+  return `${new Date(Date.parse(em) - 1).toISOString().slice(0, -1)}999Z`;
+}
+
+// ── Processamento ───────────────────────────────────────────────────────────
+
+/** Cobre a IA lenta, a reserva e o envio; menor que o limite da função (300 s). */
+const TRAVA_MS = 4 * 60 * 1000;
+const MAX_RODADAS = 5;
+
+/**
+ * Responde às mensagens ainda não tratadas, numa resposta só. Chame depois de
+ * esperar alguns segundos: se outra mensagem chegou nesse meio-tempo, quem
+ * conduz é a chamada dela.
+ */
+export async function processarConversaParceiro(conversaId: string, mensagemId: string): Promise<void> {
+  const inicial = await banco.conversaPorId(conversaId);
+  if (!inicial) return;
+  const fila = await banco.pendentes(inicial);
+  if (fila.length === 0 || fila[fila.length - 1]!.id !== mensagemId) return;
+  await processarPendentes(conversaId);
+}
+
+async function processarPendentes(conversaId: string): Promise<void> {
+  for (let i = 0; i < MAX_RODADAS; i++) {
+    // Ocupada: a rodada em andamento olha a fila de novo depois de soltar.
+    const trava = await banco.travar(conversaId, TRAVA_MS);
+    if (!trava) return;
+    let seguir = false;
+    try {
+      seguir = await umaRodada(conversaId, trava);
+    } finally {
+      await banco.soltar(conversaId, trava).catch((e) => log("soltar a trava", e));
+    }
+    if (!seguir) return;
+    const c = await banco.conversaPorId(conversaId);
+    if (!c || c.situacao !== "ativa" || (await banco.pendentes(c)).length === 0) return;
+  }
+}
+
+/** Falso = nada mais a fazer agora. */
+async function umaRodada(conversaId: string, trava: Date): Promise<boolean> {
+  const e = await banco.conversaPorId(conversaId);
+  if (!e || (e.situacao !== "ativa" && e.situacao !== "humano")) return false;
+  const lote = await banco.pendentes(e);
+  if (lote.length === 0) return false;
+  // A equipe assumiu depois que a mensagem entrou: só o "pare" ainda é atendido.
+  if (e.situacao === "humano" && !lote.some((m) => ehPedidoDeParada(m.texto))) return false;
+  const tratadaAte = lote[lote.length - 1]!.em;
+
+  const turno = await conduzirTurno(e, lote, await banco.historicoAntesDe(e, lote[0]!.em), deps()).catch(
+    (err): Turno => {
+      log("turno interrompido", err);
+      return turnoDeFalha(e, lote);
+    },
+  );
+  turno.estado.controle.tratadaAte = tratadaAte;
+
+  // Grava antes de enviar: quando a pessoa ler, a conversa já está no passo novo.
+  // Mudou no meio-tempo (equipe assumiu, link concluído)? Descarta e relê.
+  if (!(await banco.gravarTurno(e, turno.estado, trava))) return true;
+  for (const texto of turno.mensagens) {
+    if (!(await enviar(turno.estado, texto))) break;
+  }
+  for (const a of turno.avisos) {
+    await avisarEquipe(turno.estado, a).catch((err) => log("aviso à equipe", err));
+  }
+  return true;
+}
+
+/** Algo quebrou no meio: a pessoa recebe uma resposta, e a equipe assume. */
+function turnoDeFalha(e: EstadoConversa, lote: MensagemRecebida[]): Turno {
+  const motivo = "Falha no atendimento automático";
+  return {
+    estado: {
+      ...e,
+      situacao: "humano",
+      humanoDesde: new Date(),
+      humanoMotivo: motivo,
+      controle: { ...e.controle, apresentou: true },
+    },
+    mensagens: [T.passarParaPessoa("falha", null)],
+    avisos: [
+      { tipo: "passou", motivo, trecho: esconderDocumentos(lote.map((m) => m.texto).join("\n")).slice(0, 300) },
+    ],
+  };
+}
+
+async function enviar(e: EstadoConversa, texto: string): Promise<boolean> {
+  const env = await enviarTextoWhatsApp(e.telefone, texto);
+  await banco.gravarEnviada(e, texto, env).catch((err) => log("gravar a enviada", err));
+  return env.ok;
+}
+
+function deps(): DepsTurno {
+  return {
+    agora: () => new Date(),
+    interpretar: interpretarMensagem,
+    cadastrar: (d) => cadastrarParceiro(d, { origem: "heloisa" }),
+    concluir: (id) => concluirAutocadastro(id, "heloisa"),
+    criarLink: criarLinkCadastro,
+    reenviarAcesso: async (id) => {
+      const cabe = await registrarTentativa([{ chave: `heloisa:acesso:${id}`, limites: [{ max: 3, minutos: 24 * 60 }] }]);
+      return cabe ? reenviarAcesso(id) : { ok: false };
+    },
+    registrarFalha: log,
+    situacaoParceiro: banco.parceiroPorId,
+    contato: contatoRelacionamento,
+    urlPortal: portalParceiroUrl,
+    bloquear: async (telefone, mensagem) => {
+      await bloquearContato({ telefone, mensagem });
+    },
+    ligarParceiro: (conversaId, parceiroId) => banco.atualizarConversa(conversaId, { parceiroId }),
+    passarParaCliente: async (telefone, texto) => {
+      const fone = chaveDoTelefone(telefone);
+      if (!fone || !(await banco.leadAtivoDe(fone))) return false;
+      const r = await registrarEntrada(telefone, { texto });
+      if (r.tipo !== "registrada") return false;
+      await processarConversa(telefone, { leadId: r.leadId, interacaoId: r.interacaoId });
+      return true;
+    },
+  };
+}
+
+// ── Equipe ──────────────────────────────────────────────────────────────────
+
+/** A equipe respondeu pela caixa de entrada: a Heloísa se cala nesta conversa. */
+export async function assumirConversaParceiro(chave: string): Promise<void> {
+  await banco.marcarComEquipe(chave.replace(/\D/g, "").slice(-8));
+}
+
+/**
+ * A equipe devolve: a Heloísa volta a responder na próxima mensagem. O que foi
+ * dito enquanto a equipe conversava já teve resposta dela.
+ */
+export async function devolverConversaParceiro(conversaId: string): Promise<void> {
+  await banco.atualizarConversa(
+    conversaId,
+    { situacao: "ativa", humanoDesde: null, humanoMotivo: null, falhas: 0 },
+    {},
+    `${new Date().toISOString().slice(0, -1)}000Z`,
+  );
+}
+
+// ── Lembretes (cron) ────────────────────────────────────────────────────────
+
+/** Função que caiu no meio deixa a mensagem sem resposta: a rodada do cron pega. */
+const ESQUECIDA_APOS_MS = 5 * 60 * 1000;
+
+/**
+ * Rode de hora em hora. Responde o que ficou sem resposta e lembra quem parou
+ * no meio. Devolve quantas mensagens de lembrete ou boas-vindas saíram.
+ */
+export async function lembrarConversasParadas(): Promise<number> {
+  const { heloisaParceiros } = await lerConfigParceiros();
+  if (!heloisaParceiros.trim() || heloisaParceiros.trim() === "off") return 0;
+
+  const agora = new Date();
+  const conversas = (
+    await banco.conversasAtivasEntre(
+      new Date(agora.getTime() - DESISTE_APOS_MS),
+      new Date(agora.getTime() - ESQUECIDA_APOS_MS),
+    )
+  ).filter((c) => chaveLigadaPara(heloisaParceiros, c.telefone));
+
+  let enviados = 0;
+  for (const c of conversas) {
+    try {
+      const naJanela = agora.getTime() - c.ultimaRecebidaEm!.getTime() < JANELA_ATE_MS;
+      if (naJanela && (await banco.pendentes(c)).length > 0) {
+        await processarPendentes(c.id);
+        continue;
+      }
+      if (dentroHorarioComercial(agora) && (await lembrar(c, agora, naJanela))) enviados++;
+    } catch (e) {
+      log("lembrete", e);
+    }
+  }
+  return enviados;
+}
+
+async function lembrar(c: EstadoConversa, agora: Date, naJanela: boolean): Promise<boolean> {
+  const parceiro = c.parceiroId ? await banco.parceiroPorId(c.parceiroId) : null;
+  const assinou = !!parceiro?.temSenha && parceiro.contratoAssinado && !parceiro.bloqueio;
+  const esperando = c.etapa === "aguardando_senha" || c.etapa === "aguardando_assinatura";
+  const lembrete =
+    assinou && esperando
+      ? null
+      : decidirLembrete({
+          conversa: c,
+          parceiro,
+          agora,
+          aprovado: (m) => modeloAprovado(m),
+          urls: { portal: portalParceiroUrl(), contrato: portalParceiroUrl("/contrato") },
+        });
+  if (!lembrete && !(assinou && esperando)) return false;
+
+  // Só agora as consultas que quase sempre dão "pode": bloqueio e cliente.
+  if (await contatoBloqueado(c.telefone)) return false;
+  if (c.controle.assunto !== "parceiro" && (await banco.leadAtivoDe(c.fone))) return false;
+
+  const modelo = lembrete?.via === "modelo" ? lembrete.modelo : null;
+  const nome = modelo === "assinarContrato" ? await primeiroNome(c) : null;
+  if (modelo === "assinarContrato" && !nome) return false;
+
+  if (!lembrete) return (await banco.marcarAtivo(c)) && darBoasVindas(c, naJanela);
+  if (!(await banco.reservarLembrete(c))) return false;
+  return mandarLembrete(c, lembrete, nome);
+}
+
+async function mandarLembrete(c: EstadoConversa, l: Lembrete, nome: string | null): Promise<boolean> {
+  if (l.via === "texto") return enviar(c, l.texto);
+  if (l.via === "email") return enviarLembretePorEmail(l.para);
+  if (l.modelo === "continuarCadastro") {
+    const url = await criarLinkCadastro(c.id);
+    return enviarModelo(c, l.modelo, [], url.slice(url.lastIndexOf("/") + 1));
+  }
+  return enviarModelo(c, l.modelo, nome ? [nome] : []);
+}
+
+/** O portal já mandou o e-mail de boas-vindas; aqui é a mesma notícia na conversa. */
+async function darBoasVindas(c: EstadoConversa, naJanela: boolean): Promise<boolean> {
+  const contato = await contatoRelacionamento();
+  if (naJanela) return enviar(c, T.boasVindas(portalParceiroUrl(), contato));
+  const nome = await primeiroNome(c);
+  if (!nome || !contato || !modeloAprovado("boasVindas")) return false;
+  return enviarModelo(c, "boasVindas", [nome, contato.nome]);
+}
+
+const primeiroNome = (c: EstadoConversa) =>
+  c.parceiroId ? banco.primeiroNomeDoParceiro(c.parceiroId) : Promise.resolve(null);
+
+async function enviarModelo(
+  c: EstadoConversa,
+  modelo: ChaveModelo,
+  variaveis: string[],
+  botaoUrlSufixo?: string,
+): Promise<boolean> {
+  const m = MODELOS_PARCEIROS[modelo];
+  const env = await enviarTemplateWhatsApp(c.telefone, m.nome, m.idioma, variaveis, { botaoUrlSufixo });
+  await banco.gravarEnviada(c, textoDoModelo(modelo, variaveis), env).catch((e) => log("gravar a enviada", e));
+  return env.ok;
+}
