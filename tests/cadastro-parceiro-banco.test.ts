@@ -216,7 +216,12 @@ describe.skipIf(!BANCO)("cadastro de parceiro no banco", () => {
   });
 
   it("completa o candidato do site sem trocar nada do que já estava lá", async () => {
-    const p = await novoParceiro({ segmento: "corretor", cidade: "Blumenau", mensagem: "Quero ser parceiro" });
+    const p = await novoParceiro({
+      email: "maria@exemplo.com.br",
+      segmento: "corretor",
+      cidade: "Blumenau",
+      mensagem: "Quero ser parceiro",
+    });
     const r = await cadastrarParceiro(dados({ segmento: "imobiliaria", cidade: "Itajaí", estado: "SC" }), {
       origem: "heloisa",
     });
@@ -231,20 +236,22 @@ describe.skipIf(!BANCO)("cadastro de parceiro no banco", () => {
       origem: "site",
       mensagem: "Quero ser parceiro",
     });
-    expect((await eventos("autocadastro_completado"))[0]?.conteudo).toContain("Preencheu: CPF, e-mail");
+    expect((await eventos("autocadastro_completado"))[0]?.conteudo).toContain("Preencheu: CPF");
     expect(equipe.sendCadastroParceiroEquipeEmail).toHaveBeenCalledTimes(1);
   });
 
   it("acha pelo documento com pontuação, pelo e-mail e pelo telefone sem o nono dígito", async () => {
-    for (const v of [
-      { cpfCnpj: "529.982.247-25", whatsapp: null },
-      { email: "MARIA@exemplo.com.br", whatsapp: null },
-      { whatsapp: "+554799990000" },
-      { whatsapp: "47999990000" },
-    ]) {
+    // Achar é uma coisa; completar sozinho, só quando o e-mail é o mesmo.
+    for (const [v, tipo] of [
+      [{ email: "MARIA@exemplo.com.br", whatsapp: null }, "completado"],
+      [{ cpfCnpj: "529.982.247-25", whatsapp: null }, "conflito"],
+      [{ whatsapp: "+554799990000" }, "conflito"],
+      [{ whatsapp: "47999990000" }, "conflito"],
+    ] as const) {
       await db.delete(parceiros);
       const p = await novoParceiro(v);
-      expect(await cadastrarParceiro(dados(), { origem: "portal" })).toEqual({ tipo: "completado", parceiroId: p.id });
+      expect(await cadastrarParceiro(dados(), { origem: "portal" })).toEqual({ tipo, parceiroId: p.id });
+      if (tipo === "conflito") expect((await todos())[0]).toEqual(p);
     }
     // Mesmo final em outro DDD é outra pessoa.
     await db.delete(parceiros);
@@ -283,12 +290,19 @@ describe.skipIf(!BANCO)("cadastro de parceiro no banco", () => {
     const [e, ...resto] = await eventos("autocadastro_conflito");
     expect(resto).toHaveLength(0);
     expect(e!.conteudo).toContain("documento diferente");
+    // O documento digitado pode ser de outra pessoa: só o final fica no histórico.
+    expect(e!.conteudo).toContain("CPF com final 4725");
+    expect(JSON.stringify(e)).not.toMatch(/52998224725|529\.982/);
     expect(equipe.sendCadastroParceiroEquipeEmail).toHaveBeenCalledTimes(1);
   });
 
   it("vários candidatos: completa o mais recente e cita os outros", async () => {
     await novoParceiro({ nome: "Maria", createdAt: new Date("2026-10-01") });
-    const recente = await novoParceiro({ nome: "Maria Silva", createdAt: new Date("2026-12-01") });
+    const recente = await novoParceiro({
+      nome: "Maria Silva",
+      email: "maria@exemplo.com.br",
+      createdAt: new Date("2026-12-01"),
+    });
     expect(await cadastrarParceiro(dados(), { origem: "heloisa" })).toEqual({
       tipo: "completado",
       parceiroId: recente.id,
@@ -340,8 +354,12 @@ describe.skipIf(!BANCO)("cadastro de parceiro no banco", () => {
 
     await db.delete(parceiros);
     await db.delete(parceiroTentativas);
-    await novoParceiro();
+    await novoParceiro({ email: "maria@exemplo.com.br" });
     const completado = await enviar(envio);
+    // Do aceite ficam o texto aceito, a hora e a origem.
+    expect((await eventos("autocadastro_completado"))[0]!.metadata).toMatchObject({
+      aceite: { versao: "cadastro-2026-12-28", canal: "portal", em: expect.any(String) },
+    });
 
     await db.update(parceiros).set({ portalAcesso: "convidado" });
     const existente = await enviar(envio);

@@ -7,6 +7,7 @@ import {
   cadastrarParceiro,
   concluirAutocadastro,
   erroSemDados,
+  faixaDoIp,
   registrarTentativa,
   type ResultadoCadastro,
 } from "@/lib/parceiros/cadastro";
@@ -44,6 +45,14 @@ const LIMITES_EMAIL = [
   { max: 3, minutos: 60 },
   { max: 5, minutos: 24 * 60 },
 ];
+/** Somando todo mundo: muitos IPs diferentes não viram uma enxurrada de convites. */
+const LIMITES_TOTAL = [
+  { max: 60, minutos: 60 },
+  { max: 300, minutos: 24 * 60 },
+];
+
+/** Mudou o texto da autorização em cadastro-form.tsx, muda a versão. */
+const VERSAO_ACEITE = "cadastro-2026-12-28";
 
 async function recebido(inicio: number) {
   await new Promise((r) => setTimeout(r, Math.max(0, inicio + PISO_MS - Date.now())));
@@ -85,9 +94,11 @@ export async function POST(request: NextRequest) {
     if (!parsed.success || campos.aceite) return erro("Confira os campos marcados.", 400, { campos });
     const dados = parsed.data;
 
+    const { ip, userAgent } = metaDoRequest(request);
     const cabe = await registrarTentativa([
-      { chave: `cadastro:ip:${metaDoRequest(request).ip}`, limites: LIMITES_IP },
+      { chave: `cadastro:ip:${faixaDoIp(ip)}`, limites: LIMITES_IP },
       { chave: `cadastro:email:${dados.email}`, limites: LIMITES_EMAIL },
+      { chave: "cadastro:total", limites: LIMITES_TOTAL },
     ]);
     if (!cabe) {
       return erro(
@@ -99,6 +110,13 @@ export async function POST(request: NextRequest) {
     const r = await cadastrarParceiro(dados, {
       origem: link ? "heloisa" : "portal",
       peloLink: !!link,
+      aceite: {
+        versao: VERSAO_ACEITE,
+        em: new Date().toISOString(),
+        canal: "portal",
+        ip,
+        navegador: userAgent?.slice(0, 300) ?? null,
+      },
     });
     if (link) await concluirLinkCadastro(token!, r);
     after(() =>

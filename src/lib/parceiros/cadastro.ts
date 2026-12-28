@@ -14,7 +14,7 @@ import {
   users,
 } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { formatCpfOrCnpj, limparDocumento } from "@/lib/formatters/cpf-cnpj";
+import { limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { formatPhoneNacional } from "@/lib/formatters/phone";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 import {
@@ -216,7 +216,7 @@ function cabeEm(curto: string, longo: string): boolean {
     });
 }
 
-export type Divergencia = "documento" | "email" | "nome";
+export type Divergencia = "documento" | "email" | "semEmail" | "nome" | "perdido";
 
 /** O que foi informado e não bate com o que já está neste cadastro. */
 export function divergencias(p: CadastroEncontrado, d: DadosCadastro): Divergencia[] {
@@ -225,6 +225,12 @@ export function divergencias(p: CadastroEncontrado, d: DadosCadastro): Divergenc
   if (doc && doc !== d.documento) out.push("documento");
   const emails = [p.email, p.loginEmail].flatMap((e) => (vazio(e) ? [] : [e!.trim().toLowerCase()]));
   if (emails.length > 0 && !emails.includes(d.email)) out.push("email");
+  if (!temVinculo(p)) {
+    // O contrato e a senha vão para o e-mail. Telefone e documento de alguém,
+    // qualquer um digita: só o e-mail que já estava lá prova quem é a pessoa.
+    if (emails.length === 0) out.push("semEmail");
+    if (p.status === "perdido") out.push("perdido");
+  }
   // O contrato de pessoa física sai no nome do cadastro. Nome de outra pessoa
   // (ou da imobiliária) com o CPF desta daria um contrato errado.
   if (!temVinculo(p) && !ehCnpj(d.documento) && !cabeEm(p.nome, d.nome) && !cabeEm(d.nome, p.nome)) {
@@ -343,10 +349,21 @@ const DE_ONDE = {
   link: "pelo link de cadastro que a Heloísa enviou",
 } as const;
 
-const ROTULO_DIFERENCA: Record<Divergencia, string> = {
-  documento: "documento",
-  email: "e-mail",
-  nome: "nome",
+const MOTIVO: Record<Divergencia, string> = {
+  documento: "documento diferente do que já temos",
+  email: "e-mail diferente do que já temos",
+  nome: "nome diferente do que já temos",
+  semEmail: "o cadastro que já temos não tem e-mail para confirmar quem é a pessoa",
+  perdido: "o cadastro que já temos está como perdido",
+};
+
+/** Do aceite do uso dos dados fica o que foi aceito, quando e de onde. */
+export type AceiteDados = {
+  versao: string;
+  em: string;
+  canal: "portal" | "whatsapp";
+  ip?: string | null;
+  navegador?: string | null;
 };
 
 const REPETIR_AVISO_APOS_DIAS = 7;
@@ -427,10 +444,10 @@ export async function cadastrarParceiro(
     origem: "portal" | "heloisa";
     /** Preencheu a página do portal a partir do link da conversa. */
     peloLink?: boolean;
+    aceite?: AceiteDados;
   },
 ): Promise<ResultadoCadastro> {
   const deOnde = DE_ONDE[o.peloLink ? "link" : o.origem];
-  const naPagina = o.origem === "portal" || !!o.peloLink;
   // Fora da transação: usa outra conexão.
   const responsavel = await responsavelPelaTriagem();
 
@@ -449,13 +466,14 @@ export async function cadastrarParceiro(
     if (decisao.tipo === "conflito") {
       const { alvo, diferencas, outros } = decisao;
       const informado = [
-        `${ehCnpj(dados.documento) ? "CNPJ" : "CPF"} ${formatCpfOrCnpj(dados.documento)}`,
+        // Pode ser documento de outra pessoa: no histórico fica só o final.
+        `${ehCnpj(dados.documento) ? "CNPJ" : "CPF"} com final ${dados.documento.slice(-4)}`,
         `nome ${dados.empresa ?? dados.nome}`,
         `e-mail ${dados.email}`,
         `WhatsApp ${formatPhoneNacional(dados.whatsapp)}`,
       ].join(", ");
       const motivo = diferencas.length
-        ? `${diferencas.map((x) => ROTULO_DIFERENCA[x]).join(" e ")} diferente do que já temos`
+        ? diferencas.map((x) => MOTIVO[x]).join("; ")
         : "mais de um cadastro com estes dados";
       const novo = await registrarSemRepetir(tx, {
         parceiroId: alvo.id,
@@ -477,35 +495,31 @@ export async function cadastrarParceiro(
     const atividade = dados.atividadeIntermediacao
       ? ` Atividade de intermediação no CNPJ: ${ATIVIDADE_INTERMEDIACAO_LABEL[dados.atividadeIntermediacao].toLowerCase()}.`
       : "";
-    const aceite = naPagina ? " Aceitou o uso dos dados para o cadastro." : "";
-    const metadata = { origem: o.origem, produtos: dados.produtos, ...(naPagina ? { aceiteDados: true } : {}) };
+    const aceite = o.aceite ? " Autorizou o uso dos dados para o cadastro." : "";
+    const metadata = { origem: o.origem, produtos: dados.produtos, ...(o.aceite ? { aceite: o.aceite } : {}) };
 
     if (decisao.tipo === "completar") {
       const { alvo, outros } = decisao;
       const { set, rotulos, diferentes } = camposParaCompletar(alvo, dados);
-      const voltou = alvo.status === "perdido";
       const mudouProdutos = [...alvo.produtosHabilitados].sort().join() !== [...dados.produtos].sort().join();
       await tx
         .update(parceiros)
         .set({
           ...set,
           produtosHabilitados: dados.produtos,
-          // Quem se cadastra de novo voltou a ser candidato.
-          ...(voltou ? { status: "novo", motivoPerda: null } : {}),
           updatedAt: new Date(),
         })
         .where(eq(parceiros.id, alvo.id));
-      const novidade = rotulos.length > 0 || mudouProdutos || voltou;
+      const novidade = rotulos.length > 0 || mudouProdutos;
       const novo = await registrarSemRepetir(tx, {
         parceiroId: alvo.id,
         kind: "autocadastro_completado",
         // Reenvio que não muda nada não vira outro evento.
-        assunto: novidade ? `${rotulos.join()}|${dados.produtos.join()}|${voltou}` : "sem novidade",
+        assunto: novidade ? `${rotulos.join()}|${dados.produtos.join()}` : "sem novidade",
         conteudo:
           `Completou o cadastro ${deOnde}.` +
           (rotulos.length ? ` Preencheu: ${rotulos.join(", ")}.` : "") +
           ` Produtos: ${produtos}.${atividade}${aceite}` +
-          (voltou ? " Estava como perdido e voltou para Novo." : "") +
           (diferentes.length ? ` Informou diferente e ficou como estava: ${diferentes.join(", ")}.` : "") +
           (outros.length
             ? ` Há outros cadastros com o mesmo contato: ${outros.map((p) => p.nome).join(", ")}.`
@@ -651,6 +665,21 @@ export async function avisarEquipeSobre(
  */
 function hashDaChave(chave: string): string {
   return createHmac("sha256", process.env.WEBHOOK_SECRET ?? "credios").update(chave).digest("hex");
+}
+
+/**
+ * Quem conta como "o mesmo IP". No IPv6 cada pessoa recebe um bloco /64 inteiro:
+ * sem agrupar, trocar de endereço a cada envio driblaria o limite.
+ */
+export function faixaDoIp(ip: string): string {
+  const v4 = ip.match(/(?:^|:)(\d+\.\d+\.\d+\.\d+)$/)?.[1];
+  if (v4 || !ip.includes(":")) return v4 ?? ip;
+  const [inicio, fim] = ip.toLowerCase().split("%")[0]!.split("::");
+  const antes = inicio ? inicio.split(":") : [];
+  const depois = fim ? fim.split(":") : [];
+  const zeros = fim === undefined ? 0 : Math.max(0, 8 - antes.length - depois.length);
+  const grupos = [...antes, ...Array<string>(zeros).fill("0"), ...depois];
+  return `${grupos.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 type Tentativa = { chave: string; limites: { max: number; minutos: number }[] };

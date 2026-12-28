@@ -7,6 +7,7 @@ vi.mock("server-only", () => ({}));
 import {
   camposParaCompletar,
   decidirCadastro,
+  faixaDoIp,
   travarCadastro,
   type CadastroEncontrado,
 } from "@/lib/parceiros/cadastro";
@@ -106,10 +107,12 @@ describe("dados do cadastro de parceiro", () => {
   });
 
   it("nome não leva link nem telefone para o e-mail", () => {
-    for (const nome of ["Maria", "Ganhe http://x.com agora", "Ligue 47 99999-0000", "Maria <b>Silva</b>"]) {
+    for (const nome of ["Maria", "Ganhe http://x.com agora", "Ligue 47 99999-0000", "Maria <b>Silva</b>", "www.premio-pix.com resgate"]) {
       expect(erros({ ...PF, nome }).nome).toBeTruthy();
     }
-    expect(erros({ ...PF, nome: "Ana D'Ávila Sá-Neves" }).nome).toBeUndefined();
+    for (const nome of ["Ana D'Ávila Sá-Neves", "J.P. Souza", "Dr. João Souza"]) {
+      expect(erros({ ...PF, nome }).nome).toBeUndefined();
+    }
   });
 });
 
@@ -227,6 +230,32 @@ describe("o que fazer com o cadastro encontrado", () => {
     const parceiro = cadastro({ id: "p", portalAcesso: "ativo" });
     expect(decidirCadastro([cadastro(), parceiro], dadosPf)).toMatchObject({ tipo: "existente", alvo: { id: "p" } });
     expect(decidirCadastro([parceiro, cadastro({ id: "q", temContrato: true })], dadosPf).tipo).toBe("conflito");
+  });
+
+  it("só o telefone ou o documento bater não prova quem é: vai para a equipe", () => {
+    expect(decidirCadastro([cadastro({ email: null })], dadosPf)).toMatchObject({
+      tipo: "conflito",
+      diferencas: ["semEmail"],
+    });
+    expect(decidirCadastro([cadastro({ email: null, cpfCnpj: "52998224725" })], dadosPf).tipo).toBe("conflito");
+    expect(decidirCadastro([cadastro({ email: null, nome: "Carlos Pereira" })], dadosPj).tipo).toBe("conflito");
+  });
+
+  it("perdido não volta sozinho", () => {
+    expect(decidirCadastro([cadastro({ status: "perdido" })], dadosPf)).toMatchObject({
+      tipo: "conflito",
+      diferencas: ["perdido"],
+    });
+  });
+
+  it("limite por IP: IPv6 conta pelo bloco /64", () => {
+    expect(faixaDoIp("203.0.113.7")).toBe("203.0.113.7");
+    expect(faixaDoIp("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    const bloco = "2001:db8:1:2::/64";
+    for (const ip of ["2001:db8:1:2::1", "2001:0db8:0001:0002:aaaa:bbbb:cccc:dddd", "2001:DB8:1:2:0:0:0:9"]) {
+      expect(faixaDoIp(ip)).toBe(bloco);
+    }
+    expect(faixaDoIp("2001:db8::9")).toBe("2001:db8:0:0::/64");
   });
 
   it("nome de outra pessoa com CPF novo não vira contrato errado", () => {

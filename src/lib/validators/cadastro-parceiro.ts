@@ -50,6 +50,7 @@ function texto(v: string | null | undefined): string {
 
 /** Nome e sobrenome, sem número de telefone nem endereço de site no lugar. */
 function nomeCompleto(v: string): boolean {
+  if (/\p{L}{2}\.\p{L}{2}/u.test(v)) return false;
   return v.length <= 160 && /^\p{L}[\p{L}\p{M}'’.\- ]*$/u.test(v) && v.split(" ").filter((p) => /\p{L}/u.test(p)).length >= 2;
 }
 
