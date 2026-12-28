@@ -18,6 +18,7 @@ import {
   proximoCampo,
   type Aplicacao,
 } from "./campos";
+import { confirmou, temRessalva } from "./confirmacao";
 import { etapaDeCadastrado, ETAPA_CONVERSA_LABEL } from "./etapas";
 import { escolherAssunto, intencaoDeParceria, pediuExclusao, pediuParada, semAcento } from "./intencao";
 import {
@@ -34,6 +35,7 @@ import type {
   CampoColeta,
   Controle,
   DepsTurno,
+  EmDuvida,
   EstadoConversa,
   FalaHistorico,
   MensagemRecebida,
@@ -55,6 +57,7 @@ const VOLTOU_APOS_MS = 12 * HORA;
 const ACESSO_INTERVALO_MS = 10 * 60 * 1000;
 const MAX_ASSUNTOS = 3;
 const MAX_DUVIDAS_FORA = 3;
+const MAX_SEM_AVANCO = 3;
 
 const junta = (...partes: (string | null | undefined | false)[]) => partes.filter(Boolean).join("\n\n");
 
@@ -86,6 +89,7 @@ const MOTIVO: Record<T.MotivoPessoa, string> = {
   acesso: "O acesso ao portal não pôde ser reenviado",
   cadastro: "Precisa de ajuda com o cadastro",
   exclusao: "Pediu a exclusão dos dados (LGPD)",
+  credito_condominio: "Quer crédito para o condomínio",
   falha: "Falha ao concluir o cadastro",
 };
 
@@ -154,7 +158,8 @@ export async function conduzirTurno(
       c.assunto = "credito";
       e.situacao = "concluida";
       if (escolha === "os_dois") avisar("cliente", "Também quer ser parceiro");
-      return fim((await deps.passarParaCliente(e, c.perguntaDe ?? lote[0]!.em)) ? "" : T.QUER_CREDITO);
+      if (await deps.passarParaCliente(e, c.perguntaDe ?? lote[0]!.em)) return fim();
+      return paraCondominio() ? passar("credito_condominio") : fim(T.QUER_CREDITO);
     }
     c.assunto = "parceiro";
     e.etapa = "apresentacao";
@@ -185,19 +190,30 @@ export async function conduzirTurno(
   c.pausou = false;
 
   let l: Leitura = LEITURA_VAZIA;
-  let ap: Aplicacao = { dados: e.dados, novos: [], trocados: [], erros: [] };
+  let ap: Aplicacao = { dados: e.dados, novos: [], trocados: [], erros: [], emDuvida: null };
   let mudou = false;
+  let respostas: string[] = [];
+
+  const aberta = cadastrado ? null : perguntaAberta(e);
+  // Valem só para esta resposta.
+  const corrigindo = !!c.corrigindo;
+  const duvida = c.emDuvida ?? null;
+  if (texto) {
+    c.corrigindo = false;
+    c.emDuvida = null;
+  }
+  if (voltou) c.semAvanco = 0;
 
   // ── 4. Só áudio que não deu para ouvir, figurinha ou arquivo ──────────────
   if (!texto) {
     const anexos = new Set(lote.map((m) => m.anexo));
-    if (anexos.has("audio")) return fim(junta(saudacao(), T.AUDIO_SEM_TEXTO));
+    if (anexos.has("audio")) return conferirAvanco(fim(junta(saudacao(), T.AUDIO_SEM_TEXTO)));
     if (anexos.has("arquivo")) {
       if (cadastrado) {
         avisar("pergunta", "Mandou um arquivo pelo WhatsApp");
         return fim(junta(saudacao(), T.ARQUIVO_PARA_A_EQUIPE));
       }
-      if (c.apresentou) return fim(junta(T.ARQUIVO_SEM_TEXTO, await seguir()));
+      if (c.apresentou) return conferirAvanco(fim(junta(T.ARQUIVO_SEM_TEXTO, await seguir())));
       return fim(...(await avancar([])));
     }
     // Figurinha não pede resposta; no meio do cadastro, a pergunta volta.
@@ -215,23 +231,34 @@ export async function conduzirTurno(
   if (encerrou && jaPausou) c.pausou = true;
   if (encerrou && (jaPausou || (!voltou && (cadastrado || e.etapa === "link")))) return fim();
 
-  // ── 5. O que a pessoa quis dizer ──────────────────────────────────────────
-  const aberta = cadastrado ? null : perguntaAberta(e);
-  let semIa = false;
-  try {
-    l = completarLeitura(await deps.interpretar({ contexto: contexto(), historico, mensagem: texto }), texto);
-  } catch (err) {
-    deps.registrarFalha("IA indisponível, seguindo pelo texto fixo", err);
-    l = lerPorRegra(texto, aberta);
-    semIa = true;
+  // ── 5. O "sim" que cadastra: curto, inteiro e logo depois do resumo ───────
+  if (aberta === "confirmacao" && !corrigindo && c.resumoDe === impressaoDosDados(e.dados) && confirmou(texto)) {
+    return cadastrar();
   }
 
-  const campo = aberta && aberta !== "produto" && aberta !== "canal" && aberta !== "confirmacao" ? aberta : null;
-  if (!cadastrado) ap = aplicarLeitura(e.dados, l, texto, campo);
+  // ── 6. O que a pessoa quis dizer ──────────────────────────────────────────
+  const campo =
+    duvida?.campo ??
+    (aberta && aberta !== "produto" && aberta !== "canal" && aberta !== "confirmacao" ? aberta : null);
+  let semIa = false;
+  if (duvida && confirmou(texto)) {
+    l = { ...LEITURA_VAZIA, campos: campoDaDuvida(duvida) };
+    ap = aplicarLeitura(e.dados, l, duvida.valor, duvida.campo, true);
+  } else {
+    try {
+      const lida = await deps.interpretar({ contexto: contexto(), historico, mensagem: texto });
+      l = completarLeitura(lida, texto, campo, corrigindo);
+    } catch (err) {
+      deps.registrarFalha("IA indisponível, seguindo pelo texto fixo", err);
+      l = lerPorRegra(texto, duvida?.campo ?? aberta, corrigindo);
+      semIa = true;
+    }
+    if (!cadastrado) ap = aplicarLeitura(e.dados, l, texto, campo, corrigindo);
+  }
   e.dados = ap.dados;
   mudou = ap.novos.length > 0 || ap.trocados.length > 0;
 
-  // ── 6. Pedidos que saem do roteiro ────────────────────────────────────────
+  // ── 7. Pedidos que saem do roteiro ────────────────────────────────────────
   for (const p of Object.keys(PEDIDO_PARA_PESSOA) as Pedido[]) {
     if (l.pedidos.includes(p)) return passar(PEDIDO_PARA_PESSOA[p]!);
   }
@@ -248,15 +275,19 @@ export async function conduzirTurno(
       e.situacao = "concluida";
       return fim();
     }
-    return fim(junta(saudacao(), T.QUER_CREDITO));
+    return paraCondominio() ? passar("credito_condominio") : fim(junta(saudacao(), T.QUER_CREDITO));
   }
   if (l.pedidos.includes("continuar_depois") && !mudou && !cadastrado) {
     c.pausou = true;
     return fim(junta(saudacao(), T.DEPOIS));
   }
 
-  // ── 7. Não deu para entender ──────────────────────────────────────────────
-  if (leituraVazia(l) && !mudou && !ehCortesia(texto) && (c.apresentou || semIa)) {
+  // Disse que há algo errado no resumo, ou qual dado é.
+  const querMudar = l.confirmacao === "nao" || temRessalva(texto) || (corrigindo && !!T.dadoCitado(texto));
+
+  // ── 8. Não deu para entender ──────────────────────────────────────────────
+  const semSentido = leituraVazia(l) && !mudou && !ehCortesia(texto) && !(aberta === "confirmacao" && querMudar);
+  if (semSentido && (c.apresentou || (semIa && texto.includes("?")))) {
     e.falhas += 1;
     if (e.falhas >= 2) return passar("entendimento");
     // Sem a IA, uma pergunta não pode ficar sem dono.
@@ -268,8 +299,8 @@ export async function conduzirTurno(
   }
   e.falhas = 0;
 
-  // ── 8. Dúvidas ────────────────────────────────────────────────────────────
-  const respostas = responder();
+  // ── 9. Dúvidas ────────────────────────────────────────────────────────────
+  respostas = responder();
   if (l.duvidaFora) {
     c.duvidasFora = (c.duvidasFora ?? 0) + 1;
     if (c.duvidasFora >= MAX_DUVIDAS_FORA) return passar("pedido", { motivo: "Várias perguntas para a equipe" });
@@ -277,7 +308,7 @@ export async function conduzirTurno(
     respostas.push(T.DUVIDA_PARA_A_EQUIPE);
   }
 
-  return cadastrado ? atenderCadastrado(cadastrado) : seguirCadastro();
+  return cadastrado ? atenderCadastrado(cadastrado) : conferirAvanco(await seguirCadastro());
 
   // ═════════════════════════ quem já tem cadastro ═══════════════════════════
 
@@ -339,14 +370,27 @@ export async function conduzirTurno(
       if (c.errosSeguidos >= 3) return passar("cadastro", { motivo: "Dado do cadastro não confere" });
     } else if (mudou) c.errosSeguidos = 0;
 
-    if (e.etapa === "confirmacao" && !mudou) {
-      const claro = !/\b(nao|mas|errad[oa]|exceto|menos|so que)\b/.test(semAcento(texto));
-      if (l.confirmacao === "sim" && claro && c.resumoDe === impressaoDosDados(e.dados)) {
-        return cadastrar();
+    if (aberta === "confirmacao" && !mudou && ap.erros.length === 0 && !ap.emDuvida) {
+      // "Não" a "é para trocar?" deixa como estava; a "é esse mesmo?" pede o certo.
+      const pergunta = duvida
+        ? !duvida.troca && querMudar && T.perguntaCorrecao("e-mail")
+        : querMudar && (respostas.length === 0 || l.confirmacao === "nao") && T.perguntaCorrecao(texto);
+      if (pergunta) {
+        c.corrigindo = true;
+        return fim(junta(...respostas, pergunta));
       }
-      if (l.confirmacao === "nao") return fim(junta(...respostas, T.PERGUNTA_CORRECAO));
     }
     return fim(...(await avancar(respostas)));
+  }
+
+  /** A mesma pergunta volta e nada muda: na 3ª resposta assim, uma pessoa assume. */
+  async function conferirAvanco(turno: Turno): Promise<Turno> {
+    if (cadastrado || e.situacao !== "ativa") return turno;
+    const parado = !mudou && !l.canal && respostas.length === 0 && aberta !== null && perguntaAberta(e) === aberta;
+    c.semAvanco = parado ? (c.semAvanco ?? 0) + 1 : 0;
+    return c.semAvanco >= MAX_SEM_AVANCO
+      ? passar("entendimento", { motivo: "Três respostas seguidas sem avançar no cadastro" })
+      : turno;
   }
 
   /**
@@ -399,6 +443,7 @@ export async function conduzirTurno(
     const [erro] = ap.erros;
     if (erro) {
       e.etapa = "coleta";
+      c.corrigindo = true;
       return [
         junta(
           ...respostas,
@@ -407,6 +452,12 @@ export async function conduzirTurno(
           c.errosSeguidos === 2 && T.AJUDA_COM_O_CAMPO,
         ),
       ];
+    }
+
+    if (ap.emDuvida) {
+      c.emDuvida = ap.emDuvida;
+      c.corrigindo = true;
+      return [junta(...respostas, usoDosDados(), T.perguntaDuvida(ap.emDuvida))];
     }
 
     const campo = proximoComLimite();
@@ -511,6 +562,11 @@ export async function conduzirTurno(
   }
 
   // ═════════════════════════ peças ══════════════════════════════════════════
+
+  /** O síndico que quer o crédito fala com a equipe: o simulador do site é de imóvel. */
+  function paraCondominio(): boolean {
+    return /\b(condominio|predio|sindic[oa])\b/.test(semAcento(texto)) || e.dados.produtos?.join() === "CONDOMINIO";
+  }
 
   function saudacao(): string {
     if (c.apresentou) return "";
@@ -621,9 +677,14 @@ export async function conduzirTurno(
     return [
       `Ainda não é parceiro. Etapa: ${ETAPA_CONVERSA_LABEL[e.etapa]}.`,
       `Já informou: ${tem.length ? tem.join(", ") : "nada"}.`,
-      `Pergunta em aberto: ${aberta ? PERGUNTA_NO_CONTEXTO[aberta] : "nenhuma"}.`,
+      `Pergunta em aberto: ${corrigindo ? "o que precisa mudar nos dados" : aberta ? PERGUNTA_NO_CONTEXTO[aberta] : "nenhuma"}.`,
     ].join("\n");
   }
+}
+
+function campoDaDuvida({ campo, valor }: EmDuvida): Leitura["campos"] {
+  if (campo !== "representante") return { [campo]: valor };
+  return /^\d+$/.test(valor) ? { representanteCpf: valor } : { representanteNome: valor };
 }
 
 const PERGUNTA_NO_CONTEXTO: Record<Pergunta, string> = {

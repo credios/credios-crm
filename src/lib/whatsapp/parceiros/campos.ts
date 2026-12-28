@@ -22,7 +22,7 @@ import {
 
 import { semAcento } from "./intencao";
 import type { Leitura } from "./leitura";
-import type { CampoColeta, Controle, DadosColetados } from "./tipos";
+import type { CampoColeta, Controle, DadosColetados, EmDuvida } from "./tipos";
 
 // ── Extração por regra ──────────────────────────────────────────────────────
 
@@ -56,11 +56,11 @@ export function documentosNoTexto(texto: string): string[] {
   return [...new Set(achados)];
 }
 
-/** Palavras do nome estão no que a pessoa escreveu? A IA não pode inventar. */
+/** As palavras do valor estão no que a pessoa escreveu? A IA não pode inventar. */
 export function estaNoTexto(valor: string, texto: string): boolean {
   const t = ` ${semAcento(texto).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
   const palavras = semAcento(valor).match(/[\p{L}\p{N}]+/gu) ?? [];
-  return palavras.length > 0 && palavras.every((p) => t.includes(` ${p} `) || t.includes(p));
+  return palavras.length > 0 && palavras.every((p) => t.includes(` ${p} `));
 }
 
 const UF_POR_NOME: Record<string, (typeof UFS)[number]> = {
@@ -77,6 +77,63 @@ export function lerUf(v: string): string | null {
   const t = v.trim();
   if ((UFS as readonly string[]).includes(t.toUpperCase())) return t.toUpperCase();
   return UF_POR_NOME[semAcento(t)] ?? null;
+}
+
+/** "Blumenau/SC", "Blumenau - Santa Catarina", "Blumenau SC": a resposta inteira. */
+export function cidadeNoTexto(texto: string): { cidade: string; estado: string } | null {
+  const t = texto.trim();
+  const m = t.match(/^([\p{L}'’.\- ]{3,60}?)\s*[,/-]\s*([\p{L} ]{2,30})$/u) ?? t.match(/^([\p{L}'’.\- ]{3,60}?)\s+([A-Za-z]{2})$/u);
+  const estado = m && lerUf(m[2]!);
+  return estado ? { cidade: m[1]!.trim(), estado } : null;
+}
+
+/** A sigla ou o nome do estado está escrito? Deduzir pela cidade não vale. */
+function ufNoTexto(uf: string, texto: string): boolean {
+  const t = semAcento(texto);
+  const nomes = Object.entries(UF_POR_NOME).flatMap(([nome, sigla]) => (sigla === uf ? [nome] : []));
+  return [uf.toLowerCase(), ...nomes].some((n) => new RegExp(`(?<![a-z])${n}(?![a-z])`).test(t));
+}
+
+// ── De quem é o dado ────────────────────────────────────────────────────────
+
+const DE_OUTRO =
+  /\b(?:dele|dela|deles|delas)\b|\b(?:meu|minha|do|da|um|uma|esse|essa|este|esta|o|a|outr[oa]) (?:\w+ )?cliente\b|\bd[oa] (?:meu|minha) (?!empresa|escritorio|firma|imobiliaria)\w+/;
+const DE_ALGUEM = /\b(?:cpf|cnpj|documento|e-?mail|nome) d[oa] (?!meu |minha )(\w+)/;
+const DO_CADASTRO =
+  /^(?:empresa|escritorio|firma|imobiliaria|administradora|corretora|representante|responsavel|titular|socio|socia|trabalho|cadastro|contrato|parceiro|parceira)$/;
+const PROPRIO = /\b(?:meu|minha|nosso|nossa) (?:novo |nova |melhor |proprio |numero d[eo] )?(?:cpf|cnpj|documento|e-?mail|nome|empresa|razao)\b|\b(?:me chamo|sou o|sou a|quem assina|assino)\b/;
+
+/**
+ * "O CPF dele é", "e-mail do meu cliente", "CPF do João": dado de outra pessoa
+ * nunca entra no cadastro. Olha a frase em que o dado está; se ela não diz, vale
+ * o resto da mensagem, a não ser que o dado seja a resposta ao que perguntamos.
+ */
+function deOutraPessoa(
+  valor: string,
+  texto: string,
+  d: DadosColetados,
+  respondeu: boolean,
+  /** Perguntamos quem assina: "o CPF dele" é o dado pedido, e só "cliente" exclui. */
+  quemAssina: boolean,
+): boolean {
+  const so = (v: string) => semAcento(v).replace(/[^a-z0-9@]/g, "");
+  const frases = texto.split(/[\n;!?]+|\.(?=\s)/).map(semAcento);
+  const frase = frases.find((f) => so(f).includes(so(valor))) ?? "";
+  if (quemAssina) return /\bclientes?\b/.test(frase);
+  if (PROPRIO.test(frase)) return false;
+  const nomes = ` ${semAcento(`${d.nome ?? ""} ${d.representanteNome ?? ""}`)} `;
+  const alguem = frase.match(DE_ALGUEM)?.[1];
+  if (DE_OUTRO.test(frase) || (alguem && !DO_CADASTRO.test(alguem) && !nomes.includes(` ${alguem} `))) return true;
+  return !respondeu && frases.some((f) => DE_OUTRO.test(f));
+}
+
+const CORRECAO =
+  /\b(?:corrig\w+|corre[cs]\w+|errei|errad\w+|erro|na verdade|troc\w+|mud\w+|alter\w+|atualiz\w+|cert[oa]|mas|so que|porem|alias|ops|digo|desculp\w+|outr[oa]|nov[oa]|em vez|ao inves|no lugar|prefiro|usar|melhor|nao (?:e|eh|era))\b/;
+
+/** Não quer mais o outro produto. "Também", "além" e "os dois" pesam mais que um "só" solto. */
+function trocaDeProduto(t: string): boolean {
+  if (/\b(?:nao quero|em vez|ao inves|no lugar|tir[ae]r?|retir[ae]r?|desist\w+|troc\w+)\b/.test(t)) return true;
+  return /\b(?:so|somente|apenas|sem|na verdade)\b/.test(t) && !/\b(?:tambem|alem|junto|os dois|as duas|ambos|inclu\w+|acrescent\w+)\b/.test(t);
 }
 
 // ── Máscaras ────────────────────────────────────────────────────────────────
@@ -152,7 +209,10 @@ export function impressaoDosDados(d: DadosColetados): string {
 
 // ── Aplicar o que foi lido ──────────────────────────────────────────────────
 
-export type ErroCampo = { campo: CampoColeta; tipo: "cnpj" | "cpf" | "cpf_representante" | "email" | "nome" | "nome_representante" };
+export type ErroCampo = {
+  campo: CampoColeta;
+  tipo: "cnpj" | "cpf" | "cpf_representante" | "email" | "nome" | "nome_representante";
+};
 
 export type Aplicacao = {
   dados: DadosColetados;
@@ -161,6 +221,8 @@ export type Aplicacao = {
   /** Já tinham valor e mudaram. */
   trocados: (CampoColeta | "produto")[];
   erros: ErroCampo[];
+  /** Escrito pela pessoa, mas não dá para gravar sem perguntar. */
+  emDuvida: EmDuvida | null;
 };
 
 const CPF_VALIDO = "52998224725";
@@ -181,8 +243,9 @@ function arrumarNome(v: string): string {
 
 /**
  * Junta o que a leitura achou aos dados da conversa. Só entra o que passa na
- * validação E está no que a pessoa escreveu (`textoDaPessoa`): documento e nome
- * que a IA "completou" são descartados.
+ * validação, está escrito na mensagem (`textoDaPessoa`) e é da própria pessoa.
+ * Documento, nome e e-mail já informados só mudam quando ela diz que é para
+ * mudar ou responde ao que perguntamos.
  */
 export function aplicarLeitura(
   atual: DadosColetados,
@@ -190,6 +253,8 @@ export function aplicarLeitura(
   textoDaPessoa: string,
   /** O que tinha sido perguntado: desempata um CPF solto. */
   perguntado: CampoColeta | null,
+  /** Acabamos de pedir um dado de novo ou de perguntar o que mudar. */
+  corrigindo = false,
 ): Aplicacao {
   const dados: DadosColetados = { ...atual };
   const novos: CampoColeta[] = [];
@@ -201,8 +266,22 @@ export function aplicarLeitura(
     if (!lista.includes(campo)) lista.push(campo);
   };
 
+  // "marina.nova@" não é um pedido de mudança.
+  const t = semAcento(textoDaPessoa.replace(RE_EMAIL, " "));
+  const correcao = corrigindo || l.confirmacao === "nao" || CORRECAO.test(t) || PROPRIO.test(t);
+  let emDuvida: EmDuvida | null = null;
+  const alheio = (valor: string, campo: CampoColeta) =>
+    deOutraPessoa(valor, textoDaPessoa, atual, corrigindo || perguntado === campo, perguntado === "representante");
+  const podeTrocar = (campo: CampoColeta, antes: string | null | undefined, valor: string) => {
+    if (!antes || antes === valor || correcao || perguntado === campo) return true;
+    emDuvida ??= { campo, valor, troca: true };
+    return false;
+  };
+
   if (l.produtos.length > 0) {
-    const produtos = (["CGI", "CONDOMINIO"] as const).filter((p) => l.produtos.includes(p));
+    // "Também quero condomínio" soma; só troca quem diz que não quer mais o outro.
+    const quer = trocaDeProduto(t) ? l.produtos : [...l.produtos, ...(atual.produtos ?? [])];
+    const produtos = (["CGI", "CONDOMINIO"] as const).filter((p) => quer.includes(p));
     if (atual.produtos?.length && atual.produtos.join() !== produtos.join()) trocados.push("produto");
     dados.produtos = produtos;
   }
@@ -215,6 +294,9 @@ export function aplicarLeitura(
   };
   let documento = veio(l.campos.documento);
   let cpfRep = veio(l.campos.representanteCpf);
+  // Na resposta sobre quem assina, "o CPF dele" é o de quem assina.
+  if (documento && alheio(documento, "documento")) documento = null;
+  if (cpfRep && alheio(cpfRep, "representante")) cpfRep = null;
   const jaPj = ehPj(dados);
   // CPF solto: com CNPJ já informado e quem assina em aberto, é de quem assina.
   if (documento && documento.length === 11 && !cpfRep && jaPj && perguntado === "representante") {
@@ -227,7 +309,7 @@ export function aplicarLeitura(
     cpfRep = null;
   }
 
-  if (documento) {
+  if (documento && podeTrocar("documento", atual.documento, documento)) {
     const cnpj = documento.length > 11 || /[A-Z]/.test(documento);
     if (cnpj ? isValidCnpj(documento) : isValidCpf(documento)) {
       marcar("documento", atual.documento, documento);
@@ -244,14 +326,15 @@ export function aplicarLeitura(
   }
 
   const pj = ehPj(dados);
-  if (cpfRep) {
+  if (cpfRep && podeTrocar("representante", dados.representanteCpf, cpfRep)) {
     if (isValidCpf(cpfRep)) {
       marcar("representante", atual.representanteCpf, cpfRep);
       dados.representanteCpf = cpfRep;
     } else erros.push({ campo: "representante", tipo: "cpf_representante" });
   }
 
-  const deNome = (v: string | undefined) => (v && estaNoTexto(v, textoDaPessoa) ? arrumarNome(v) : null);
+  const deNome = (v: string | undefined) =>
+    v && estaNoTexto(v, textoDaPessoa) && !alheio(v, "nome") ? arrumarNome(v) : null;
   const empresa = l.campos.empresa && estaNoTexto(l.campos.empresa, textoDaPessoa) ? l.campos.empresa.trim() : null;
   if (empresa && empresa.length >= 2 && empresa.length <= 160 && (pj || !dados.documento)) {
     marcar("empresa", atual.empresa, empresa);
@@ -272,7 +355,7 @@ export function aplicarLeitura(
   if (nomeRep) {
     if (erroEm("representanteNome", nomeRep)) {
       if (!dados.representanteNome) erros.push({ campo: "representante", tipo: "nome_representante" });
-    } else {
+    } else if (podeTrocar("representante", dados.representanteNome, nomeRep)) {
       marcar("representante", atual.representanteNome, nomeRep);
       dados.representanteNome = nomeRep;
     }
@@ -280,17 +363,29 @@ export function aplicarLeitura(
   if (nome) {
     // Só o primeiro nome ("sou o João") não é erro: a pergunta do nome vem depois.
     if (!erroEm("nome", nome)) {
-      marcar("nome", atual.nome, nome);
-      dados.nome = nome;
+      if (podeTrocar("nome", atual.nome, nome)) {
+        marcar("nome", atual.nome, nome);
+        dados.nome = nome;
+      }
     } else if (perguntado === "nome") erros.push({ campo: "nome", tipo: "nome" });
   }
 
   if (l.campos.email) {
     const email = l.campos.email.trim().toLowerCase();
-    if (erroEm("email", email)) erros.push({ campo: "email", tipo: "email" });
-    else {
-      marcar("email", atual.email, email);
-      dados.email = email;
+    const escritos = emailsNoTexto(textoDaPessoa);
+    if (escritos.includes(email)) {
+      if (alheio(email, "email") || !podeTrocar("email", atual.email, email)) {
+        // Fica o que já estava.
+      } else if (erroEm("email", email)) erros.push({ campo: "email", tipo: "email" });
+      else {
+        marcar("email", atual.email, email);
+        dados.email = email;
+      }
+    } else if (!atual.email || correcao || perguntado === "email") {
+      // A IA "corrigiu" ou montou o e-mail: quem confirma é a pessoa.
+      const [valor] = escritos;
+      if (!valor) erros.push({ campo: "email", tipo: "email" });
+      else if (!alheio(valor, "email")) emDuvida = { campo: "email", valor, troca: false };
     }
   }
 
@@ -298,8 +393,10 @@ export function aplicarLeitura(
     marcar("atividade", atual.atividadeIntermediacao, l.atividade);
     dados.atividadeIntermediacao = l.atividade;
   }
-  const uf = l.campos.estado ? lerUf(l.campos.estado) : null;
-  const cidade = l.campos.cidade ? arrumarNome(l.campos.cidade).slice(0, 120) : null;
+  const ufLida = l.campos.estado ? lerUf(l.campos.estado) : null;
+  const uf = ufLida && ufNoTexto(ufLida, textoDaPessoa) ? ufLida : null;
+  const cidade =
+    l.campos.cidade && estaNoTexto(l.campos.cidade, textoDaPessoa) ? arrumarNome(l.campos.cidade).slice(0, 120) : null;
   if (cidade) {
     // Cidade nova sem a UF: a UF antiga era da outra cidade.
     if (atual.cidade && atual.cidade !== cidade && !uf) dados.estado = null;
@@ -314,7 +411,7 @@ export function aplicarLeitura(
     marcar("segmento", atual.segmento, l.segmento);
     dados.segmento = l.segmento;
   }
-  return { dados, novos, trocados, erros };
+  return { dados, novos, trocados, erros, emDuvida };
 }
 
 /** Linhas do resumo, com o documento mascarado. */

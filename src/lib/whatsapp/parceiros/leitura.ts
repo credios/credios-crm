@@ -11,7 +11,7 @@ import {
 } from "@/lib/parceiros/constants";
 
 import { NOMES_DOS_ASSUNTOS, type Assuntos } from "./base";
-import { documentosNoTexto, emailsNoTexto } from "./campos";
+import { cidadeNoTexto, documentosNoTexto, emailsNoTexto, estaNoTexto } from "./campos";
 import { semAcento } from "./intencao";
 import type { CampoColeta, Produto } from "./tipos";
 
@@ -173,14 +173,22 @@ const RE_PESSOA =
 const RE_ACESSO =
   /\b(esqueci|perdi|nao (lembro|sei|recebi|chegou|consigo)|redefinir|recuperar|trocar|reenvi|manda[r]? de novo)\b[^.!?]{0,40}\b(senha|acesso|link|convite|e-?mail|entrar|portal|login)\b/;
 
+/** "Já te mando", "não tenho aqui", "depois eu vejo": é uma pausa, não a resposta. */
+const RE_DEPOIS =
+  /\b(?:mais tarde|agora nao|outra hora|outro dia|amanha|daqui a pouco|ja ja|depois (?:eu |te |lhe )*(?:vejo|mando|envio|passo|falo|respondo|faco)|depois eu|ja (?:te |lhe |eu )*(?:mando|envio|passo|vejo|falo|respondo)|nao (?:tenho|estou com|to com|sei)(?: \w+){0,3} (?:aqui|agora|em maos|de cabeca|no momento)|vou (?:ver|procurar|buscar|pegar|conferir|perguntar|mandar|te mandar)|(?:um|1|so um) (?:momento|minut\w+|instante|segundo|seg)|perai|pera|espera (?:ai|um)|aguarda)\b/;
+/** Começo de frase que não é nome de gente nem de empresa. */
+const RE_NAO_E_NOME = /^(?:nao|sim|ok|ja|depois|qual|quais|como|quando|quanto|por ?que|para que|oi|ola|tudo|ta|obrigad[oa]|quero|posso|preciso|pode|e|mas|vou|eu)\b/;
+
 /**
  * O que dá para entender sem IA. `perguntado` diz a que um "sim" ou um nome
- * solto responde. Nada reconhecido = leitura vazia, e o núcleo repete a
- * pergunta da etapa.
+ * solto responde: documento, e-mail e nome só são lidos se foram perguntados.
+ * Nada reconhecido = leitura vazia, e o núcleo repete a pergunta da etapa.
  */
 export function lerPorRegra(
   mensagem: string,
   perguntado: CampoColeta | "produto" | "canal" | "confirmacao" | null,
+  /** Acabamos de perguntar o que mudar: um número ou um e-mail é a resposta. */
+  corrigindo = false,
 ): Leitura {
   const t = semAcento(mensagem);
   const limpo = t.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
@@ -188,7 +196,7 @@ export function lerPorRegra(
 
   if (RE_PESSOA.test(t)) l.pedidos.push("falar_com_pessoa");
   if (RE_ACESSO.test(t)) l.pedidos.push("novo_acesso");
-  if (/\b(mais tarde|depois eu|agora nao|outra hora|amanha)\b/.test(t)) l.pedidos.push("continuar_depois");
+  if (RE_DEPOIS.test(t)) l.pedidos.push("continuar_depois");
 
   const imovel = /\b(imove(l|is)|cgi|home equity|garantia)\b/.test(t);
   const condominio = /\bcondominios?\b/.test(t);
@@ -202,16 +210,17 @@ export function lerPorRegra(
     else if (/\b(aqui|agora|whats|whatsapp|mensagem|por aqui)\b/.test(t)) l.canal = "aqui";
   }
 
-  const sim = /^(sim|isso|isso mesmo|certo|correto|confirmo|confirmado|ok|okay|pode|pode sim|esta certo|ta certo|tudo certo|esta tudo certo|perfeito|exato|sim esta certo|sim tudo certo)\b/.test(limpo);
+  const sim = /^(sim|isso|certo|correto|ja|tem)\b/.test(limpo);
   const nao = /^(nao|errado|incorreto|esta errado|ta errado)\b/.test(limpo);
-  if (perguntado === "confirmacao" && limpo.length <= 40) l.confirmacao = nao ? "nao" : sim ? "sim" : null;
+  if (perguntado === "confirmacao" && nao) l.confirmacao = "nao";
   if (perguntado === "atividade") {
     if (/\bnao (sei|tenho certeza|faco ideia)\b/.test(t)) l.atividade = "nao_sei";
     else if (nao || /\b(ainda nao|nao tem)\b/.test(t)) l.atividade = "nao";
     else if (sim || /\btem\b/.test(t)) l.atividade = "sim";
   }
 
-  const [achado1, outro] = documentosNoTexto(mensagem);
+  const [achado1, outro] =
+    corrigindo || perguntado === "documento" || perguntado === "representante" ? documentosNoTexto(mensagem) : [];
   // Perguntamos o documento e veio um número do tamanho certo: vale mesmo sem
   // conferir, para a pessoa saber que há um erro de digitação.
   const digitos = mensagem.replace(/\D/g, "");
@@ -220,22 +229,22 @@ export function lerPorRegra(
     (perguntado === "documento" && (digitos.length === 11 || digitos.length === 14) ? digitos : undefined);
   if (doc) l.campos.documento = doc;
   if (outro) l.campos.representanteCpf = outro;
-  const email = emailsNoTexto(mensagem)[0];
+  const email = corrigindo || perguntado === "email" ? emailsNoTexto(mensagem)[0] : undefined;
   if (email) l.campos.email = email;
   // Resposta curta ao que foi perguntado, sem número nem pergunta.
   const curta = mensagem.trim();
-  const livre = curta.length <= 80 && !curta.includes("?") && !doc && !email && l.pedidos.length === 0;
+  const livre =
+    curta.length <= 80 && !/[?@]/.test(curta) && !doc && l.pedidos.length === 0 && !RE_NAO_E_NOME.test(limpo);
   if (livre) {
     if (perguntado === "nome" && !/\d/.test(curta)) l.campos.nome = curta;
     if (perguntado === "empresa") l.campos.empresa = curta;
     if (perguntado === "representante" && !/\d/.test(curta)) l.campos.representanteNome = curta;
   }
+  // "Marina Souza, CPF 529..." responde as duas partes da pergunta.
+  const antes = perguntado === "representante" && doc ? curta.match(/^([\p{L}'’. ]{5,80}?)[\s,;:-]*(?:cpf)?[\s:]*\d/iu)?.[1] : null;
+  if (antes && !RE_NAO_E_NOME.test(semAcento(antes))) l.campos.representanteNome = antes.trim();
   if (perguntado === "cidade") {
-    const m = curta.match(/^([\p{L}'’.\- ]{3,60}?)\s*[,/-]\s*([\p{L} ]{2,30})$/u);
-    if (m) {
-      l.campos.cidade = m[1]!.trim();
-      l.campos.estado = m[2]!.trim();
-    }
+    Object.assign(l.campos, cidadeNoTexto(curta));
   }
   if (perguntado === "segmento") {
     const achado = (
@@ -255,17 +264,28 @@ export function lerPorRegra(
   return l;
 }
 
-/** Junta o documento e o e-mail achados por regra ao que a IA não trouxe. */
-export function completarLeitura(l: Leitura, mensagem: string): Leitura {
+/**
+ * Completa por regra o que a IA não trouxe, e só o campo que foi perguntado: um
+ * CPF ou e-mail no meio de outra frase pode ser de um cliente.
+ */
+export function completarLeitura(
+  l: Leitura,
+  mensagem: string,
+  perguntado: CampoColeta | null,
+  corrigindo = false,
+): Leitura {
   const campos = { ...l.campos };
-  if (!campos.email) {
-    const e = emailsNoTexto(mensagem)[0];
-    if (e) campos.email = e;
+  if (!campos.email && (corrigindo || perguntado === "email")) {
+    const [email] = emailsNoTexto(mensagem);
+    if (email) campos.email = email;
   }
-  if (!campos.documento && !campos.representanteCpf) {
+  if (!campos.documento && !campos.representanteCpf && (corrigindo || perguntado === "documento" || perguntado === "representante")) {
     const [doc, outro] = documentosNoTexto(mensagem);
     if (doc) campos.documento = doc;
     if (outro) campos.representanteCpf = outro;
+  }
+  if (perguntado === "cidade" && !(campos.cidade && estaNoTexto(campos.cidade, mensagem))) {
+    Object.assign(campos, cidadeNoTexto(mensagem));
   }
   return { ...l, campos };
 }

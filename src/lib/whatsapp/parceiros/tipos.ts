@@ -63,6 +63,12 @@ export type Controle = {
   errosSeguidos?: number;
   /** Perguntas que foram para a equipe nesta conversa. */
   duvidasFora?: number;
+  /** Pedimos um dado de novo ou perguntamos o que mudar: a resposta pode trocar o que já temos. */
+  corrigindo?: boolean;
+  /** "O e-mail é ... mesmo?" ou "é para trocar por ...?": o valor à espera do sim. */
+  emDuvida?: EmDuvida | null;
+  /** Respostas seguidas que não mudaram nada: na 3ª, vai para a equipe. */
+  semAvanco?: number;
   /** Impressão dos dados do último resumo mostrado. */
   resumoDe?: string;
   /** Já perguntamos se é crédito para a pessoa ou parceria. */
@@ -81,6 +87,9 @@ export type Controle = {
   /** Último aviso de que a pessoa voltou a escrever depois do "pare". */
   avisoParadaEm?: string;
 };
+
+/** Um dado escrito pela pessoa que só entra se ela disser que sim. */
+export type EmDuvida = { campo: CampoColeta; valor: string; troca: boolean };
 
 export type EstadoConversa = {
   id: string;

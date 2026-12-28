@@ -2,6 +2,7 @@
 // Heloísa diz. Regras: frases curtas, uma pergunta por mensagem, sem travessão,
 // sem o nome da pessoa, sem elogio vazio. Puro.
 
+import { formatCpfOrCnpj } from "@/lib/formatters/cpf-cnpj";
 import { whatsappUrl } from "@/lib/formatters/phone";
 import {
   comissaoDaOperacao,
@@ -13,7 +14,7 @@ import type { ContatoRelacionamento } from "@/lib/portal-parceiro/contato";
 import { reaisFalados } from "./base";
 import type { ErroCampo } from "./campos";
 import { semAcento } from "./intencao";
-import type { CampoColeta, Produto, SituacaoParceiro } from "./tipos";
+import type { CampoColeta, EmDuvida, Produto, SituacaoParceiro } from "./tipos";
 
 export const SAUDACAO = "Oi! Sou a Heloísa, assistente virtual da Credios 👋";
 
@@ -144,11 +145,44 @@ export const PRECISA_DO_DADO = "Esse dado é necessário para o contrato, então
 export const AJUDA_COM_O_CAMPO = "Se for mais fácil, posso mandar o link do cadastro ou chamar uma pessoa da equipe.";
 
 export function resumo(linhas: string[], corrigido: boolean): string {
-  return `${corrigido ? "Corrigido." : "Falta só conferir."} Ficou assim:\n\n${linhas.join("\n")}\n\nEstá tudo certo?`;
+  return `${corrigido ? "Atualizado." : "Falta só conferir."} Ficou assim:\n\n${linhas.join("\n")}\n\nEstá tudo certo?`;
 }
 
-export const PERGUNTA_CORRECAO = "O que precisa mudar?";
-export const PERGUNTA_CONFIRMACAO = "Posso concluir o cadastro com os dados do resumo?";
+const CORRIGIR: [RegExp, string][] = [
+  [/\bcnpj\b/, "o CNPJ certo"],
+  [/\bcpf\b/, "o CPF certo"],
+  [/\be-?mail\b/, "o e-mail certo"],
+  [/\b(?:razao social|empresa)\b/, "a razão social certa"],
+  [/\bnome\b/, "o nome certo, completo"],
+  [/\b(?:cidade|estado)\b/, "a cidade e o estado certos"],
+];
+
+/** O dado que a pessoa disse que está errado, se foi um só. */
+export function dadoCitado(texto: string): string | null {
+  const citados = CORRIGIR.filter(([re]) => re.test(semAcento(texto)));
+  return citados.length === 1 ? citados[0]![1] : null;
+}
+
+/** Já disse qual é o dado errado: pede só ele. */
+export function perguntaCorrecao(texto: string): string {
+  const qual = dadoCitado(texto);
+  return qual ? `Pode me mandar ${qual}?` : "O que precisa mudar?";
+}
+
+const NOME_DO_DADO: Partial<Record<CampoColeta, string>> = {
+  documento: "o documento do cadastro",
+  email: "o e-mail do cadastro",
+  nome: "o nome do cadastro",
+  representante: "os dados de quem assina",
+};
+
+/** Valor escrito pela pessoa que só entra com o sim dela. */
+export const perguntaDuvida = (d: EmDuvida) =>
+  d.troca
+    ? `É para trocar ${NOME_DO_DADO[d.campo]} para ${d.campo === "documento" ? formatCpfOrCnpj(d.valor) : d.valor}?`
+    : `O e-mail é ${d.valor} mesmo?`;
+
+export const PERGUNTA_CONFIRMACAO = "Se os dados do resumo estiverem certos, responda só *sim*.";
 
 // ── Depois da confirmação ───────────────────────────────────────────────────
 
@@ -226,6 +260,7 @@ export type MotivoPessoa =
   | "acesso"
   | "cadastro"
   | "exclusao"
+  | "credito_condominio"
   | "falha";
 
 const EM_UM_DIA = "Uma pessoa da equipe fala com você em até 1 dia útil.";
@@ -242,6 +277,7 @@ export function passarParaPessoa(m: MotivoPessoa, contato: ContatoRelacionamento
     cadastro: `Para seguir com o seu cadastro, preciso passar a conversa para a equipe. ${EM_UM_DIA}`,
     exclusao:
       "Recebi o seu pedido para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.",
+    credito_condominio: `O crédito para condomínio é da própria Credios, e quem atende o síndico é a nossa equipe. Já passei o seu contato. ${EM_UM_DIA}`,
     falha: `Tive um problema para concluir por aqui, mas os seus dados estão guardados. Passei para a equipe. ${EM_UM_DIA}`,
   };
   const direto = m === "pedido" || m === "percentual" ? contatoDireto(contato) : "";

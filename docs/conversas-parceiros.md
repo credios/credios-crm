@@ -314,7 +314,7 @@ _Dois dias depois_
 > Sim, mas o e-mail é marina.silva@exemplo.com.br  
 
 **Heloísa**
-> Corrigido. Ficou assim:  
+> Atualizado. Ficou assim:  
 >
 > Nome: Marina Silva  
 > CPF: ***.982.247-**  
