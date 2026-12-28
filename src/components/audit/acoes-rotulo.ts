@@ -45,6 +45,7 @@ const ACAO_ROTULO: Record<string, string> = {
   relatorios_atualizados: "Atualizou os dados dos relatórios",
   cadencia_copiada: "Copiou as cadências do CGI",
   whatsapp_proativo_falha_alerta: "Alerta de queda nos envios do WhatsApp",
+  whatsapp_numero_conectado: "Conectou um número de WhatsApp ao CRM",
 };
 
 const RECURSO_ROTULO: Record<string, string> = {
