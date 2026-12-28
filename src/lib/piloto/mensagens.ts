@@ -82,10 +82,6 @@ export function msgExplicacao(p: {
       !ouviu.has("sem_custo") && "Você não paga nada à Credios, porque quem nos remunera é a instituição que fecha a operação.",
       !ouviu.has("sem_compromisso") && "Você não assina contrato com a gente e pode continuar procurando por conta própria.",
     ]),
-    juntas("Garantia", [
-      !ouviu.has("garantia") &&
-        "Você continua usando o imóvel. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas.",
-    ]),
     juntas("Parcela e custos", [
       !ouviu.has("correcao") && "A parcela é corrigida todo mês pela inflação (IPCA).",
       !ouviu.has("custos") &&

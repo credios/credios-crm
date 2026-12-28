@@ -52,6 +52,14 @@ const RE_DETALHE =
   /\bnotas? fiscal|\bnotas? fiscais|\bemite nota|\bclientes? (fixos?|certos?|diferentes?)|\bredes? socia|\binstagram\b|\bfacebook\b|\bfatura(mento|r|s)?\b(?! do cartao)|\bquanto (voce |vc )?(ganha|tira) (por|ao|no|com)\b|\bha quanto tempo (voce |vc )?(ja )?(trabalha|atua|atende|faz isso|esta n[oa] (ramo|area))|\bcomo (voce |vc )?(divulga|consegue (os )?clientes)\b|\bsua rotina\b/;
 const RE_AVISO =
   /\b(toma|tome|tenha|tem que ter) (so )?(um )?(pouco de )?cuidado\b|\bnao (conte|conta) com (ess[ea]|o|a) (dinheiro|valor|credito|quantia)|\b(ainda|continua|segue) (esta |ta )?em analise\b|\bainda nao (esta|ta|foi|e|ha) (nada )?(aprovad|garantid|liberad|certo)/;
+/** Lembrar da garantia, do risco ou de a parcela caber no mês (owner, 28/12/2026). */
+const RE_LEMBRA_GARANTIA =
+  /\b(retoma|retomar|retomado|retomada|retoma-l[oa]|leilao)\b|\b(perder?|tomar?|ficar com) (o |a |seu |sua )*(imovel|casa|apartamento|bem)\b|\b(parcelas?|prestac(ao|oes)) (deixar(em)? de|nao for(em)?|atrasar)|\bdeixar de pagar\b|\b(imovel|casa|apartamento)\b[^.!?]{0,20}\bfica(ra)? (em|como) garantia\b[^.!?]{0,40}\bcontinua\b/;
+const RE_CONSELHO = /\bcom folga\b|\b(parcela|prestacao)\b[^.!?]{0,30}\b(cabe|caiba|caber)\b[^.!?]{0,25}\b(mes|orcamento|bolso|renda)\b/;
+const RE_PREAMBULO =
+  /\b(um|outro) (ponto|detalhe) importante\b|\be (importante|bom) (lembrar|saber|destacar|ressaltar|frisar)\b|\bvale (lembrar|ressaltar|destacar|reforcar)\b|\bso (para|pra) (lembrar|reforcar)\b/;
+const RE_PERGUNTOU_DA_GARANTIA =
+  /\bgarantia\b|\bperd(er|e|o|ia|em)\b|\batras|\bretom|\bleil|\brisco|\b(tomar?|tomam|ficar? com) (o |a |meu |minha )*(imovel|casa|ape|apartamento)\b|\bnao (conseguir|consigo|puder|pagar)\b|\bdeixar de pagar\b|\binadimpl|\bmedo\b|\balienac|\bhipotec|\bcomo (e que )?(funciona|isso funciona)\b/;
 /** Ele tocou no assunto: aí a resposta sobre a análise não é aviso. */
 const RE_PERGUNTOU_DA_ANALISE =
   /\b(aprov|garanti|liber|libera|analise|andamento|novidade|retorno|resposta|resultado|proposta)|\b(ja )?(saiu|deu certo|caiu|cai|sai)\b|\bquando\b|\bquanto tempo\b|\bem que pe\b/;
@@ -73,5 +81,26 @@ export function excessoNaResposta(resposta: string, doCliente: string, momento?:
   if (RE_AVISO.test(normalizar(resposta)) && !RE_PERGUNTOU_DA_ANALISE.test(normalizar(doCliente))) {
     return "Você deu um aviso óbvio que ele não pediu (que está em análise, que não está garantido, para tomar cuidado). Reescreva sem o aviso.";
   }
+  const afirma = normalizar(frases(resposta).filter((f) => !f.includes("?")).join(" "));
+  if (
+    RE_PREAMBULO.test(afirma) ||
+    ((RE_LEMBRA_GARANTIA.test(afirma) || RE_CONSELHO.test(afirma)) && !RE_PERGUNTOU_DA_GARANTIA.test(normalizar(doCliente)))
+  ) {
+    return "Você deu um aviso ou conselho que ele não pediu (imóvel em garantia, risco de perder, parcela que caiba no mês, \"um ponto importante\"). Ele já sabe disso, e soa como robô. Reescreva só com a resposta ao que ele disse, sem o aviso e sem outro no lugar.";
+  }
   return null;
 }
+
+const RE_ACHOU_CARO =
+  /\bjuros?\b|\bipca\b|\btaxas?\b|\bcar(o|a|os|as|issim[oa])\b|\bsalgad|\babusiv|\bexorbitant|\babsurd|\bparcelas? (alta|pesad|puxad)|\bpagar (quase|mais de|o dobro|o triplo)\b/;
+const RE_ENCERROU =
+  /\b(fechei|fechamos|contratei|consegui|resolvi)\b[^.!?]{0,25}\b(com|em|no|na|pel[oa]|outr[oa])\b|\bnao (quero|tenho|preciso) mais\b|\bnao tenho (mais )?interesse\b|\b(pode )?(cancela|cancelar|desconsidera|desconsiderar|encerrar)\b|\bja resolvi\b|\bdesisti\b/;
+
+/** Só achou caro? Reclamar do preço não encerra a conversa (caso de 28/12/2026). */
+export function soAchouCaro(doCliente: string): boolean {
+  const t = normalizar(doCliente);
+  return RE_ACHOU_CARO.test(t) && !RE_ENCERROU.test(t);
+}
+
+export const CORRECAO_ACHOU_CARO =
+  "Ele achou caro, e isso é objeção, não desistência nem reclamação do atendimento. Se você ainda não respondeu a essa objeção na conversa, responda agora, como em \"Achou os juros altos\", e siga. Só mantenha a parada se ele já ouviu essa resposta e recusou de novo.";

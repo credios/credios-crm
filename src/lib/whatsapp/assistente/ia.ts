@@ -2,7 +2,7 @@ import "server-only";
 
 import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import { aparar, quaseIgual } from "@/lib/whatsapp/guardas";
-import { excessoNaResposta, type Momento } from "@/lib/whatsapp/momento";
+import { CORRECAO_ACHOU_CARO, excessoNaResposta, soAchouCaro, type Momento } from "@/lib/whatsapp/momento";
 
 import { PROMPT_ASSISTENTE, SCHEMA_ASSISTENTE } from "./prompt";
 import { limparEscrita, MOTIVOS_DA_IA, problemaNoTexto, type MotivoDaIA, type NumerosPermitidos } from "./regras";
@@ -94,8 +94,11 @@ export async function gerarTurno(p: {
 
   let turno = await rodar();
   const barrado = problema(turno);
+  const parouPorPreco =
+    (turno.parar === "desistiu" || turno.parar === "reclamacao") && soAchouCaro(p.doCliente) ? CORRECAO_ACHOU_CARO : null;
   const ajuste =
     barrado ??
+    parouPorPreco ??
     cedo(turno) ??
     (turno.parar || turno.simularCreditoReais ? null : excessoNaResposta(turno.resposta, p.doCliente, p.momento));
   if (ajuste) {

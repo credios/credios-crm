@@ -257,8 +257,10 @@ describe("a conversa antes dos documentos (owner, 28/12/2026)", () => {
     expect(faltaAntesDosDocumentos([])).toHaveLength(3);
     expect(faltaAntesDosDocumentos([PARCEIROS, CUSTO])).toHaveLength(1);
     expect(faltaAntesDosDocumentos([PARCEIROS, CUSTO, LIVRE_DE])).toEqual([]);
-    // Garantia, correção, custos de terceiros e caminho continuam na lista, sem segurar o link.
-    expect(pontosPorDizer(pontosJaDitos([PARCEIROS, CUSTO, LIVRE_DE]))).toHaveLength(4);
+    // Correção, custos de terceiros e caminho continuam na lista, sem segurar o link.
+    const falta = pontosPorDizer(pontosJaDitos([PARCEIROS, CUSTO, LIVRE_DE]));
+    expect(falta).toHaveLength(3);
+    expect(falta.join(" ")).not.toMatch(/garantia|retomad/);
   });
 
   it.each([
@@ -301,7 +303,6 @@ describe("dúvidas de quem desconfia", () => {
   });
   it("reconhece os pontos como as pessoas escrevem", () => {
     expect(pontosJaDitos(["Você não paga nada à Credios nem assina contrato com a gente."]).has("sem_compromisso")).toBe(true);
-    expect(pontosJaDitos(["Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel."]).has("garantia")).toBe(true);
     expect(pontosJaDitos(["A avaliação do imóvel e o cartório ficam à parte."]).has("custos")).toBe(true);
   });
   it("o prazo em datas pula fim de semana, feriado e recesso", () => {

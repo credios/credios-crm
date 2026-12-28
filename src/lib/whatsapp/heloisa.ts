@@ -16,7 +16,7 @@ import {
 } from "@/lib/whatsapp/base-credios";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
-import { blocoMomento, excessoNaResposta, type Momento } from "@/lib/whatsapp/momento";
+import { blocoMomento, CORRECAO_ACHOU_CARO, excessoNaResposta, soAchouCaro, type Momento } from "@/lib/whatsapp/momento";
 
 type Lead = InferSelectModel<typeof leads>;
 
@@ -380,6 +380,7 @@ ${FATOS_DO_PROCESSO}
 - "Quando o consultor fala comigo?", "e agora, o que acontece?", "quando tenho retorno?": NÃO é pediu_atendente. Diga que o consultor confere os documentos e envia o pedido aos bancos de segunda a sexta, das 8h às 18h, e que você avisa por aqui quando for enviado e quando chegar proposta. Marque pediu_atendente só se ele pedir para falar com uma pessoa, pedir ligação ou disser a hora em que quer ser chamado. Se ele disser que NÃO quer ligação, respeite: diga que a conversa segue por aqui e marque precisa_consultor, com isso na nota_consultor.
 - precisa_consultor avisa a equipe em silêncio; no máximo, o sistema lembra que ele pode falar com o consultor se quiser. Por isso responda o que os fatos acima permitem, em vez de só dizer que o consultor avalia.
 - Pergunta sobre a condição DELE (taxa final, valor aprovado, quando o dinheiro sai): diga que isso vem na proposta, depois da análise dos documentos. O tempo médio de retorno da análise, que está na sua base, você pode dizer. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
+- Achar caro, reclamar dos juros, do IPCA ou da soma NÃO é o sinal desistiu: responda à objeção, como em "Achou os juros altos". O sinal só vale se ele disser com clareza que não quer mais, que fechou com outro, ou se recusar de novo depois da sua resposta.
 - Durante a qualificação, respondida a dúvida, siga com a próxima pergunta que falta.
 - Depois da qualificação, o link é consequência da conversa. Enquanto ele tiver dúvida, medo ou estiver comparando, responda sem falar em link e sem inventar pergunta para esticar o assunto. Quando não houver dúvida aberta, ofereça o link (ofereceu_documentos=true), dizendo para que serve no caso dele: com os documentos, o pedido vai às instituições e as propostas deixam de ser estimativa. Nunca ofereça em duas mensagens seguidas. Se a explicação do sistema terminou oferecendo o link e ele respondeu sem dúvida ("ok", "certo", "pode ser", "não tenho dúvida"), isso é um sim: marque pedir_documentos.
 - Quem é MEI entra como Autônomo em ocupacao_informada. Cidade não tem campo: se ele corrigir, siga em frente sem dizer que alterou o cadastro.
@@ -718,6 +719,15 @@ export async function conversarComHeloisa(
   // Atendimento por IA: as mesmas conferências do assistente do número (§23).
   const nossos = mensagens.filter((m) => m.role === "assistant").map((m) => textoDe(m));
   const doCliente = textoDe([...mensagens].reverse().find((m) => m.role === "user"));
+  if (turn.sinais.includes("desistiu") && soAchouCaro(doCliente)) {
+    try {
+      // Aqui vale a leitura nova inteira: o sinal é que estava em dúvida.
+      const outra = normalizarTurno(await gerar(lead, mensagens, opts, CORRECAO_ACHOU_CARO));
+      if (outra.resposta && !problema(outra)) turn = outra;
+    } catch (e) {
+      console.warn("[heloisa] releitura da objeção falhou — segue com a primeira:", e);
+    }
+  }
   const duvidoso = linkDuvidoso(turn.resposta, nossos);
   const ajuste = duvidoso
     ? `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Reescreva sem ele.`

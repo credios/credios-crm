@@ -144,12 +144,14 @@ describe("textos ao cliente", () => {
     expect(tudo.length).toBeLessThan(1100);
     const curta = msgExplicacao({ ...base, jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso"]) });
     expect(curta).not.toMatch(/A Credios:/);
-    expect(curta).toMatch(/\*Garantia:\*/);
+    expect(curta).toMatch(/\*Parcela e custos:\*/);
+    // Lembrar da garantia a quem pediu crédito com garantia soa como robô (owner, 28/12/2026).
+    expect(tudo).not.toMatch(/Garantia:|retom/);
     expect(msgExplicacao({ ...base, jaOuviu: new Set(["parceiros"]) })).toMatch(/\*A Credios:\* você não paga nada à Credios/);
     // Já ouviu tudo na conversa: sobra o próximo passo, em poucas linhas.
     const minima = msgExplicacao({
       ...base,
-      jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "garantia", "correcao", "custos", "caminho"]),
+      jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "correcao", "custos", "caminho"]),
     });
     expect(minima).not.toMatch(/\*/);
     expect(minima.length).toBeLessThan(420);

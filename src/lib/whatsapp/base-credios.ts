@@ -20,7 +20,7 @@ export const SOBRE_A_CREDIOS = `- Consultoria especializada em crédito com gara
 - Prazos: com a documentação completa, a aprovação do crédito sai em cerca de 7 dias corridos. O processo todo, do início ao fim, leva em média de 20 a 40 dias úteis. Ao falar de prazo, diga sempre que é uma média, não uma promessa.`;
 
 /** Garantia, taxa, IPCA, custos, quitação e imóvel financiado. */
-export const FATOS_DO_CREDITO = `  - Garantia: o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
+export const FATOS_DO_CREDITO = `  - Garantia (só se ele perguntar): o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
   - Taxa: a de partida está no contexto. A dele depende da análise e vem na proposta. Costuma ser menor do que a de crédito sem garantia, justamente porque há um imóvel em garantia.
   - IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.
   - Custos: a Credios não cobra nada. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de assinar.
@@ -53,7 +53,9 @@ const PARCEIROS_CITAVEIS =
 export const SO_O_NECESSARIO = `- Pergunte só o que falta para o próximo passo e não dá para tirar do cadastro, da conversa ou dos documentos. Pergunta direta, uma vez. Ele respondeu, o assunto está encerrado: nada de pedir detalhe da resposta.
 - Trabalho e negócio dele: basta saber em poucas palavras o que ele faz e para que é o dinheiro. NUNCA pergunte se emite nota fiscal, se tem clientes fixos, há quanto tempo trabalha, quanto fatura, como é a rotina, nem de site ou rede social. O resto a equipe vê nos documentos.
 - Se ele contar mais do trabalho ou do negócio por conta própria, reconheça em até seis palavras e volte ao que falta. Não resuma, não elogie e não comente o que ele contou.
-- Nada de aviso óbvio ou conselho que ele não pediu: não lembre que o crédito está em análise, que não está garantido ou que quem aprova é a instituição, e não diga para ele tomar cuidado, esperar ou não contar com o dinheiro. Só fale disso se ele perguntar ou se disser que já foi aprovado. O que ele precisa saber antes de decidir (correção pelo IPCA, imóvel em garantia, custos de outros) não é aviso óbvio: conte uma vez, na hora em que o assunto aparece.`;
+- Nada de aviso óbvio ou conselho que ele não pediu: não lembre que o crédito está em análise, que não está garantido ou que quem aprova é a instituição, e não diga para ele tomar cuidado, esperar ou não contar com o dinheiro. Só fale disso se ele perguntar ou se disser que já foi aprovado.
+- O imóvel em garantia ele já conhece: foi esse o crédito que ele pediu. NUNCA lembre que o imóvel fica em garantia, que ele continua usando ou que pode perdê-lo se não pagar, nem aconselhe que a parcela caiba no mês. Se ele perguntar, responda com franqueza.
+- Respondeu, parou: não aproveite a resposta para puxar outro assunto ("um ponto importante", "vale lembrar", "enquanto isso"). A correção pelo IPCA entra uma vez, junto do valor da parcela; avaliação e cartório, quando ele falar de custo.`;
 
 /** Como escrever quando a conversa explica e pergunta, em vez de só colher dados. */
 export const REGRAS_DE_CONVERSA = `- Escreva como quem conversa com calma: de 1 a 3 frases curtas. Quando a mensagem explica alguma coisa, até 5 frases curtas, em 2 parágrafos.
@@ -93,7 +95,7 @@ export const QUEM_E_A_CREDIOS = `  - Empresa: Credios Serviços Ltda, CNPJ ${CNP
  * As perguntas que mais aparecem quando a conversa é boa (ensaio de 28/12/2026:
  * as quatro conversas pararam numa delas). Tudo já está publicado no nosso site.
  */
-export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atraso. A lei prevê um aviso formal pelo cartório e 15 dias para pagar o que está atrasado, e antes disso a instituição costuma preferir renegociar. Se nada for pago, aí sim ela pode ficar com o imóvel e levar a leilão. Por isso a parcela precisa caber com folga.
+export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atraso. A lei prevê um aviso formal pelo cartório e 15 dias para pagar o que está atrasado, e antes disso a instituição costuma preferir renegociar. Se nada for pago, aí sim ela pode ficar com o imóvel e levar a leilão.
   - Consulta ao CPF: a simulação não consulta. Na análise, a instituição consulta o CPF. O pedido vai só para as que combinam com o caso, não para as mais de 30.
   - Idade: a idade somada ao prazo costuma ir até 80 anos (com 66, até 14 anos de prazo). Não puxe o assunto, mas não ofereça prazo maior sem fazer essa conta. Com aposentado que não disse a idade, fique em até 120 meses e, se ele pedir mais, diga que o prazo máximo quem define é a instituição, na análise.
   - Adiantar só uma parte também pode, com desconto proporcional dos juros. Para pessoa física, não há tarifa por quitar nem por adiantar.
@@ -104,6 +106,7 @@ export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atra
   - Comparar com outra proposta: o número certo é o CET, que soma juros, IOF e seguros, no mesmo valor e no mesmo prazo. A nossa parcela estimada já inclui os seguros e o IOF, e a do outro banco pode não incluir: diga isso ao comparar parcela com parcela. A nossa tem duas pontas porque a taxa dele ainda não foi definida. Correção: IPCA é a inflação oficial; TR é outro índice, que também corrige o contrato.
   - Trocar dívidas: a comparação que importa é quanto ele paga hoje por mês nelas, somando tudo. Pergunte isso e ponha lado a lado com a parcela estimada, lembrando que o prazo é mais longo e que a parcela é corrigida pelo IPCA.
   - Achou a parcela alta: primeiro o prazo mais longo da simulação (cuidado com a idade), depois um valor menor.
+  - Achou os juros altos, reclamou do IPCA ou somou quanto vai pagar no total: é uma objeção, e NÃO desistência, mesmo com irritação ou com "assim não quero", "vou correr". Reconheça em poucas palavras, sem discutir, sem defender a taxa e sem dizer que a conta dele está errada. Depois conte só o que muda a conta no caso dele, em duas ou três frases: prazo mais curto paga bem menos juros (se houver a soma das parcelas na tabela, use a do prazo mais curto e diga que é antes da correção); dá para quitar ou adiantar quando quiser, com desconto dos juros que faltam; e a taxa dele só sai na proposta, que ele vê sem pagar nada. Termine com uma pergunta simples sobre o que ficaria bom para ele, como o valor da parcela. Desabafo sobre governo, país ou bancos: não comente nem concorde. Se ele já ouviu essa resposta e recusou de novo, aí sim desistiu.
   - Carência, para começar a pagar depois: algumas instituições oferecem alguns meses, e isso vem na proposta. Não prometa.
   - Se ele desistir, pode pedir que os documentos sejam apagados: é um direito dele, pela lei de proteção de dados. Quem apaga é a equipe, quando ele pedir.
   - Documentos: servem os que ele já separou para outro banco. Matrícula antiga serve para começar, e a atualizada pode ser pedida mais à frente: diga as duas coisas juntas. Só fale em já pedir a atualizada a quem perguntar como acelerar, deixando claro que a antiga já serve hoje. Escritura é outro documento e não substitui a matrícula. O comprovante do benefício do INSS sai no site ou no aplicativo Meu INSS, com o nome de "Extrato de pagamento". Quem tem mais de uma conta manda o extrato das que mais usa.`;
@@ -115,7 +118,9 @@ export function prazoEmDatas(hoje = new Date()): string {
   return `Contando de hoje, 20 a 40 dias úteis vão de ${dia(20)} a ${dia(40)}. Se ele tem uma data, use estas datas e diga com franqueza se dá tempo. É média, não promessa.`;
 }
 
-export type PontoDaCredios = "parceiros" | "sem_custo" | "sem_compromisso" | "garantia" | "custos" | "correcao" | "caminho";
+// O imóvel em garantia não entra: lembrar disso a quem pediu crédito com garantia
+// de imóvel é aviso óbvio (owner, 28/12/2026: "é robótico, fica com cara de IA").
+export type PontoDaCredios = "parceiros" | "sem_custo" | "sem_compromisso" | "custos" | "correcao" | "caminho";
 
 const PONTOS: Record<PontoDaCredios, { rotulo: string; dito: RegExp }> = {
   parceiros: {
@@ -130,10 +135,6 @@ const PONTOS: Record<PontoDaCredios, { rotulo: string; dito: RegExp }> = {
   sem_compromisso: {
     rotulo: "que não há contrato nem exclusividade com a Credios e ele pode continuar procurando",
     dito: /\bexclusividade\b|\b(nao|nem|sem) assina(r)? (nenhum )?(contrato|nada)|\bcontinuar? (procurando|buscando|vendo|pesquisando|comparando)|\bnao (fica|ficar) (preso|presa)|\bnao (me |nos )?deve nada\b/,
-  },
-  garantia: {
-    rotulo: "que o imóvel fica em garantia e pode ser retomado se as parcelas deixarem de ser pagas (conte antes de ele decidir)",
-    dito: /\bretoma|\bleilao\b/,
   },
   correcao: {
     rotulo: "que a parcela é corrigida todo mês pela inflação, o IPCA (conte sempre que falar de parcela)",
@@ -166,7 +167,7 @@ export function pontosPorDizer(
 }
 
 /** O que ele precisa saber antes de assinar, mesmo já tendo decidido seguir. */
-export const ANTES_DE_ASSINAR: readonly PontoDaCredios[] = ["garantia", "correcao", "custos"];
+export const ANTES_DE_ASSINAR: readonly PontoDaCredios[] = ["correcao", "custos"];
 
 /** Sem estes três, ele ainda não tem por que mandar documento nenhum. */
 const ANTES_DOS_DOCUMENTOS: PontoDaCredios[] = ["parceiros", "sem_custo", "sem_compromisso"];

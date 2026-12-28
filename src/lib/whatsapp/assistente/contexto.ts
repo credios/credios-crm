@@ -8,7 +8,7 @@ import type { StatusItem } from "@/lib/documentos/essenciais";
 import type { situacaoDocumentos } from "@/lib/documentos/leitura";
 import type { Mensagem } from "@/lib/ia/conversa";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
-import { buildProposta } from "@/lib/simulador/faixa";
+import { buildProposta, parcelasComSeguros } from "@/lib/simulador/faixa";
 import { textoTaxaAPartirDe, type SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { elegivelSimulacaoIndicativa } from "@/lib/simulador/indicativa";
 import { LTV_MAX } from "@/lib/simulador/validator";
@@ -173,18 +173,30 @@ export function tabelaDeParcelas(
     cfg,
     { simulationId: "ASSISTENTE" },
   );
-  const linhas = [...p.linhas].sort((a, b) => b.prazo - a.prazo);
+  const soma = (taxaAmPct: number, prazo: number) =>
+    parcelasComSeguros({
+      sistema: "price",
+      principal: p.totalTomado,
+      taxaAmPct,
+      prazo,
+      valorImovel: imovelReais,
+      seguros: cfg.seguros,
+    }).reduce((a, b) => a + b, 0);
+  const linhas = [...p.linhas]
+    .sort((a, b) => b.prazo - a.prazo)
+    .map((l) => ({ ...l, soma: { min: soma(p.taxaAm.min, l.prazo), max: soma(p.taxaAm.max, l.prazo) } }));
   return {
     texto: [
       `Parcelas estimadas para ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com os seguros, parcela fixa antes da correção pelo IPCA:`,
       ...linhas.map(
         (l) =>
-          `- ${l.prazo} meses: de ${reais(l.price.min)} a ${reais(l.price.max)}; CET de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA (diga o CET só se ele perguntar)`,
+          `- ${l.prazo} meses: de ${reais(l.price.min)} a ${reais(l.price.max)}; CET de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA; soma de todas as parcelas, antes da correção, de ${reais(l.soma.min)} a ${reais(l.soma.max)}`,
       ),
+      "O CET, diga só se ele perguntar. A soma, só se ele falar do total, dos juros ou de quanto paga no fim, arredondada e com a unidade nos dois valores (\"de R$ 1,2 milhão a R$ 1,4 milhão\").",
       `Taxas usadas: de ${pct(p.taxaAm.min)} a ${pct(p.taxaAm.max)} ao mês + IPCA. A taxa final sai depois da análise.`,
     ].join("\n"),
     numeros: {
-      reais: [creditoReais, imovelReais, ...linhas.flatMap((l) => [l.price.min, l.price.max])],
+      reais: [creditoReais, imovelReais, ...linhas.flatMap((l) => [l.price.min, l.price.max, l.soma.min, l.soma.max])],
       percentuais: [
         p.taxaAm.min,
         p.taxaAm.max,

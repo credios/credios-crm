@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PROMPT_ASSISTENTE } from "@/lib/whatsapp/assistente/prompt";
 import { buildLeadContext } from "@/lib/whatsapp/heloisa";
 import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
-import { blocoMomento, excessoNaResposta, momentoDoAtendimento } from "@/lib/whatsapp/momento";
+import { blocoMomento, excessoNaResposta, momentoDoAtendimento, soAchouCaro } from "@/lib/whatsapp/momento";
 
 // O caso de 28/12/2026: cliente com documentos entregues e pedido em dois bancos,
 // atendido como se tivesse acabado de chegar.
@@ -69,6 +69,47 @@ describe("excessoNaResposta", () => {
     expect(excessoNaResposta("A fatura do cartão entra nessa conta?", "quero quitar dívidas", "conhecendo")).toBeNull();
     expect(excessoNaResposta("Falta só a autorização assinada.", "faço frete", "analise")).toBeNull();
   });
+});
+
+describe("aviso de garantia que ninguém pediu (owner, 28/12/2026)", () => {
+  it.each([
+    // A mensagem real que ele reprovou.
+    "Enquanto você olha a proposta, um ponto importante: a casa fica em garantia e você continua usando normalmente, mas, se as parcelas deixarem de ser pagas, o banco pode retomar o imóvel.",
+    "Por isso, veja se a parcela cabe com folga no seu mês.",
+    "Vale lembrar que o apartamento fica em garantia.",
+    "É importante saber que a parcela muda todo mês.",
+  ])("volta para reescrever: %s", (t) => {
+    for (const m of ["conhecendo", "analise"] as const) expect(excessoNaResposta(t, "E o que estou fazendo agora!", m)).toMatch(/aviso ou conselho/);
+  });
+
+  it.each(["E se eu atrasar, perco a casa?", "Como funciona essa garantia?", "tenho medo de perder o imóvel"])("ele perguntou: %s", (dele) =>
+    expect(
+      excessoNaResposta("Não por um atraso. Se nada for pago, aí sim a instituição pode retomar o imóvel.", dele, "conhecendo"),
+    ).toBeNull(),
+  );
+
+  it.each([
+    "O da proposta é o Proposta Inter - Italo.pdf. O outro é a autorização, que serve só para os outros bancos.",
+    "O seu apartamento entra como garantia e o crédito é para comprar a casa.",
+    "A parcela é corrigida todo mês pelo IPCA, que é a inflação oficial.",
+  ])("texto comum passa: %s", (t) => expect(excessoNaResposta(t, "ok", "conhecendo")).toBeNull());
+  it("perguntar que parcela cabe para ele é conversa", () =>
+    expect(excessoNaResposta("Que valor de parcela cabe no seu mês?", "achei caro", "conhecendo")).toBeNull());
+});
+
+describe("achar caro não é desistir (owner, 28/12/2026)", () => {
+  it.each([
+    // A mensagem real em que o assistente parou.
+    "Nenhum vou correr sabe, um juro exorbitante desses ainda corrigido pelo IPCA aí amigo pego 850 mil e vou pagar quase 3 milhões!!!",
+    "muito caro isso, assim não quero",
+    "Essa taxa está salgada demais",
+  ])("é objeção: %s", (t) => expect(soAchouCaro(t)).toBe(true));
+  it.each([
+    "Achei caro e já fechei com o Bradesco",
+    "Os juros são altos, não tenho mais interesse",
+    "pode cancelar, a taxa é alta",
+    "Obrigado, vou deixar para o ano que vem",
+  ])("não é só objeção: %s", (t) => expect(soAchouCaro(t)).toBe(false));
 });
 
 describe("links", () => {
