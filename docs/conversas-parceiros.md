@@ -216,9 +216,9 @@ _Dois dias depois_
 > Oi, bom dia  
 
 **Heloísa**
-> Bom dia.  
+> Bom dia! Vamos seguir de onde paramos.  
 >
-> O link que enviei continua valendo. Se preferir fazer o cadastro por aqui, é só me dizer.  
+> O cadastro pelo link ainda não foi concluído. Quer um link novo ou prefere fazer por aqui?  
 
 **Pessoa**
 > Não consegui abrir. Pode ser por aqui?  
@@ -670,6 +670,6 @@ _Oito dias depois, sem mensagem da equipe_
 > Oi, ainda dá para fazer o cadastro?  
 
 **Heloísa**
-> Dá, sim.  
+> Oi! Vamos seguir de onde paramos.  
 >
 > Prefere fazer o cadastro por aqui ou pelo link?  

@@ -59,7 +59,6 @@ export type Leitura = {
   duvidaFora: boolean;
   /** Só cumprimento, agradecimento ou conversa. */
   social: boolean;
-  resposta: string;
 };
 
 export const LEITURA_VAZIA: Leitura = {
@@ -75,7 +74,6 @@ export const LEITURA_VAZIA: Leitura = {
   produtoDaConta: null,
   duvidaFora: false,
   social: false,
-  resposta: "",
 };
 
 // ── Esquema da saída estruturada ────────────────────────────────────────────
@@ -106,7 +104,6 @@ const PROPRIEDADES = {
   produto_da_conta: um(["CGI", "CONDOMINIO"]),
   duvida_fora_da_base: sn,
   so_conversa: sn,
-  resposta: texto,
 };
 
 export const LEITURA_SCHEMA = {
@@ -166,7 +163,6 @@ export function normalizarLeitura(bruto: string): Leitura {
     produtoDaConta: deUm(o.produto_da_conta, ["CGI", "CONDOMINIO"] as const),
     duvidaFora: o.duvida_fora_da_base === true,
     social: o.so_conversa === true,
-    resposta: deTexto(o.resposta, 1_500),
   };
 }
 

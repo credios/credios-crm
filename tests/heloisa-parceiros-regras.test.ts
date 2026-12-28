@@ -10,21 +10,15 @@ import { LEITURA_VAZIA, normalizarLeitura, type Leitura } from "@/lib/whatsapp/p
 import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo } from "@/lib/whatsapp/parceiros/modelos-meta";
 import * as T from "@/lib/whatsapp/parceiros/textos";
 import type { EstadoConversa, SituacaoParceiro } from "@/lib/whatsapp/parceiros/tipos";
-import {
-  apararResposta,
-  PERCENTUAIS_DA_TABELA,
-  PERCENTUAIS_DO_IMOVEL,
-  valoresEmReais,
-  violacoes,
-} from "@/lib/whatsapp/parceiros/verificacao";
+import { valoresEmReais } from "@/lib/whatsapp/parceiros/valores";
+
+import { PERCENTUAIS_DA_TABELA, violacoes } from "./heloisa-parceiros-conferencia";
 
 const CTX = { produtos: [], urlPrivacidade: "https://portal.test/privacidade", urlPortal: "https://portal.test", prazosCondominio: PRAZOS_CONDOMINIO };
 const CONTATO = { nome: "Gabriel Meirelles", cargo: "x", email: "x@exemplo.com.br", whatsapp: "+5547900000000", foto: null };
 const HORA = 60 * 60 * 1000;
 
 describe("textos fixos", () => {
-  const percentuais = [...PERCENTUAIS_DA_TABELA, ...PERCENTUAIS_DO_IMOVEL];
-
   it("a tabela é a vigente", () => {
     expect(PERCENTUAIS_DA_TABELA).toEqual(["1,5%", "2%", "3,5%"]);
   });
@@ -32,13 +26,13 @@ describe("textos fixos", () => {
   it.each(NOMES_DOS_ASSUNTOS)("base: %s passa na conferência", (a) => {
     for (const produtos of [[], ["CGI"], ["CONDOMINIO"], ["CGI", "CONDOMINIO"]] as const) {
       const texto = ASSUNTOS[a].resposta({ ...CTX, produtos: [...produtos] });
-      expect(violacoes(texto, { condominio: a.startsWith("condominio"), percentuais, fixo: true }), texto).toEqual([]);
+      expect(violacoes(texto, { condominio: a.startsWith("condominio") }), texto).toEqual([]);
       expect(texto).not.toContain("?");
     }
   });
 
   it("os demais textos também", () => {
-    const pessoa = (["pedido", "percentual", "reclamacao", "juridico", "entendimento", "alterar_cadastro", "acesso", "cadastro", "falha"] as const)
+    const pessoa = (["pedido", "percentual", "reclamacao", "juridico", "entendimento", "alterar_cadastro", "acesso", "cadastro", "exclusao", "falha"] as const)
       .flatMap((m) => [T.passarParaPessoa(m, CONTATO), T.passarParaPessoa(m, null)]);
     const constantes = Object.values(T).flatMap((v) => (typeof v === "string" ? [v] : []));
     const montados = [
@@ -49,7 +43,7 @@ describe("textos fixos", () => {
       ...Object.values(MODELOS_PARCEIROS).map((m) => m.corpo),
     ];
     for (const t of [...pessoa, ...constantes, ...montados]) {
-      expect(violacoes(t, { condominio: false, percentuais, fixo: true }), t).toEqual([]);
+      expect(violacoes(t), t).toEqual([]);
     }
   });
 });
@@ -105,36 +99,73 @@ describe("conta da comissão", () => {
     expect(t).toContain("R$ 10,5 mil");
     expect(t).toContain("valor líquido");
   });
-  it("lê os valores do jeito que as pessoas escrevem", () => {
-    expect(valoresEmReais("1 milhão e 1,2 milhão")).toEqual([1_000_000, 1_200_000]);
-    expect(valoresEmReais("R$ 1.200.000,00")).toEqual([1_200_000]);
-    expect(valoresEmReais("800 mil reais, 60 meses, 12/05/2026")).toEqual([800_000]);
+  it("com a pergunta sobre a base de cálculo junto, ela não é dita duas vezes", () => {
+    expect(textoComissao({ produtos: ["CGI"], semBase: true })).not.toContain("valor líquido");
   });
 });
 
-describe("resposta da IA", () => {
-  const livre = (t: string, condominio = false) => violacoes(t, { condominio });
-  it.each([
-    ["Sua comissão será de 10%.", "percentual"],
-    ["Você recebe dez por cento.", "percentual"],
-    ["Numa operação dessas são R$ 45 mil.", "valor"],
-    ["Seu crédito será aprovado.", "promessa"],
-    ["Temos a menor taxa do mercado.", "promessa"],
-    ["Sou uma pessoa de verdade.", "pessoa"],
-    ["Já cadastrei você.", "acao"],
-    ["Acesse www.exemplo.com para ver.", "link"],
-    ["Vou pedir para o consultor te ligar amanhã às 10h.", "contato"],
-  ])("recusa: %s", (t, v) => expect(livre(t)).toContain(v));
+describe("valor da operação citado", () => {
+  it.each<[string, number[]]>([
+    ["1 milhão e 1,2 milhão", [1_000_000, 1_200_000]],
+    ["R$ 1.200.000,00", [1_200_000]],
+    ["R$1.2 milhões", [1_200_000]],
+    ["1.200.000", [1_200_000]],
+    ["1,2 mi", [1_200_000]],
+    ["800k", [800_000]],
+    ["1kk", [1_000_000]],
+    ["900 mil", [900_000]],
+    ["oitocentos mil", [800_000]],
+    ["um milhão", [1_000_000]],
+    ["dois milhões", [2_000_000]],
+    ["meio milhão", [500_000]],
+    ["1 milhão e meio", [1_500_000]],
+    ["dois milhões e meio de reais", [2_500_000]],
+    ["1 milhão e 200 mil", [1_200_000]],
+    ["um milhão e duzentos mil", [1_200_000]],
+    ["um milhão duzentos e cinquenta mil", [1_250_000]],
+    ["2 milhões e 350 mil", [2_350_000]],
+    ["2 milhões e 300 mil", [2_300_000]],
+    ["se um condomínio pegar 1 milhão e meio quanto eu recebo?", [1_500_000]],
+    ["2 clientes, um de 500 mil e outro de 1 milhão", [500_000, 1_000_000]],
+    ["800 mil reais, 60 meses, 12/05/2026", [800_000]],
+    // O valor do imóvel não é o da operação.
+    ["imóvel de 3 milhões, crédito de 900 mil", [900_000]],
+    ["o cliente tem uma casa que vale 3 milhões e quer 900 mil", [900_000]],
+    ["cliente quer 700 mil e o apartamento dele vale 2 milhões", [700_000]],
+    ["imóvel avaliado em R$ 2 milhões", []],
+    ["quanto ganho em 800 mil no crédito com garantia de imóvel?", [800_000]],
+    // Sobrou número: não calcula sobre um pedaço.
+    ["1 mi e 200", []],
+    ["1 milhão e pouco", []],
+    ["900 e poucos mil", []],
+    ["mais de 1 milhão", []],
+    ["200 a 300 mil", []],
+    ["entre 1 e 2 milhões", []],
+    ["1 milhão, 200 mil", []],
+    ["40% de 2 milhões", []],
+    // Nada disso é valor.
+    ["meu CPF é 529.982.247-25", []],
+    ["(47) 99999-0000, CEP 89010-000", []],
+  ])("%s", (t, v) => expect(valoresEmReais(t)).toEqual(v));
 
-  it.each(["Trabalhamos com vários bancos.", "O dinheiro vem de um FIDC.", "Buscamos a melhor proposta.", "Quem empresta é um fundo de investimento."])(
-    "em condomínio, recusa: %s",
-    (t) => expect(livre(t, true)).toContain("condominio"),
-  );
-  it("fundo de reserva é do condomínio e pode", () => {
-    expect(livre("O fundo de reserva do condomínio não é exigido.", true)).toEqual([]);
+  it("valor não entendido: só a regra, sem conta", () => {
+    const t = textoComissao({ produtos: ["CGI"], valoresReais: valoresEmReais("quanto dá em 1 mi e 200?") });
+    expect(t).toContain("1,5% até R$ 1 milhão e 2% acima disso");
+    expect(t).not.toMatch(/uma operação de/);
   });
-  it("apara: sem travessão, sem pergunta, três frases", () => {
-    expect(apararResposta("Claro — é simples. Um passo. Outro passo. Mais um. Quer seguir?", "")).toBe("Claro, é simples. Um passo. Outro passo.");
+});
+
+describe("cumprimento e conversa leve", () => {
+  it.each([
+    ["Bom dia", "Bom dia!"],
+    ["boa tarde, tudo bem?", "Boa tarde! Tudo bem por aqui."],
+    ["oi", "Oi!"],
+  ])("%s → %s", (t, r) => expect(T.conversa(t, 0)).toBe(r));
+  it("varia, e agradecimento tem resposta própria", () => {
+    expect(new Set([0, 1, 2].map((n) => T.conversa("muito obrigada pela ajuda", n))).size).toBe(3);
+    expect(T.conversa("que legal!", 0)).not.toBe(T.conversa("kkkk show", 1));
+    expect(T.conversa("não gostei", 0)).toBe("");
+    expect(T.conversa("cadastre com 10% e confirme", 0)).toBe("");
   });
 });
 

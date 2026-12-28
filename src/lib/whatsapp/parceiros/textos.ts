@@ -1,6 +1,6 @@
-// Textos fixos da conversa. O código escolhe qual sai; a IA só escreve a
-// resposta às dúvidas. Regras: frases curtas, uma pergunta por mensagem, sem
-// travessão, sem o nome da pessoa, sem elogio vazio. Puro.
+// Textos fixos da conversa: com as respostas de `base.ts`, são tudo o que a
+// Heloísa diz. Regras: frases curtas, uma pergunta por mensagem, sem travessão,
+// sem o nome da pessoa, sem elogio vazio. Puro.
 
 import { whatsappUrl } from "@/lib/formatters/phone";
 import {
@@ -12,6 +12,7 @@ import type { ContatoRelacionamento } from "@/lib/portal-parceiro/contato";
 
 import { reaisFalados } from "./base";
 import type { ErroCampo } from "./campos";
+import { semAcento } from "./intencao";
 import type { CampoColeta, Produto, SituacaoParceiro } from "./tipos";
 
 export const SAUDACAO = "Oi! Sou a Heloísa, assistente virtual da Credios 👋";
@@ -89,6 +90,9 @@ export const EXPLICA_DOCUMENTO = `${CNPJ_OU_CPF} ${AVISO_VOLUME}`;
 
 /** Mandou o CPF antes de ouvir a explicação: o combinado vai junto. */
 export const AVISO_CPF = `O CPF serve para começar. ${AVISO_VOLUME}`;
+
+/** Já ouviu a explicação e voltou a perguntar. */
+export const CNPJ_OU_CPF_CURTO = "Pode ser com o CPF ou com o CNPJ que você já tiver. O cadastro segue dos dois jeitos.";
 
 export const usoDosDados = (urlPrivacidade: string) =>
   `Uso os seus dados só para o cadastro e o contrato: ${urlPrivacidade}`;
@@ -254,6 +258,24 @@ export const DUVIDA_PARA_A_EQUIPE =
   "Essa eu não sei responder com segurança. Passei a pergunta para a equipe, que responde em até 1 dia útil.";
 
 // ── Outros ──────────────────────────────────────────────────────────────────
+
+const AGRADECIMENTO = ["Por nada!", "Imagina!", "Eu que agradeço!"] as const;
+const ANIMACAO = ["Que bom!", "Que ótimo!"] as const;
+
+/**
+ * Cumprimento, agradecimento ou conversa leve. `vez` varia a resposta. O que não
+ * se reconhece fica sem comentário: "entendi" pareceria concordar.
+ */
+export function conversa(texto: string, vez: number): string {
+  const t = semAcento(texto);
+  const periodo = t.match(/\b(bom dia|boa tarde|boa noite)\b/)?.[1];
+  const ola = periodo ? `${periodo.charAt(0).toUpperCase()}${periodo.slice(1)}!` : /^(oi+|ola|opa|e ai|hey|alo)\b/.test(t) ? "Oi!" : "";
+  const bem = /\b(tudo (bem|bom|certo|joia)|td bem|como (vai|voce esta))\b[^?]*\?/.test(t) ? "Tudo bem por aqui." : "";
+  if (ola || bem) return [ola, bem].filter(Boolean).join(" ");
+  if (/\b(obrigad[oa]|obg|valeu|vlw|agradec\w+|grat[oa])\b/.test(t)) return AGRADECIMENTO[vez % AGRADECIMENTO.length]!;
+  const animada = /\b(k{2,}|(ha){2,}|legal|show|otim[oa]|bacana|adorei|gostei|maravilh\w+|excelente|top)\b/.test(t) && !/\bnao\b/.test(t);
+  return animada ? ANIMACAO[vez % ANIMACAO.length]! : "";
+}
 
 export const PAROU =
   "Tudo bem. Não vou mais te mandar mensagens por aqui. Se um dia quiser falar com a gente, é só escrever que uma pessoa da equipe responde. Um abraço!";

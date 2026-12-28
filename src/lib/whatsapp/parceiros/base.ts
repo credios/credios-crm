@@ -1,6 +1,6 @@
-// O que a Heloísa sabe responder a um parceiro. Fonte única: estas respostas
-// vão para a instrução da IA e são o texto que sai quando a IA falha ou escreve
-// algo que não pode. Pergunta fora daqui vai para a equipe. Pura.
+// O que a Heloísa sabe responder a um parceiro. A IA só aponta o assunto da
+// dúvida; o texto que sai é sempre este. Pergunta fora daqui vai para a equipe.
+// Cada resposta se lê sozinha e também em sequência com outras duas. Pura.
 //
 // De onde vem cada fato: contrato v7 (cláusulas 1 e 2), prequal.ts,
 // condominio/textos.ts, comissao-regras.ts e docs/plano-parceiros-heloisa.md
@@ -50,7 +50,7 @@ const NO_PRODUTO: Record<Produto, string> = {
   CONDOMINIO: "No crédito para condomínio",
 };
 
-// ── Comissão: o número sai sempre daqui, nunca da IA ────────────────────────
+// ── Comissão ────────────────────────────────────────────────────────────────
 
 const VALOR_LIQUIDO_CURTO =
   "O cálculo é sobre o valor líquido da operação, já descontados tributos, tarifas, seguros e custos de registro.";
@@ -65,27 +65,29 @@ export function textoComissao(p: {
   produtos: readonly Produto[];
   valoresReais?: readonly number[];
   produtoDaConta?: Produto | null;
+  /** A base de cálculo vem na resposta seguinte (`sobre_qual_valor`). */
+  semBase?: boolean;
 }): string {
   const produtos = p.produtoDaConta ? [p.produtoDaConta] : p.produtos.length ? p.produtos : TODOS;
   const valores = [...new Set(p.valoresReais ?? [])]
     .filter((v) => v >= 1_000 && v <= 1_000_000_000)
     .sort((a, b) => a - b)
     .slice(0, MAX_CONTAS);
+  const base = p.semBase ? "" : VALOR_LIQUIDO_CURTO;
   if (valores.length === 0) {
     const regras = produtos.map((x) => `${NO_PRODUTO[x]}, a comissão é de ${descreverRegra(TABELA_VIGENTE[x])}.`);
-    return `${regras.join(" ")} ${VALOR_LIQUIDO_CURTO}`;
+    return [...regras, base].filter(Boolean).join(" ");
   }
   const linhas = produtos.map((x) => {
     const contas = valores.map((v, i) => {
       const centavos = Math.round(v * 100);
       const c = comissaoDaOperacao(TABELA_VIGENTE[x], centavos);
-      const base = reaisFalados(centavos);
-      const conta = `são ${pctDaComissao(c.bps)}, ou ${reaisFalados(c.valorCentavos)}`;
-      return i === 0 ? `uma operação de ${base} paga ${pctDaComissao(c.bps)}, ou ${reaisFalados(c.valorCentavos)}` : `em ${base}, ${conta}`;
+      const conta = `${pctDaComissao(c.bps)}, ou ${reaisFalados(c.valorCentavos)}`;
+      return i === 0 ? `uma operação de ${reaisFalados(centavos)} paga ${conta}` : `em ${reaisFalados(centavos)}, são ${conta}`;
     });
     return `${NO_PRODUTO[x]}, ${contas.join("; ")}.`;
   });
-  return `${linhas.join("\n\n")}\n\nO percentual vale para a operação inteira. ${VALOR_LIQUIDO_CURTO}`;
+  return `${linhas.join("\n\n")}\n\n${["O percentual vale para a operação inteira.", base].filter(Boolean).join(" ")}`;
 }
 
 // ── Assuntos ────────────────────────────────────────────────────────────────
@@ -123,16 +125,12 @@ type Assunto = {
   /** Como a IA reconhece o assunto. */
   quando: string;
   resposta: (c: ContextoResposta) => string;
-  /** Sai sempre o texto do código: tem número, link ou promessa. */
-  soCodigo?: true;
-  condominio?: true;
 };
 
 export const ASSUNTOS = {
   comissao: {
     quando: "quanto o parceiro recebe, percentual, comissão, quanto dá em uma operação de tal valor",
     resposta: (c) => textoComissao({ produtos: c.produtos }),
-    soCodigo: true,
   },
   sobre_qual_valor: {
     quando: "sobre qual valor o percentual é calculado, o que é valor líquido",
@@ -154,7 +152,7 @@ export const ASSUNTOS = {
   cnpj_ou_cpf: {
     quando: "precisa de CNPJ, pode ser CPF, MEI, atividade do CNPJ",
     resposta: () =>
-      "O ideal é um CNPJ de prestação de serviço que já tenha a atividade de intermediação. Se você ainda não tem, pode começar com o CPF. Se o volume de operações se tornar considerável, vamos precisar de um CNPJ para a nota fiscal.",
+      "Para ser parceiro, o ideal é um CNPJ de prestação de serviço que já tenha a atividade de intermediação. Se você ainda não tem, pode começar com o CPF. Se o volume de operações se tornar considerável, vamos precisar de um CNPJ para a nota fiscal.",
   },
   quem_pode: {
     quando: "quem pode ser parceiro, exclusividade, vínculo, multa para sair",
@@ -185,13 +183,11 @@ export const ASSUNTOS = {
     quando: "quem atende o cliente indicado, se o cliente recebe robô",
     resposta: () =>
       "Uma pessoa da equipe da Credios fala com o seu cliente em até 1 dia útil. Cliente indicado por parceiro não recebe mensagem automática.",
-    soCodigo: true,
   },
   como_indicar: {
     quando: "como indicar ou cadastrar um cliente, onde fica o portal, mandar dados de um cliente para cadastrar",
     resposta: (c) =>
-      `As indicações são feitas só pelo portal, depois da assinatura do contrato: ${c.urlPortal}\n\nVocê preenche os dados do cliente, e uma pessoa da nossa equipe fala com ele em até 1 dia útil.`,
-    soCodigo: true,
+      `As indicações são feitas só pelo portal, depois da assinatura do contrato: ${c.urlPortal}\n\nVocê preenche os dados do cliente, e a nossa equipe fala com ele.`,
   },
   simular: {
     quando: "como simular para um cliente",
@@ -201,17 +197,15 @@ export const ASSUNTOS = {
     quando: "taxa de juros, parcela, custo do crédito para o cliente",
     resposta: () =>
       "Taxa e parcela dependem da análise de cada caso, então não passo por aqui. No portal você faz uma simulação indicativa para mostrar ao cliente.",
-    soCodigo: true,
   },
   cgi_o_que_e: {
     quando: "o que é o crédito com garantia de imóvel, quem empresta, valor mínimo e máximo",
     resposta: () =>
-      "O cliente usa um imóvel como garantia para conseguir crédito, de R$ 100 mil a R$ 20 milhões. A Credios compara condições de mais de 30 instituições em um só atendimento. Quem aprova é a instituição.",
+      "No crédito com garantia de imóvel, o cliente usa um imóvel para conseguir de R$ 100 mil a R$ 20 milhões. A Credios compara condições de mais de 30 instituições em um só atendimento. Quem aprova é a instituição.",
   },
   cgi_quanto_do_imovel: {
     quando: "quanto do valor do imóvel pode virar crédito",
     resposta: () => limitesDoImovel(),
-    soCodigo: true,
   },
   cgi_imoveis: {
     quando: "quais imóveis são aceitos, imóvel rural, terreno",
@@ -220,58 +214,51 @@ export const ASSUNTOS = {
   cgi_saldo_devedor: {
     quando: "imóvel financiado ou com saldo devedor",
     resposta: () =>
-      "Pode ter saldo devedor, se ele estiver abaixo da metade do valor do imóvel. Parte do novo crédito quita o financiamento atual.",
+      "O imóvel pode ter saldo devedor, se ele estiver abaixo da metade do valor do imóvel. Parte do novo crédito quita o financiamento atual.",
   },
   cgi_prazo: {
     quando: "quanto tempo leva o crédito com garantia de imóvel",
     resposta: () =>
-      "Com a documentação completa, a análise costuma levar cerca de 7 dias corridos. O processo inteiro leva de 20 a 40 dias úteis. É uma média, não uma promessa.",
+      "No crédito com garantia de imóvel, a análise costuma levar cerca de 7 dias corridos com a documentação completa. O processo inteiro leva de 20 a 40 dias úteis. É uma média, não uma promessa.",
   },
   cgi_documentos: {
     quando: "documentos do cliente no crédito com garantia de imóvel",
     resposta: () =>
-      "Para começar: documento de identidade, imposto de renda, extratos bancários, matrícula do imóvel e capa do IPTU. A nossa equipe pede tudo direto ao cliente.",
+      "Do seu cliente, pedimos para começar documento de identidade, imposto de renda, extratos bancários, matrícula do imóvel e capa do IPTU. A nossa equipe fala direto com ele.",
   },
   condominio_o_que_e: {
     quando: "o que é o crédito para condomínio, para que serve",
     resposta: () =>
-      "É um crédito da própria Credios para o que o condomínio precisa pagar agora e prefere parcelar, como obras e equipamentos. O dinheiro vai direto para a conta do condomínio. Atendemos condomínios desde 2019, com mais de 200 operações.",
-    condominio: true,
+      "O crédito para condomínio serve para o que ele precisa pagar agora e prefere parcelar, como obras e equipamentos. O dinheiro vai direto para a conta do condomínio. Atendemos condomínios desde 2019, com mais de 200 operações.",
   },
   condominio_quem_empresta: {
     quando: "quem empresta para o condomínio, quais bancos, de onde vem o dinheiro",
     resposta: () =>
       "O crédito para condomínio é da própria Credios. A análise, o contrato e a liberação são feitos direto com a gente.",
-    condominio: true,
   },
   condominio_garantia: {
     quando: "garantia, aval ou CPF do síndico no crédito para condomínio",
     resposta: () =>
-      "Não precisa de garantia nem de aval do síndico. A análise é do condomínio, e o CPF do síndico não é consultado.",
-    condominio: true,
+      "O crédito para condomínio não precisa de garantia nem de aval do síndico. A análise é do condomínio, e o CPF do síndico não é consultado.",
   },
   condominio_prazos: {
     quando: "prazos, parcelas e carência do crédito para condomínio",
     resposta: (c) =>
       `O condomínio paga em ${juntar(c.prazosCondominio, "ou")} meses, com parcelas fixas. A primeira parcela pode vencer ${juntar(CARENCIAS, "ou")} dias depois da liberação.`,
-    condominio: true,
   },
   condominio_iof: {
     quando: "IOF ou imposto no crédito para condomínio",
     resposta: () => SEM_IOF,
-    condominio: true,
   },
   condominio_assembleia: {
     quando: "assembleia, ata, aprovação dos moradores",
     resposta: () =>
       "A Credios analisa primeiro, e depois a assembleia aprova. Entregamos o resumo da proposta e um modelo de ata para ajudar o síndico.",
-    condominio: true,
   },
   condominio_documentos: {
     quando: "documentos do condomínio",
     resposta: () =>
-      `Para a análise: ${DOCS_APROVACAO.map((d) => minuscula(d.nome)).join("; ")}. As atas vêm depois da aprovação.`,
-    condominio: true,
+      `Para a análise do condomínio, pedimos: ${DOCS_APROVACAO.map((d) => minuscula(d.nome)).join("; ")}. As atas vêm depois da aprovação.`,
   },
   credios: {
     quando: "quem é a Credios, há quanto tempo existe, onde fica",
@@ -282,18 +269,15 @@ export const ASSUNTOS = {
     quando: "desconfia de golpe, quer confirmar que é a Credios",
     resposta: () =>
       "Vale conferir mesmo. Os números oficiais da Credios estão em credios.com.br/e-a-credios. Por aqui eu nunca peço senha nem código.",
-    soCodigo: true,
   },
   heloisa: {
     quando: "pergunta se é robô, pessoa ou inteligência artificial",
     resposta: () => "Sou a assistente virtual da Credios. Se preferir falar com uma pessoa da equipe, é só me dizer.",
-    soCodigo: true,
   },
   uso_dos_dados: {
     quando: "para que servem os dados, privacidade, LGPD",
     resposta: (c) =>
       `Os seus dados são usados só para o cadastro e o contrato de parceria. A política de privacidade está em ${c.urlPrivacidade}`,
-    soCodigo: true,
   },
 } satisfies Record<string, Assunto>;
 
@@ -304,13 +288,11 @@ export function assunto(a: Assuntos): Assunto {
   return ASSUNTOS[a];
 }
 
-/** A base inteira, para a instrução da IA. Sem os percentuais: ela não os escreve. */
+/** A base inteira, para a IA saber o que cada assunto cobre. */
 export function baseDeConhecimento(c: ContextoResposta): string {
   return NOMES_DOS_ASSUNTOS.map((nome) => {
     const a = assunto(nome);
-    return a.soCodigo
-      ? `- ${nome} (${a.quando}): o sistema responde. Deixe "resposta" vazia.`
-      : `- ${nome} (${a.quando}): ${a.resposta(c)}`;
+    return `- ${nome} (${a.quando}): ${a.resposta(c).replace(/\s+/g, " ")}`;
   }).join("\n");
 }
 

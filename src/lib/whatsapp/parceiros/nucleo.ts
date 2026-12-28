@@ -1,13 +1,12 @@
 // O turno da conversa: recebe o estado e as mensagens novas, devolve o que
-// enviar e o estado seguinte. Quem decide é este código. A IA só diz o que a
-// pessoa quis dizer e escreve a resposta às dúvidas, que passa por
-// `verificacao.ts` antes de sair. Sem banco e sem rede: tudo vem em `deps`.
+// enviar e o estado seguinte. A IA só diz o que a pessoa quis dizer; quem decide
+// e quem escreve é este código. Sem banco e sem rede: tudo vem em `deps`.
 
 import type { DadosCadastro } from "@/lib/validators/cadastro-parceiro";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 import { ehCortesia } from "@/lib/whatsapp/guardas";
 
-import { assunto, textoComissao, type Assuntos, type ContextoResposta } from "./base";
+import { assunto, textoComissao, type ContextoResposta } from "./base";
 import {
   aplicarLeitura,
   CAMPOS_OPCIONAIS,
@@ -40,7 +39,7 @@ import type {
   MensagemRecebida,
   SituacaoParceiro,
 } from "./tipos";
-import { apararResposta, falaDeCondominio, valoresEmReais, violacoes } from "./verificacao";
+import { valoresEmReais } from "./valores";
 
 export type Turno = {
   estado: EstadoConversa;
@@ -187,6 +186,7 @@ export async function conduzirTurno(
 
   let l: Leitura = LEITURA_VAZIA;
   let ap: Aplicacao = { dados: e.dados, novos: [], trocados: [], erros: [] };
+  let mudou = false;
 
   // ── 4. Só áudio que não deu para ouvir, figurinha ou arquivo ──────────────
   if (!texto) {
@@ -229,7 +229,7 @@ export async function conduzirTurno(
   const campo = aberta && aberta !== "produto" && aberta !== "canal" && aberta !== "confirmacao" ? aberta : null;
   if (!cadastrado) ap = aplicarLeitura(e.dados, l, texto, campo);
   e.dados = ap.dados;
-  const mudou = ap.novos.length > 0 || ap.trocados.length > 0;
+  mudou = ap.novos.length > 0 || ap.trocados.length > 0;
 
   // ── 6. Pedidos que saem do roteiro ────────────────────────────────────────
   for (const p of Object.keys(PEDIDO_PARA_PESSOA) as Pedido[]) {
@@ -292,11 +292,13 @@ export async function conduzirTurno(
       return fim(junta(saudacao(), T.acessoEnviado(acesso.via, p.emailMascarado)));
     }
     if (l.pedidos.includes("dados_de_cliente")) respostas.unshift(T.dadosSoNoPortal(deps.urlPortal()));
+    const primeira = !c.apresentou || voltou;
     if (respostas.length > 0) {
-      const primeira = !c.apresentou || voltou;
       const falta = primeira && e.etapa !== "ativo" ? situacaoAtual(p, false) : "";
       return fim(junta(saudacao(), ...respostas, falta));
     }
+    // "Oi" de quem já está na conversa: sem repetir a situação a cada vez.
+    if (l.social && !primeira) return fim(`${T.conversa(texto, contar("conversa"))} ${T.COMO_POSSO_AJUDAR}`.trim());
     return fim(situacaoAtual(p, true));
   }
 
@@ -362,7 +364,7 @@ export async function conduzirTurno(
       if (primeira && respostas.length === 0) return [T.apresentacao(true, c.saudou)];
       return primeira
         ? [T.apresentacao(false, c.saudou), junta(...respostas, T.perguntaProduto(1))]
-        : [junta(retomada(respostas), ...respostas, T.perguntaProduto(vez))];
+        : [junta(abertura(respostas), ...respostas, T.perguntaProduto(vez))];
     }
 
     const baloes: string[] = primeira ? [T.apresentacao(false, c.saudou)] : [];
@@ -378,7 +380,7 @@ export async function conduzirTurno(
 
   /** Respostas (se houver) e a pergunta da etapa. O aviso longo vai em mensagem própria. */
   async function pergunta(respostas: string[], semRetomada: boolean): Promise<string[]> {
-    const volta = semRetomada ? "" : retomada(respostas);
+    const volta = semRetomada ? "" : abertura(respostas);
 
     if (!c.canal) {
       e.etapa = "canal";
@@ -390,7 +392,7 @@ export async function conduzirTurno(
         e.etapa = "link";
         return [junta(...respostas, T.linkDoCadastro(await deps.criarLink(e.id)))];
       }
-      return [respostas.length > 0 ? junta(...respostas, T.RESSALVA_LINK) : T.PERGUNTA_LINK];
+      return [respostas.length > 0 ? junta(...respostas, T.RESSALVA_LINK) : junta(volta, T.PERGUNTA_LINK)];
     }
 
     // Dado que não confere vem antes da próxima pergunta.
@@ -447,7 +449,7 @@ export async function conduzirTurno(
     }
     const impressao = impressaoDosDados(e.dados);
     if (e.etapa === "confirmacao" && c.resumoDe === impressao && !voltou) {
-      return [junta(...respostas, T.PERGUNTA_CONFIRMACAO)];
+      return [junta(volta, ...respostas, T.PERGUNTA_CONFIRMACAO)];
     }
     const corrigido = !!c.resumoDe && c.resumoDe !== impressao;
     e.etapa = "confirmacao";
@@ -517,7 +519,7 @@ export async function conduzirTurno(
   }
 
   /** Conta a pergunta e diz quantas vezes ela já tinha sido feita. */
-  function contar(p: Pergunta): number {
+  function contar(p: Pergunta | "conversa"): number {
     const antes = c.vezes?.[p] ?? 0;
     c.vezes = { ...c.vezes, [p]: antes + 1 };
     return antes;
@@ -532,9 +534,14 @@ export async function conduzirTurno(
     }
   }
 
-  /** Voltou dias depois e não trouxe nada novo: diz que segue de onde parou. */
-  function retomada(respostas: string[]): string {
-    return (voltou || jaPausou) && respostas.length === 0 && !mudou ? T.SEGUINDO : "";
+  /**
+   * Sem dúvida e sem dado novo: devolve o cumprimento e, para quem voltou dias
+   * depois, diz que segue de onde parou.
+   */
+  function abertura(respostas: string[]): string {
+    if (respostas.length > 0 || mudou) return "";
+    const ola = l.social && texto ? T.conversa(texto, contar("conversa")) : "";
+    return [ola, (voltou || jaPausou) && T.SEGUINDO].filter(Boolean).join(" ");
   }
 
   function reconhecimento(respostas: string[]): string {
@@ -565,49 +572,33 @@ export async function conduzirTurno(
     };
   }
 
-  /** Respostas às dúvidas: número e link sempre do código; o resto, da IA se passar na conferência. */
+  /** Respostas às dúvidas, na ordem da base. */
   function responder(): string[] {
     const ctx = contextoResposta();
-    const assuntos = l.assuntos.slice(0, MAX_ASSUNTOS);
-    const partes: string[] = [];
-    const livres: Assuntos[] = [];
     // A explicação de CNPJ e CPF já vem junto do pedido do documento.
     const vaiExplicar =
       !cadastrado && !c.avisouDocumento && !e.dados.documento && ctx.produtos.length > 0 && (l.canal ?? c.canal) === "aqui";
-    for (const a of assuntos) {
-      if (a === "cnpj_ou_cpf" && vaiExplicar) continue;
-      if (a === "comissao") {
-        if (cadastrado?.percentualProprio) partes.push(T.percentualNoPortal(deps.urlPortal("/contrato")));
-        else {
-          c.falouComissao = true;
-          partes.push(
-            textoComissao({ produtos: ctx.produtos, valoresReais: valoresEmReais(texto), produtoDaConta: l.produtoDaConta }),
-          );
-        }
-      } else if (assunto(a).soCodigo) partes.push(assunto(a).resposta(ctx));
-      else livres.push(a);
-    }
-    if (livres.length > 0 || (l.social && assuntos.length === 0 && !l.duvidaFora)) {
-      const daIa = respostaDaIa(livres);
-      if (daIa) partes.unshift(daIa);
-      else partes.unshift(...livres.map((a) => assunto(a).resposta(ctx)));
+    const partes: string[] = [];
+    for (const a of l.assuntos.slice(0, MAX_ASSUNTOS)) {
+      if (a === "cnpj_ou_cpf") {
+        if (vaiExplicar) continue;
+        partes.push(c.avisouDocumento ? T.CNPJ_OU_CPF_CURTO : assunto(a).resposta(ctx));
+        c.avisouDocumento = true;
+      } else if (a === "comissao" && cadastrado?.percentualProprio) {
+        partes.push(T.percentualNoPortal(deps.urlPortal("/contrato")));
+      } else if (a === "comissao") {
+        c.falouComissao = true;
+        partes.push(
+          textoComissao({
+            produtos: ctx.produtos,
+            valoresReais: valoresEmReais(texto),
+            produtoDaConta: l.produtoDaConta,
+            semBase: l.assuntos.includes("sobre_qual_valor"),
+          }),
+        );
+      } else partes.push(assunto(a).resposta(ctx));
     }
     return partes;
-  }
-
-  /** O texto da IA, aparado. Vazio = não serve, vale o texto fixo. */
-  function respostaDaIa(assuntos: Assuntos[]): string {
-    const primeiroNome = (e.dados.representanteNome ?? e.dados.nome ?? "").split(" ")[0] ?? "";
-    const t = apararResposta(l.resposta, primeiroNome);
-    if (!t) return "";
-    const soCondominio = e.dados.produtos?.length === 1 && e.dados.produtos[0] === "CONDOMINIO";
-    const problemas = violacoes(t, {
-      condominio: soCondominio || assuntos.some((a) => assunto(a).condominio) || falaDeCondominio(texto),
-      valoresDaPessoa: valoresEmReais(texto),
-    });
-    if (problemas.length === 0) return t;
-    console.warn("[heloisa/parceiros] resposta da IA trocada pelo texto fixo:", problemas.join(", "));
-    return "";
   }
 
   function contexto(): string {

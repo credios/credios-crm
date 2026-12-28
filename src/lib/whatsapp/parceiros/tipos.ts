@@ -56,7 +56,7 @@ export type Controle = {
   falouComissao?: boolean;
   canal?: "aqui" | "link";
   /** Quantas vezes cada pergunta já foi feita. */
-  vezes?: Partial<Record<CampoColeta | "produto" | "canal" | "confirmacao", number>>;
+  vezes?: Partial<Record<CampoColeta | "produto" | "canal" | "confirmacao" | "conversa", number>>;
   /** Campos opcionais que a pessoa não quis ou não soube informar. */
   pulou?: CampoColeta[];
   /** Dado inválido ou recusado em seguida: na 2ª oferecemos ajuda, na 3ª vai para a equipe. */

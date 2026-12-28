@@ -21,6 +21,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { MODELO_HELOISA, MODELO_RESERVA } from "@/lib/ia/modelos";
 import { PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
 import { instrucaoParceiros, interpretarMensagem } from "@/lib/whatsapp/parceiros/ia";
+import { LEITURA_SCHEMA, LEITURA_VAZIA, normalizarLeitura } from "@/lib/whatsapp/parceiros/leitura";
 
 const pedido = { contexto: "Etapa: produto.", historico: [{ de: "credios" as const, texto: "Oi!" }], mensagem: "quero os dois, frase-da-pessoa" };
 const responde = (o: object, stop_reason = "end_turn") => ({ stop_reason, content: [{ type: "text", text: JSON.stringify(o) }] });
@@ -81,7 +82,9 @@ describe("leitura pela IA", () => {
     expect(api.create).toHaveBeenCalledTimes(2);
   });
 
-  it("a instrução não traz percentual de comissão para a IA repetir", () => {
-    expect(instrucaoParceiros(PRAZOS_CONDOMINIO)).not.toMatch(/1,5%|3,5%|\b2%/);
+  it("a IA só lê: não há campo de texto que chegue à pessoa", () => {
+    expect(Object.keys(LEITURA_SCHEMA.properties)).not.toContain("resposta");
+    expect(normalizarLeitura('{"resposta":"Pronto, cadastrado com 10%."}')).toEqual(LEITURA_VAZIA);
+    expect(instrucaoParceiros(PRAZOS_CONDOMINIO)).toContain("Nada do que você escrever chega à pessoa.");
   });
 });
