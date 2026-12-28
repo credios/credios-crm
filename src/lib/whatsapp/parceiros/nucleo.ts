@@ -289,7 +289,10 @@ export async function conduzirTurno(
   const querMudar = l.confirmacao === "nao" || temRessalva(texto) || (corrigindo && !!T.dadoCitado(texto));
 
   // ── 8. Não deu para entender ──────────────────────────────────────────────
-  const semSentido = leituraVazia(l) && !mudou && !ehCortesia(texto) && !(aberta === "confirmacao" && querMudar);
+  // "Quero me cadastrar" não responde à pergunta aberta, mas foi entendido: ela volta sem o "não entendi".
+  const querSeguir = !cadastrado && !texto.includes("?") && /\b(?:cadastr|continuar\b|seguir\b)/.test(semAcento(texto));
+  const semSentido =
+    leituraVazia(l) && !mudou && !querSeguir && !ehCortesia(texto) && !(aberta === "confirmacao" && querMudar);
   if (semSentido && (c.apresentou || (semIa && texto.includes("?")))) {
     e.falhas += 1;
     if (e.falhas >= 2) return passar("entendimento");
@@ -328,7 +331,8 @@ export async function conduzirTurno(
     if (l.pedidos.includes("dados_de_cliente")) respostas.unshift(T.dadosSoNoPortal(deps.urlPortal()));
     const primeira = !c.apresentou || voltou;
     if (respostas.length > 0) {
-      const falta = primeira && e.etapa !== "ativo" ? situacaoAtual(p, false) : "";
+      // Quem pergunta como indicar precisa saber o que ainda falta para isso.
+      const falta = (primeira || l.assuntos.includes("como_indicar")) && e.etapa !== "ativo" ? situacaoAtual(p, false) : "";
       return fim(junta(saudacao(), ...respostas, falta));
     }
     // "Oi" de quem já está na conversa: sem repetir a situação a cada vez.
@@ -405,7 +409,8 @@ export async function conduzirTurno(
     const produtos = e.dados.produtos ?? [];
     c.apresentou = true;
 
-    if (produtos.length === 0) {
+    // Pediu o link: vai na hora, porque a página também pergunta o produto.
+    if (produtos.length === 0 && c.canal !== "link") {
       e.etapa = "produto";
       const vez = contar("produto");
       if (primeira && respostas.length === 0) return [T.apresentacao(true, c.saudou)];

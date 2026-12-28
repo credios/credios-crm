@@ -286,6 +286,43 @@ describe("resposta que não leva adiante", () => {
   });
 });
 
+describe("pedidos fora da ordem do roteiro", () => {
+  it("pede o link antes de escolher o produto: o link vai na hora", async () => {
+    const m = new Mundo();
+    await m.diz("quero ser parceiro", {});
+    const [link, ...resto] = await m.diz("tá me manda o link então", { canal: "link" });
+    expect(link).toContain(`${PORTAL}/cadastro/`);
+    expect(resto).toEqual([]);
+    expect(m.conversa!.etapa).toBe("link");
+    // Mudou de ideia: por aqui, o produto ainda precisa ser perguntado.
+    const [pergunta] = await m.diz("melhor por aqui", { canal: "aqui" });
+    expect(pergunta).toContain("crédito para condomínio ou os dois?");
+  });
+
+  it("\"quero me cadastrar\" repete a pergunta, sem \"não entendi\"", async () => {
+    const m = new Mundo();
+    await m.diz("quero ser parceiro", {});
+    await m.diz("garantia de imóvel", { produtos: ["CGI"] });
+    expect(await m.diz("ok mas antes quero me cadastrar", {})).toEqual(["Prefere fazer o cadastro por aqui ou pelo link?"]);
+    expect(m.conversa!.falhas).toBe(0);
+  });
+
+  it("\"e agora?\" de quem acabou de se cadastrar diz o que falta", async () => {
+    const m = await noResumo();
+    await m.diz("sim");
+    const [r] = await m.diz("e agora, o que eu faço?", { assuntos: ["como_indicar"] });
+    expect(r).toContain("Falta criar a senha");
+  });
+
+  it("custo para participar tem resposta, sem passar para a equipe", async () => {
+    const m = new Mundo();
+    await m.diz("quero parceria", {});
+    const [r] = await m.diz("preciso pagar alguma coisa pra entrar?", { assuntos: ["custo_para_participar"] });
+    expect(r).toContain("Não há custo para participar");
+    expect(m.avisos).toEqual([]);
+  });
+});
+
 describe("sem a IA", () => {
   it.each(["já te mando", "não tenho aqui", "depois eu vejo", "vou procurar", "um minuto", "espera aí", "não sei de cabeça"])(
     "%s é uma pausa, não a resposta",

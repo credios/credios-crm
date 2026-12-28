@@ -159,6 +159,11 @@ export const ASSUNTOS = {
     resposta: () =>
       "Aceitamos todos os tipos de parceiro, como corretores, imobiliárias, contadores, advogados, administradoras e síndicos profissionais. A parceria não exige exclusividade, e você pode sair quando quiser, sem multa.",
   },
+  // Publicado em credios.com.br/parceiros ("sem meta mínima, sem custo para participar").
+  custo_para_participar: {
+    quando: "se paga para ser parceiro, taxa de adesão, mensalidade, meta mínima de indicações",
+    resposta: () => "Não há custo para participar, nem meta mínima. Você indica quando fizer sentido para o seu cliente.",
+  },
   o_que_nao_pode: {
     quando: "cobrar do cliente, prometer aprovação ou taxa ao cliente, usar a marca",
     resposta: () =>
