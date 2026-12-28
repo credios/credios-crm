@@ -10,6 +10,7 @@ import {
   sendLembreteContratoEmail,
   sendLembreteNotaFiscalEmail,
 } from "@/lib/portal-parceiro/email";
+import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 
 import { podeSerResponsavel } from "./acesso";
 import { alertasDeParceiros } from "./alertas";
@@ -33,6 +34,7 @@ export async function lembrarContratosParados(): Promise<number> {
     parceiro_id: string;
     nome: string;
     email: string | null;
+    whatsapp: string | null;
     versao_modelo: number;
     produtos: string[] | null;
     dias: number;
@@ -40,7 +42,7 @@ export async function lembrarContratosParados(): Promise<number> {
     tem_senha: boolean;
     portal_acesso: string;
   }>(sql`
-    SELECT c.id AS contrato_id, p.id AS parceiro_id, p.nome, p.email, c.versao_modelo, c.produtos,
+    SELECT c.id AS contrato_id, p.id AS parceiro_id, p.nome, p.email, p.whatsapp, c.versao_modelo, c.produtos,
            floor(extract(epoch FROM now() - c.created_at) / 86400)::int AS dias,
            (SELECT count(*)::int FROM public.parceiro_contrato_eventos e
              WHERE e.contrato_id = c.id AND e.evento = 'REMINDER_SENT') AS lembretes,
@@ -66,7 +68,7 @@ export async function lembrarContratosParados(): Promise<number> {
   for (const c of pendentes) {
     // 1º lembrete a partir do 3º dia; 2º (último) a partir do 7º.
     const ordem = c.lembretes === 0 ? 1 : c.lembretes === 1 && c.dias >= 7 ? 2 : null;
-    if (!ordem) continue;
+    if (!ordem || (await contatoBloqueado(c.whatsapp))) continue;
     let produtos: string[] = [];
     try {
       produtos = coberturaDoContrato({ versaoModelo: c.versao_modelo, produtos: c.produtos });

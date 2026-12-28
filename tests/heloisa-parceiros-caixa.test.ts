@@ -414,6 +414,11 @@ describe.skipIf(!BANCO)("Heloísa dos parceiros no webhook e na caixa de entrada
       await passar(48);
       await db.update(parceiroConversas).set({ situacao: "parou" });
       expect(await lembrarContratosParados()).toBe(0);
+      // Mesmo sem a conversa: o pedido vale para o telefone.
+      await db.delete(parceiroConversas);
+      await db.update(parceiros).set({ whatsapp: `+${TEL}` });
+      await db.insert(contatosBloqueados).values({ chave: CHAVE, telefone: TEL });
+      expect(await lembrarContratosParados()).toBe(0);
     });
 
     it("ainda sem senha: o lembrete é um convite novo, que sai de verdade", async () => {
