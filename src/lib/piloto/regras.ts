@@ -79,6 +79,44 @@ export const MOTIVO_SAIDA_ROTULO: Record<MotivoSaida, string> = {
   outro_caminho: "o atendimento seguiu por outro caminho",
 };
 
+// ── Etiqueta "IA" na lista e no kanban ───────────────────────────────────────
+
+export type EtiquetaIa = {
+  /** A Heloísa ainda conduz. */
+  ativo: boolean;
+  /** O que o tooltip diz. */
+  texto: string;
+};
+
+const DIA_MES = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
+
+/** Quem escolheu a Heloísa leva a etiqueta para sempre; `ativo` diz se ela ainda conduz. */
+export function etiquetaIa(p: {
+  /** O último passo dele foi sair do atendimento por IA. */
+  saiu: boolean;
+  motivo: MotivoSaida | null;
+  em: Date;
+  status: string;
+  /** `PILOTO_IA` ligada para este telefone. */
+  ligado: boolean;
+  agora?: Date;
+}): EtiquetaIa {
+  const dia = DIA_MES.format(p.em);
+  if (p.saiu) {
+    const motivo = p.motivo && MOTIVO_SAIDA_ROTULO[p.motivo];
+    return {
+      ativo: false,
+      texto: `Escolheu a Heloísa. O atendimento por IA terminou em ${dia}${motivo ? `: ${motivo}` : ""}.`,
+    };
+  }
+  const vale = (p.agora ?? new Date()).getTime() - p.em.getTime() < VALIDADE_ESCOLHA_DIAS * 86_400_000;
+  const ativo = p.ligado && vale && !["fechado", "perdido", "desqualificado"].includes(p.status);
+  return {
+    ativo,
+    texto: ativo ? `Escolheu a Heloísa em ${dia}. Ela conduz o atendimento.` : `Escolheu a Heloísa em ${dia}. Ela não conduz mais.`,
+  };
+}
+
 // ── Aviso que a Meta recusou ─────────────────────────────────────────────────
 
 export const MAX_TENTATIVAS_AVISO = 3;

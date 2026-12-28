@@ -216,6 +216,8 @@ export const listLeadsQuerySchema = z.object({
     .regex(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|qualquer)$/i)
     .optional()
     .catch(undefined),
+  /** Escolheu a Heloísa no fim da simulação: todos ("ia") ou só quem ela conduz agora ("ia-agora"). */
+  atendimento: z.enum(["ia", "ia-agora"]).optional().catch(undefined),
   q: z.string().optional(),
   // Atalhos dos cartões de saúde em /meu-desempenho ("Ver lista"). Valor
   // desconhecido vira "sem filtro" em vez de derrubar a página.

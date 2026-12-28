@@ -6,6 +6,7 @@ import Link from "next/link";
 import { memo } from "react";
 
 import { ConsultorAvatar } from "@/components/leads/lead-consultor";
+import { IaBadge } from "@/components/leads/ia-badge";
 import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { Money } from "@/components/shared/money";
 import { useStatusConfig } from "@/components/shared/status-config-provider";
@@ -106,6 +107,7 @@ function LeadKanbanCardImpl({
               />
             </Dica>
           )}
+          <IaBadge etiqueta={lead.atendimentoIa} />
           <PerfilBadge perfil={lead.perfilLead} compacto />
         </div>
       </div>

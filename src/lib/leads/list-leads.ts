@@ -24,11 +24,16 @@ import { maskLeadForPerfil } from "@/lib/auth/mascaramento";
 import { endOfDayBrt, startOfDayBrt } from "@/lib/datetime/brt";
 import { db } from "@/lib/db";
 import { condicaoBusca, condicoesAtalhoSaude } from "@/lib/leads/busca";
+import { etiquetasIa } from "@/lib/piloto/etiqueta";
+import type { EtiquetaIa } from "@/lib/piloto/regras";
+import { pilotoIaLigado, sqlEscolheuIa, sqlNoPiloto } from "@/lib/piloto/sql";
 import type { ListLeadsQuery, StatusLead } from "@/lib/validators/lead";
 
 export type LeadRow = Awaited<ReturnType<typeof rawQuery>>[number] & {
   /** True se há SLA `primeiro_contato_atrasado` ativo (resolvido_em IS NULL). */
   slaAtrasado?: boolean;
+  /** Escolheu ser atendido pela Heloísa (etiqueta "IA"). Marketing não recebe. */
+  atendimentoIa?: EtiquetaIa | null;
 };
 
 /**
@@ -98,6 +103,25 @@ async function activeSlaLeadIds(leadIds: string[]): Promise<Set<string>> {
       ),
     );
   return new Set(rows.map((r) => r.leadId));
+}
+
+/** O que a tela mostra além da linha do banco: primeiro contato atrasado e etiqueta "IA". */
+async function completar(rows: Awaited<ReturnType<typeof rawQuery>>, user: AppUser): Promise<LeadRow[]> {
+  const [sla, ia] = await Promise.all([
+    activeSlaLeadIds(rows.map((r) => r.id)),
+    // A etiqueta não pode derrubar a lista.
+    user.perfil === "marketing"
+      ? new Map<string, EtiquetaIa>()
+      : etiquetasIa(rows).catch((e) => {
+          console.error("[leads] etiqueta IA falhou:", e);
+          return new Map<string, EtiquetaIa>();
+        }),
+  ]);
+  return rows.map((l) => ({
+    ...maskLeadForPerfil(l, user.perfil),
+    slaAtrasado: sla.has(l.id),
+    atendimentoIa: ia.get(l.id) ?? null,
+  })) as LeadRow[];
 }
 
 export type ListLeadsResult = {
@@ -178,11 +202,7 @@ export async function listLeads(
       .where(buildWhere(filters, user)),
   ]);
   const total = totals[0]?.total ?? 0;
-  const slaSet = await activeSlaLeadIds(rows.map((r) => r.id));
-  const data = rows.map((l) => ({
-    ...maskLeadForPerfil(l, user.perfil),
-    slaAtrasado: slaSet.has(l.id),
-  })) as LeadRow[];
+  const data = await completar(rows, user);
   return {
     data,
     pagination: {
@@ -200,11 +220,7 @@ export async function listLeadsForKanban(
   user: AppUser,
 ): Promise<LeadRow[]> {
   const rows = await rawQuery(filters, user, { unbounded: true });
-  const slaSet = await activeSlaLeadIds(rows.map((r) => r.id));
-  return rows.map((l) => ({
-    ...maskLeadForPerfil(l, user.perfil),
-    slaAtrasado: slaSet.has(l.id),
-  })) as LeadRow[];
+  return completar(rows, user);
 }
 
 /** Condição única da lista: o mesmo WHERE serve a página, o total e o kanban. */
@@ -251,6 +267,14 @@ function buildWhere(filters: ListLeadsQuery, user: AppUser) {
   if (filters.produto) conds.push(eq(leadsTable.produto, filters.produto));
   if (filters.parceiroId === "qualquer") conds.push(isNotNull(leadsTable.parceiroId));
   else if (filters.parceiroId) conds.push(eq(leadsTable.parceiroId, filters.parceiroId));
+  if (filters.atendimento && user.perfil !== "marketing") {
+    const agora = filters.atendimento === "ia-agora";
+    conds.push(sql.raw(sqlEscolheuIa('"leads"."id"')));
+    if (agora) {
+      conds.push(pilotoIaLigado() ? sql.raw(sqlNoPiloto('"leads"."id"')) : sql`false`);
+      conds.push(not(inArray(leadsTable.status, ["fechado", "perdido", "desqualificado"] as StatusLead[])));
+    }
+  }
   if (filters.valorMin != null)
     conds.push(gte(leadsTable.valorCreditoCentavos, filters.valorMin));
   if (filters.valorMax != null)

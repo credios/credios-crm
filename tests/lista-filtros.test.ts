@@ -83,6 +83,12 @@ describe("filtros fixos por perfil (C11)", () => {
       expect(filtrosExtrasDoPerfil(perfil)).not.toContain("consultor");
     }
   });
+  it("atendimento por IA: todos menos o marketing", () => {
+    for (const perfil of ["admin", "gerente", "consultor"] as const) {
+      expect(filtrosExtrasDoPerfil(perfil)).toContain("atendimento");
+    }
+    expect(filtrosExtrasDoPerfil("marketing")).not.toContain("atendimento");
+  });
 });
 
 describe("aplicarMudancas", () => {
@@ -353,5 +359,21 @@ describe("faixa da página", () => {
     expect(faixaDaPagina(3, 50, 124)).toBe("101–124 de 124");
     expect(faixaDaPagina(1, 50, 7)).toBe("1–7 de 7");
     expect(faixaDaPagina(1, 50, 0)).toBe("0 leads");
+  });
+});
+
+describe("filtro Atendimento por IA", () => {
+  const ctx: ContextoChips = { consultores: [], fontes: [], rotuloStatus: (c) => c, rotuloProduto: (v) => v };
+  it("a listagem entende os dois valores e ignora o desconhecido", () => {
+    expect(listLeadsQuerySchema.parse({ atendimento: "ia" }).atendimento).toBe("ia");
+    expect(listLeadsQuerySchema.parse({ atendimento: "ia-agora" }).atendimento).toBe("ia-agora");
+    expect(listLeadsQuerySchema.parse({ atendimento: "xpto" }).atendimento).toBeUndefined();
+  });
+  it("vira etiqueta removível, e o valor desconhecido não", () => {
+    const [chip] = montarChips(new URLSearchParams("atendimento=ia"), ctx);
+    expect(chip).toEqual({ chave: "atendimento", rotulo: "Escolheram a Heloísa", remover: { atendimento: null } });
+    expect(montarChips(new URLSearchParams("atendimento=ia-agora"), ctx)[0]?.rotulo).toBe("Com a Heloísa agora");
+    expect(montarChips(new URLSearchParams("atendimento=xpto"), ctx)).toEqual([]);
+    expect(montarChips(new URLSearchParams("atendimento=ia"), { ...ctx, semAtendimento: true })).toEqual([]);
   });
 });

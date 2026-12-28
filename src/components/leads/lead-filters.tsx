@@ -40,6 +40,7 @@ import {
   mudancasStatusSelecao,
   MUDANCAS_STATUS_ATIVOS,
   MUDANCAS_STATUS_TODOS,
+  OPCOES_ATENDIMENTO,
   resumoStatus,
   SEM_DONO,
   type ChipLista,
@@ -105,6 +106,7 @@ export function LeadFilters({ visao, consultores, sources, perfil, userId, right
       consultores,
       fontes: sources,
       meuId: perfil === "marketing" ? null : userId,
+      semAtendimento: perfil === "marketing",
       rotuloStatus,
       rotuloProduto: (v) => PRODUTO_LABEL_CURTO[v as keyof typeof PRODUTO_LABEL_CURTO] ?? v,
     }),
@@ -509,7 +511,7 @@ function inteiroOuNull(v: string | null): number | null {
 }
 
 /**
- * Os filtros menos usados: canal, fonte, UF, dispositivo, valor, período (e o
+ * Os filtros menos usados: atendimento por IA, canal, fonte, UF, dispositivo, valor, período (e o
  * consultor, para o marketing). Trabalham sobre os parâmetros recebidos e
  * devolvem mudanças; quem usa decide se vão direto para a URL (rascunho do
  * "＋ Filtro", que aplica no botão) ou para a folha do celular.
@@ -535,6 +537,17 @@ function CamposExtras({
 
   return (
     <>
+      {extras.includes("atendimento") && (
+        <Campo rotulo="Atendimento por IA">
+          <SelecaoNativa
+            rotulo="Atendimento por IA"
+            className={altura}
+            value={params.get("atendimento") ?? ""}
+            onChange={(v) => onMudar({ atendimento: v || null })}
+            opcoes={[...OPCOES_ATENDIMENTO]}
+          />
+        </Campo>
+      )}
       {extras.includes("canal") && (
         <Campo rotulo="Canal">
           <SelecaoNativa
@@ -648,6 +661,7 @@ function CamposExtras({
 
 /** Chaves da URL que o "＋ Filtro" controla (para aplicar o rascunho de uma vez). */
 const CHAVES_EXTRAS: Record<FiltroExtra, string[]> = {
+  atendimento: ["atendimento"],
   canal: ["channel"],
   fonte: ["source", "origem"],
   estado: ["estado"],

@@ -28,6 +28,7 @@ export const CHAVES_FILTRO = [
   "dispositivo",
   "produto",
   "parceiroId",
+  "atendimento",
   "valorMin",
   "valorMax",
   "dataDe",
@@ -51,6 +52,7 @@ export function filtrosFixosDoPerfil(perfil: Perfil): FiltroFixo[] {
 
 /** O que vai dentro de "＋ Filtro", na ordem da tela. */
 export type FiltroExtra =
+  | "atendimento"
   | "canal"
   | "fonte"
   | "estado"
@@ -64,8 +66,14 @@ export function filtrosExtrasDoPerfil(perfil: Perfil): FiltroExtra[] {
     // Canal já é fixo para o marketing; o consultor entra aqui.
     return ["fonte", "estado", "dispositivo", "valor", "periodo", "consultor"];
   }
-  return ["canal", "fonte", "estado", "dispositivo", "valor", "periodo"];
+  return ["atendimento", "canal", "fonte", "estado", "dispositivo", "valor", "periodo"];
 }
+
+/** Atendimento por IA: quem escolheu a Heloísa no fim da simulação. */
+export const OPCOES_ATENDIMENTO = [
+  { valor: "ia", rotulo: "Escolheram a Heloísa" },
+  { valor: "ia-agora", rotulo: "Com a Heloísa agora" },
+] as const;
 
 /** O consultor vê só os leads dele: não existe filtro de consultor para ele. */
 export function temFiltroConsultor(perfil: Perfil): boolean {
@@ -237,6 +245,8 @@ export type ContextoChips = {
   fontes: FonteRef[];
   /** Id de quem está logado: "Meus leads". */
   meuId?: string | null;
+  /** O marketing não tem este filtro: a listagem ignora, e a etiqueta não aparece. */
+  semAtendimento?: boolean;
   rotuloStatus: (chave: string) => string;
   rotuloProduto: (produto: string) => string;
 };
@@ -314,6 +324,11 @@ export function montarChips(params: URLSearchParams, ctx: ContextoChips): ChipLi
           : `Parceiro: ${params.get("parceiroNome") ?? "selecionado"}`,
       remover: { parceiroId: null, parceiroNome: null },
     });
+  }
+
+  const atendimento = OPCOES_ATENDIMENTO.find((o) => o.valor === params.get("atendimento"));
+  if (atendimento && !ctx.semAtendimento) {
+    chips.push({ chave: "atendimento", rotulo: atendimento.rotulo, remover: { atendimento: null } });
   }
 
   const canal = params.get("channel");

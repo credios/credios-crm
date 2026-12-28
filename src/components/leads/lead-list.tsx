@@ -27,6 +27,7 @@ import { LeadBulkActions } from "./lead-bulk-actions";
 import { LeadFilters } from "./lead-filters";
 import { MobileLeadCards } from "./mobile-lead-cards";
 import { StatusBadge } from "./status-badge";
+import { IaBadge } from "@/components/leads/ia-badge";
 import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { Money } from "@/components/shared/money";
 import { useStatusConfig } from "@/components/shared/status-config-provider";
@@ -196,6 +197,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
                     {PRODUTO_LABEL_CURTO[lead.produto as Produto] ?? lead.produto}
                   </Badge>
                 )}
+                <IaBadge etiqueta={lead.atendimentoIa} className="shrink-0" />
                 {lead.valoresSuspeitosPendentes && (
                   <Dica texto="Valores suspeitos: aguardando revisão.">
                     <CircleAlert

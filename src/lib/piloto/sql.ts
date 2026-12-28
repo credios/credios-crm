@@ -9,6 +9,12 @@ export function pilotoIaLigado(): boolean {
   return !!v && v !== "off";
 }
 
+/** Condição: o lead já escolheu a Heloísa alguma vez, mesmo que o caso já seja do consultor. */
+export const sqlEscolheuIa = (id: string) => `${id} IN (
+    SELECT p.lead_id FROM public.interacoes p
+    WHERE p.tipo::text = 'evento_sistema' AND p.metadata ->> 'kind' IN ('piloto_ia', 'piloto_ia_saiu')
+  )`;
+
 /** Condição: o último evento de piloto do lead (`id` = coluna) é a escolha pela Heloísa. */
 export const sqlNoPiloto = (id: string) => `COALESCE((
     SELECT p.metadata ->> 'kind' FROM public.interacoes p

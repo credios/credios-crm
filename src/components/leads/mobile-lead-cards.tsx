@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { ConsultorAvatar } from "./lead-consultor";
 import { StatusBadge } from "./status-badge";
+import { IaBadge } from "@/components/leads/ia-badge";
 import { PerfilBadge } from "@/components/leads/perfil-badge";
 import { Money } from "@/components/shared/money";
 import { useStatusConfig } from "@/components/shared/status-config-provider";
@@ -99,6 +100,7 @@ export function MobileLeadCards({ rows, filtrado, onLimparFiltros, emptyAction }
                       />
                     </Dica>
                   )}
+                  <IaBadge etiqueta={lead.atendimentoIa} />
                   <PerfilBadge perfil={lead.perfilLead} compacto />
                 </span>
               </div>
