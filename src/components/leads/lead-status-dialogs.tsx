@@ -49,8 +49,9 @@ export function FechamentoDialog({
   onSuccess,
   onCancel,
 }: CommonProps & { produto?: string }) {
-  // Condomínio: a comissão do parceiro (3%) é sobre o TOTAL contratado e o
-  // prazo conta da assinatura do contrato de crédito (contrato de parceria v4).
+  // Condomínio: a comissão do parceiro nasce aqui, pelo percentual do contrato
+  // dele. É sobre o TOTAL contratado e o prazo conta da assinatura do contrato
+  // de crédito (contrato de parceria v4).
   const cond = produto === "CONDOMINIO";
   const [banco, setBanco] = useState("");
   // Valores em centavos, com campo de dinheiro (antes: número cru, sem separador).
@@ -178,8 +179,8 @@ export function FechamentoDialog({
             />
             {cond && (
               <p className="text-xs text-fg-secondary">
-                Total do contrato, mesmo com liberação em parcelas. É a base dos 3% do
-                parceiro, a pagar em até 10 dias corridos desta data.
+                Total do contrato, mesmo com liberação em parcelas. Se houver parceiro, a comissão
+                dele nasce pelo percentual do contrato, a pagar em até 10 dias corridos desta data.
               </p>
             )}
           </div>

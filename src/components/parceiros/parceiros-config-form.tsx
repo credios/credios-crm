@@ -79,14 +79,6 @@ export function ParceirosConfigForm({ inicial }: { inicial: Config }) {
           </Label>
         </div>
       </Section>
-
-      <p className="text-xs text-fg-secondary">
-        Quem tem o módulo de parceiros se define em{" "}
-        <Link href="/configuracoes/usuarios" className="text-text-link hover:underline">
-          Configurações → Usuários
-        </Link>
-        .
-      </p>
     </div>
   );
 }

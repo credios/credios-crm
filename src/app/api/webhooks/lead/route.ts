@@ -857,11 +857,12 @@ export async function POST(request: NextRequest) {
         .from(parceiros)
         .where(eq(parceiros.portalPartnerId, portalPartnerId))
         .limit(1);
-      // Condomínio gera comissão automática de 3% no fechamento — só liga ao
-      // parceiro habilitado no produto (mesma regra do portal novo e do
-      // cadastro manual). Senão o vínculo fica no parceiro_portal_id e o lead
-      // continua sem contato automatizado. CGI/financiamento do portal antigo
-      // seguem ligando como antes (comissão caso a caso).
+      // Condomínio gera comissão automática no fechamento, pelo percentual do
+      // contrato: só liga ao parceiro habilitado no produto (mesma regra do
+      // portal novo e do cadastro manual). Senão o vínculo fica no
+      // parceiro_portal_id e o lead continua sem contato automatizado.
+      // CGI/financiamento do portal antigo seguem ligando como antes (comissão
+      // caso a caso).
       if (p && (payload.produto !== "CONDOMINIO" || p.produtosHabilitados.includes("CONDOMINIO"))) {
         parceiroId = p.id;
       } else if (p) {

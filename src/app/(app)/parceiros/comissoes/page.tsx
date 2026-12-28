@@ -155,7 +155,8 @@ export default async function ComissoesParceirosPage() {
       {semComissao.length > 0 && (
         <Section title={`Operações fechadas sem comissão registrada (${semComissao.length})`}>
           <p className="mb-3 text-sm text-fg-secondary">
-            Em CGI a comissão é definida caso a caso: abra o parceiro e registre o valor.
+            Em CGI cada comissão é registrada por você. Abra o parceiro: a tela sugere o percentual
+            do contrato.
           </p>
           <Table>
             <THead>

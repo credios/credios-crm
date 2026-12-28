@@ -25,13 +25,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatCpfOrCnpj } from "@/lib/formatters/cpf-cnpj";
+import { formatCpfOrCnpj, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { formatPhoneNacional, whatsappUrl } from "@/lib/formatters/phone";
 import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
 import {
+  ATIVIDADE_INTERMEDIACAO,
+  ATIVIDADE_INTERMEDIACAO_LABEL,
   PARCEIRO_MOTIVO_PERDA_LABEL,
   PARCEIRO_SEGMENTO_LABEL,
   PARCEIRO_SEGMENTOS,
+  type AtividadeIntermediacao,
   type ParceiroSegmento,
 } from "@/lib/parceiros/constants";
 
@@ -48,10 +51,17 @@ type ParceiroDados = {
   cidade: string | null;
   estado: string | null;
   cpfCnpj: string | null;
+  /** O CNPJ já tem a atividade de intermediação? Declarado pelo parceiro. */
+  atividadeIntermediacao: string | null;
   representanteNome: string | null;
   representanteCpf: string | null;
   notas: string | null;
 };
+
+const ehCnpj = (doc: string | null) => limparDocumento(doc).length === 14;
+const ehCpf = (doc: string | null) => limparDocumento(doc).length === 11;
+const rotuloAtividade = (v: unknown) =>
+  ATIVIDADE_INTERMEDIACAO_LABEL[v as AtividadeIntermediacao] ?? null;
 
 export function ParceiroEditar({
   parceiro,
@@ -75,6 +85,7 @@ export function ParceiroEditar({
     cidade: parceiro.cidade ?? "",
     estado: parceiro.estado ?? "",
     cpfCnpj: parceiro.cpfCnpj ?? "",
+    atividadeIntermediacao: parceiro.atividadeIntermediacao ?? "",
     representanteNome: parceiro.representanteNome ?? "",
     representanteCpf: parceiro.representanteCpf ?? "",
     notas: parceiro.notas ?? "",
@@ -99,6 +110,8 @@ export function ParceiroEditar({
           cidade: f.cidade || null,
           estado: f.estado || null,
           cpfCnpj: f.cpfCnpj || null,
+          // Só faz sentido para CNPJ.
+          atividadeIntermediacao: ehCnpj(f.cpfCnpj) ? f.atividadeIntermediacao || null : null,
           representanteNome: f.representanteNome || null,
           representanteCpf: f.representanteCpf || null,
           notas: f.notas || null,
@@ -134,7 +147,18 @@ export function ParceiroEditar({
       copiar: parceiro.email ?? undefined,
     },
     { label: "Cidade/UF", valor: [parceiro.cidade, parceiro.estado].filter(Boolean).join("/") || null },
-    { label: "CPF/CNPJ", valor: formatCpfOrCnpj(parceiro.cpfCnpj) || null },
+    {
+      label: ehCnpj(parceiro.cpfCnpj) ? "CNPJ" : ehCpf(parceiro.cpfCnpj) ? "CPF" : "CPF ou CNPJ",
+      valor: formatCpfOrCnpj(parceiro.cpfCnpj) || null,
+    },
+    ...(ehCnpj(parceiro.cpfCnpj)
+      ? [
+          {
+            label: "Atividade de intermediação",
+            valor: rotuloAtividade(parceiro.atividadeIntermediacao),
+          },
+        ]
+      : []),
     {
       label: "Representante legal",
       valor: parceiro.representanteNome
@@ -217,13 +241,33 @@ export function ParceiroEditar({
               <Input value={f.email} type="email" onChange={(e) => set("email", e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>CPF/CNPJ</Label>
+              <Label>CPF ou CNPJ</Label>
               <Input
                 value={f.cpfCnpj}
                 onChange={(e) => set("cpfCnpj", e.target.value)}
                 placeholder="Necessário para o contrato"
               />
             </div>
+            {ehCnpj(f.cpfCnpj) && (
+              <div className="space-y-1.5">
+                <Label>Atividade de intermediação no CNPJ</Label>
+                <Select
+                  value={f.atividadeIntermediacao}
+                  onValueChange={(v) => set("atividadeIntermediacao", v ?? "")}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Não informado">{rotuloAtividade}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ATIVIDADE_INTERMEDIACAO.map((a) => (
+                      <SelectItem key={a} value={a}>
+                        {ATIVIDADE_INTERMEDIACAO_LABEL[a]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Representante legal (PJ)</Label>
               <Input

@@ -211,8 +211,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     after(() => auditCall());
   }
 
-  // Comissão do parceiro: condomínio nasce no fechamento (3% fixo do contrato);
-  // sair de `fechado` cancela a que ainda não foi paga.
+  // Comissão do parceiro: condomínio nasce no fechamento, pelo percentual do
+  // contrato de parceria; sair de `fechado` cancela a que ainda não foi paga.
   if (updated && data.status === "fechado") {
     await aoFecharLeadDeParceiro(updated, user.id).catch((e) =>
       console.error("[status] comissão automática falhou:", e),

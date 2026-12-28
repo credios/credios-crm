@@ -25,6 +25,8 @@ import { coberturaDoContrato } from "@/lib/portal-parceiro/contrato/modelo";
 import { contratosDoParceiro } from "@/lib/portal-parceiro/contrato/servico";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 
+import { comissoesDaFicha, conversaComHeloisa } from "./dados";
+
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }> };
@@ -164,10 +166,25 @@ export default async function ParceiroDetalhePage({ params }: Props) {
         .then((rows) =>
           superAdmin
             ? rows
-            : rows.map((c) => ({ ...c, baseCentavos: null, percentualBps: null, valorCentavos: 0 })),
+            : rows.map((c) => ({
+                ...c,
+                baseCentavos: null,
+                percentualBps: null,
+                valorCentavos: 0,
+                // A comissão automática escreve o percentual na observação.
+                observacao: null,
+              })),
         );
 
-  const [ultimoLoginPortal, contratos, ultimaIndicacao, alertas, emissores] = await Promise.all([
+  const [
+    ultimoLoginPortal,
+    contratos,
+    ultimaIndicacao,
+    alertas,
+    emissores,
+    comissoesFicha,
+    conversa,
+  ] = await Promise.all([
     db
       .select({ em: parceiroUsuarios.ultimoLoginEm })
       .from(parceiroUsuarios)
@@ -185,6 +202,8 @@ export default async function ParceiroDetalhePage({ params }: Props) {
       .select({ id: usersTable.id, nome: usersTable.nome })
       .from(usersTable)
       .then((rows) => new Map(rows.map((u) => [u.id, u.nome]))),
+    comissoesDaFicha(p, superAdmin),
+    conversaComHeloisa(p.id, superAdmin),
   ]);
 
   const producao = indicacoes.length > 0 || p.portalPartnerId
@@ -200,7 +219,10 @@ export default async function ParceiroDetalhePage({ params }: Props) {
         })
         .from(leadsTable)
         .where(ehDoParceiro)
-        .then((r) => r[0] ?? null)
+        // Somas em R$ só para o admin.
+        .then(([r]) =>
+          r ? { ...r, ...(superAdmin ? {} : { valorPipeline: null, valorLiberado: null }) } : null,
+        )
     : null;
 
   return (
@@ -218,6 +240,7 @@ export default async function ParceiroDetalhePage({ params }: Props) {
         origem: p.origem,
         consultorId: p.consultorId,
         cpfCnpj: p.cpfCnpj,
+        atividadeIntermediacao: p.atividadeIntermediacao,
         representanteNome: p.representanteNome,
         representanteCpf: p.representanteCpf,
         notas: p.notas,
@@ -225,8 +248,6 @@ export default async function ParceiroDetalhePage({ params }: Props) {
         produtosHabilitados: p.produtosHabilitados,
         produtosContratados: p.produtosContratados,
         pixChave: superAdmin ? p.pixChave : null,
-        comissaoPadraoBps: p.comissaoPadraoBps,
-        comissaoCondominioBps: p.comissaoCondominioBps,
         portalAcesso: p.portalAcesso,
         portalPartnerId: p.portalPartnerId,
         convidadoPortalEm: p.convidadoPortalEm?.toISOString() ?? null,
@@ -242,6 +263,17 @@ export default async function ParceiroDetalhePage({ params }: Props) {
       indicacoes={indicacoes}
       producao={producao}
       comissoes={comissoes}
+      comissaoEmVigor={comissoesFicha.emVigor}
+      comissaoNaEmissao={comissoesFicha.emissao}
+      conversa={
+        conversa && {
+          situacao: conversa.situacao,
+          ultimaRecebida: conversa.ultimaRecebidaEm
+            ? fmtDataHora.format(conversa.ultimaRecebidaEm)
+            : null,
+          link: conversa.link,
+        }
+      }
       contratos={contratos.map((c) => ({
         id: c.id,
         versaoModelo: c.versaoModelo,

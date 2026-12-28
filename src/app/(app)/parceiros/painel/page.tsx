@@ -125,7 +125,9 @@ export default async function PainelParceirosPage({ searchParams }: Props) {
     alertas: number;
   };
   const alertasPor = new Map<string, number>();
-  for (const a of alertas) alertasPor.set(a.parceiroId, (alertasPor.get(a.parceiroId) ?? 0) + 1);
+  for (const { parceiroId } of alertas) {
+    if (parceiroId) alertasPor.set(parceiroId, (alertasPor.get(parceiroId) ?? 0) + 1);
+  }
   const porResp = new Map<string, Linha>();
   for (const l of linhas) {
     const chave = l.consultorNome ?? "— Sem responsável";

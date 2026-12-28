@@ -252,7 +252,8 @@ export function ParceiroForm({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {PARCEIRO_ORIGENS.map((o) => (
+                {/* "heloisa" e "portal" só nascem sozinhas. */}
+                {PARCEIRO_ORIGENS.filter((o) => o !== "heloisa" && o !== "portal").map((o) => (
                   <SelectItem key={o} value={o}>
                     {PARCEIRO_ORIGEM_LABEL[o]}
                   </SelectItem>

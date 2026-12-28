@@ -18,13 +18,35 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { maskCpf, maskCpfCnpj } from "@/lib/formatters/cpf-cnpj";
 import { mensagemDeErro, naoFoiPossivel } from "@/lib/mensagens-erro";
+import type { ProdutoContrato } from "@/lib/portal-parceiro/contrato/modelo";
+
+import {
+  descricaoDaTabela,
+  escolhaInicial,
+  mudancaDeComissao,
+  parametroDaPrevia,
+  percentuaisDaEmissao,
+  type EscolhaComissao,
+  type Escolhas,
+} from "./comissao-tela";
 
 // "Emitir contrato" (plano de 04/12/2026, 4.5): marca CGI, condomínio ou os
 // dois; o texto se monta sozinho. Os dados que faltam aparecem aqui mesmo.
-// Percentual fora do padrão: só admin. Envia convite + contrato num e-mail só
-// para quem ainda não tem login.
+// A comissão é a tabela da Credios ou um percentual combinado, que só o admin
+// define. Envia convite + contrato num e-mail só para quem ainda não tem login.
+
+/** A comissão de um produto, como a tela pode mostrar. */
+export type ComissaoNaEmissao = {
+  /** Há percentual combinado no cadastro (sem ele, vale a tabela). */
+  combinado: boolean;
+  /** O percentual combinado. Só o admin recebe; para os demais, sempre null. */
+  bps: number | null;
+  /** O que o contrato assinado hoje paga ("3%"). Só o admin recebe. */
+  contratoAtual: string | null;
+};
 
 export type EmitirContratoParceiro = {
   id: string;
@@ -36,8 +58,7 @@ export type EmitirContratoParceiro = {
   representanteCpf: string | null;
   produtosHabilitados: string[];
   produtosContratados: string[];
-  comissaoPadraoBps: number | null;
-  comissaoCondominioBps: number | null;
+  comissoes: Record<ProdutoContrato, ComissaoNaEmissao>;
   /** Já tem acesso ao portal: e-mail e documento travam para quem não é admin. */
   temAcessoPortal: boolean;
 };
@@ -47,13 +68,7 @@ const PRODUTOS = [
   { id: "CONDOMINIO", rotulo: "Crédito para condomínio" },
 ] as const;
 
-const PADRAO_BPS = 300;
 const soDocumento = (v: string | null) => (v ?? "").replace(/[^0-9A-Za-z]/g, "");
-const pct = (bps: number | null) => ((bps ?? PADRAO_BPS) / 100).toLocaleString("pt-BR");
-function lerPct(texto: string): number | null {
-  const n = Number(texto.replace(",", "."));
-  return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) : null;
-}
 
 export function ParceiroEmitirContrato({
   parceiro,
@@ -62,7 +77,7 @@ export function ParceiroEmitirContrato({
   variant = "outline",
 }: {
   parceiro: EmitirContratoParceiro;
-  /** Admin muda percentual e identidade depois do convite. */
+  /** Admin escolhe a comissão e muda a identidade depois do convite. */
   admin: boolean;
   rotulo?: string;
   variant?: "outline" | "default";
@@ -96,8 +111,10 @@ function Formulario({
   const router = useRouter();
   const inicial = p.produtosHabilitados.filter((x) => x === "CGI" || x === "CONDOMINIO");
   const [produtos, setProdutos] = useState<string[]>(inicial.length ? inicial : ["CGI"]);
-  const [cgi, setCgi] = useState(pct(p.comissaoPadraoBps));
-  const [cond, setCond] = useState(pct(p.comissaoCondominioBps));
+  const [escolhas, setEscolhas] = useState<Escolhas>({
+    CGI: escolhaInicial(p.comissoes.CGI.bps),
+    CONDOMINIO: escolhaInicial(p.comissoes.CONDOMINIO.bps),
+  });
   const [email, setEmail] = useState(p.email ?? "");
   const [doc, setDoc] = useState(maskCpfCnpj(p.cpfCnpj ?? ""));
   const [empresa, setEmpresa] = useState(p.empresa ?? "");
@@ -110,8 +127,9 @@ function Formulario({
 
   const travado = p.temAcessoPortal && !admin;
   const pj = soDocumento(doc).length === 14;
-  const bpsCgi = lerPct(cgi);
-  const bpsCond = lerPct(cond);
+  // Quem não é admin não escolhe: a prévia e a emissão usam o que está no cadastro.
+  const previaCgi = admin ? parametroDaPrevia(escolhas.CGI) : undefined;
+  const previaCond = admin ? parametroDaPrevia(escolhas.CONDOMINIO) : undefined;
 
   // Prévia do texto, refeita (com pequeno atraso) a cada mudança.
   useEffect(() => {
@@ -119,8 +137,8 @@ function Formulario({
     const t = setTimeout(async () => {
       setCarregandoPrevia(true);
       const q = new URLSearchParams({ produtos: produtos.join(",") });
-      if (bpsCgi != null) q.set("cgi", String(bpsCgi));
-      if (bpsCond != null) q.set("cond", String(bpsCond));
+      if (previaCgi) q.set("cgi", previaCgi);
+      if (previaCond) q.set("cond", previaCond);
       if (soDocumento(doc)) q.set("doc", soDocumento(doc));
       if (email) q.set("email", email);
       if (empresa) q.set("empresa", empresa);
@@ -136,7 +154,7 @@ function Formulario({
       setCarregandoPrevia(false);
     }, 400);
     return () => clearTimeout(t);
-  }, [p.id, produtos, bpsCgi, bpsCond, doc, email, empresa, repNome, repCpf]);
+  }, [p.id, produtos, previaCgi, previaCond, doc, email, empresa, repNome, repCpf]);
 
   const falta: string[] = [];
   if (!email.trim()) falta.push("e-mail");
@@ -158,8 +176,9 @@ function Formulario({
     setErro(null);
     if (produtos.length === 0) return setErro("Marque pelo menos um produto.");
     if (falta.length > 0) return setErro(`Falta preencher: ${falta.join(", ")}.`);
-    if (admin && ((produtos.includes("CGI") && bpsCgi == null) || (produtos.includes("CONDOMINIO") && bpsCond == null))) {
-      return setErro("Percentual inválido. Use um número entre 0 e 100.");
+    const percentuais = percentuaisDaEmissao(produtos, escolhas);
+    if (admin && percentuais.invalido) {
+      return setErro("Informe o percentual combinado, entre 0 e 100, ou escolha a tabela da Credios.");
     }
     setBusy(true);
     try {
@@ -168,7 +187,8 @@ function Formulario({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           produtos,
-          ...(admin ? { comissaoCgiBps: bpsCgi, comissaoCondominioBps: bpsCond } : {}),
+          // Tabela vai como null; quem não é admin não manda percentual.
+          ...(admin && !percentuais.invalido ? percentuais.corpo : {}),
           dados: travado
             ? undefined
             : {
@@ -194,7 +214,7 @@ function Formulario({
           ? "Contrato emitido. O parceiro recebeu o convite do portal com o contrato."
           : json.avisado === "novo_contrato"
             ? "Contrato emitido. O parceiro recebeu um e-mail para assinar."
-            : "Contrato emitido. O e-mail ao parceiro não saiu — avise por WhatsApp.",
+            : "Contrato emitido. O e-mail ao parceiro não saiu. Avise por WhatsApp.",
       );
       onFechar();
       router.refresh();
@@ -207,7 +227,7 @@ function Formulario({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Emitir contrato — {p.nome}</DialogTitle>
+        <DialogTitle>Emitir contrato: {p.nome}</DialogTitle>
         <DialogDescription>
           Marque o que o parceiro vai indicar. O contrato traz só as cláusulas desses produtos.
           {temContrato
@@ -229,8 +249,6 @@ function Formulario({
             {PRODUTOS.map((x) => {
               const coberto = p.produtosContratados.includes(x.id);
               const marcado = produtos.includes(x.id);
-              const bps = x.id === "CGI" ? cgi : cond;
-              const setBps = x.id === "CGI" ? setCgi : setCond;
               return (
                 <div key={x.id} className="rounded-lg border border-line-subtle p-3">
                   <label className="flex cursor-pointer items-start gap-2 text-sm">
@@ -249,23 +267,14 @@ function Formulario({
                     </span>
                   </label>
                   {marcado && (
-                    <div className="mt-2 flex items-center gap-2 pl-6 text-sm">
-                      <Label htmlFor={`pct-${x.id}`} className="text-fg-secondary">
-                        Comissão
-                      </Label>
-                      <Input
-                        id={`pct-${x.id}`}
-                        inputMode="decimal"
-                        value={bps}
-                        onChange={(e) => setBps(e.target.value)}
-                        disabled={!admin || busy}
-                        className="h-8 w-20 text-right tabular-nums"
-                      />
-                      <span className="text-fg-secondary">%</span>
-                      {!admin && (
-                        <span className="text-xs text-fg-tertiary">padrão — só o admin muda</span>
-                      )}
-                    </div>
+                    <Comissao
+                      produto={x.id}
+                      comissao={p.comissoes[x.id]}
+                      escolha={escolhas[x.id]}
+                      admin={admin}
+                      disabled={busy}
+                      onMudar={(e) => setEscolhas((atual) => ({ ...atual, [x.id]: e }))}
+                    />
                   )}
                 </div>
               );
@@ -355,7 +364,7 @@ function Formulario({
         <p className="text-xs text-fg-secondary">
           {novoProduto || !temContrato
             ? "O parceiro recebe por e-mail o link para ler e assinar no portal."
-            : "Nova versão com os mesmos produtos: use para mudar percentual ou corrigir dados."}
+            : "Nova versão com os mesmos produtos: use para mudar a comissão ou corrigir dados."}
         </p>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onFechar} disabled={busy}>
@@ -368,6 +377,85 @@ function Formulario({
         </div>
       </DialogFooter>
     </>
+  );
+}
+
+/** Tabela da Credios ou percentual combinado. Quem não é admin só vê qual vale. */
+function Comissao({
+  produto,
+  comissao,
+  escolha,
+  admin,
+  disabled,
+  onMudar,
+}: {
+  produto: ProdutoContrato;
+  comissao: ComissaoNaEmissao;
+  escolha: EscolhaComissao;
+  admin: boolean;
+  disabled: boolean;
+  onMudar: (e: EscolhaComissao) => void;
+}) {
+  const tabela = descricaoDaTabela(produto);
+  if (!admin) {
+    return (
+      <p className="mt-2 pl-6 text-xs text-fg-secondary">
+        {comissao.combinado
+          ? "Comissão: percentual combinado com o administrador."
+          : `Comissão pela tabela da Credios: ${tabela}.`}
+      </p>
+    );
+  }
+  const mudanca = mudancaDeComissao(produto, comissao.contratoAtual, escolha);
+  const comTabela = mudancaDeComissao(produto, comissao.contratoAtual, { ...escolha, modo: "tabela" });
+  return (
+    <div className="mt-3 space-y-2 pl-6">
+      <RadioGroup
+        value={escolha.modo}
+        onValueChange={(v) => onMudar({ ...escolha, modo: v as EscolhaComissao["modo"] })}
+        disabled={disabled}
+        aria-label="Comissão"
+        className="gap-2.5"
+      >
+        <label className="flex cursor-pointer items-start gap-2 text-sm">
+          <RadioGroupItem value="tabela" className="mt-0.5" />
+          <span className="grid gap-0.5">
+            Tabela da Credios
+            <span className="text-xs text-fg-secondary">
+              {tabela}
+              {comTabela && !mudanca && `. Muda a comissão das próximas indicações, hoje de ${comTabela.de}.`}
+            </span>
+          </span>
+        </label>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2">
+            <RadioGroupItem value="combinado" />
+            Percentual combinado
+          </label>
+          {escolha.modo === "combinado" && (
+            <span className="flex items-center gap-1.5">
+              <Input
+                aria-label="Percentual combinado"
+                inputMode="decimal"
+                value={escolha.texto}
+                onChange={(e) => onMudar({ ...escolha, texto: e.target.value })}
+                disabled={disabled}
+                className="h-8 w-20 text-right tabular-nums"
+              />
+              <span className="text-fg-secondary">%</span>
+            </span>
+          )}
+        </div>
+      </RadioGroup>
+      {mudanca && (
+        <Alert variant="warning">
+          <AlertDescription>
+            O contrato assinado paga {mudanca.de}. Com este, as próximas indicações passam a pagar{" "}
+            {mudanca.para}, a partir da assinatura. As anteriores continuam como estão.
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }
 

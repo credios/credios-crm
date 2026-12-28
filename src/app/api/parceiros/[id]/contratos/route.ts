@@ -12,11 +12,13 @@ import { emitirContrato } from "@/lib/parceiros/emissao";
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/parceiros/[id]/contratos — "Emitir contrato" (CGI, condomínio ou
-// os dois). Responsável pelo parceiro, gerente ou admin; percentual fora do
-// padrão e mudança de identidade depois do convite: só admin.
+// os dois). Responsável pelo parceiro, gerente ou admin; mudar a comissão e a
+// identidade depois do convite: só admin.
 
 const schema = z.object({
   produtos: z.array(z.enum(["CGI", "CONDOMINIO"])).min(1).max(2),
+  // Percentual combinado em bps. null = tabela da Credios; ausente = como está
+  // no cadastro.
   comissaoCgiBps: z.number().int().min(0).max(10_000).nullable().optional(),
   comissaoCondominioBps: z.number().int().min(0).max(10_000).nullable().optional(),
   dados: z
@@ -56,7 +58,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
   const data = parsed.data;
   const admin = podeDefinirComercial(user);
-  // Quem não é admin emite com o percentual que já está no cadastro.
+  // Quem não é admin emite com o que já está no cadastro: o percentual combinado
+  // ou, sem ele, a tabela da Credios (null). Trocar um pelo outro é do admin.
   const mudaCgi =
     data.comissaoCgiBps !== undefined && data.comissaoCgiBps !== p.comissaoPadraoBps;
   const mudaCond =
@@ -64,7 +67,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     data.comissaoCondominioBps !== p.comissaoCondominioBps;
   if (!admin && (mudaCgi || mudaCond)) {
     return NextResponse.json(
-      { error: "Só o administrador define percentual diferente do padrão." },
+      { error: "Só o administrador muda a comissão do parceiro." },
       { status: 403 },
     );
   }

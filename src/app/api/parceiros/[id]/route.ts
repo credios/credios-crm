@@ -17,6 +17,7 @@ import { db } from "@/lib/db";
 import { isValidCpf, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 import { sincronizarEmailDeLogin } from "@/lib/portal-parceiro/conta";
 import {
+  ATIVIDADE_INTERMEDIACAO,
   PARCEIRO_MOTIVOS_ENCERRAMENTO,
   PARCEIRO_MOTIVOS_PERDA,
   PARCEIRO_SEGMENTOS,
@@ -46,6 +47,7 @@ const patchSchema = z.object({
   cidade: z.string().max(120).optional().nullable(),
   estado: z.string().length(2).optional().nullable(),
   cpfCnpj: z.string().max(20).optional().nullable(),
+  atividadeIntermediacao: z.enum(ATIVIDADE_INTERMEDIACAO).optional().nullable(),
   representanteNome: z.string().max(160).optional().nullable(),
   representanteCpf: z.string().max(20).optional().nullable(),
   notas: z.string().max(4000).optional().nullable(),
@@ -59,6 +61,7 @@ const patchSchema = z.object({
   motivoTransferencia: z.string().max(300).optional().nullable(),
   produtosHabilitados: z.array(z.enum(PRODUTOS_ATIVOS)).min(1).optional(),
   pixChave: z.string().max(160).optional().nullable(),
+  // null = sem percentual combinado, vale a tabela da Credios.
   comissaoPadraoBps: z.number().int().min(0).max(10_000).optional().nullable(),
   comissaoCondominioBps: z.number().int().min(0).max(10_000).optional().nullable(),
 });
@@ -147,6 +150,11 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (data.cidade !== undefined) set.cidade = data.cidade?.trim() ?? null;
   if (data.estado !== undefined) set.estado = data.estado?.toUpperCase() ?? null;
   if (novoDoc !== undefined) set.cpfCnpj = novoDoc;
+  if (data.atividadeIntermediacao !== undefined) {
+    // É um dado do CNPJ: quem está em CPF não tem.
+    const doc = limparDocumento(novoDoc !== undefined ? novoDoc : parceiro.cpfCnpj);
+    set.atividadeIntermediacao = doc.length === 14 ? data.atividadeIntermediacao : null;
+  }
   if (data.notas !== undefined) set.notas = data.notas?.trim() ?? null;
 
   // ── Gestão comercial (admin) ──

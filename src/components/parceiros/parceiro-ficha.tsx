@@ -5,7 +5,15 @@ import {
   ParceiroRegistrarContato,
   ParceiroStatusSelect,
 } from "@/components/parceiros/parceiro-acoes";
-import { ParceiroEmitirContrato } from "@/components/parceiros/parceiro-emitir-contrato";
+import type { ComissaoEmVigor } from "@/components/parceiros/comissao-tela";
+import {
+  ParceiroConversa,
+  type ConversaDaFicha,
+} from "@/components/parceiros/parceiro-conversa";
+import {
+  ParceiroEmitirContrato,
+  type ComissaoNaEmissao,
+} from "@/components/parceiros/parceiro-emitir-contrato";
 import { ParceiroTransferir } from "@/components/parceiros/parceiro-transferir";
 import { ParceiroAcessoPortal } from "@/components/parceiros/parceiro-acesso-portal";
 import {
@@ -38,6 +46,7 @@ import {
 } from "@/lib/parceiros/constants";
 import { COMISSAO_STATUS_LABEL, type ComissaoStatus } from "@/lib/parceiros/constants";
 import { diasDesde, SAUDE_ROTULO, SAUDE_TOM, type Saude } from "@/lib/parceiros/saude";
+import type { ProdutoContrato } from "@/lib/portal-parceiro/contrato/modelo";
 import { PRODUTO_LABEL_CURTO, type Produto } from "@/lib/produtos";
 
 const PORTAL_ROTULO: Record<string, string> = {
@@ -61,6 +70,7 @@ export type ParceiroFichaDados = {
   origem: string;
   consultorId: string | null;
   cpfCnpj: string | null;
+  atividadeIntermediacao: string | null;
   representanteNome: string | null;
   representanteCpf: string | null;
   notas: string | null;
@@ -68,8 +78,6 @@ export type ParceiroFichaDados = {
   produtosHabilitados: string[];
   produtosContratados: string[];
   pixChave: string | null;
-  comissaoPadraoBps: number | null;
-  comissaoCondominioBps: number | null;
   portalAcesso: string;
   portalPartnerId: string | null;
   convidadoPortalEm: string | null;
@@ -101,8 +109,9 @@ export type ProducaoFicha = {
   total: number;
   ativos: number;
   fechados: number;
-  valorPipeline: string | number;
-  valorLiberado: string | number;
+  /** Somas em R$: só o admin recebe. */
+  valorPipeline: string | number | null;
+  valorLiberado: string | number | null;
 };
 
 type Props = {
@@ -111,6 +120,11 @@ type Props = {
   indicacoes: IndicacaoFicha[];
   producao: ProducaoFicha | null;
   comissoes: ComissaoRow[];
+  /** Regra em vigor por produto. Só o admin recebe. */
+  comissaoEmVigor: Record<ProdutoContrato, ComissaoEmVigor> | null;
+  comissaoNaEmissao: Record<ProdutoContrato, ComissaoNaEmissao>;
+  /** Null = este parceiro nunca conversou com a Heloísa. */
+  conversa: ConversaDaFicha | null;
   contratos: ContratoRow[];
   consultores: { id: string; nome: string }[];
   consultorAtual: string | null;
@@ -139,6 +153,9 @@ export function ParceiroFicha({
   indicacoes,
   producao,
   comissoes,
+  comissaoEmVigor,
+  comissaoNaEmissao,
+  conversa,
   contratos,
   consultores,
   consultorAtual,
@@ -169,8 +186,7 @@ export function ParceiroFicha({
         representanteCpf: p.representanteCpf,
         produtosHabilitados: p.produtosHabilitados,
         produtosContratados: p.produtosContratados,
-        comissaoPadraoBps: p.comissaoPadraoBps,
-        comissaoCondominioBps: p.comissaoCondominioBps,
+        comissoes: comissaoNaEmissao,
         temAcessoPortal,
       }}
     />
@@ -302,6 +318,7 @@ export function ParceiroFicha({
               cidade: p.cidade,
               estado: p.estado,
               cpfCnpj: p.cpfCnpj,
+              atividadeIntermediacao: p.atividadeIntermediacao,
               representanteNome: p.representanteNome,
               representanteCpf: p.representanteCpf,
               notas: p.notas,
@@ -318,17 +335,18 @@ export function ParceiroFicha({
               produtosHabilitados: p.produtosHabilitados,
               produtosContratados: p.produtosContratados,
               pixChave: superAdmin ? p.pixChave : null,
-              comissaoPadraoBps: superAdmin ? p.comissaoPadraoBps : null,
-              comissaoCondominioBps: superAdmin ? p.comissaoCondominioBps : null,
+              comissoes: comissaoEmVigor,
             }}
             canEdit={superAdmin}
           />
+
+          {conversa && <ParceiroConversa conversa={conversa} />}
         </div>
 
         {/* Trabalho: histórico, indicações, portal e comissões. */}
         <div className="min-w-0">
           <Tabs defaultValue="historico" className="gap-4">
-            <TabsList variant="line">
+            <TabsList variant="line" className="overflow-x-auto">
               <TabsTrigger value="historico">
                 Histórico
                 <span className="tabular-nums text-fg-tertiary">{historico.length}</span>
@@ -502,7 +520,6 @@ export function ParceiroFicha({
               <TabsContent value="comissoes">
                 <ParceiroComissoes
                   parceiroId={p.id}
-                  comissaoPadraoBps={p.comissaoPadraoBps}
                   pixChave={p.pixChave}
                   indicacoes={indicacoes.map((i) => ({
                     leadId: i.leadId,

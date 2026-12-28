@@ -39,7 +39,8 @@ async function contarParceiros(perfil: Perfil, userId: string, modulo: boolean):
   const comModulo = perfil === "admin" || perfil === "gerente" || (modulo && perfil !== "marketing");
   if (!comModulo) return 0;
   const alertas = await alertasDeParceiros(escopoDoUsuario({ id: userId, perfil })).catch(() => []);
-  return new Set(alertas.map((a) => a.parceiroId)).size;
+  // Por endereço: quem ainda não tem cadastro não tem parceiroId, mas tem a própria conversa.
+  return new Set(alertas.map((a) => a.href)).size;
 }
 
 async function buscar(perfil: Perfil, userId: string, modulo: boolean): Promise<ContadoresNav> {
