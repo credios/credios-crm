@@ -311,10 +311,31 @@ describe("calcularProximoPasso", () => {
     expect(com.tipo).toBe("reuniao_futura");
     expect(com.titulo).toBe("Reunião terça, 10:00");
     expect(com.acaoPrincipal?.id).toBe("entrar_meet");
+    expect(com.secundarias.map((x) => x.id)).toEqual(["reuniao_aconteceu", "mudar_horario"]);
     const sem = calcularProximoPasso(
       entrada({ reuniaoFutura: { quando: "terça, 10:00", temLink: false } }),
     )!;
     expect(sem.acaoPrincipal).toBeNull();
+  });
+
+  it("reunião futura: a gestão também corrige; quem não edita só vê", () => {
+    const reuniaoFutura = { quando: "terça, 10:00", temLink: true };
+    const usuario = { perfil: "admin", ehDono: false, podeEditar: true, podeAtribuir: true, ehAdmin: true } as const;
+    const gestao = calcularProximoPasso(entrada({ usuario, reuniaoFutura }))!;
+    expect(gestao.acaoPrincipal).toBeNull();
+    expect(gestao.secundarias.map((x) => x.id)).toEqual(["reuniao_aconteceu", "mudar_horario"]);
+    const outro = calcularProximoPasso(
+      entrada({ usuario: { ...usuario, perfil: "consultor", podeEditar: false, ehAdmin: false }, reuniaoFutura }),
+    )!;
+    expect(outro.secundarias).toEqual([]);
+  });
+
+  it("reunião em andamento: dá para mudar o horário pelo menu", () => {
+    const p = calcularProximoPasso(
+      entrada({ reuniaoSemDesfecho: { quando: "hoje às 8h", emAndamento: true, nivel: "aviso" } }),
+    )!;
+    expect(p.acaoPrincipal?.id).toBe("registrar_reuniao");
+    expect(p.menu.map((x) => x.id)).toEqual(["mudar_horario"]);
   });
 
   it("documentos novos vêm antes de reunião futura; cadência antes de documentos", () => {

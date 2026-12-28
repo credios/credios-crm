@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { LinhaSolicitacoesScore } from "./linha-solicitacoes-score";
+import { MenuReuniao } from "./menu-reuniao";
 import { Section } from "@/components/shared/section";
 import { buttonVariants } from "@/components/ui/button";
 import { horaCurta, rotuloDiaReuniao } from "@/lib/minha-mesa/grupos";
@@ -11,6 +12,7 @@ import type {
   SolicitacaoScorePendente,
   ValoresARevisar,
 } from "@/lib/minha-mesa/queries";
+import { quandoFalado } from "@/lib/reunioes/desfecho";
 import { cn } from "@/lib/utils";
 
 // Trilho da Minha mesa (plano de design, 3.3): contexto ao lado da fila, em
@@ -206,10 +208,21 @@ function LinhaReuniao({ r, agora }: { r: ProximaReuniao; agora: Date }) {
           target="_blank"
           rel="noopener noreferrer"
           className={cn(buttonVariants({ variant: "tonal", size: "sm" }), "shrink-0")}
+          aria-label={`Entrar no Meet com ${r.leadNome}`}
         >
-          Entrar no Meet
+          Entrar
         </a>
       )}
+      <MenuReuniao
+        reuniao={{
+          reuniaoId: r.reuniaoId,
+          leadId: r.leadId,
+          leadNome: r.leadNome,
+          leadWhatsapp: r.leadWhatsapp,
+          quando: quandoFalado(r.inicio, agora),
+          inicio: r.inicio.toISOString(),
+        }}
+      />
     </li>
   );
 }

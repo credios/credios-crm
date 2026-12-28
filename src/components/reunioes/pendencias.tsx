@@ -218,7 +218,9 @@ export function PendenciasReuniao({ children }: { children: React.ReactNode }) {
                       ? "Falta só mandar o combinado ao cliente."
                       : pausa
                         ? `${janela.reuniao.leadNome}, ${janela.reuniao.quando}. Leva menos de um minuto: conte em poucas frases, ou dite.`
-                        : `Reunião de ${janela.reuniao.quando}. Conte em poucas frases, ou dite.`}
+                        : janela.reuniao.antecipada
+                          ? `Estava marcada para ${janela.reuniao.quando}. Ao registrar, o cliente não recebe mais o lembrete.`
+                          : `Reunião de ${janela.reuniao.quando}. Conte em poucas frases, ou dite.`}
                   </DialogDescription>
                 </DialogHeader>
                 <RegistroReuniaoForm

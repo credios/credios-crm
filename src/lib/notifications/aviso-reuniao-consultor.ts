@@ -1,5 +1,6 @@
 // Aviso por WhatsApp ao consultor quando o CLIENTE marca ou remarca reunião,
-// pela Heloísa ou pelo site (owner, 29/11/2026). Uma vez por reunião, horário e
+// pela Heloísa ou pelo site (owner, 29/11/2026), ou quando outra pessoa da equipe
+// muda o horário (28/12/2026). Uma vez por reunião, horário e
 // consultor. Sai na hora; a varredura do cron de SLA (5 em 5 min) cobre falha
 // de envio e reunião que mudou de consultor junto com o lead.
 
@@ -63,9 +64,14 @@ export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean
       )
       .orderBy(desc(interacoes.criadoEm))
       .limit(1);
-    const meta = (marcacao?.metadata ?? {}) as { remarcada?: boolean; marcada_por?: string };
-    // O próprio consultor marcou (registro da reunião anterior): já sabe.
-    if (meta.marcada_por === "consultor" && !meta.remarcada) return false;
+    const meta = (marcacao?.metadata ?? {}) as {
+      remarcada?: boolean;
+      marcada_por?: string;
+      consultorId?: string | null;
+    };
+    // O próprio consultor marcou ou mudou o horário: já sabe. (A reunião que
+    // depois passou para outra pessoa avisa quem recebeu.)
+    if (meta.marcada_por === "consultor" && meta.consultorId === consultor.id) return false;
 
     const env = await enviarTemplateWhatsApp(
       fone,
@@ -120,11 +126,20 @@ export async function varrerAvisosDeReuniao(): Promise<number> {
     where r.status = 'agendada'
       and r.inicio > now()
       and exists (
-        select 1 from interacoes m
-        where m.lead_id = r.lead_id and m.tipo = 'reuniao'
-          and m.metadata ->> 'reuniaoId' = r.id::text
-          and m.criado_em >= ${INICIO}::timestamptz
-          and (m.metadata ->> 'marcada_por' is distinct from 'consultor')
+        -- vale a ÚLTIMA marcação: o cliente marcou, mas quem mudou o horário
+        -- depois pode ter sido o próprio consultor
+        select 1 from (
+          select m.metadata, m.criado_em from interacoes m
+          where m.lead_id = r.lead_id and m.tipo = 'reuniao'
+            and m.metadata ->> 'reuniaoId' = r.id::text
+          order by m.criado_em desc
+          limit 1
+        ) ultima
+        where ultima.criado_em >= ${INICIO}::timestamptz
+          and not (
+            coalesce(ultima.metadata ->> 'marcada_por', '') = 'consultor'
+            and coalesce(ultima.metadata ->> 'consultorId', '') = r.consultor_id::text
+          )
       )
       and not exists (
         select 1 from interacoes a

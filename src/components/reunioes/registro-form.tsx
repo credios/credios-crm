@@ -19,6 +19,7 @@ import type { ReuniaoParaRegistrar } from "@/lib/reunioes/evento";
 import { cn } from "@/lib/utils";
 
 import { BotaoDitar } from "./ditado";
+import { AvisarCliente } from "./mudar-horario";
 
 // O registro da reunião: aconteceu? → resumo (escrito ou ditado) → mensagem ao
 // cliente. O mesmo componente na ficha, na Minha mesa, na janela e na tela de
@@ -121,8 +122,8 @@ const NAO_ACONTECEU: { valor: Exclude<ResultadoReuniao, "realizada">; rotulo: st
   },
   {
     valor: "remarcada",
-    rotulo: "Remarcamos para outro dia",
-    detalhe: "A nova reunião entra na agenda e o cliente recebe o convite por e-mail.",
+    rotulo: "Remarcamos para outro horário",
+    detalhe: "A nova reunião entra na sua agenda.",
   },
 ];
 
@@ -138,12 +139,15 @@ function EtapaRegistro({
   onJaRegistrada: () => void;
 }) {
   const id = useId();
-  const [aconteceu, setAconteceu] = useState<boolean | null>(() => (lerRascunho(reuniao.reuniaoId) ? true : null));
+  const [aconteceu, setAconteceu] = useState<boolean | null>(() =>
+    reuniao.antecipada || lerRascunho(reuniao.reuniaoId) ? true : null,
+  );
   const [motivo, setMotivo] = useState<Exclude<ResultadoReuniao, "realizada"> | null>(null);
   const [resumo, setResumo] = useState(() => lerRascunho(reuniao.reuniaoId));
   const [nota, setNota] = useState("");
   const [dia, setDia] = useState("");
   const [hora, setHora] = useState("");
+  const [avisar, setAvisar] = useState(true);
   const [ditando, setDitando] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -175,13 +179,13 @@ function EtapaRegistro({
     const { ok, json } = await post(`/api/reunioes/${reuniao.reuniaoId}/desfecho`, {
       resultado,
       ...(resultado === "realizada" ? { resumo } : { nota }),
-      ...(resultado === "remarcada" ? { novoInicio: `${dia}T${hora}:00-03:00` } : {}),
+      ...(resultado === "remarcada" ? { novoInicio: `${dia}T${hora}:00-03:00`, avisarCliente: avisar } : {}),
     });
     setGravando(false);
     if (ok) {
       if (typeof json.mantida === "string") {
         toast.info(`O cliente já tinha escolhido outro horário: ${json.mantida}.`, {
-          description: "Mantive esse. Se preferir o seu, combine com ele e mude na agenda.",
+          description: "Mantive esse. Se preferir o seu, combine com ele e use “Mudar horário” na ficha.",
         });
       }
       return onGravada(resultado);
@@ -255,16 +259,19 @@ function EtapaRegistro({
         void registrar();
       }}
     >
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="A reunião aconteceu?">
-        <Escolha ativa={aconteceu === true} onClick={() => setAconteceu(true)} disabled={ocupado}>
-          <Check />
-          Aconteceu
-        </Escolha>
-        <Escolha ativa={aconteceu === false} onClick={() => setAconteceu(false)} disabled={ocupado}>
-          <X />
-          Não aconteceu
-        </Escolha>
-      </div>
+      {/* Antes da hora só existe uma resposta: ela já aconteceu. */}
+      {!reuniao.antecipada && (
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="A reunião aconteceu?">
+          <Escolha ativa={aconteceu === true} onClick={() => setAconteceu(true)} disabled={ocupado}>
+            <Check />
+            Aconteceu
+          </Escolha>
+          <Escolha ativa={aconteceu === false} onClick={() => setAconteceu(false)} disabled={ocupado}>
+            <X />
+            Não aconteceu
+          </Escolha>
+        </div>
+      )}
 
       {aconteceu === true && (
         <div className="grid gap-2">
@@ -316,16 +323,19 @@ function EtapaRegistro({
             ))}
           </RadioGroup>
           {motivo === "remarcada" && (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="grid gap-1.5">
-                <Label htmlFor={`${id}-dia`}>Novo dia</Label>
-                <Input id={`${id}-dia`} type="date" value={dia} onChange={(e) => setDia(e.target.value)} />
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor={`${id}-dia`}>Novo dia</Label>
+                  <Input id={`${id}-dia`} type="date" value={dia} onChange={(e) => setDia(e.target.value)} />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor={`${id}-hora`}>Horário</Label>
+                  <Input id={`${id}-hora`} type="time" value={hora} onChange={(e) => setHora(e.target.value)} />
+                </div>
               </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor={`${id}-hora`}>Horário</Label>
-                <Input id={`${id}-hora`} type="time" value={hora} onChange={(e) => setHora(e.target.value)} />
-              </div>
-            </div>
+              <AvisarCliente avisar={avisar} aoMudar={setAvisar} disabled={ocupado} />
+            </>
           )}
           {motivo && (
             <div className="grid gap-1.5">

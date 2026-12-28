@@ -14,6 +14,8 @@ const ACAO_ROTULO: Record<string, string> = {
   lead_atribuido: "Atribuiu um lead",
   lead_status_mudou: "Mudou a etapa de um lead",
   lead_excluido: "Excluiu um lead",
+  reuniao_desfecho: "Registrou uma reunião",
+  reuniao_horario_mudou: "Mudou o horário de uma reunião",
   usuario_criado: "Convidou um usuário",
   usuario_editado: "Editou um usuário",
   usuario_excluido: "Excluiu um usuário",

@@ -86,6 +86,9 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
 
   let enviados = 0;
   for (const r of pendentes) {
+    // Só ESTA reunião neste horário: marcar o lembrete não pode apagar uma
+    // mudança feita enquanto ele saía.
+    const mesmoHorario = and(eq(reunioes.id, r.reuniaoId), eq(reunioes.inicio, r.inicio));
     // Lembrete ao cliente sai pelo WhatsApp da Credios/e-mail automático:
     // mesma régua do resto do contato automatizado (CGI sem parceiro). Para
     // os demais, quem lembra é o consultor (o lembrete DELE segue abaixo).
@@ -94,9 +97,17 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
       await db
         .update(reunioes)
         .set({ lembreteEnviado: true, updatedAt: new Date() })
-        .where(eq(reunioes.id, r.reuniaoId));
+        .where(mesmoHorario);
       continue;
     }
+    // A lista foi lida no começo da rodada: a equipe pode ter acabado de
+    // registrar a reunião ou de mudar o horário.
+    const [aindaVale] = await db
+      .select({ id: reunioes.id })
+      .from(reunioes)
+      .where(and(mesmoHorario, eq(reunioes.status, "agendada"), eq(reunioes.lembreteEnviado, false)))
+      .limit(1);
+    if (!aindaVale) continue;
     const quando = quandoLabel(r.inicio);
     const quem: QuemFala =
       r.consultorNome && r.consultorEmail
@@ -154,7 +165,7 @@ export async function processarLembretesReuniao(): Promise<ResultadoLembretes> {
     await db
       .update(reunioes)
       .set({ lembreteEnviado: true, updatedAt: new Date() })
-      .where(eq(reunioes.id, r.reuniaoId));
+      .where(mesmoHorario);
 
     // WhatsApp enviado: grava o TEXTO real (é o que a Heloísa lê como histórico
     // da conversa). Só e-mail (ou nada): evento de sistema descrevendo o canal.
@@ -226,12 +237,13 @@ export async function processarLembretesConsultor(): Promise<ResultadoLembretes>
 
   let enviados = 0;
   for (const r of pendentes) {
+    const mesmoHorario = and(eq(reunioes.id, r.reuniaoId), eq(reunioes.inicio, r.inicio));
     // Condomínio não tem fluxo de reunião (decisão do owner, 2026-10-20).
     if (!ehCgi(r.lead)) {
       await db
         .update(reunioes)
         .set({ lembreteConsultorEnviado: true, updatedAt: new Date() })
-        .where(eq(reunioes.id, r.reuniaoId));
+        .where(mesmoHorario);
       continue;
     }
     if (!r.consultorEmail) continue;
@@ -249,7 +261,7 @@ export async function processarLembretesConsultor(): Promise<ResultadoLembretes>
     await db
       .update(reunioes)
       .set({ lembreteConsultorEnviado: true, updatedAt: new Date() })
-      .where(eq(reunioes.id, r.reuniaoId));
+      .where(mesmoHorario);
     enviados++;
   }
 

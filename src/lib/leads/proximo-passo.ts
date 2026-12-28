@@ -44,6 +44,8 @@ export type AcaoPassoId =
   | "ver_documentos"
   | "revisei"
   | "entrar_meet"
+  | "reuniao_aconteceu"
+  | "mudar_horario"
   | "reabrir"
   | "atribuir"
   | "assumir"
@@ -83,7 +85,7 @@ export type ProximoPasso = {
   quemAtende: { texto: string; aba: "conversa" | null } | null;
   /** Um só: o botão azul cheio da tela. */
   acaoPrincipal: AcaoPasso | null;
-  /** Botões contornados ao lado do principal (no máximo dois). */
+  /** Botões contornados: o primeiro ao lado do principal, os demais no menu (na decisão e na reunião marcada, todos à vista). */
   secundarias: AcaoPasso[];
   /** O resto, no menu "⋯" (adiar, pular, abrir sem a mensagem, ver a mensagem). */
   menu: AcaoPasso[];
@@ -164,6 +166,12 @@ const ETAPAS_INICIAIS = new Set([
   "conversa_inicial",
   "reuniao_agendada",
 ]);
+
+/** O que dá para fazer com uma reunião marcada, em qualquer passo do lead. */
+export const ACOES_REUNIAO_MARCADA: AcaoPasso[] = [
+  { id: "reuniao_aconteceu", rotulo: "Já aconteceu" },
+  { id: "mudar_horario", rotulo: "Mudar horário" },
+];
 
 export function formatarDuracaoCurta(minutos: number): string {
   const m = Math.max(0, Math.round(minutos));
@@ -303,7 +311,7 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
         quemAtende: atendimento,
         acaoPrincipal: { id: "registrar_reuniao", rotulo: "Registrar a reunião" },
         secundarias: emAndamento ? [{ id: "entrar_meet", rotulo: "Entrar na reunião" }] : [],
-        menu: [],
+        menu: emAndamento ? [{ id: "mudar_horario", rotulo: "Mudar horário" }] : [],
         cadencia: null,
       },
       e,
@@ -487,9 +495,11 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
     );
   }
 
-  // 5. Reunião marcada.
+  // 5. Reunião marcada. Ela pode ter acontecido antes da hora ou mudado de
+  // horário na conversa com o cliente: as duas saídas ficam à vista, também
+  // para a gestão (não é cobrança, é correção).
   if (e.reuniaoFutura) {
-    return semAcao(
+    const passo = semAcao(
       {
         tipo: "reuniao_futura",
         tom: "info",
@@ -497,12 +507,13 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
         prazo: null,
         quemAtende: atendimento,
         acaoPrincipal: e.reuniaoFutura.temLink ? { id: "entrar_meet", rotulo: "Entrar no Meet" } : null,
-        secundarias: [...acaoAssumir(e), ...acaoSimulacao(e)].slice(0, 2),
-        menu: [],
+        secundarias: [],
+        menu: [...acaoAssumir(e), ...acaoSimulacao(e)],
         cadencia: null,
       },
       e,
     );
+    return e.usuario.podeEditar ? { ...passo, secundarias: ACOES_REUNIAO_MARCADA } : passo;
   }
 
   // 5b. Em análise ou negociação, quem deve notícia é a Credios.

@@ -29,9 +29,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { comDesfazer } from "@/lib/desfazer";
 import { formatPhoneNacional } from "@/lib/formatters/phone";
-import type { AcaoPasso, ProximoPasso as DadosProximoPasso } from "@/lib/leads/proximo-passo";
+import {
+  ACOES_REUNIAO_MARCADA,
+  type AcaoPasso,
+  type ProximoPasso as DadosProximoPasso,
+} from "@/lib/leads/proximo-passo";
 import type { MensagemDaAcao, PainelMensagens } from "@/lib/mensagens/tipos";
-import { abrirRegistroDaReuniao, tratarLeadCongelado, type ReuniaoParaRegistrar } from "@/lib/reunioes/evento";
+import {
+  abrirMudarHorario,
+  abrirRegistroDaReuniao,
+  tratarLeadCongelado,
+  type ReuniaoMarcada,
+} from "@/lib/reunioes/evento";
 import { cn } from "@/lib/utils";
 
 /** Eventos que o cabeçalho escuta (abre o diálogo, sem levar estado até aqui). */
@@ -49,7 +58,9 @@ type Props = {
   tarefa: string | null;
   painel: PainelMensagens | null;
   /** Reunião que pede registro. */
-  reuniao: ReuniaoParaRegistrar | null;
+  reuniao: ReuniaoMarcada | null;
+  /** Reunião marcada para depois, quando quem olha pode mexer nela. */
+  reuniaoFutura: ReuniaoMarcada | null;
   /** Link do Meet da reunião marcada. */
   meetLink: string | null;
   documentosNovos: number;
@@ -88,6 +99,7 @@ export function ProximoPasso({
   tarefa,
   painel,
   reuniao,
+  reuniaoFutura,
   meetLink,
   documentosNovos,
 }: Props) {
@@ -220,6 +232,11 @@ export function ProximoPasso({
     });
   }
 
+  function mexerNaReuniao(a: AcaoPasso, alvo: ReuniaoMarcada) {
+    if (a.id === "mudar_horario") abrirMudarHorario(alvo);
+    else abrirRegistroDaReuniao({ ...alvo, antecipada: true });
+  }
+
   function executar(a: AcaoPasso) {
     switch (a.id) {
       case "whatsapp_registrar":
@@ -261,6 +278,12 @@ export function ProximoPasso({
       case "registrar_reuniao":
         if (reuniao) abrirRegistroDaReuniao(reuniao);
         return;
+      case "reuniao_aconteceu":
+      case "mudar_horario": {
+        // Em andamento, é a que está na tela; nos outros passos, a marcada.
+        const alvo = passo.tipo === "reuniao_sem_desfecho" ? reuniao : reuniaoFutura;
+        return alvo ? mexerNaReuniao(a, alvo) : undefined;
+      }
       case "entrar_meet":
         if (meetLink) window.open(meetLink, "_blank", "noopener,noreferrer");
         return;
@@ -283,8 +306,9 @@ export function ProximoPasso({
   const ocupado = pending !== null || encerrando;
   const botaoPrincipal = passo.acaoPrincipal;
   const ehDecisao = cad?.tipo === "decisao";
-  // Na decisão as duas saídas têm o mesmo peso e ficam à vista.
-  const [secundaria, ...demais] = ehDecisao ? [] : passo.secundarias;
+  // Na decisão e na reunião marcada as duas saídas têm o mesmo peso e ficam à vista.
+  const todasAVista = ehDecisao || passo.tipo === "reuniao_futura";
+  const [secundaria, ...demais] = todasAVista ? [] : passo.secundarias;
   const menu = [...demais, ...passo.menu].filter(
     (a) => (a.id !== "ver_mensagem" && a.id !== "encerrar_despedida") || mensagem,
   );
@@ -364,7 +388,7 @@ export function ProximoPasso({
 
         <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>button]:flex-1">
           {botaoPrincipal && botao(botaoPrincipal, "principal")}
-          {ehDecisao && passo.secundarias.map((a) => botao(a, "secundaria"))}
+          {todasAVista && passo.secundarias.map((a) => botao(a, "secundaria"))}
           {secundaria && botao(secundaria, "secundaria")}
           {menu.length > 0 && (
             <DropdownMenu>
@@ -386,6 +410,25 @@ export function ProximoPasso({
       </div>
 
       {passo.detalhe && <p className="mt-0.5 pl-3.5 text-sm text-fg-secondary">{passo.detalhe}</p>}
+
+      {/* O passo é outro, mas há reunião marcada: ela pode já ter acontecido ou mudado de hora. */}
+      {reuniaoFutura && passo.tipo !== "reuniao_futura" && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-subtle pt-2">
+          <p className="pl-3.5 text-sm text-fg-primary">Reunião marcada para {reuniaoFutura.quando}</p>
+          <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>button]:flex-1">
+            {ACOES_REUNIAO_MARCADA.map((a) => (
+              <Button
+                key={a.id}
+                variant="outline"
+                disabled={ocupado}
+                onClick={() => mexerNaReuniao(a, reuniaoFutura)}
+              >
+                {a.rotulo}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {adiando && (
         <div className="mt-2">

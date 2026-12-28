@@ -913,7 +913,12 @@ type ReuniaoConversa = {
 /** Reunião que importa pra conversa: futura, ou que começou há pouco. */
 async function reuniaoDaConversa(leadId: string): Promise<ReuniaoConversa | null> {
   const [r] = await db
-    .select({ id: reunioes.id, inicio: reunioes.inicio, meetLink: reunioes.meetLink })
+    .select({
+      id: reunioes.id,
+      inicio: reunioes.inicio,
+      meetLink: reunioes.meetLink,
+      status: reunioes.status,
+    })
     .from(reunioes)
     .where(
       and(
@@ -937,7 +942,8 @@ async function reuniaoDaConversa(leadId: string): Promise<ReuniaoConversa | null
   return {
     id: r.id,
     rotulo,
-    agoraEhAHora: diff > -20 * 60_000 && diff < 75 * 60_000,
+    // Já registrada como realizada: ninguém está esperando na sala.
+    agoraEhAHora: r.status === "agendada" && diff > -20 * 60_000 && diff < 75 * 60_000,
     comecou: diff > 0,
     meetLink: r.meetLink,
   };

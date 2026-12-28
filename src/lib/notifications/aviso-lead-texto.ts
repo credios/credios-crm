@@ -46,6 +46,10 @@ const fmtQuando = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export function situacaoDaReuniao(remarcada: boolean, marcadaPor: string | null): string {
+  // A equipe mexeu: só chega a quem não foi o autor da mudança.
+  if (marcadaPor === "equipe" || marcadaPor === "consultor") {
+    return remarcada ? "com novo horário, mudado pela equipe" : "marcada pela equipe";
+  }
   if (remarcada) return "remarcada pelo cliente com a Heloísa";
   return marcadaPor === "site" ? "marcada pelo cliente no site" : "marcada pelo cliente com a Heloísa";
 }

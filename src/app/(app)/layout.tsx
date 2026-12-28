@@ -1,6 +1,7 @@
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { redirect } from "next/navigation";
 
+import { MudarHorarioReuniao } from "@/components/reunioes/mudar-horario";
 import { PendenciasReuniao } from "@/components/reunioes/pendencias";
 import { AtalhosGlobais } from "@/components/shared/atalhos";
 import { BottomNav } from "@/components/shared/bottom-nav";
@@ -99,7 +100,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {appUser.perfil === "marketing" ? (
               children
             ) : (
-              <PendenciasReuniao>{children}</PendenciasReuniao>
+              <>
+                <PendenciasReuniao>{children}</PendenciasReuniao>
+                <MudarHorarioReuniao />
+              </>
             )}
           </div>
         </main>

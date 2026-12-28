@@ -100,8 +100,15 @@ export type NovoEvento = {
   inicioISO: string;
   fimISO: string;
   convidados?: string[]; // e-mails (cliente)
+  /** false: o Google não manda e-mail a ninguém. Padrão: manda. */
+  avisar?: boolean;
 };
 export type EventoCriado = { eventId: string; meetLink: string | null; htmlLink: string | null };
+
+/** O evento foi apagado na agenda do Google: não há o que mover. */
+export class EventoNaoExiste extends Error {}
+
+const envio = (avisar: boolean) => `sendUpdates=${avisar ? "all" : "none"}`;
 
 /** Cria evento na agenda do consultor com link do Google Meet; convida participantes. */
 export async function criarEvento(ev: NovoEvento): Promise<EventoCriado> {
@@ -121,7 +128,7 @@ export async function criarEvento(ev: NovoEvento): Promise<EventoCriado> {
   };
   const url =
     `${CAL_API}/calendars/${encodeURIComponent(ev.subject)}/events` +
-    `?conferenceDataVersion=1&sendUpdates=all`;
+    `?conferenceDataVersion=1&${envio(ev.avisar !== false)}`;
   const resp = await fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -138,19 +145,21 @@ export async function criarEvento(ev: NovoEvento): Promise<EventoCriado> {
 
 /**
  * Move um evento existente pra novo horário (remarcação). Usa PATCH pra manter o
- * MESMO link do Meet e a thread do convite — o Google envia "evento atualizado"
- * aos convidados. Notifica todos (sendUpdates=all).
+ * MESMO link do Meet e a thread do convite. Com `avisar`, o Google envia "evento
+ * atualizado" aos convidados; sem, muda em silêncio (o consultor já combinou o
+ * horário com o cliente). Evento apagado no Google → `EventoNaoExiste`.
  */
 export async function atualizarHorarioEvento(
   subject: string,
   eventId: string,
   inicioISO: string,
   fimISO: string,
+  { avisar = true }: { avisar?: boolean } = {},
 ): Promise<void> {
   const token = await getAccessToken(subject);
   const url =
     `${CAL_API}/calendars/${encodeURIComponent(subject)}/events/${encodeURIComponent(eventId)}` +
-    `?sendUpdates=all`;
+    `?${envio(avisar)}`;
   const resp = await fetch(url, {
     method: "PATCH",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -159,10 +168,12 @@ export async function atualizarHorarioEvento(
       end: { dateTime: fimISO, timeZone: TZ },
     }),
   });
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "");
-    throw new Error(`google patchEvent: ${resp.status} ${body.slice(0, 200)}`);
+  const body = await resp.text().catch(() => "");
+  // Evento apagado à mão: o Google responde 404/410, ou aceita e devolve "cancelled".
+  if (resp.status === 404 || resp.status === 410 || (resp.ok && /"status":\s*"cancelled"/.test(body))) {
+    throw new EventoNaoExiste(`google patchEvent: evento ${eventId} não existe mais`);
   }
+  if (!resp.ok) throw new Error(`google patchEvent: ${resp.status} ${body.slice(0, 200)}`);
 }
 
 /**

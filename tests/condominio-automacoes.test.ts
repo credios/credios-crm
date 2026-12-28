@@ -145,9 +145,11 @@ describe("lembrete de reunião ao cliente", () => {
     consultorNome: "Rodrigo Audi",
     consultorEmail: "rodrigo@credios.com.br",
   };
+  /** Conferência logo antes de enviar: continua marcada, no mesmo horário. */
+  const aindaMarcada = [{ id: "r1" }];
 
   it("CGI direto: modelo com os dois botões (consultor e sala) + e-mail", async () => {
-    selects.push([cgi]);
+    selects.push([cgi], aindaMarcada);
     const r = await processarLembretesReuniao();
     expect(enviarTemplateWhatsApp).toHaveBeenCalledTimes(1);
     const [fone, modelo, , vars, opts] = enviarTemplateWhatsApp.mock.calls[0] as unknown as [
@@ -163,7 +165,7 @@ describe("lembrete de reunião ao cliente", () => {
 
   it("modelo recusado e janela aberta: texto livre com os links escritos", async () => {
     enviarTemplateWhatsApp.mockResolvedValueOnce({ ok: false } as never);
-    selects.push([cgi], [{ criadoEm: new Date() }]);
+    selects.push([cgi], aindaMarcada, [{ criadoEm: new Date() }]);
     await processarLembretesReuniao();
     expect(enviarTextoWhatsApp).toHaveBeenCalledTimes(1);
     const [, texto] = enviarTextoWhatsApp.mock.calls[0] as unknown as [string, string];
@@ -173,7 +175,7 @@ describe("lembrete de reunião ao cliente", () => {
 
   it("modelo recusado e janela fechada: fica o e-mail", async () => {
     enviarTemplateWhatsApp.mockResolvedValueOnce({ ok: false } as never);
-    selects.push([cgi], []);
+    selects.push([cgi], aindaMarcada, []);
     const r = await processarLembretesReuniao();
     expect(enviarTextoWhatsApp).not.toHaveBeenCalled();
     expect(sendReuniaoLembreteEmail).toHaveBeenCalledTimes(1);

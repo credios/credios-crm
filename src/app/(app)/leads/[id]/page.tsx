@@ -556,7 +556,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       : Promise.resolve(null),
     emAndamento
       ? db
-          .select({ inicio: reunioes.inicio, meetLink: reunioes.meetLink })
+          .select({ id: reunioes.id, inicio: reunioes.inicio, meetLink: reunioes.meetLink })
           .from(reunioes)
           .where(
             and(
@@ -1119,6 +1119,19 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
                   leadNome: row.nome,
                   leadWhatsapp: lead.whatsapp,
                   quando: quandoFalado(reuniaoSemDesfecho.inicio),
+                  inicio: reuniaoSemDesfecho.inicio.toISOString(),
+                }
+              : null
+          }
+          reuniaoFutura={
+            reuniaoFutura && ctx.canEdit
+              ? {
+                  reuniaoId: reuniaoFutura.id,
+                  leadId: row.id,
+                  leadNome: row.nome,
+                  leadWhatsapp: lead.whatsapp,
+                  quando: quandoFalado(reuniaoFutura.inicio),
+                  inicio: reuniaoFutura.inicio.toISOString(),
                 }
               : null
           }

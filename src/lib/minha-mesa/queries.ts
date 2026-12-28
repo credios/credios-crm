@@ -922,6 +922,7 @@ export type ProximaReuniao = {
   meetLink: string | null;
   leadId: string;
   leadNome: string;
+  leadWhatsapp: string | null;
   leadStatus: string;
   valorCreditoCentavos: number | null;
   hoje: boolean;
@@ -941,6 +942,7 @@ export async function getProximasReunioes(
       meetLink: reunioes.meetLink,
       leadId: leadsTable.id,
       leadNome: leadsTable.nome,
+      leadWhatsapp: leadsTable.whatsapp,
       leadStatus: leadsTable.status,
       valorCreditoCentavos: leadsTable.valorCreditoCentavos,
     })

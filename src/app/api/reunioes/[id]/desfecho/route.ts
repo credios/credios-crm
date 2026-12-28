@@ -6,6 +6,7 @@ import { extractRequestMeta, logAction } from "@/lib/audit";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { aoMudarStatusCadencia } from "@/lib/cadencia/engine";
 import { desfechoReuniaoMoveLead } from "@/lib/cadencia/tipos";
+import { atualizarHorarioEvento } from "@/lib/calendar/google";
 import { capiEvento } from "@/lib/capi/dispatch";
 import { db } from "@/lib/db";
 import { onLeadStageChange } from "@/lib/google-ads/dispatcher";
@@ -22,7 +23,8 @@ import {
   RESUMO_MAX,
   type ResultadoReuniao,
 } from "@/lib/reunioes/desfecho";
-import { agendarReuniao, reuniaoAtivaDoLead } from "@/lib/sdr/agendar";
+import { duracaoDaReuniao, horarioAntecipado, lerHorario } from "@/lib/reunioes/horario";
+import { agendarReuniao, reuniaoAtivaDoLead, rotuloReuniao } from "@/lib/sdr/agendar";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 
@@ -35,7 +37,11 @@ export const maxDuration = 60;
 //  - no_show (o cliente não veio): vai pra aguardando_resposta e o resgate começa.
 //  - consultor_ausente (a falta foi nossa): não conta como contato nem como
 //    falta do cliente; abre um "chame o cliente" com hora na Minha mesa.
-//  - remarcada: cria a nova na agenda, com convite ao cliente, e fecha esta.
+//  - remarcada: marca a nova na agenda e fecha esta. Com `avisarCliente: false`
+//    nada vai ao cliente, e a nova fica no mesmo evento e no mesmo link.
+// Aconteceu antes da hora (owner, 28/12/2026): "realizada" vale para reunião que
+// ainda não começou; o horário dela passa a ser o de agora. As outras três só
+// depois do início (antes, o caminho é mudar o horário).
 // Se o cliente já marcou outro horário sozinho, vale a reunião que ele marcou.
 // Lead que JÁ avançou além da reunião (docs, negociação…) mantém a etapa.
 
@@ -50,7 +56,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   if (!carregada.ok) return NextResponse.json({ error: carregada.error }, { status: carregada.status });
   const { reuniao, lead } = carregada;
 
-  let body: { resultado?: unknown; resumo?: unknown; nota?: unknown; novoInicio?: unknown };
+  let body: {
+    resultado?: unknown;
+    resumo?: unknown;
+    nota?: unknown;
+    novoInicio?: unknown;
+    avisarCliente?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -61,8 +73,13 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
   const agora = new Date();
   if (reuniao.status !== "agendada") return NextResponse.json(JA_REGISTRADA, { status: 409 });
-  if (reuniao.inicio > agora) {
-    return NextResponse.json({ error: "Esta reunião ainda não começou." }, { status: 400 });
+  // Realizada antes da hora: o horário antigo deixa de existir para o CRM.
+  const antecipada = resultado === "realizada" ? horarioAntecipado(reuniao, agora) : null;
+  if (reuniao.inicio > agora && !antecipada) {
+    return NextResponse.json(
+      { error: "Esta reunião ainda não começou. Se ela mudou de hora, use “Mudar horário”." },
+      { status: 400 },
+    );
   }
 
   const texto = typeof body.resumo === "string" ? body.resumo.trim().slice(0, RESUMO_MAX) : "";
@@ -74,8 +91,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
   let novoInicio: Date | null = null;
   if (resultado === "remarcada") {
-    novoInicio = typeof body.novoInicio === "string" ? new Date(body.novoInicio) : null;
-    if (!novoInicio || Number.isNaN(novoInicio.getTime()) || novoInicio <= agora) {
+    novoInicio = lerHorario(body.novoInicio);
+    if (!novoInicio || novoInicio <= agora) {
       return NextResponse.json({ error: "Escolha um dia e um horário que ainda não passaram." }, { status: 400 });
     }
   }
@@ -87,7 +104,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     // A nova nasce ANTES de fechar esta: se algo cair no meio, esta continua
     // aberta e a próxima tentativa encontra a que já foi marcada.
     try {
-      nova = await marcarNova(reuniao, lead, novoInicio!, user);
+      nova = await marcarNova(reuniao, lead, novoInicio!, user, body.avisarCliente !== false);
     } catch (e) {
       console.error("[desfecho] remarcação falhou:", e);
       return NextResponse.json(
@@ -100,7 +117,10 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   const deveMover = desfechoReuniaoMoveLead(lead.status);
   const novoStatus = etapaDepoisDoRegistro(resultado, nova !== null, lead.status);
   const frase: Record<ResultadoReuniao, string> = {
-    realizada: "✅ Reunião realizada.",
+    // Uma linha só: a mensagem ao cliente lê o resumo da segunda em diante.
+    realizada: antecipada
+      ? `✅ Reunião realizada antes do horário marcado (${rotuloReuniao(reuniao.inicio)}).`
+      : "✅ Reunião realizada.",
     no_show: "❌ O cliente não veio à reunião.",
     consultor_ausente: "⚠️ A reunião não aconteceu: o consultor não conseguiu entrar.",
     remarcada: `🔁 Reunião remarcada para ${nova?.rotulo ?? "outra data"}.`,
@@ -113,7 +133,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     // Só um registro vale: dois cliques, duas abas ou duas pessoas.
     const [fechada] = await tx
       .update(reunioes)
-      .set({ status: resultado, updatedAt: agora })
+      .set({ status: resultado, ...antecipada, updatedAt: agora })
       .where(and(eq(reunioes.id, id), eq(reunioes.status, "agendada")))
       .returning({ id: reunioes.id });
     if (!fechada) return null;
@@ -126,7 +146,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       metadata: {
         reuniaoId: id,
         desfecho: resultado,
-        quando: reuniao.inicio.toISOString(),
+        quando: (antecipada?.inicio ?? reuniao.inicio).toISOString(),
+        ...(antecipada ? { marcada_para: reuniao.inicio.toISOString() } : {}),
         ...(nova ? { novaReuniaoId: nova.reuniaoId } : {}),
       } as never,
     });
@@ -199,6 +220,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     }
   }
 
+  if (antecipada) after(() => liberarHorarioNaAgenda(reuniao, antecipada));
+
   if (resultado === "realizada" && ehCgi(lead)) {
     // Marco de mídia: a data é a da reunião, não a do registro.
     const feita = reuniao.fim < agora ? reuniao.fim : agora;
@@ -223,12 +246,41 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   });
 }
 
+/**
+ * O evento do Google vai para a hora em que a reunião aconteceu, sem avisar
+ * ninguém: o horário antigo fica livre e o celular do cliente não toca.
+ */
+async function liberarHorarioNaAgenda(
+  reuniao: typeof reunioes.$inferSelect,
+  real: { inicio: Date; fim: Date },
+) {
+  if (!reuniao.googleEventId || !reuniao.consultorId) return;
+  try {
+    const [dono] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, reuniao.consultorId))
+      .limit(1);
+    if (!dono) return;
+    await atualizarHorarioEvento(
+      dono.email,
+      reuniao.googleEventId,
+      real.inicio.toISOString(),
+      real.fim.toISOString(),
+      { avisar: false },
+    );
+  } catch (e) {
+    console.error(`[desfecho] agenda da reunião ${reuniao.id} não acompanhou:`, e);
+  }
+}
+
 /** Marca a nova reunião com a mesma duração, na agenda de quem fez a primeira. */
 async function marcarNova(
   reuniao: typeof reunioes.$inferSelect,
   lead: typeof leadsTable.$inferSelect,
   inicio: Date,
   user: { id: string; email: string },
+  avisarCliente: boolean,
 ) {
   const [dono] = await db
     .select({ id: users.id, email: users.email })
@@ -236,7 +288,6 @@ async function marcarNova(
     .where(and(eq(users.id, reuniao.consultorId ?? user.id), eq(users.ativo, true)))
     .limit(1);
   const quem = dono ?? { id: user.id, email: user.email };
-  const duracao = Math.max(15 * 60_000, reuniao.fim.getTime() - reuniao.inicio.getTime());
   return agendarReuniao({
     leadId: lead.id,
     leadNome: lead.nome,
@@ -244,7 +295,12 @@ async function marcarNova(
     consultorEmail: quem.email,
     clienteEmail: lead.email,
     inicioISO: inicio.toISOString(),
-    fimISO: new Date(inicio.getTime() + duracao).toISOString(),
+    fimISO: new Date(inicio.getTime() + duracaoDaReuniao(reuniao)).toISOString(),
     marcadaPor: "consultor",
+    avisarCliente,
+    // Sem convite novo, o cliente só tem o link antigo: a nova fica nele.
+    ...(!avisarCliente && dono && reuniao.googleEventId
+      ? { evento: { id: reuniao.googleEventId, meetLink: reuniao.meetLink } }
+      : {}),
   });
 }

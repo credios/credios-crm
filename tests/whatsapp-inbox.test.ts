@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   chaveRegistroDoDia,
@@ -21,7 +21,7 @@ import {
   textoEnviosDoDia,
 } from "@/lib/whatsapp/inbox/regras";
 import { iniciais, quandoCurto, rotuloDia, telefoneLegivel } from "@/components/whatsapp-inbox/formatos";
-import { emailDoNumero, lerNumerosMonitorados, usuarioDoNumero } from "@/lib/whatsapp/inbox/numeros";
+import { emailDoNumero, lerNumerosMonitorados, papelDoNumero, usuarioDoNumero } from "@/lib/whatsapp/inbox/numeros";
 
 const H = 60 * 60 * 1000;
 const D = 24 * H;
@@ -212,6 +212,36 @@ describe("números acompanhados (WHATSAPP_NUMEROS_MONITORADOS)", () => {
     ]);
     expect(lerNumerosMonitorados(undefined)).toEqual([]);
     expect(lerNumerosMonitorados("")).toEqual([]);
+  });
+});
+
+describe("dois números acompanhados ao mesmo tempo (Rodrigo e Gabriel)", () => {
+  const valor = "111111111111111:Rodrigo,222222222222222:Gabriel:gabriel@credios.com.br";
+  const usuarios = [
+    { id: "g", nome: "Gabriel Marinho Meirelles", email: "gabriel@credios.com.br", ativo: true },
+    { id: "r", nome: "Rodrigo Audi", email: "rodrigo@credios.com.br", ativo: true },
+  ];
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("cada mensagem vai para a aba do número que a recebeu; o da Heloísa continua dela", () => {
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "999999999999999");
+    vi.stubEnv("WHATSAPP_NUMEROS_MONITORADOS", valor);
+    expect(papelDoNumero("111111111111111")).toMatchObject({ tipo: "monitorado", numero: { rotulo: "Rodrigo" } });
+    expect(papelDoNumero("222222222222222")).toMatchObject({ tipo: "monitorado", numero: { rotulo: "Gabriel" } });
+    expect(papelDoNumero("999999999999999")).toEqual({ tipo: "principal" });
+    expect(papelDoNumero("333333333333333")).toEqual({ tipo: "desconhecido" });
+  });
+
+  it("o registro na ficha sai no nome do dono de cada número", () => {
+    const dono = (id: string, rotulo: string) =>
+      usuarioDoNumero({ rotulo }, emailDoNumero(valor, id), usuarios)?.id;
+    expect(dono("111111111111111", "Rodrigo")).toBe("r");
+    expect(dono("222222222222222", "Gabriel")).toBe("g");
+  });
+
+  it("o mesmo cliente falando com os dois: um registro por número, sem misturar", () => {
+    const chaves = ["111111111111111", "222222222222222"].map((n) => chaveRegistroDoDia(n, "lead-1", "2026-12-28"));
+    expect(new Set(chaves).size).toBe(2);
   });
 });
 

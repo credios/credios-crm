@@ -5,6 +5,7 @@ import {
   atualizarHorarioEvento,
   criarEvento,
   deletarEvento,
+  EventoNaoExiste,
   moverEvento,
 } from "@/lib/calendar/google";
 import { db } from "@/lib/db";
@@ -44,6 +45,10 @@ export type DadosAgendamento = {
   fimISO: string;
   /** Onde o cliente marcou (vai no aviso ao consultor). Padrão: Heloísa. */
   marcadaPor?: "heloisa" | "site" | "consultor";
+  /** false: nada vai ao cliente (nem convite, nem lembrete). Padrão: avisa. */
+  avisarCliente?: boolean;
+  /** Evento que já existe na agenda do consultor: muda de horário e mantém o link. */
+  evento?: { id: string; meetLink: string | null };
 };
 
 export type ReuniaoAgendada = {
@@ -53,20 +58,42 @@ export type ReuniaoAgendada = {
   rotulo: string; // "terça-feira, 01/07 às 14:00" (BRT)
 };
 
+/** Título e descrição do evento, iguais em todo lugar que cria um. */
+export function eventoDaReuniao(leadNome: string): { titulo: string; descricao: string } {
+  return {
+    titulo: `Credios — conversa com ${leadNome.split(/\s+/)[0] ?? leadNome}`,
+    descricao: DESCRICAO_REUNIAO,
+  };
+}
+
+/** Reaproveita o evento que já existe (mesmo link); apagado no Google, cria outro. */
+async function eventoNaAgenda(d: DadosAgendamento): Promise<{ eventId: string; meetLink: string | null }> {
+  const avisar = d.avisarCliente !== false;
+  if (d.evento) {
+    try {
+      await atualizarHorarioEvento(d.consultorEmail, d.evento.id, d.inicioISO, d.fimISO, { avisar });
+      return { eventId: d.evento.id, meetLink: d.evento.meetLink };
+    } catch (e) {
+      if (!(e instanceof EventoNaoExiste)) throw e;
+    }
+  }
+  return criarEvento({
+    ...eventoDaReuniao(d.leadNome),
+    subject: d.consultorEmail,
+    inicioISO: d.inicioISO,
+    fimISO: d.fimISO,
+    convidados: avisar && d.clienteEmail ? [d.clienteEmail] : [],
+    avisar,
+  });
+}
+
 /**
  * Cria o evento no Google Calendar do consultor (com Meet), grava a reunião e
  * registra na timeline do lead. Retorna os dados pra a Heloísa confirmar.
  */
 export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgendada> {
-  const primeiroNome = d.leadNome.split(/\s+/)[0] ?? d.leadNome;
-  const ev = await criarEvento({
-    subject: d.consultorEmail,
-    titulo: `Credios — conversa com ${primeiroNome}`,
-    descricao: DESCRICAO_REUNIAO,
-    inicioISO: d.inicioISO,
-    fimISO: d.fimISO,
-    convidados: d.clienteEmail ? [d.clienteEmail] : [],
-  });
+  const silenciosa = d.avisarCliente === false;
+  const ev = await eventoNaAgenda(d);
 
   const rot = rotuloReuniao(new Date(d.inicioISO));
   const [r] = await db
@@ -80,7 +107,7 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
       fim: new Date(d.fimISO),
       status: "agendada",
       // Marcada para daqui a pouco: o convite acabou de sair, sem lembrete.
-      lembreteEnviado: marcadaEmCimaDaHora(new Date(), new Date(d.inicioISO)),
+      lembreteEnviado: silenciosa || marcadaEmCimaDaHora(new Date(), new Date(d.inicioISO)),
     })
     .returning({ id: reunioes.id });
 
@@ -88,7 +115,9 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
     leadId: d.leadId,
     autorId: null,
     tipo: "reuniao",
-    conteudo: `📅 Reunião por vídeo agendada — ${rot}${ev.meetLink ? ` · ${ev.meetLink}` : ""}`,
+    conteudo: `📅 Reunião por vídeo agendada — ${rot}${ev.meetLink ? ` · ${ev.meetLink}` : ""}${
+      silenciosa ? " · sem aviso automático ao cliente" : ""
+    }`,
     metadata: {
       ...(d.marcadaPor === "consultor" ? {} : { canal: "whatsapp_ia" }),
       reuniaoId: r!.id,
