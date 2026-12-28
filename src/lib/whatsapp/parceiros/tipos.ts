@@ -137,6 +137,8 @@ export type DepsTurno = {
   agora(): Date;
   /** Lança se a IA falhar (as repetições ficam por conta de quem implementa). */
   interpretar(p: PedidoLeitura): Promise<Leitura>;
+  /** Os prazos do crédito para condomínio que o admin configurou, em meses. */
+  prazosCondominio(): Promise<readonly number[]>;
   cadastrar(d: DadosCadastro): Promise<ResultadoCadastro>;
   concluir(parceiroId: string): Promise<{ ok: true } | { ok: false; erro: string }>;
   criarLink(conversaId: string): Promise<string>;

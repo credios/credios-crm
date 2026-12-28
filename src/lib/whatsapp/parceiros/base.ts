@@ -7,7 +7,7 @@
 // (seção 2, definida pelo dono). Fato novo só com o ok dele.
 
 import { DOCS_APROVACAO, SEM_IOF } from "@/lib/condominio/textos";
-import { CARENCIAS, PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
+import { CARENCIAS } from "@/lib/condominio/simulacao";
 import {
   comissaoDaOperacao,
   descreverRegra,
@@ -115,6 +115,8 @@ export type ContextoResposta = {
   produtos: readonly Produto[];
   urlPrivacidade: string;
   urlPortal: string;
+  /** Prazos do crédito para condomínio, em meses. */
+  prazosCondominio: readonly number[];
 };
 
 type Assunto = {
@@ -250,8 +252,8 @@ export const ASSUNTOS = {
   },
   condominio_prazos: {
     quando: "prazos, parcelas e carência do crédito para condomínio",
-    resposta: () =>
-      `O condomínio paga em ${juntar(PRAZOS_CONDOMINIO, "ou")} meses, com parcelas fixas. A primeira parcela pode vencer ${juntar(CARENCIAS, "ou")} dias depois da liberação.`,
+    resposta: (c) =>
+      `O condomínio paga em ${juntar(c.prazosCondominio, "ou")} meses, com parcelas fixas. A primeira parcela pode vencer ${juntar(CARENCIAS, "ou")} dias depois da liberação.`,
     condominio: true,
   },
   condominio_iof: {

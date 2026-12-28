@@ -130,7 +130,7 @@ export default async function PainelParceirosPage({ searchParams }: Props) {
   }
   const porResp = new Map<string, Linha>();
   for (const l of linhas) {
-    const chave = l.consultorNome ?? "— Sem responsável";
+    const chave = l.consultorNome ?? "Sem responsável";
     const r =
       porResp.get(chave) ??
       { nome: chave, carteira: 0, prospects: 0, ativos: 0, produtivos: 0, leads: 0, fechados: 0, leads180: 0, fechados180: 0, alertas: 0 };
@@ -250,7 +250,7 @@ export default async function PainelParceirosPage({ searchParams }: Props) {
         </Table>
       </Section>
 
-      <Section title={`Quem mais indicou — ${periodo.label.toLowerCase()}`} className="mt-6">
+      <Section title={`Quem mais indicou: ${periodo.label.toLowerCase()}`} className="mt-6">
         {top.length === 0 ? (
           <EmptyState size="section" title="Nenhuma indicação no período." />
         ) : (

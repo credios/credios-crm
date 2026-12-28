@@ -25,7 +25,7 @@ import * as banco from "./banco";
 import { avisarEquipe, enviarLembretePorEmail } from "./avisos";
 import { esconderDocumentos } from "./campos";
 import { decidirEntrada } from "./entrada";
-import { interpretarMensagem } from "./ia";
+import { interpretarMensagem, prazosCondominio } from "./ia";
 import { decidirLembrete, DESISTE_APOS_MS, JANELA_ATE_MS, type Lembrete } from "./lembretes";
 import { MODELOS_PARCEIROS, modeloAprovado, textoDoModelo, type ChaveModelo } from "./modelos-meta";
 import { conduzirTurno, type Turno } from "./nucleo";
@@ -266,6 +266,7 @@ function deps(): DepsTurno {
   return {
     agora: () => new Date(),
     interpretar: interpretarMensagem,
+    prazosCondominio,
     cadastrar: (d) => cadastrarParceiro(d, { origem: "heloisa" }),
     concluir: (id) => concluirAutocadastro(id, "heloisa"),
     criarLink: criarLinkCadastro,
@@ -308,7 +309,8 @@ export async function devolverConversaParceiro(conversaId: string): Promise<void
     conversaId,
     { situacao: "ativa", humanoDesde: null, humanoMotivo: null, falhas: 0 },
     {},
-    `${new Date().toISOString().slice(0, -1)}000Z`,
+    // O banco guarda microssegundos: 999 inclui o que chegou neste mesmo milissegundo.
+    `${new Date().toISOString().slice(0, -1)}999Z`,
   );
 }
 

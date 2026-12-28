@@ -781,7 +781,7 @@ export async function contraAssinar(
   if (!c) return { ok: false, erro: "Contrato não encontrado." };
   if (c.status === "concluido") return { ok: true };
   if (c.status !== "assinado_parceiro") {
-    return { ok: false, erro: "O parceiro ainda não assinou — a contra-assinatura vem depois." };
+    return { ok: false, erro: "O parceiro ainda não assinou. A contra-assinatura vem depois." };
   }
   if (!c.pdfOriginal || !c.assinadoEm) {
     return { ok: false, erro: "Documento original indisponível." };
@@ -806,7 +806,7 @@ export async function contraAssinar(
     signers: [
       {
         role: "PARCEIRO(A)",
-        name: sig.representante ? `${sig.nome} — por ${sig.representante}` : sig.nome,
+        name: sig.representante ? `${sig.nome}, por ${sig.representante}` : sig.nome,
         document: sig.documento,
         email: sig.email,
         signedAt: c.assinadoEm,
@@ -856,7 +856,7 @@ export async function contraAssinar(
     parceiroId,
     autorId: admin.id,
     tipo: "evento_sistema",
-    conteudo: `Contrato de parceria concluído — contra-assinado por ${admin.nome}.`,
+    conteudo: `Contrato de parceria concluído e contra-assinado por ${admin.nome}.`,
     metadata: { kind: "contrato_concluido", contratoId: c.id },
   });
   await sendContratoConcluidoEmail({

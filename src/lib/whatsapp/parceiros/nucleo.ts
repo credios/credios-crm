@@ -109,6 +109,7 @@ export async function conduzirTurno(
   };
   const c: Controle = e.controle;
   const agora = deps.agora();
+  const prazosCondominio = await deps.prazosCondominio();
   const texto = lote.map((m) => m.texto.trim()).filter(Boolean).join("\n");
   const avisos: AvisoEquipe[] = [];
   const fim = (...mensagens: string[]): Turno => ({ estado: e, mensagens: mensagens.filter(Boolean), avisos });
@@ -552,6 +553,7 @@ export async function conduzirTurno(
       produtos: cadastrado ? [] : (e.dados.produtos ?? []),
       urlPrivacidade: deps.urlPortal("/privacidade"),
       urlPortal: deps.urlPortal(),
+      prazosCondominio,
     };
   }
 

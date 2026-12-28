@@ -12,11 +12,13 @@ import {
 import { logAction } from "@/lib/audit";
 import { aoCriarLeadCadencia } from "@/lib/cadencia/engine";
 import { registrarDuplicidadeCnpj, salvarCondominio } from "@/lib/condominio/persist";
+import { dinheiro } from "@/lib/condominio/textos";
 import { db } from "@/lib/db";
 import { formatProperName } from "@/lib/formatters/proper-name";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { sendLeadAssignedEmail, sendNewLeadEmail } from "@/lib/notifications/email";
 import { realRoutingDeps } from "@/lib/routing/db-deps";
+import { getSimulacaoCondominioConfig } from "@/lib/simulador/config";
 import { rotearComCarteira } from "@/lib/parceiros/atribuicao";
 import { condominioSchema } from "@/lib/validators/condominio";
 import type { IndicacaoInput } from "@/lib/validators/indicacao";
@@ -168,6 +170,16 @@ export async function criarIndicacao(
     const campos = prequalCgi(input);
     if (Object.keys(campos).length > 0) {
       return { ok: false, erro: "Ainda não conseguimos atender este caso. Veja os campos marcados.", campos };
+    }
+  }
+
+  if (input.produto === "CONDOMINIO") {
+    // A mesma faixa do simulador (Configurações → Simulação de condomínio).
+    const { valorMinimo, valorMaximo } = await getSimulacaoCondominioConfig();
+    const reais = input.valorCreditoCentavos / 100;
+    if (reais < valorMinimo || reais > valorMaximo) {
+      const erro = `Informe um valor de ${dinheiro(valorMinimo)} a ${dinheiro(valorMaximo)}.`;
+      return { ok: false, erro, campos: { valorCredito: erro } };
     }
   }
 

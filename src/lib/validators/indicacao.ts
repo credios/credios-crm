@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { FINALIDADES_CONDOMINIO } from "@/lib/condominio/constants";
+import { MAX_UNIDADES } from "@/lib/condominio/simulacao";
 import { isValidCnpj, isValidCpfOrCnpj, limparDocumento } from "@/lib/formatters/cpf-cnpj";
 
 // Indicação de cliente feita pelo parceiro no portal. Valores em CENTAVOS.
@@ -68,7 +69,12 @@ export const indicacaoCondominioSchema = z.object({
     .transform(limparDocumento),
   sindicoNome: z.string().trim().min(3, "Informe o nome do síndico.").max(200),
   finalidade: z.enum(FINALIDADES_CONDOMINIO, { message: "Selecione a finalidade." }),
-  numUnidades: z.number().int().positive().max(100_000).nullish(),
+  numUnidades: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_UNIDADES, `Informe até ${MAX_UNIDADES.toLocaleString("pt-BR")} unidades.`)
+    .nullish(),
   administradora: opt(200),
   ...comum,
 });

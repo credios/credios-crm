@@ -10,7 +10,7 @@
 //
 // Módulo puro, lido só no servidor: a página manda as respostas prontas.
 
-import { CARENCIAS, PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
+import { CARENCIAS } from "@/lib/condominio/simulacao";
 import { FINALIDADES_CONDOMINIO } from "@/lib/condominio/constants";
 import {
   DOCS_APROVACAO,
@@ -49,6 +49,8 @@ export type ContextoDuvidas = {
    * sem login: nenhum percentual de comissão aparece.
    */
   remuneracao: { produto: ProdutoContrato; regra: RegraComissao | null }[] | null;
+  /** Prazos do crédito para condomínio, em meses, como o admin configurou. */
+  prazosCondominio: readonly number[];
 };
 
 // ───────────────────────── cláusula 2 do contrato ─────────────────────────
@@ -279,7 +281,7 @@ function garantiaDeImovel(): Duvida[] {
   ];
 }
 
-function condominio(): Duvida[] {
+function condominio({ prazosCondominio }: ContextoDuvidas): Duvida[] {
   const finalidades = FINALIDADES_CONDOMINIO.filter((f) => f !== "Outro");
   return [
     {
@@ -310,7 +312,7 @@ function condominio(): Duvida[] {
       id: "prazos-e-carencia-condominio",
       pergunta: "Quais são os prazos e a carência?",
       resposta: [
-        `O pagamento pode ser feito em ${juntar(PRAZOS_CONDOMINIO, "ou")} meses, com parcelas fixas.`,
+        `O pagamento pode ser feito em ${juntar(prazosCondominio, "ou")} meses, com parcelas fixas.`,
         `A primeira parcela pode vencer ${juntar(CARENCIAS, "ou")} dias depois da liberação do crédito.`,
       ],
     },
@@ -364,7 +366,7 @@ export function gruposDeDuvidas(contexto: ContextoDuvidas): GrupoDuvidas[] {
       titulo: "Crédito com garantia de imóvel",
       duvidas: garantiaDeImovel(),
     },
-    { id: "condominio", titulo: "Crédito para condomínio", duvidas: condominio() },
+    { id: "condominio", titulo: "Crédito para condomínio", duvidas: condominio(contexto) },
   ];
 }
 

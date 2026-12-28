@@ -13,9 +13,13 @@ vi.mock("@anthropic-ai/sdk", () => {
   };
 });
 
+const condicoes = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/simulador/config", () => ({ condicoesCondominio: condicoes }));
+
 import Anthropic from "@anthropic-ai/sdk";
 
 import { MODELO_HELOISA, MODELO_RESERVA } from "@/lib/ia/modelos";
+import { PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
 import { instrucaoParceiros, interpretarMensagem } from "@/lib/whatsapp/parceiros/ia";
 
 const pedido = { contexto: "Etapa: produto.", historico: [{ de: "credios" as const, texto: "Oi!" }], mensagem: "quero os dois, frase-da-pessoa" };
@@ -24,6 +28,7 @@ const responde = (o: object, stop_reason = "end_turn") => ({ stop_reason, conten
 describe("leitura pela IA", () => {
   beforeEach(() => {
     api.create.mockReset();
+    condicoes.mockReset().mockResolvedValue({ prazos: [{ meses: 12, taxaAm: 2.7 }, { meses: 40, taxaAm: 2.5 }] });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -37,6 +42,15 @@ describe("leitura pela IA", () => {
     expect(req.messages[0].role).toBe("user");
     expect(JSON.stringify(req.system)).not.toContain("frase-da-pessoa");
     expect(opcoes.timeout).toBeLessThanOrEqual(60_000);
+  });
+
+  it("os prazos de condomínio são os que o admin configurou; sem leitura, os de fábrica", async () => {
+    api.create.mockResolvedValue(responde({}));
+    await interpretarMensagem(pedido);
+    expect(JSON.stringify(api.create.mock.calls[0]![0].system)).toContain("12 ou 40 meses");
+    condicoes.mockRejectedValueOnce(new Error("banco"));
+    await interpretarMensagem(pedido);
+    expect(JSON.stringify(api.create.mock.calls[1]![0].system)).toContain("48 ou 60 meses");
   });
 
   it("formato falhou: repete uma vez", async () => {
@@ -68,6 +82,6 @@ describe("leitura pela IA", () => {
   });
 
   it("a instrução não traz percentual de comissão para a IA repetir", () => {
-    expect(instrucaoParceiros()).not.toMatch(/1,5%|3,5%|\b2%/);
+    expect(instrucaoParceiros(PRAZOS_CONDOMINIO)).not.toMatch(/1,5%|3,5%|\b2%/);
   });
 });

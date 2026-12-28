@@ -3,7 +3,10 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 
 import { comReserva, formatoFalhou } from "@/lib/ia/modelos";
+import { PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
 import { portalParceiroUrl } from "@/lib/portal-parceiro/email";
+
+import { condicoesCondominio } from "@/lib/simulador/config";
 
 import { baseDeConhecimento } from "./base";
 import { LEITURA_SCHEMA, normalizarLeitura, type Leitura } from "./leitura";
@@ -17,11 +20,21 @@ import type { FalaHistorico, PedidoLeitura } from "./tipos";
 let cliente: Anthropic | null = null;
 const anthropic = () => (cliente ??= new Anthropic({ maxRetries: 5 }));
 
-export function instrucaoParceiros(): string {
+/** Os da configuração do admin. Se ela não puder ser lida, os de fábrica. */
+export async function prazosCondominio(): Promise<readonly number[]> {
+  try {
+    return (await condicoesCondominio()).prazos.map((p) => p.meses);
+  } catch {
+    return PRAZOS_CONDOMINIO;
+  }
+}
+
+export function instrucaoParceiros(prazos: readonly number[]): string {
   const ctx = {
     produtos: [],
     urlPortal: portalParceiroUrl(),
     urlPrivacidade: portalParceiroUrl("/privacidade"),
+    prazosCondominio: prazos,
   };
   return `Você é a Heloísa, assistente virtual da Credios, conversando por WhatsApp com quem é ou quer ser parceiro (indica clientes e recebe comissão).
 
@@ -86,9 +99,10 @@ async function pedirAo(
   modelo: string,
   opcoes: Anthropic.RequestOptions,
   p: PedidoLeitura,
+  prazos: readonly number[],
 ): Promise<Leitura> {
   const system: Anthropic.TextBlockParam[] = [
-    { type: "text", text: instrucaoParceiros(), cache_control: { type: "ephemeral" } },
+    { type: "text", text: instrucaoParceiros(prazos), cache_control: { type: "ephemeral" } },
     { type: "text", text: `# Situação\n${p.contexto}` },
   ];
   // Inclui o pensamento adaptativo (conta no max_tokens mesmo sem aparecer).
@@ -142,6 +156,7 @@ async function pedirAo(
 /** Na reserva também há limite: principal e reserva cabem na trava da conversa (4 min). */
 const NA_RESERVA = { maxRetries: 1, timeout: 45_000 };
 
-export function interpretarMensagem(p: PedidoLeitura): Promise<Leitura> {
-  return comReserva((modelo, opcoes) => pedirAo(modelo, opcoes ?? NA_RESERVA, p));
+export async function interpretarMensagem(p: PedidoLeitura): Promise<Leitura> {
+  const prazos = await prazosCondominio();
+  return comReserva((modelo, opcoes) => pedirAo(modelo, opcoes ?? NA_RESERVA, p, prazos));
 }

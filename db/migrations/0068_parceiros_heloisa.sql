@@ -1,5 +1,7 @@
 -- Parceiros atendidos pela Heloísa e portal revisado (2026-12-28).
--- Idempotente. APLICAR ANTES do deploy (o código lê as colunas novas).
+-- Repetir logo em seguida não muda nada. APLICAR UMA VEZ, ANTES do deploy (o
+-- código lê as colunas novas): depois, preencheria de novo um percentual ou um
+-- contato de relacionamento que o admin tenha deixado vazio.
 --
 -- O que muda em dado que já existe (só três pontos):
 --  1. Comissão contratada gravada no cadastro de quem já assinou e está sem
@@ -30,13 +32,15 @@ ALTER TABLE public.parceiros ADD CONSTRAINT parceiros_atividade_intermediacao_ch
   CHECK (atividade_intermediacao IS NULL OR atividade_intermediacao IN ('sim', 'nao', 'nao_sei'));--> statement-breakpoint
 ALTER TABLE public.parceiros ADD COLUMN IF NOT EXISTS boas_vindas_em timestamptz;--> statement-breakpoint
 
--- Quem assinou mantém o percentual contratado, só no produto que assinou.
+-- Quem assinou mantém o percentual contratado, só no produto que assinou. Da v7
+-- em diante a regra mora no contrato: vazio no cadastro é a tabela.
 UPDATE public.parceiros p
 SET comissao_padrao_bps = c.bps, updated_at = now()
 FROM (
   SELECT DISTINCT ON (parceiro_id) parceiro_id, (comissoes_bps ->> 'CGI')::int AS bps
   FROM public.parceiro_contratos
   WHERE status IN ('assinado_parceiro', 'concluido')
+    AND versao_modelo < 7
     AND jsonb_typeof(comissoes_bps -> 'CGI') = 'number'
   ORDER BY parceiro_id, assinado_em DESC NULLS LAST, created_at DESC
 ) c
@@ -47,6 +51,7 @@ FROM (
   SELECT DISTINCT ON (parceiro_id) parceiro_id, (comissoes_bps ->> 'CONDOMINIO')::int AS bps
   FROM public.parceiro_contratos
   WHERE status IN ('assinado_parceiro', 'concluido')
+    AND versao_modelo < 7
     AND jsonb_typeof(comissoes_bps -> 'CONDOMINIO') = 'number'
   ORDER BY parceiro_id, assinado_em DESC NULLS LAST, created_at DESC
 ) c

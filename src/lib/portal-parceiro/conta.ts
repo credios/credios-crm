@@ -153,7 +153,7 @@ export async function sincronizarEmailDeLogin(
     .limit(1);
   if (!u) return { ok: true };
   if (!novoEmail) {
-    return { ok: false, erro: "Este parceiro tem login no portal — o e-mail não pode ficar vazio." };
+    return { ok: false, erro: "Este parceiro tem login no portal. O e-mail não pode ficar vazio." };
   }
   const [dono] = await db
     .select({ parceiroId: parceiroUsuarios.parceiroId })

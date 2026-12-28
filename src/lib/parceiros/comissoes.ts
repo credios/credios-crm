@@ -101,7 +101,8 @@ async function regraDoLead(leadId: string): Promise<RegraDoLead | null> {
 /** Lead virou `fechado`. Cria a comissão a pagar de condomínio. */
 export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string | null) {
   if (!lead.parceiroId || lead.produto !== "CONDOMINIO") return;
-  if (lead.valorLiberadoCentavos == null) return;
+  // Sem valor liberado não há comissão: fica em "fechadas sem comissão".
+  if (!lead.valorLiberadoCentavos) return;
   const [ja] = await db
     .select({ id: parceiroComissoes.id })
     .from(parceiroComissoes)
@@ -150,7 +151,7 @@ export async function aoFecharLeadDeParceiro(lead: LeadFechado, autorId: string 
     parceiroId: lead.parceiroId,
     autorId,
     tipo: "evento_sistema",
-    conteudo: `Comissão gerada pelo fechamento de ${lead.nome}${vencimento ? ` — vence em ${vencimento.split("-").reverse().join("/")}` : ""}.`,
+    conteudo: `Comissão gerada pelo fechamento de ${lead.nome}${vencimento ? `, com vencimento em ${vencimento.split("-").reverse().join("/")}` : ""}.`,
     metadata: { kind: "comissao_automatica", leadId: lead.id },
   });
 }

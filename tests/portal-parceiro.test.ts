@@ -160,6 +160,19 @@ describe("indicacaoSchema", () => {
     ).toBe(true);
   });
 
+  it("condomínio: o mesmo limite de unidades do simulador", () => {
+    const base = {
+      ...comum,
+      produto: "CONDOMINIO",
+      nome: "Condomínio Solar",
+      documento: "11.222.333/0001-81",
+      sindicoNome: "Ana Souza",
+      finalidade: "Elevadores",
+    };
+    expect(indicacaoSchema.safeParse({ ...base, numUnidades: 10_000 }).success).toBe(true);
+    expect(indicacaoSchema.safeParse({ ...base, numUnidades: 10_001 }).success).toBe(false);
+  });
+
   it("sem consentimento LGPD não passa", () => {
     expect(
       indicacaoSchema.safeParse({

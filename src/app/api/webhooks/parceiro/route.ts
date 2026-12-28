@@ -232,7 +232,7 @@ export async function POST(request: NextRequest) {
           parceiroId: criadoId,
           tipo: isAtivo ? "mudanca_status" : "evento_sistema",
           conteudo: isAtivo
-            ? "Contrato assinado no portal — parceria ATIVA. 🎉"
+            ? "Contrato assinado no portal. Parceria ativa."
             : "Parceiro sincronizado do portal (convidado).",
           metadata: { kind: "partner_synced", portalStatus, portalPartnerId: ev.portal_partner_id },
         });
@@ -284,7 +284,7 @@ export async function POST(request: NextRequest) {
           parceiroId: match.id,
           tipo: "mudanca_status",
           conteudo: virouAtivo
-            ? "Contrato assinado no portal — parceria ATIVA. 🎉"
+            ? "Contrato assinado no portal. Parceria ativa."
             : "Parceiro convidado ao portal (sync).",
           metadata: {
             kind: "partner_synced",

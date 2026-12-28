@@ -16,7 +16,6 @@ import {
 import { sendNovoContratoParceiroEmail } from "@/lib/portal-parceiro/email";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 
-import { descreverRegra } from "./comissao-regras";
 import { PARCEIRO_STATUS_PROSPECT } from "./constants";
 
 // Emissão do contrato de parceria, por dois caminhos com o mesmo núcleo
@@ -130,9 +129,6 @@ async function concluirEmissao(
   if (!pendente.ok) return { ok: false, erro: pendente.erro };
 
   const regras = regrasDoContrato({ ...cadastro, produtos });
-  const percentuais = produtos
-    .map((x) => `${x === "CGI" ? "CGI" : "condomínio"} ${descreverRegra(regras[x]!)}`)
-    .join("; ");
   const inicio = quem.autor
     ? `Contrato emitido por ${quem.autor.nome}`
     : EMISSAO_AUTOMATICA[quem.origem];
@@ -140,7 +136,8 @@ async function concluirEmissao(
     parceiroId: p.id,
     autorId,
     tipo: "evento_sistema",
-    conteudo: `${inicio}: ${listaDeProdutos(produtos)} (${percentuais}).`,
+    // Sem os percentuais: o histórico é lido por quem não é admin (CLAUDE.md §14).
+    conteudo: `${inicio}: ${listaDeProdutos(produtos)}.`,
     metadata: {
       kind: "contrato_emitido",
       contratoId: pendente.id,

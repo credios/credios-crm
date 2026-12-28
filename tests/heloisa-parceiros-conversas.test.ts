@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // núcleo de verdade. A IA é simulada: cada fala traz a leitura que ela faria.
 // O resultado vira docs/conversas-parceiros.md (npx vitest run <este> -u).
 
+import { PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
 import type { DadosCadastro } from "@/lib/validators/cadastro-parceiro";
 import type { ResultadoCadastro } from "@/lib/parceiros/cadastro";
 import { decidirEntrada, EQUIPE_ASSUMIU } from "@/lib/whatsapp/parceiros/entrada";
@@ -77,6 +78,7 @@ class Mundo {
         if (!ia || ia instanceof Error) throw ia ?? new Error("IA chamada sem necessidade");
         return normalizarLeitura(JSON.stringify(ia));
       },
+      prazosCondominio: async () => PRAZOS_CONDOMINIO,
       cadastrar: async (d) => {
         this.cadastrados.push(d);
         return this.resultado;

@@ -25,7 +25,7 @@ vi.mock("next/server", async (original) => ({
   after: (t: () => unknown) => void Promise.resolve().then(t),
 }));
 
-const ia = vi.hoisted(() => ({ interpretarMensagem: vi.fn() }));
+const ia = vi.hoisted(() => ({ prazosCondominio: vi.fn(async () => [12, 24]), interpretarMensagem: vi.fn() }));
 vi.mock("@/lib/whatsapp/parceiros/ia", () => ia);
 const meta = vi.hoisted(() => ({ enviarTextoWhatsApp: vi.fn(), enviarTemplateWhatsApp: vi.fn() }));
 vi.mock("@/lib/whatsapp/meta", async (original) => ({

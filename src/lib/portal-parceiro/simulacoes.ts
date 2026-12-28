@@ -51,9 +51,6 @@ export function produtosSimulaveis(sessao: Pick<ParceiroSessao, "produtosHabilit
 export const podeSimular = (sessao: Pick<ParceiroSessao, "produtosHabilitados">): boolean =>
   produtosSimulaveis(sessao).length > 0;
 
-/** Nome antigo, de quando só havia o simulador de condomínio. Use `podeSimular`. */
-export const podeSimularCondominio = podeSimular;
-
 /** Condições vigentes do simulador de condomínio: as mesmas com que abre o link do síndico. */
 export async function condicoesDoSimulador() {
   const [{ prazos }, config] = await Promise.all([condicoesCondominio(), getSimulacaoCondominioConfig()]);

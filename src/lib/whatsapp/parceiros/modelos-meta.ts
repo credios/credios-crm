@@ -1,5 +1,5 @@
 // Os três modelos de WhatsApp desta conversa, com o texto exato para cadastrar
-// no Meta (categoria utilidade, pt_BR). Mudou uma palavra aqui: cadastre um
+// no Meta (pt_BR, categoria em cada um). Mudou uma palavra aqui: cadastre um
 // modelo novo com outro nome.
 //
 // Só são usados depois de aprovados E listados em HELOISA_PARCEIROS_MODELOS, na
@@ -8,7 +8,7 @@
 
 export type ModeloParceiros = {
   nome: string;
-  categoria: "UTILITY";
+  categoria: "UTILITY" | "MARKETING";
   idioma: "pt_BR";
   corpo: string;
   /** O que entra em cada {{n}}, com o exemplo que o Meta pede. */
@@ -22,10 +22,11 @@ const PORTAL = "https://parceiros.credios.com.br/portal-parceiro";
 export const MODELOS_PARCEIROS = {
   continuarCadastro: {
     nome: "parceiro_continuar_cadastro",
-    categoria: "UTILITY",
+    // O Meta recusa como utilidade: retomar algo não concluído conta como marketing.
+    categoria: "MARKETING",
     idioma: "pt_BR",
     corpo:
-      "Oi! Aqui é a Heloísa, assistente virtual da Credios. O cadastro de parceiro que você começou ainda não foi concluído, e o que você já informou está guardado.\n\nVocê pode terminar pelo link abaixo ou responder por aqui. Para não receber mais lembretes, responda PARE.",
+      "Oi! Aqui é a Heloísa, assistente virtual da Credios. O seu pedido de cadastro como parceiro está incompleto: ainda faltam alguns dados para emitirmos o contrato.\n\nO que você já enviou está guardado. Para concluir, use o link abaixo ou responda esta mensagem. Para não receber mais avisos sobre este pedido, responda PARE.",
     variaveis: [],
     botoes: [
       {
@@ -54,7 +55,7 @@ export const MODELOS_PARCEIROS = {
       "Oi, {{1}}! O seu contrato de parceria com a Credios foi assinado e o seu acesso ao portal está liberado. Por lá você indica clientes, faz simulações e acompanha cada etapa.\n\nQuem cuida do relacionamento com os parceiros é {{2}}. Se tiver dúvida, pode responder aqui.",
     variaveis: [
       { descricao: "Primeiro nome do parceiro", exemplo: "Marina" },
-      { descricao: "Nome de quem cuida do relacionamento", exemplo: "Gabriel Meirelles" },
+      { descricao: "Nome de quem cuida do relacionamento", exemplo: "Carlos Souza" },
     ],
     botoes: [{ tipo: "URL", texto: "Abrir o portal", url: PORTAL }],
   },

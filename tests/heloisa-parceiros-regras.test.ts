@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { conferirCadastro } from "@/lib/validators/cadastro-parceiro";
+import { PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
 import { gruposDeDuvidas, textoDaDuvida } from "@/lib/portal-parceiro/duvidas";
 import { ASSUNTOS, NOMES_DOS_ASSUNTOS, textoComissao } from "@/lib/whatsapp/parceiros/base";
 import { aplicarLeitura, esconderDocumentos, mascararDocumento, mascararEmail } from "@/lib/whatsapp/parceiros/campos";
@@ -17,7 +18,7 @@ import {
   violacoes,
 } from "@/lib/whatsapp/parceiros/verificacao";
 
-const CTX = { produtos: [], urlPrivacidade: "https://portal.test/privacidade", urlPortal: "https://portal.test" };
+const CTX = { produtos: [], urlPrivacidade: "https://portal.test/privacidade", urlPortal: "https://portal.test", prazosCondominio: PRAZOS_CONDOMINIO };
 const CONTATO = { nome: "Gabriel Meirelles", cargo: "x", email: "x@exemplo.com.br", whatsapp: "+5547900000000", foto: null };
 const HORA = 60 * 60 * 1000;
 
@@ -55,7 +56,7 @@ describe("textos fixos", () => {
 
 describe("a base não contradiz as dúvidas frequentes do portal", () => {
   const duvidas = new Map(
-    gruposDeDuvidas({ remuneracao: null }).flatMap((g) => g.duvidas.map((d) => [d.id, textoDaDuvida(d)] as const)),
+    gruposDeDuvidas({ remuneracao: null, prazosCondominio: PRAZOS_CONDOMINIO }).flatMap((g) => g.duvidas.map((d) => [d.id, textoDaDuvida(d)] as const)),
   );
   // Mesma pergunta, dois lugares. Todo número dito na conversa tem de estar lá.
   const PARES: [keyof typeof ASSUNTOS, string[]][] = [

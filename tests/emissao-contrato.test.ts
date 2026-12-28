@@ -87,7 +87,7 @@ describe("emissão automática (cadastro no portal e Heloísa)", () => {
     expect(inseridos[0]).toMatchObject({
       autorId: null,
       conteudo:
-        "Contrato emitido automaticamente pela conversa com a Heloísa: crédito com garantia de imóvel e crédito para condomínio (CGI 1,5% até R$ 1 milhão e 2% acima disso; condomínio 3,5%).",
+        "Contrato emitido automaticamente pela conversa com a Heloísa: crédito com garantia de imóvel e crédito para condomínio.",
       metadata: { kind: "contrato_emitido", contratoId: "c1", origem: "heloisa" },
     });
   });
@@ -147,7 +147,7 @@ describe("emissão pela equipe", () => {
     expect(gravados[0]).toMatchObject({ produtosHabilitados: ["CGI"], comissaoPadraoBps: 250 });
     expect(inseridos[0]).toMatchObject({
       autorId: "u1",
-      conteudo: "Contrato emitido por Rodrigo: crédito com garantia de imóvel (CGI 2,5%).",
+      conteudo: "Contrato emitido por Rodrigo: crédito com garantia de imóvel.",
     });
   });
 
@@ -157,6 +157,8 @@ describe("emissão pela equipe", () => {
     await emitirContrato("p1", { produtos: ["CGI", "CONDOMINIO"], comissaoCgiBps: null }, AUTOR);
     expect(gravados[0]).toMatchObject({ comissaoPadraoBps: null });
     expect(gravados[0]).not.toHaveProperty("comissaoCondominioBps");
-    expect(inseridos[0]!.conteudo).toContain("(CGI 1,5% até R$ 1 milhão e 2% acima disso; condomínio 4%)");
+    // Quem não é admin lê o histórico: o percentual fica só no metadata.
+    expect(inseridos[0]!.conteudo).not.toContain("%");
+    expect(inseridos[0]!.metadata).toMatchObject({ regras: { CONDOMINIO: { tipo: "fixa", bps: 400 } } });
   });
 });

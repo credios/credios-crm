@@ -310,7 +310,7 @@ export async function sendResumoSemanalCarteiraEmail(input: {
     .slice(0, 20)
     .map(
       (a) =>
-        `<li><a href="${appUrl(`/parceiros/${a.parceiroId}`)}">${escape(a.nome)}</a> — ${escape(a.rotulo)}</li>`,
+        `<li><a href="${appUrl(`/parceiros/${a.parceiroId}`)}">${escape(a.nome)}</a>: ${escape(a.rotulo)}</li>`,
     )
     .join("");
   try {

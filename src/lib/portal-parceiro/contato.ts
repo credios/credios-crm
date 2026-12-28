@@ -3,11 +3,10 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { cache } from "react";
 
-import { parceiros, users } from "../../../db/schema";
+import { users } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { whatsappUrl } from "@/lib/formatters/phone";
 import { quemFala } from "@/lib/leads/numero-consultor";
-import { podeSerResponsavel } from "@/lib/parceiros/acesso";
 import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
 
 /** O rosto do relacionamento com os parceiros, igual para todos eles. */
@@ -68,33 +67,4 @@ export function linkWhatsAppContato(
     ? `Oi, ${primeiroNomeDe(c.nome)}! Sou parceiro da Credios e queria falar com você.`
     : `Oi, ${primeiroNomeDe(c.nome)}! Quero saber mais sobre a parceria com a Credios.`;
   return `${url}?text=${encodeURIComponent(texto)}`;
-}
-
-/**
- * O responsável pelo parceiro (a carteira), para uso interno. O portal mostra
- * `contatoRelacionamento`. Só o primeiro nome e o WhatsApp; null se não há
- * responsável ativo.
- *
- * O WhatsApp é o número de trabalho; o do cadastro (`users.whatsapp`) recebe os
- * avisos internos e pode ser pessoal. Sem número de trabalho, sai só o nome.
- */
-export async function contatoDoParceiro(
-  parceiroId: string,
-): Promise<{ nome: string; whatsapp: string | null } | null> {
-  const [u] = await db
-    .select({
-      id: users.id,
-      nome: users.nome,
-      email: users.email,
-      perfil: users.perfil,
-      ativo: users.ativo,
-      moduloParceiros: users.moduloParceiros,
-    })
-    .from(parceiros)
-    .innerJoin(users, eq(users.id, parceiros.consultorId))
-    .where(eq(parceiros.id, parceiroId))
-    .limit(1);
-  if (!u || !podeSerResponsavel(u)) return null;
-  const { nome, numero } = quemFala(u);
-  return { nome, whatsapp: numero ? `+${numero}` : null };
 }

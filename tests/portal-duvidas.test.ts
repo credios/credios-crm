@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { TABELA_VIGENTE, type RegraComissao } from "@/lib/parceiros/comissao-regras";
+import { PRAZOS_CONDOMINIO } from "@/lib/condominio/simulacao";
 import { gruposDeDuvidas, textoDaDuvida, type ContextoDuvidas } from "@/lib/portal-parceiro/duvidas";
 
-const abertas = gruposDeDuvidas({ remuneracao: null });
-const logado = (r: ContextoDuvidas["remuneracao"]) => gruposDeDuvidas({ remuneracao: r });
+const abertas = gruposDeDuvidas({ remuneracao: null, prazosCondominio: PRAZOS_CONDOMINIO });
+const logado = (r: ContextoDuvidas["remuneracao"]) => gruposDeDuvidas({ remuneracao: r, prazosCondominio: PRAZOS_CONDOMINIO });
 const tabela = logado([
   { produto: "CGI", regra: TABELA_VIGENTE.CGI },
   { produto: "CONDOMINIO", regra: TABELA_VIGENTE.CONDOMINIO },

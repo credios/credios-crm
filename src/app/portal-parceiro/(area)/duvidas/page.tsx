@@ -8,6 +8,7 @@ import { lerConfigParceiros } from "@/lib/parceiros/atribuicao";
 import { contatoRelacionamento } from "@/lib/portal-parceiro/contato";
 import { gruposDeDuvidas } from "@/lib/portal-parceiro/duvidas";
 import { getParceiroSessao } from "@/lib/portal-parceiro/sessao";
+import { condicoesCondominio } from "@/lib/simulador/config";
 import { cn } from "@/lib/utils";
 
 import { remuneracaoDoParceiro } from "../boas-vindas/dados";
@@ -23,7 +24,7 @@ export const metadata = {
 // percentual de comissão sai do servidor.
 export default async function DuvidasPage() {
   const sessao = await getParceiroSessao();
-  const [contato, remuneracao, cadastroPublico] = await Promise.all([
+  const [contato, remuneracao, cadastroPublico, condicoes] = await Promise.all([
     contatoRelacionamento().catch(() => null),
     sessao ? remuneracaoDoParceiro(sessao.parceiroId, sessao.produtosHabilitados) : null,
     sessao
@@ -31,6 +32,7 @@ export default async function DuvidasPage() {
       : lerConfigParceiros()
           .then((c) => c.cadastroPublico)
           .catch(() => false),
+    condicoesCondominio(),
   ]);
 
   const conteudo = (
@@ -51,7 +53,10 @@ export default async function DuvidasPage() {
           )}
         </p>
       </div>
-      <DuvidasBusca grupos={gruposDeDuvidas({ remuneracao })} />
+      <DuvidasBusca grupos={gruposDeDuvidas({
+          remuneracao,
+          prazosCondominio: condicoes.prazos.map((p) => p.meses),
+        })} />
       <section className="space-y-3">
         <h2 className="text-base font-semibold">Não achou o que procurava?</h2>
         <CartaoContato contato={contato} compacto parceiro={!!sessao} />
