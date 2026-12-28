@@ -7,6 +7,7 @@
 import type { StatusItem } from "@/lib/documentos/essenciais";
 import type { Novidade } from "@/lib/piloto/andamento";
 import { doMaisFacil } from "@/lib/portal/ajuda";
+import type { PontoDaCredios } from "@/lib/whatsapp/base-credios";
 
 const ola = (nome: string) => `Oi${nome ? `, ${nome}` : ""}!`;
 
@@ -43,7 +44,11 @@ export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): st
  */
 export type EnvioNaExplicacao = "comecar" | "junto" | "pedido" | "andamento" | "completo";
 
-/** Depois da qualificação: como funciona, antes de pedir qualquer documento. */
+/**
+ * Depois da qualificação: como funciona, antes de pedir qualquer documento. O
+ * que a Heloísa já contou da Credios na conversa não volta; o que ela não
+ * contou entra aqui, porque ninguém pode chegar ao link sem saber.
+ */
 export function msgExplicacao(p: {
   nome: string;
   taxa: string;
@@ -52,32 +57,53 @@ export function msgExplicacao(p: {
   quem?: string | null;
   /** Resposta da Heloísa ao que ele perguntou por último: vem antes. */
   resposta?: string;
+  /** O que ele já ouviu da Credios nesta conversa. */
+  jaOuviu?: Set<PontoDaCredios>;
 }): string {
+  const ouviu = p.jaOuviu ?? new Set<PontoDaCredios>();
   const quem = p.quem ? `${p.quem}, da nossa equipe,` : "um consultor";
   const Quem = quem.charAt(0).toUpperCase() + quem.slice(1);
-  const proximo =
-    p.envio === "completo"
-      ? `os seus documentos já chegaram, então essa parte está resolvida. ${Quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você. Eu te aviso por aqui a cada etapa.`
-      : `${
-          {
-            comecar: "você envia os documentos por um link só seu",
-            junto: "você envia os documentos por um link só seu",
-            pedido: "você envia os documentos no seu tempo",
-            andamento: "você termina de enviar os documentos, do jeito que já começou",
-          }[p.envio]
-        }. ${Quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você.`;
+  const envia = {
+    comecar: "você envia os documentos por um link só seu",
+    junto: "você envia os documentos por um link só seu",
+    pedido: "você envia os documentos no seu tempo",
+    andamento: "você termina de enviar os documentos, do jeito que já começou",
+    completo: "os seus documentos já chegaram, então essa parte está resolvida",
+  }[p.envio];
+  const antes = [
+    ouviu.has("parceiros")
+      ? null
+      : "*A Credios:* não somos um banco. Levamos o seu caso às instituições que combinam com ele, entre mais de 30 bancos, fundos e fintechs, e você escolhe entre as propostas.",
+    ouviu.has("sem_custo") && ouviu.has("sem_compromisso")
+      ? null
+      : `*Sem compromisso:* ${[
+          ouviu.has("sem_custo") ? null : "você não paga nada à Credios, porque quem nos remunera é a instituição que fecha a operação.",
+          ouviu.has("sem_compromisso") ? null : "você não assina contrato com a gente e pode continuar procurando por conta própria.",
+        ]
+          .filter(Boolean)
+          .join(" E ")}`,
+    ouviu.has("garantia")
+      ? null
+      : "*Garantia:* você continua usando o imóvel normalmente. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas, por isso vale escolher uma parcela confortável.",
+    ouviu.has("custos")
+      ? null
+      : `*Custos da operação:* o IOF já está na parcela estimada. A avaliação do imóvel e o cartório ficam à parte e vêm por escrito na proposta, com a sua taxa (${p.taxa}), antes de você assinar.`,
+  ].filter(Boolean);
+  const obrigada = p.resposta ? "" : `Obrigada${p.nome ? `, ${p.nome}` : ""}! `;
+  const caminho = `${envia}. ${Quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você.${
+    ouviu.has("caminho")
+      ? ""
+      : " Com tudo completo, a aprovação sai em cerca de 7 dias corridos, em média. Depois vêm a vistoria do imóvel e o contrato."
+  }${p.envio === "completo" ? " Eu te aviso por aqui a cada etapa." : ""}`;
   return [
     p.resposta || null,
-    p.resposta
-      ? "Já tenho as respostas de que preciso 🙂 Veja como funciona, para você decidir com calma:"
-      : `Obrigada${p.nome ? `, ${p.nome}` : ""}! Já tenho as respostas de que preciso 🙂 Veja como funciona, para você decidir com calma:`,
-    "*Garantia:* o imóvel garante o crédito e continua sendo usado normalmente, para morar ou alugar. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas, por isso vale escolher uma parcela confortável.",
-    `*Custos:* a Credios não cobra nada de você. A sua taxa (${p.taxa}), a avaliação do imóvel, o cartório e o IOF vêm por escrito na proposta, antes de você assinar.`,
-    `*Próximo passo:* ${proximo}`,
+    ...(antes.length
+      ? [`${obrigada}Já tenho as respostas de que preciso 🙂 Antes de seguir, o que vale você saber:`, ...antes, `*Próximo passo:* ${caminho}`]
+      : [`${obrigada}Já tenho as respostas de que preciso 🙂 Daqui para a frente é assim: ${caminho}`]),
     p.envio === "junto"
       ? null
       : p.envio === "comecar"
-        ? "Ficou alguma dúvida, ou já posso te mandar o seu link?"
+        ? "Tem algum ponto que você quer entender melhor, ou prefere que eu já mande o link?"
         : "Ficou alguma dúvida?",
   ]
     .filter(Boolean)

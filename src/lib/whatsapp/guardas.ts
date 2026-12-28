@@ -134,6 +134,11 @@ function porParagrafo(texto: string, f: (frases: string[]) => string[]): string 
 const RE_PROMESSA_CONTATO =
   /\b((vai|vao|ira|deve|devem|pode|ja vai|ja vao) (te |lhe )?(entrar em contato|chamar|ligar|procurar|retornar|responder|falar (com voce|contigo))|(entra|entrara|entrarao) em contato|(te|lhe) (chama|liga|retorna|procura|responde)|(fala|falara) (com voce|contigo)|ja (avisei|passei|encaminhei|repassei|acionei|notifiquei|deixei avisad)|vou (avisar|passar|encaminhar|repassar|acionar|chamar) ((o|a|para|pra|ao|seu|tudo|isso) )*(consultor|equipe|rodrigo|gabriel|time|caso|responsavel)|retorno (em breve|ainda hoje))/;
 
+/** O cliente não quer que liguem: nada de oferecer o consultor na resposta. */
+export function recusaLigacao(texto: string): boolean {
+  return /\b(nao|nem|sem|ninguem)\b[^.!?]{0,30}\b(liga|ligar|ligue|liguem|ligando|ligacao|ligacoes|telefone)\b/.test(normalizar(texto));
+}
+
 /** A IA prometeu contato de alguém? Quem escreve isso, com hora, é o sistema. */
 export function prometeContato(texto: string): boolean {
   return RE_PROMESSA_CONTATO.test(normalizar(texto));

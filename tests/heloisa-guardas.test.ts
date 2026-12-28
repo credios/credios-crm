@@ -6,6 +6,7 @@ import {
   querConferirContato,
   querMexerNaReuniao,
   querMexerNaReuniaoNoRoteiro,
+  recusaLigacao,
 } from "@/lib/whatsapp/guardas";
 
 describe("afirmaAgendamento (trava anti-reunião-fantasma)", () => {
@@ -96,4 +97,14 @@ describe("querConferirContato (página É a Credios mesmo?)", () => {
       expect(querConferirContato(t)).toBe(false);
     }
   });
+});
+
+describe("recusaLigacao", () => {
+  it.each(["Eu não pedi ligação de ninguém", "não quero falar por telefone", "Diz pra ele não ligar hoje", "sem ligação por favor"])(
+    "recusa: %s",
+    (t) => expect(recusaLigacao(t)).toBe(true),
+  );
+  it.each(["Pode me ligar", "Dá pra usar dois imóveis?", "Não sei. Me liga amanhã"])("não recusa: %s", (t) =>
+    expect(recusaLigacao(t)).toBe(false),
+  );
 });

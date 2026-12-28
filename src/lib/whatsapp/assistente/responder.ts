@@ -5,6 +5,7 @@ import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
 import { msgDocumentosDoConsultor } from "@/lib/documentos/essenciais";
+import { faltaAntesDosDocumentos } from "@/lib/whatsapp/base-credios";
 import { leiturasDosArquivos, lerDocumentosPendentes, situacaoDocumentos } from "@/lib/documentos/leitura";
 import { sendAlertaHeloisaEmail } from "@/lib/notifications/email";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
@@ -41,6 +42,8 @@ import {
   idDaResposta,
   MAX_MENSAGENS_24H,
   perguntaSeEhRobo,
+  aceitouOLink,
+  querMandarDocumentos,
   RETOMA_DEPOIS_MS,
   normalizar,
   ROTULO_PAUSA,
@@ -83,7 +86,7 @@ async function parar(
   numero: string,
   chave: string,
   motivo: MotivoPausa,
-  o: { nota?: string; mensagemCliente?: string; avisar?: boolean; respondeu?: boolean } = {},
+  o: { nota?: string; mensagemCliente?: string; avisar?: boolean; respondeu?: boolean; respondeuParte?: boolean } = {},
 ): Promise<void> {
   const estado = await pausarAssistente(numero, chave, motivo, o.nota);
   if (!estado || !(o.avisar ?? !SEM_EMAIL.includes(motivo))) return;
@@ -101,7 +104,11 @@ async function parar(
     intro: [
       `${rotulo.charAt(0).toUpperCase()}${rotulo.slice(1)}.`,
       o.nota,
-      o.respondeu ? "" : "O cliente ainda não recebeu resposta desta última mensagem.",
+      o.respondeu
+        ? ""
+        : o.respondeuParte
+          ? "O assistente já respondeu o que sabia. Falta você responder o ponto acima."
+          : "O cliente ainda não recebeu resposta desta última mensagem.",
       "Responda pelo seu WhatsApp ou pela sua aba na caixa de entrada do CRM; lá você também religa o assistente.",
     ]
       .filter(Boolean)
@@ -176,6 +183,9 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
   const chegaram = await lerArquivosNovos(r.lead.id, abertas);
   const documentos = await situacaoDocumentos(r.lead.id);
   const linkEnviado = msgs.some((m) => !m.entrada && m.conteudo.includes("/portal/"));
+  const nossas = msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo);
+  const dele = abertas.map((m) => m.conteudo).join("\n");
+  const pediu = querMandarDocumentos(dele) || aceitouOLink(nossas.at(-1), dele);
   const ctx = await montarContexto({
     lead: r.lead,
     consultor: r.dono.nome,
@@ -191,6 +201,11 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     permitidos: ctx.permitidos,
     primeiroNome: r.lead.nome.split(/\s+/)[0] ?? "",
     anterior: [...msgs].reverse().find((m) => !m.entrada && !m.naoSaiu)?.conteudo ?? null,
+    pediuDocumentos: pediu,
+    // Quem pede para seguir recebe o link já, com o essencial na mesma mensagem.
+    // Quem já tem o link ou já mandou documento não espera mais nada.
+    faltaAntesDoLink: (resposta: string) =>
+      linkEnviado || documentos.algumRecebido ? [] : faltaAntesDosDocumentos([...nossas, ...(pediu ? [resposta] : [])]),
   };
   let turno = await gerarTurno(pedido);
   if (turno.simularCreditoReais && !turno.parar) {
@@ -317,7 +332,15 @@ export async function responderComoConsultor(p: {
     documentos.completo && documentos.algumRecebido && (await avisarSeDocumentosCompletos(lead));
 
   if (turno.parar) {
-    await pausa(turno.parar, turno.nota);
+    // O que ela sabia responder vai agora; o resto é com o consultor.
+    const parte = turno.resposta
+      ? await responderPeloProprioNumero({ numero, chave, texto: turno.resposta, clientId: idDaResposta(ultima.id), usuario: null })
+      : null;
+    await parar(numero, chave, turno.parar, {
+      nota: turno.nota,
+      mensagemCliente: doCliente,
+      respondeuParte: parte?.ok === true,
+    });
     return (await completou()) ? { preAnalise: lead.id } : null;
   }
   const texto = await montarTexto(lead.id, turno, documentos, linkEnviado);

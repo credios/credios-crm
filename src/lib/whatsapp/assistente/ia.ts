@@ -50,6 +50,10 @@ export async function gerarTurno(p: {
   primeiroNome: string;
   /** A última mensagem que saiu deste número. */
   anterior: string | null;
+  /** O que falta contar da Credios antes de pedir documentos, dado o texto desta resposta. */
+  faltaAntesDoLink?: (resposta: string) => string[];
+  /** O cliente pediu para seguir: o link não espera a conversa toda. */
+  pediuDocumentos?: boolean;
 }): Promise<Turno> {
   const rodar = async (correcao?: string) =>
     lerTurno(
@@ -73,12 +77,27 @@ export async function gerarTurno(p: {
     return problemaNoTexto(t.resposta, p.permitidos);
   };
 
+  // Documentos sem ele saber o que a Credios faz por ele: uma segunda chance de
+  // escrever (owner, 28/12/2026). Se ela insistir, vale a leitura dela da conversa.
+  const cedo = (t: Turno): string | null => {
+    if (t.documentos === "nao" || t.parar || t.simularCreditoReais) return null;
+    const falta = p.faltaAntesDoLink?.(t.resposta) ?? [];
+    if (!falta.length) return null;
+    return p.pediuDocumentos
+      ? `Ele pediu para seguir, então mantenha documentos = "${t.documentos}". Mas ele ainda não ouviu ${falta.join("; nem ")}. Reescreva a mensagem contando isso em até três frases curtas, sem pergunta.`
+      : `Ainda é cedo para os documentos: ele não ouviu ${falta.join("; nem ")}. Escreva outra mensagem, ligada ao que ele acabou de dizer, que conte UM desses pontos e termine com uma pergunta sobre o caso dele. documentos = "nao".`;
+  };
+
   let turno = await rodar();
-  const primeiro = problema(turno);
+  const primeiro = problema(turno) ?? cedo(turno);
   if (primeiro) {
     turno = await rodar(primeiro);
     const segundo = problema(turno);
     if (segundo) throw new TextoRecusado(segundo);
+  }
+  // Parou, mas sabia responder parte: essa parte sai só se passar na mesma conferência.
+  if (turno.parar && (turno.parar !== "fora_da_base" || problemaNoTexto(turno.resposta, p.permitidos))) {
+    turno.resposta = "";
   }
   if (turno.resposta) {
     turno.resposta = aparar(turno.resposta, { primeiroNome: p.primeiroNome, anterior: p.anterior });

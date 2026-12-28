@@ -12,6 +12,7 @@ import { buildProposta } from "@/lib/simulador/faixa";
 import { textoTaxaAPartirDe, type SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { elegivelSimulacaoIndicativa } from "@/lib/simulador/indicativa";
 import { LTV_MAX } from "@/lib/simulador/validator";
+import { pontosJaDitos, pontosPorDizer, prazoEmDatas, VALORES_DO_EXEMPLO, VOLUME_CREDIOS } from "@/lib/whatsapp/base-credios";
 
 import { percentuais, valoresEmReais, type NumerosPermitidos } from "./regras";
 
@@ -235,9 +236,14 @@ export async function montarContexto(p: {
   const maximo = conferir ? 0 : imovel * LTV_MAX;
   const tabela = elegivelSimulacaoIndicativa(lead) ? tabelaDeParcelas(credito, imovel, cfg) : null;
 
+  const porDizer = pontosPorDizer(
+    pontosJaDitos(p.msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo)),
+  );
+
   const dado = (rotulo: string, v: string | null | undefined) => (v?.trim() ? `- ${rotulo}: ${v.trim()}` : null);
   const texto = [
     `Agora: ${quando(new Date())} (horário de Brasília)`,
+    `Prazo: ${prazoEmDatas()}`,
     `Consultor em nome de quem você escreve: ${p.consultor}`,
     "",
     "# Orientação do consultor para esta conversa",
@@ -266,6 +272,9 @@ export async function montarContexto(p: {
     ...(conferir ? ["- Os valores do cadastro ainda vão ser conferidos pelo consultor: não fale deles nem de parcela."] : []),
     tabela?.texto ?? "- Sem tabela de parcelas para os valores do cadastro. Não estime parcela.",
     "",
+    "# O que ele ainda não ouviu de você sobre a Credios",
+    ...(porDizer.length ? porDizer.map((x) => `- ${x}`) : ["- nada: já ouviu o essencial. Não repita."]),
+    "",
     blocoDocumentos(p.documentos, p.linkEnviado, p.chegaram),
     "",
     "# Conversa anterior do cliente com a assistente virtual da Credios (outro número)",
@@ -286,6 +295,8 @@ export async function montarContexto(p: {
     permitidos: {
       reais: [
         ...[credito, imovel, saldo, maximo].filter((v) => v > 0),
+        ...VALORES_DO_EXEMPLO,
+        VOLUME_CREDIOS, // "mais de R$ 150 milhões em crédito", dito a quem pergunta quem é a Credios
         ...(tabela?.numeros.reais ?? []),
         ...valoresEmReais(daConversa),
       ],

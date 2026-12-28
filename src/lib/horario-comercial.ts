@@ -119,6 +119,17 @@ export function semExpediente(date: Date = new Date()): boolean {
   return ehFeriadoNacional(date) || DIAS_SEM_EXPEDIENTE.has(ymdBrt(date));
 }
 
+/** O dia que cai `n` dias úteis depois de `desde` (seg a sex, sem feriado nem recesso). */
+export function somarDiasUteis(desde: Date, n: number): Date {
+  let d = desde;
+  for (let faltam = n; faltam > 0; ) {
+    d = new Date(d.getTime() + 86_400_000);
+    const { diaSemana } = obterHoraBrt(d);
+    if (diaSemana !== 0 && diaSemana !== 6 && !semExpediente(d)) faltam -= 1;
+  }
+  return d;
+}
+
 export function dentroHorarioComercial(date: Date = new Date()): boolean {
   const { diaSemana, hora } = obterHoraBrt(date);
   if (diaSemana === 0 || diaSemana === 6) return false;

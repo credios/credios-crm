@@ -9,9 +9,20 @@ import {
   percentuais,
   perguntaSeEhRobo,
   problemaNoTexto,
+  aceitouOLink,
+  querMandarDocumentos,
   semResposta,
   valoresEmReais,
 } from "@/lib/whatsapp/assistente/regras";
+import { somarDiasUteis } from "@/lib/horario-comercial";
+import {
+  faltaAntesDosDocumentos,
+  pontosJaDitos,
+  pontosPorDizer,
+  POR_QUE_A_CREDIOS,
+  prazoEmDatas,
+  REGRAS_DE_CONVERSA,
+} from "@/lib/whatsapp/base-credios";
 
 const LIVRE = { reais: [250_000, 420_000, 3_136, 4_298], percentuais: [1.09, 1.59, 60, 100] };
 
@@ -168,11 +179,92 @@ describe("texto que sai", () => {
 });
 
 describe("prompt", () => {
-  it("tem as regras de escrita e os fatos da Heloísa e explica cada motivo de parada", () => {
-    expect(PROMPT_ASSISTENTE).toContain("no máximo 2 frases por mensagem");
+  it("tem as regras de conversa e os fatos da Credios e explica cada motivo de parada", () => {
+    expect(PROMPT_ASSISTENTE).toContain(REGRAS_DE_CONVERSA);
+    expect(PROMPT_ASSISTENTE).toContain(POR_QUE_A_CREDIOS);
     expect(PROMPT_ASSISTENTE).toContain("alienação fiduciária");
     expect(PROMPT_ASSISTENTE).not.toMatch(/undefined|\$\{/);
     for (const m of MOTIVOS_DA_IA) expect(PROMPT_ASSISTENTE).toContain(`- ${m}:`);
     expect(SCHEMA_ASSISTENTE.properties.parar.enum).toEqual(["nao", ...MOTIVOS_DA_IA]);
+  });
+});
+
+describe("a conversa antes dos documentos (owner, 28/12/2026)", () => {
+  const PARCEIROS = "A gente trabalha com mais de 30 instituições, entre bancos, fundos e fintechs.";
+  const CUSTO = "Quem remunera a gente é a instituição que fecha a operação.";
+  const LIVRE_DE = "Você não assina contrato com a Credios e pode continuar vendo com o Bradesco.";
+
+  it("reconhece o que ele já ouviu, e nada mais", () => {
+    expect([...pontosJaDitos([PARCEIROS])]).toEqual(["parceiros"]);
+    expect([...pontosJaDitos([CUSTO])]).toEqual(["sem_custo"]);
+    expect([...pontosJaDitos([LIVRE_DE])]).toEqual(["sem_compromisso"]);
+    expect([...pontosJaDitos(["Depois vem a vistoria do imóvel."])]).toEqual(["caminho"]);
+    for (const t of [
+      "Recebemos o seu pedido. É gratuito e sem compromisso.",
+      "Em 240 meses a parcela vai de R$ 3.136 a R$ 4.298.",
+      "O contrato é assinado em cartório.",
+      "Este é o link para enviar os documentos",
+    ]) {
+      expect(pontosJaDitos([t]).size, t).toBe(0);
+    }
+  });
+
+  it("sem parceiros, custo e compromisso ainda é cedo; o caminho pode vir depois", () => {
+    expect(faltaAntesDosDocumentos([])).toHaveLength(3);
+    expect(faltaAntesDosDocumentos([PARCEIROS, CUSTO])).toHaveLength(1);
+    expect(faltaAntesDosDocumentos([PARCEIROS, CUSTO, LIVRE_DE])).toEqual([]);
+    // Garantia, custos de terceiros e caminho continuam na lista, sem segurar o link.
+    expect(pontosPorDizer(pontosJaDitos([PARCEIROS, CUSTO, LIVRE_DE]))).toHaveLength(3);
+  });
+
+  it.each([
+    "Pode mandar o link",
+    "O que vocês precisam de mim?",
+    "o que preciso mandar",
+    "Quero seguir",
+    "vamos seguir então",
+    "Tenho os documentos aqui",
+    "bora!",
+  ])("ele quer seguir: %s", (t) => expect(querMandarDocumentos(t)).toBe(true));
+
+  it.each(["É para investir em um negócio", "Primeiro quero ver propostas", "sim", "Quanto fica a parcela?", "Vou pensar", "quero continuar morando na casa"])(
+    "ainda não pediu: %s",
+    (t) => expect(querMandarDocumentos(t)).toBe(false),
+  );
+
+  it.each([
+    PARCEIROS,
+    `Nada. ${CUSTO} ${LIVRE_DE}`,
+    "Se vierem 30 simulações e você não gostar de nenhuma, não deve nada à Credios.",
+    "Com a documentação completa, a aprovação sai em cerca de 7 dias corridos, em média. Depois vêm a vistoria e a conferência, e o contrato já pode ser assinado.",
+    "Com os documentos, a gente leva o seu pedido às instituições e as propostas deixam de ser estimativa.",
+  ])("a trava de texto deixa passar: %s", (t) => expect(problemaNoTexto(t, LIVRE)).toBeNull());
+});
+
+it("aceitar a oferta do link vale como pedido", () => {
+  expect(aceitouOLink("Quer que eu te mande o link dos documentos?", "Pode ser")).toBe(true);
+  expect(aceitouOLink("Quer que eu te mande o link dos documentos?", "Antes me diz a taxa")).toBe(false);
+  expect(aceitouOLink("A casa está no seu nome?", "Sim")).toBe(false);
+});
+
+describe("dúvidas de quem desconfia", () => {
+  const semNumeros = { reais: [150_000_000], percentuais: [60] };
+  it("pode dar o CNPJ, o endereço e o site de conferência, e nenhum outro link", () => {
+    const texto =
+      "A empresa é a Credios Serviços Ltda, CNPJ 55.986.282/0001-30, na Rua Ingo Hering, 20, sala 803, em Blumenau. São mais de R$ 150 milhões em crédito liberado. Confira em credios.com.br/e-a-credios.";
+    expect(problemaNoTexto(texto, semNumeros)).toBeNull();
+    expect(problemaNoTexto("Veja em credios.com.br/simulador", semNumeros)).toMatch(/link/);
+  });
+  it("reconhece os pontos como as pessoas escrevem", () => {
+    expect(pontosJaDitos(["Você não paga nada à Credios nem assina contrato com a gente."]).has("sem_compromisso")).toBe(true);
+    expect(pontosJaDitos(["Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel."]).has("garantia")).toBe(true);
+    expect(pontosJaDitos(["A avaliação do imóvel e o cartório ficam à parte."]).has("custos")).toBe(true);
+  });
+  it("o prazo em datas pula fim de semana, feriado e recesso", () => {
+    // 28/12/2026 (segunda): 31/12 é recesso e 1º/1 é feriado.
+    const hoje = new Date("2026-12-28T15:00:00Z");
+    expect(somarDiasUteis(hoje, 2).toISOString().slice(0, 10)).toBe("2026-12-30");
+    expect(somarDiasUteis(hoje, 3).toISOString().slice(0, 10)).toBe("2027-01-04");
+    expect(prazoEmDatas(hoje)).toMatch(/20 a 40 dias úteis vão de \d{2}\/01 a \d{2}\/0[23]/);
   });
 });

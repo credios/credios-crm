@@ -83,6 +83,7 @@ import {
   querConferirContato,
   querMexerNaReuniao,
   querMexerNaReuniaoNoRoteiro,
+  recusaLigacao,
 } from "@/lib/whatsapp/guardas";
 import {
   alertarEquipe,
@@ -119,6 +120,7 @@ import {
 } from "@/lib/piloto/ia";
 import { type EnvioNaExplicacao, msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
 import { DIAS_LINK_PILOTO, escolheuHeloisa, tocouFalarComPessoa } from "@/lib/piloto/regras";
+import { pontosJaDitos, pontosPorDizer } from "@/lib/whatsapp/base-credios";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
@@ -720,6 +722,7 @@ async function tratarSinais(
   mensagemCliente: string,
   prometer: boolean,
   reuniao: ReuniaoConversa | null = null,
+  piloto = false,
 ): Promise<{ frase: string; tag: Record<string, unknown>; sozinha?: boolean } | null> {
   let dito: { frase: string; tag: Record<string, unknown>; sozinha?: boolean } | null = null;
   for (const s of turn.sinais) {
@@ -738,6 +741,22 @@ async function tratarSinais(
         ouviu: `Ele ouviu que o assunto ficou anotado para a reunião de ${reuniao.rotulo}.`,
       });
       dito = { frase: `Deixei isso anotado para a sua conversa de ${reuniao.rotulo}.`, tag: {} };
+      continue;
+    }
+    // Quem escolheu a Heloísa não pediu ligação: anunciar "o Rodrigo fala com
+    // você hoje, por outro número" assustou quem tem medo de golpe (ensaio de
+    // 28/12/2026). A equipe é avisada, e ele fica sabendo que pode pedir.
+    if (s === "precisa_consultor" && prometer && piloto) {
+      const consultor = await consultorParaLead(lead);
+      const jaSabe = await jaEnviouComTag(lead.id, "pode_pedir_pessoa");
+      await alertarEquipe(lead, s, mensagemCliente, turn.notaConsultor, {
+        ouviu: `Nenhum contato foi prometido a ele. Se preferir responder você mesmo, fale com ele e registre: a Heloísa passa a vez.`,
+        ...(consultor ? { consultor } : {}),
+      });
+      if (!jaSabe && !dito && !recusaLigacao(mensagemCliente)) {
+        const quem = consultor ? `${comArtigo(quemFala(consultor))}, da nossa equipe` : "o consultor";
+        dito = { frase: `Se preferir falar sobre isso com ${quem}, é só me dizer.`, tag: { pode_pedir_pessoa: true } };
+      }
       continue;
     }
     if (s === "precisa_consultor" && prometer) {
@@ -995,6 +1014,8 @@ async function pedirPaginasDaMatricula(lead: Lead, lidos: ArquivoLido[], saida: 
 /** Contexto que vale pra qualquer fase: simulação e documentos. */
 type ContextoExtra = Pick<
   OpcoesTurno,
+  | "porDizer"
+  | "quemConfere"
   | "simulacao"
   | "avaliacaoSimulacao"
   | "documentos"
@@ -1128,6 +1149,7 @@ async function seguirComHeloisa(
       envio,
       quem: consultor ? comArtigo(quemFala(consultor)) : null,
       resposta: p.resposta,
+      jaOuviu: pontosJaDitos([...(await textosEnviados(lead.id)), p.resposta ?? ""]),
     }),
     tag: { piloto_explicacao: true, ...(docsCompletos ? {} : { oferta_documentos: true }) },
   };
@@ -1497,7 +1519,7 @@ async function fluxoRemarcacao(
   if (querPessoa(turn, textoCliente)) {
     return passarParaConsultor(lead, textoCliente, turn.notaConsultor, turn.horarioContato || null);
   }
-  const dito = await tratarSinais(lead, turn, textoCliente, true);
+  const dito = await tratarSinais(lead, turn, textoCliente, true, null, !!extra.piloto);
   if (dito?.sozinha) return { texto: dito.frase, tag: dito.tag };
 
   // Só marca a fase quando há algo em aberto — dúvida respondida e mantida não
@@ -1640,7 +1662,7 @@ async function conversaPosQualificacao(
   if (querPessoa(turn, textoCliente)) {
     return atenderPedidoDePessoa(lead, turn, textoCliente, !!extra.piloto);
   }
-  const dito = await tratarSinais(lead, turn, textoCliente, true, reuniao);
+  const dito = await tratarSinais(lead, turn, textoCliente, true, reuniao, !!extra.piloto);
   if (turn.sinais.includes("consultor_ausente") && reuniao) {
     // Marca na reunião também — quem lançar o desfecho depois vê que o cliente
     // estava lá (não é no-show do cliente).
@@ -1862,6 +1884,15 @@ async function jaMandouLink(leadId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** O que a Credios já escreveu para ele no WhatsApp: para não repetir, nem pular, o que ela faz por ele. */
+async function textosEnviados(leadId: string): Promise<string[]> {
+  const rows = await db
+    .select({ conteudo: interacoes.conteudo })
+    .from(interacoes)
+    .where(and(eq(interacoes.leadId, leadId), eq(interacoes.tipo, "whatsapp_enviado")));
+  return rows.map((r) => r.conteudo ?? "");
+}
+
 async function jaMandouArquivo(leadId: string): Promise<boolean> {
   const rows = await db
     .select({ id: interacoes.id })
@@ -2027,6 +2058,12 @@ async function decidirResposta(
     .catch(() => ({}));
   const extra: ContextoExtra = {
     piloto,
+    ...(piloto
+      ? {
+          porDizer: pontosPorDizer(pontosJaDitos(await textosEnviados(lead.id))),
+          quemConfere: await consultorParaLead(lead).then((c) => (c ? comArtigo(quemFala(c)) : null)),
+        }
+      : {}),
     conjugeCitado,
     ...daSimulacao,
     contatoCombinado: await contatoCombinado(lead.id),
@@ -2162,7 +2199,7 @@ async function decidirResposta(
     !turn.agendar &&
     !turn.pedirDocumentos &&
     simRoteiro !== "prevista";
-  const dito = await tratarSinais(lead, turn, textoCliente, semProximoPasso);
+  const dito = await tratarSinais(lead, turn, textoCliente, semProximoPasso, null, piloto);
   if (dito?.sozinha) return { texto: dito.frase, tag: dito.tag, simulacao: "nao" };
   if (turn.sinais.includes("desistiu")) {
     if (antesDaReuniao) {

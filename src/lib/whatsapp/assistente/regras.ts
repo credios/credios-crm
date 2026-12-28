@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { CNPJ_CREDIOS, SITE_CONFERIR } from "@/lib/whatsapp/base-credios";
 import { prometeContato } from "@/lib/whatsapp/guardas";
 
 // Regras puras do assistente que responde pelo número do consultor, só nas
@@ -59,7 +60,7 @@ export const ESPERA_RESPOSTA_MS = 20_000;
 export const RETOMA_DEPOIS_MS = 3 * 60_000;
 /** E desiste (pausa e avisa) depois disto. */
 export const DESISTE_DEPOIS_MS = 30 * 60_000;
-export const MAX_MENSAGENS_24H = 25;
+export const MAX_MENSAGENS_24H = 40;
 
 /** Minúsculas, sem acento e sem espaço nas pontas. */
 export function normalizar(texto: string): string {
@@ -163,7 +164,10 @@ const RE_SOU_HUMANO =
  */
 export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): string | null {
   const t = normalizar(texto);
-  if (/https?:|www\.|\.(com|br|net|org|me|io|app|ly|link)\b|\S@\S/i.test(texto)) {
+  // O endereço para conferir se é mesmo a Credios é o único que ela pode
+  // escrever, e o CNPJ não é um valor em reais.
+  const semConferir = texto.replaceAll(SITE_CONFERIR, "").replaceAll(CNPJ_CREDIOS, "");
+  if (/https?:|www\.|\.(com|br|net|org|me|io|app|ly|link)\b|\S@\S/i.test(semConferir)) {
     return "Você escreveu um link ou e-mail. Quem escreve link é o sistema: use o campo documentos.";
   }
   if (/(\(?\b\d{2}\)?[\s.-]?)9?\d{4}[\s.-]?\d{4}\b|\b0800\b/.test(texto)) {
@@ -176,7 +180,7 @@ export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): s
   if (RE_PROMESSA.test(t) || RE_PROMETE_ENVIO.test(t) || prometeContato(texto)) {
     return "Você prometeu fazer algo depois (ligar, conferir, enviar, retornar, avisar). Reescreva sem a promessa; se só o consultor resolve, preencha parar com fora_da_base.";
   }
-  const estranho = valoresEmReais(texto).find((v) => !permitidos.reais.some((p) => perto(v, p)));
+  const estranho = valoresEmReais(semConferir).find((v) => !permitidos.reais.some((p) => perto(v, p)));
   if (estranho != null) {
     return `Você citou R$ ${estranho.toLocaleString("pt-BR")}, que não está no contexto. Use só os valores do contexto ou peça o cálculo em simular_credito_reais.`;
   }
@@ -196,4 +200,24 @@ export function limparEscrita(texto: string): string {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** O cliente quer seguir ou perguntou dos documentos? Aí o link não espera a conversa toda. */
+export function querMandarDocumentos(texto: string): boolean {
+  const t = normalizar(texto);
+  return (
+    /\b(documento|documentos|documentacao|papelada|link)\b/.test(t) ||
+    /\bo que (e que )?(voce|vc|voces|vcs|eu)? ?(precisa|precisam|preciso|falta|tenho que)\b/.test(t) ||
+    /\b(quero|podemos|pode|vamos|bora|queria|gostaria de) (ja )?(seguir|continuar|comecar|avancar|dar (inicio|entrada|sequencia)|em frente|prosseguir)\b(?! \w+ndo\b)/.test(t) ||
+    /\b(vamos|bora) (la|nessa|fazer)\b/.test(t) ||
+    /^(bora|vamos|partiu)\W*$/.test(t)
+  );
+}
+
+/** Oferecemos o link na última mensagem e ele disse sim. */
+export function aceitouOLink(nossaUltima: string | null | undefined, texto: string): boolean {
+  return (
+    /\b(link|documentos)\b[^?]*\?\s*$/.test(normalizar(nossaUltima ?? "")) &&
+    /^(sim|pode|claro|ok|quero|manda|bora|vamos|isso|certo|beleza|blz|por favor|com certeza)\b/.test(normalizar(texto).trim())
+  );
 }

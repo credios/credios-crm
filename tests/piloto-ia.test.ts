@@ -22,6 +22,8 @@ import {
   veioDaVarianteIa,
 } from "@/lib/piloto/regras";
 
+import { faltaAntesDosDocumentos } from "@/lib/whatsapp/base-credios";
+
 const dia = (n: number) => new Date(Date.UTC(2027, 0, 5 + n, 15));
 
 describe("escolha pela Heloísa", () => {
@@ -131,6 +133,24 @@ describe("textos ao cliente", () => {
     expect(com("andamento")).toMatch(/termina de enviar/);
     expect(com("andamento")).not.toMatch(/te mandar o seu link/);
     expect(com("junto")).not.toMatch(/\?/);
+  });
+  it("a explicação conta da Credios só o que ele ainda não ouviu", () => {
+    const base = { nome: "Ana", taxa: "x", envio: "comecar" as const };
+    const tudo = msgExplicacao(base);
+    expect(tudo).toMatch(/mais de 30 bancos, fundos e fintechs/);
+    expect(tudo).toMatch(/quem nos remunera é a instituição/);
+    expect(faltaAntesDosDocumentos([tudo])).toEqual([]);
+    const curta = msgExplicacao({ ...base, jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso"]) });
+    expect(curta).not.toMatch(/A Credios:|Sem compromisso:/);
+    expect(curta).toMatch(/\*Garantia:\*/);
+    expect(msgExplicacao({ ...base, jaOuviu: new Set(["parceiros"]) })).toMatch(/\*Sem compromisso:\* você não paga nada à Credios/);
+    // Já ouviu tudo na conversa: sobra o próximo passo, em poucas linhas.
+    const minima = msgExplicacao({
+      ...base,
+      jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "garantia", "custos", "caminho"]),
+    });
+    expect(minima).not.toMatch(/\*/);
+    expect(minima.length).toBeLessThan(420);
   });
   it("a resposta da Heloísa sai antes da explicação, sem agradecer duas vezes", () => {
     const t = msgExplicacao({ nome: "Ana", taxa: "x", envio: "comecar", resposta: "A sua mãe manda o RG e a matrícula." });

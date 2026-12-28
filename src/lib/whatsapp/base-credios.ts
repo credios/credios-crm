@@ -3,6 +3,8 @@
 // para os dois nunca se contradizerem. Incluir fato novo só com o ok do owner
 // ou se já estiver no nosso site.
 
+import { somarDiasUteis } from "@/lib/horario-comercial";
+
 /** Como escrever no WhatsApp (seção "Tom e estilo"). */
 export const REGRAS_DE_ESCRITA = `- Mensagens CURTAS (é WhatsApp): no máximo 2 frases por mensagem — a ÚNICA exceção é a abertura. UMA pergunta por mensagem, nunca duas.
 - Curta não é seca: a mensagem é cordial, como a de uma pessoa atenciosa que não toma o tempo do cliente.
@@ -31,3 +33,116 @@ export const FATOS_DO_PROCESSO = `  - Prazo: com a documentação completa, a ap
   - Documentos: só a equipe da Credios e as instituições que analisam o pedido veem. Ele manda uma vez só, e enviar não obriga a contratar.
   - Para que serve cada um: RG ou CNH, para identificar quem pede; Imposto de Renda, extratos e holerites, para comprovar a renda e chegar a uma parcela que caiba no orçamento; matrícula e IPTU, para conferir o imóvel e quem é o dono.
   - Onde conseguir: matrícula, no Cartório de Registro de Imóveis onde o imóvel está registrado (em geral dá para pedir pela internet); IPTU, no carnê ou no site da prefeitura; Imposto de Renda, no aplicativo ou no site da Receita Federal (declaração e recibo); extratos, em PDF, no aplicativo do banco; holerites, com o RH da empresa.`;
+
+// ── A conversa que gera confiança (owner, 28/12/2026) ────────────────────────
+// Vale para o assistente do número do consultor e para quem escolheu a Heloísa
+// no atendimento por IA. O pedido: "o cliente que não confia em nós ou que não
+// vê os benefícios da Credios não vai mandar nenhum documento". Os fatos abaixo
+// são os que ele usa por telefone.
+
+/** Bancos que o assistente pode citar como parceiros (BANCOS_PARCEIROS, sem o fundo). */
+const PARCEIROS_CITAVEIS =
+  "Bradesco, Itaú, Santander, C6, Inter, Galleria, CashMe, Creditas, Bari e Daycoval";
+
+/** Como escrever quando a conversa explica e pergunta, em vez de só colher dados. */
+export const REGRAS_DE_CONVERSA = `- Escreva como quem conversa com calma: de 1 a 3 frases curtas. Quando a mensagem explica alguma coisa, até 5 frases curtas, em 2 parágrafos.
+- UMA ideia nova por mensagem e, no máximo, UMA pergunta, no fim. Nunca uma lista de vantagens. Nem toda mensagem precisa de pergunta: depois de responder algo delicado, dá para parar na resposta.
+- Acompanhe o tamanho dele: a quem escreve duas ou três palavras, uma ou duas frases, e um prazo só quando falar de parcela.
+- Varie: não comece toda mensagem com "Entendi" nem repetindo o que ele disse, e não pergunte duas vezes seguidas sobre a mesma coisa.
+- Parta sempre do que ele acabou de dizer: a explicação entra porque ajuda no caso dele, não como propaganda.
+- Cordial e natural ("a gente", "me conta"), sem intimidade forçada. Sem adjetivo de venda ("incrível", "imperdível", "as melhores condições do mercado").
+- Nada de elogio automático no começo ("Perfeito!", "Ótimo!", "Excelente!", "Que bom!"). Reconheça o que ele DISSE em poucas palavras e siga.
+- Use o primeiro nome só de vez em quando. Nunca em mensagens seguidas. No máximo 1 emoji, e não em toda mensagem. Português do Brasil.
+- Não repita o que já foi dito na conversa, nem com outras palavras. Pergunta que ele não respondeu volta de outro jeito e mais curta, uma vez só.
+- O cliente às vezes manda várias mensagens seguidas: responda tudo numa mensagem só.`;
+
+/** O que a Credios faz por ele, para contar aos poucos. */
+export const POR_QUE_A_CREDIOS = `  - Parceiros: a Credios não é banco. Trabalha com mais de 30 instituições, entre bancos, fundos e fintechs, e leva o caso para as que combinam com ele. Cada uma tem a sua taxa e o seu jeito de analisar, então o mesmo pedido pode receber propostas bem diferentes. O objetivo é chegar à melhor proposta para ele, e ele reúne os documentos uma vez só.
+  - Custo: o cliente não paga nada à Credios, nem se desistir. Quem remunera a Credios é a instituição que fecha a operação. Diga sempre "à Credios": a operação tem custos que são de outros (IOF, que já está na parcela estimada; avaliação do imóvel e cartório, à parte), e eles vêm por escrito na proposta, antes de assinar. Se ele perguntar quanto custa, conte as duas coisas juntas, para não parecer que uma desmente a outra.
+  - Sem compromisso: ele não assina contrato com a Credios e não tem exclusividade. Pode continuar procurando por conta própria e só fecha por aqui se a proposta for boa para ele. Se vierem 30 simulações e ele não gostar de nenhuma, não deve nada à Credios.
+  - Caminho: ele manda os documentos e a Credios leva o caso às instituições. Com a documentação completa, a aprovação sai em cerca de 7 dias corridos, em média. Depois vêm a vistoria do imóvel e a conferência dos documentos, e o contrato com a instituição já pode ser assinado.
+  - Banco que ele já está vendo: comparar é bom, e uma coisa não impede a outra. Se for um destes, diga que a Credios também trabalha com ele: ${PARCEIROS_CITAVEIS}. De outro, não diga se é parceiro. Nunca fale mal de banco nenhum (caro, lento, engessado): diga que cada um tem a sua taxa e o seu jeito de analisar, e que vale ver as propostas lado a lado.`;
+
+/** Para quem desconfia, com o que está publicado no site (constants.ts e /e-a-credios). */
+export const SITE_CONFERIR = "credios.com.br/e-a-credios";
+export const CNPJ_CREDIOS = "55.986.282/0001-30";
+export const VOLUME_CREDIOS = 150_000_000;
+/** Valores da proposta de exemplo publicada em /lp (lp-condicoes.ts, no site). */
+export const VALORES_DO_EXEMPLO = [100_000, 320_000, 7_000];
+export const QUEM_E_A_CREDIOS = `  - Empresa: Credios Serviços Ltda, CNPJ ${CNPJ_CREDIOS}, na Rua Ingo Hering, 20, sala 803, Centro, Blumenau/SC. Correspondente bancário, há mais de 7 anos no mercado, com mais de R$ 150 milhões em crédito liberado. Diga só se ele perguntar quem é a Credios, pedir o CNPJ ou desconfiar.
+  - Medo de golpe: é bom conferir mesmo. Os números oficiais estão em ${SITE_CONFERIR}, e a Credios nunca pede pagamento, senha nem código.`;
+
+/**
+ * As perguntas que mais aparecem quando a conversa é boa (ensaio de 28/12/2026:
+ * as quatro conversas pararam numa delas). Tudo já está publicado no nosso site.
+ */
+export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atraso. A lei prevê um aviso formal pelo cartório e 15 dias para pagar o que está atrasado, e antes disso a instituição costuma preferir renegociar. Se nada for pago, aí sim ela pode ficar com o imóvel e levar a leilão. Por isso a parcela precisa caber com folga.
+  - Consulta ao CPF: a simulação não consulta. Na análise, a instituição consulta o CPF. O pedido vai só para as que combinam com o caso, não para as mais de 30.
+  - Idade: a idade somada ao prazo costuma ir até 80 anos (com 66, até 14 anos de prazo). Não puxe o assunto, mas não ofereça prazo maior a quem é aposentado ou contou a idade sem fazer essa conta.
+  - Adiantar só uma parte também pode, com desconto proporcional dos juros. Para pessoa física, não há tarifa por quitar nem por adiantar.
+  - Quanto custam a avaliação e o cartório: mudam conforme a instituição, o valor e o estado. Numa proposta real publicada no nosso site, de R$ 100 mil com um imóvel de R$ 320 mil, somaram R$ 7 mil com a formalização, financiados junto com o crédito. Conte como exemplo, nunca como estimativa para o caso dele. Se ele perguntar se paga isso mesmo sem fechar, você não sabe: quem responde é o consultor. À Credios, ele não deve nada.
+  - Quanto dá para pedir: até 60% do valor do imóvel.
+  - Imóveis aceitos: casa, apartamento, imóvel comercial (loja, sala, galpão) e terreno dentro de condomínio. Rural e terreno fora de condomínio, não.
+  - Imóvel de mais de um dono ou do casal: todos participam e assinam. O RG ou a CNH do outro dono vai junto com os documentos.
+  - Comparar com outra proposta: o número certo é o CET, que soma juros, IOF e seguros, no mesmo valor e no mesmo prazo. A nossa parcela estimada já inclui os seguros e o IOF, e a do outro banco pode não incluir: diga isso ao comparar parcela com parcela. A nossa tem duas pontas porque a taxa dele ainda não foi definida. Correção: IPCA é a inflação oficial; TR é outro índice, que também corrige o contrato.
+  - Trocar dívidas: a comparação que importa é quanto ele paga hoje por mês nelas, somando tudo. Pergunte isso antes de falar da taxa de outro banco.
+  - Documentos: servem os que ele já separou para outro banco. Matrícula antiga serve para começar, e a atualizada pode ser pedida mais à frente: diga as duas coisas juntas. Quem tem mais de uma conta manda o extrato das que mais usa.`;
+
+/** "20 a 40 dias úteis" em datas, para ele não ter de fazer a conta. */
+export function prazoEmDatas(hoje = new Date()): string {
+  const dia = (n: number) =>
+    new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }).format(somarDiasUteis(hoje, n));
+  return `Contando de hoje, 20 a 40 dias úteis vão de ${dia(20)} a ${dia(40)}. Se ele tem uma data, use estas datas e diga com franqueza se dá tempo. É média, não promessa.`;
+}
+
+export type PontoDaCredios = "parceiros" | "sem_custo" | "sem_compromisso" | "garantia" | "custos" | "caminho";
+
+const PONTOS: Record<PontoDaCredios, { rotulo: string; dito: RegExp }> = {
+  parceiros: {
+    rotulo: "que leva o caso a mais de 30 instituições",
+    dito: /\b(mais de |[+]\s?)?(30|trinta) (outr[oa]s )?(bancos|institui|parceir|financeiras)/,
+  },
+  sem_custo: {
+    rotulo: "que ele não paga nada à Credios, porque quem remunera é a instituição",
+    // "É gratuito", solto na abertura, não conta: o que convence é o porquê.
+    dito: /\bnao (te |lhe )?cobra|\bnao (paga|custa) nada|\bquem (nos |te )?(remunera|paga)\b|\bremunerad[ao]s? pel[ao]s?\b/,
+  },
+  sem_compromisso: {
+    rotulo: "que não há contrato nem exclusividade com a Credios e ele pode continuar procurando",
+    dito: /\bexclusividade\b|\b(nao|nem|sem) assina(r)? (nenhum )?(contrato|nada)|\bcontinuar? (procurando|buscando|vendo|pesquisando|comparando)|\bnao (fica|ficar) (preso|presa)|\bnao (me |nos )?deve nada\b/,
+  },
+  garantia: {
+    rotulo: "que o imóvel fica em garantia e pode ser retomado se as parcelas deixarem de ser pagas (conte antes de ele decidir)",
+    dito: /\bretoma|\bleilao\b/,
+  },
+  custos: {
+    rotulo: "os custos que não são da Credios: IOF, avaliação do imóvel e cartório, por escrito na proposta",
+    dito: /\bcartorio\b[^.]{0,80}\biof\b|\biof\b[^.]{0,120}\bcartorio\b|\bavaliacao (do imovel|da casa|do apartamento)\b[^.]{0,60}\bcartorio\b/,
+  },
+  caminho: {
+    rotulo: "o caminho e o prazo depois dos documentos",
+    dito: /\b(7|sete) dias\b|\bvistoria\b/,
+  },
+};
+
+const semAcento = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+
+/** O que já contamos da Credios nestas mensagens nossas. */
+export function pontosJaDitos(textos: string[]): Set<PontoDaCredios> {
+  const t = semAcento(textos.join("\n")).replace(/\s+/g, " ");
+  return new Set((Object.keys(PONTOS) as PontoDaCredios[]).filter((p) => PONTOS[p].dito.test(t)));
+}
+
+/** O que falta contar, em palavras (para o contexto da IA). */
+export function pontosPorDizer(ditos: Set<PontoDaCredios>): string[] {
+  return (Object.keys(PONTOS) as PontoDaCredios[]).filter((p) => !ditos.has(p)).map((p) => PONTOS[p].rotulo);
+}
+
+/** Sem estes três, ele ainda não tem por que mandar documento nenhum. */
+const ANTES_DOS_DOCUMENTOS: PontoDaCredios[] = ["parceiros", "sem_custo", "sem_compromisso"];
+
+/** O que falta contar antes de mandar o link dos documentos. */
+export function faltaAntesDosDocumentos(textos: string[]): string[] {
+  const ditos = pontosJaDitos(textos);
+  return ANTES_DOS_DOCUMENTOS.filter((p) => !ditos.has(p)).map((p) => PONTOS[p].rotulo);
+}
