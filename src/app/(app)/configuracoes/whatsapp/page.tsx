@@ -1,11 +1,9 @@
 import { sql } from "drizzle-orm";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { Section } from "@/components/shared/section";
 import { Stat, StatGroup } from "@/components/shared/stat";
-import { buttonVariants } from "@/components/ui/button";
 import { getAppUser } from "@/lib/auth/get-app-user";
 import { isAdmin } from "@/lib/auth/permissions";
 import { db } from "@/lib/db";
@@ -90,11 +88,6 @@ export default async function WhatsappSaudePage() {
       <PageHeader
         title="WhatsApp"
         description="Como está o atendimento automático da Heloísa: envios, entregas e falhas em tempo real."
-        actions={
-          <Link href="/configuracoes/whatsapp/conectar" className={buttonVariants({ variant: "outline" })}>
-            Conectar um número
-          </Link>
-        }
       />
 
       {/* Sinal de frescor */}

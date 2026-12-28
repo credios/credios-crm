@@ -6,7 +6,7 @@
 // Meta manda ao CRM uma cópia do que chega e do que ele envia (coexistência,
 // webhook `smb_message_echoes`). Configuração na Vercel:
 //   WHATSAPP_NUMEROS_MONITORADOS="<phone_number_id>:<Nome>[:<e-mail>],..."
-// (owner, 04/12/2026: o do Rodrigo, para desligar o Kommo). O e-mail (opcional)
+// (hoje, Rodrigo e Gabriel; ligados ao Meta pelo Kommo). O e-mail (opcional)
 // diz qual usuário do CRM é o dono do número; sem ele, vale o usuário ativo
 // cujo primeiro nome é o <Nome> — se houver um só (ver usuarioDoNumero).
 
