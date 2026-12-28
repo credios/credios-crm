@@ -337,7 +337,7 @@ export async function garantirContratoPendente(
   if (!p) return { ok: false, erro: "Parceiro não encontrado." };
   const produtos = normalizarProdutos(p.produtos);
   if (produtos.length === 0) {
-    return { ok: false, erro: "Nenhum produto (CGI ou condomínio) habilitado no cadastro." };
+    return { ok: false, erro: "Nenhum produto liberado no cadastro. Fale com a Credios." };
   }
   // Aceita CNPJ alfanumérico: tira só a pontuação.
   const doc = (p.cpfCnpj ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();

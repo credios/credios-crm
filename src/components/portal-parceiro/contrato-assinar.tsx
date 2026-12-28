@@ -142,7 +142,7 @@ export function ContratoAssinar({
         </Alert>
       )}
       {aviso && !erro && (
-        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+        <p role="status" className="text-sm text-success-fg">
           {aviso}
         </p>
       )}
@@ -164,7 +164,7 @@ export function ContratoAssinar({
             }
           >
             {pending && <Loader2 className="size-4 animate-spin" />}
-            Li o contrato — enviar código
+            Li o contrato. Enviar código
           </Button>
         </div>
       )}

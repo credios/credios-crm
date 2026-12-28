@@ -16,8 +16,8 @@ export default async function ConvitePage({ params }: Props) {
       <div className="space-y-3">
         <h1 className="text-lg font-semibold">Este link expirou</h1>
         <p className="text-sm text-muted-foreground">
-          O link de convite vale por 7 dias e só pode ser usado uma vez. Gere um novo
-          agora mesmo com o e-mail cadastrado na Credios.
+          O link vale por 7 dias e só pode ser usado uma vez. Peça outro agora mesmo com o
+          e-mail cadastrado na Credios.
         </p>
         <div className="flex flex-col gap-2 pt-1">
           <Link

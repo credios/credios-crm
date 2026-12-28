@@ -322,7 +322,11 @@ export function IndicacaoForm({
                 id="in-tipo"
                 label="Tipo do imóvel *"
                 erro={err("tipoImovel") ?? (rural ? IMOVEL_RURAL : undefined)}
-                dica={maximo ? `Crédito de até ${maximo.percentual}% do valor do imóvel.` : undefined}
+                dica={
+                  maximo
+                    ? `Crédito de até ${maximo.percentual}% do valor do imóvel.${f.tipoImovel === "Terreno" ? " O terreno precisa ficar dentro de um condomínio." : ""}`
+                    : undefined
+                }
               >
                 <Select value={f.tipoImovel} onValueChange={(v) => setF((p) => ({ ...p, tipoImovel: v ?? "" }))} disabled={pending}>
                   <SelectTrigger id="in-tipo" {...aria("in-tipo", "tipoImovel")}><SelectValue placeholder="Selecione…" /></SelectTrigger>

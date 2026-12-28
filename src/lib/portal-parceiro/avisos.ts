@@ -4,7 +4,7 @@ import { parceiroInteracoes, parceiroUsuarios, parceiros } from "../../../db/sch
 import { db } from "@/lib/db";
 
 import { sendEtapaIndicacaoEmail } from "./email";
-import { etapaDoStatus, type Etapa } from "./status";
+import { etapaDoStatus, metaDaEtapa, type Etapa } from "./status";
 
 // Aviso por e-mail ao parceiro quando uma indicação dele chega numa etapa que
 // importa. Decisão do owner (2026-10-13): só análise de crédito, liberada e
@@ -63,7 +63,7 @@ export async function avisarParceiroDaEtapa(lead: LeadDoAviso, novoStatus: strin
     parceiroId: lead.parceiroId,
     autorId: null,
     tipo: "evento_sistema",
-    conteudo: `Parceiro avisado por e-mail: indicação de ${lead.nome} em "${etapa}".`,
+    conteudo: `Parceiro avisado por e-mail: indicação de ${lead.nome} em "${metaDaEtapa(etapa, lead.produto).label}".`,
     metadata: { kind: "aviso_etapa", leadId: lead.id, etapa },
   });
 }

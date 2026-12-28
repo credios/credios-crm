@@ -5,7 +5,7 @@ import { CREDIOS } from "@/lib/portal-parceiro/contrato/modelo";
 
 export const metadata: Metadata = { title: "Aviso de Privacidade" };
 
-const ATUALIZADO_EM = "13 de outubro de 2026";
+const ATUALIZADO_EM = "28 de dezembro de 2026";
 
 export default function PrivacidadePortalPage() {
   return (
@@ -29,7 +29,7 @@ export default function PrivacidadePortalPage() {
           <li><strong>Cadastro:</strong> nome, empresa, CPF ou CNPJ, e-mail, telefone, cidade e UF, segmento de atuação.</li>
           <li><strong>Pagamento:</strong> chave PIX ou dados bancários informados para o recebimento de comissões.</li>
           <li><strong>Acesso:</strong> senha (guardada apenas na forma de código irreversível), data e hora de acesso, endereço IP e identificação do navegador.</li>
-          <li><strong>Contrato:</strong> registros da assinatura eletrônica — data, hora, IP, dispositivo e confirmação por código.</li>
+          <li><strong>Contrato:</strong> registros da assinatura eletrônica (data, hora, IP, dispositivo e confirmação por código).</li>
           <li><strong>Relacionamento:</strong> histórico de contatos com a equipe da Credios, indicações feitas e comissões.</li>
         </ul>
         <p>
@@ -43,9 +43,9 @@ export default function PrivacidadePortalPage() {
 
       <LegalSection title="2. Dados dos clientes indicados">
         <p>
-          Quando você indica um cliente, a Credios recebe os dados que você informa — como
+          Quando você indica um cliente, a Credios recebe os dados que você informa (como
           nome, CPF ou CNPJ, contato, dados do imóvel ou do condomínio, renda e valor de
-          crédito desejado — para analisar, intermediar ou originar e formalizar a operação de crédito.
+          crédito desejado) para analisar, intermediar ou originar e formalizar a operação de crédito.
         </p>
         <p>
           Você, parceiro, é responsável por informar o cliente e obter a autorização dele
@@ -64,7 +64,7 @@ export default function PrivacidadePortalPage() {
       <LegalSection title="3. Com quem compartilhamos">
         <ul className="list-disc space-y-1 pl-5">
           <li><strong>Financiadores</strong> (bancos, fundos e securitizadoras): dados dos clientes indicados, para análise e formalização do crédito.</li>
-          <li><strong>Prestadores de serviço</strong> que operam nossa infraestrutura — hospedagem, banco de dados e envio de e-mails —, sob contrato e apenas para essas finalidades. Alguns deles armazenam dados fora do Brasil, com as salvaguardas previstas na LGPD.</li>
+          <li><strong>Prestadores de serviço</strong> que operam nossa infraestrutura (hospedagem, banco de dados e envio de e-mails), sob contrato e apenas para essas finalidades. Alguns deles armazenam dados fora do Brasil, com as salvaguardas previstas na LGPD.</li>
           <li><strong>Autoridades</strong>, quando houver obrigação legal ou ordem válida.</li>
         </ul>
         <p>A Credios não vende dados pessoais.</p>

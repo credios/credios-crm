@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { focarPrimeiroErro } from "./simulacao-pecas";
@@ -123,7 +124,7 @@ export function CartaoPdf({
           <div className="mb-5 grid gap-2">
             <a
               href={`${urlDoPdf(gerada.id)}?download=1`}
-              className={buttonVariants({ className: "h-11 sm:h-9" })}
+              className={cn(buttonVariants(), "h-11 sm:h-9")}
             >
               <FileDown aria-hidden /> Baixar o PDF
             </a>
@@ -131,14 +132,14 @@ export function CartaoPdf({
               href={urlDoPdf(gerada.id)}
               target="_blank"
               rel="noopener"
-              className={buttonVariants({ variant: "outline", className: "h-11 sm:h-9" })}
+              className={cn(buttonVariants({ variant: "outline" }), "h-11 sm:h-9")}
             >
               Abrir em outra aba
             </a>
             <Link
               href={urlDoCadastro(gerada.codigo)}
               prefetch={false}
-              className={buttonVariants({ variant: "outline", className: "h-11 sm:h-9" })}
+              className={cn(buttonVariants({ variant: "outline" }), "h-11 sm:h-9")}
             >
               Cadastrar este {quem}
             </Link>

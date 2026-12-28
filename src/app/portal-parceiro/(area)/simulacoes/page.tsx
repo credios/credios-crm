@@ -6,6 +6,7 @@ import { SimulacaoCgi } from "@/components/portal-parceiro/simulacao-cgi";
 import { SimulacaoCondominio } from "@/components/portal-parceiro/simulacao-condominio";
 import { urlDoCadastro, urlDoPdf } from "@/components/portal-parceiro/simulacao-urls";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { todayYmdBrt } from "@/lib/datetime/brt";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
@@ -119,14 +120,14 @@ export default async function SimulacoesPage() {
                     <a
                       href={`${urlDoPdf(s.id)}?download=1`}
                       aria-label={`Baixar o PDF da simulação de ${s.nome}`}
-                      className={buttonVariants({ variant: "outline", className: "h-11 sm:h-8" })}
+                      className={cn(buttonVariants({ variant: "outline" }), "h-11 sm:h-8")}
                     >
                       <FileDown aria-hidden /> PDF
                     </a>
                     <Link
                       href={urlDoCadastro(s.codigo)}
                       prefetch={false}
-                      className={buttonVariants({ variant: "outline", className: "h-11 sm:h-8" })}
+                      className={cn(buttonVariants({ variant: "outline" }), "h-11 sm:h-8")}
                     >
                       Cadastrar este cliente
                       <span className="sr-only">: {s.nome}</span>

@@ -4,8 +4,9 @@ import { Resend } from "resend";
 
 import { renderClientEmail } from "@/lib/notifications/client-email";
 
+import { linkWhatsAppContato, primeiroNomeDe, type ContatoRelacionamento } from "./contato";
 import { listaDeProdutos } from "./produtos-texto";
-import { ETAPA_META, type Etapa } from "./status";
+import { metaDaEtapa, type Etapa } from "./status";
 
 const apiKey = process.env.RESEND_API_KEY;
 const replyTo = process.env.EMAIL_REPLY_TO;
@@ -81,22 +82,88 @@ export async function sendConviteParceiroEmail(input: {
       )
     : "";
   const html = renderClientEmail({
-    preheader: "Seu acesso ao portal de parceiros da Credios está pronto — crie sua senha.",
+    preheader: "Seu acesso ao portal de parceiros da Credios está pronto. Crie a sua senha.",
     title: `${nome}, seu acesso ao portal está pronto`,
     bodyHtml:
       p(
-        "Você foi convidado para o <strong style=\"color:#0f1b3d\">portal de parceiros da Credios</strong>. Por lá você indica clientes, acompanha cada operação e vê suas comissões.",
+        "Este é o seu acesso ao <strong style=\"color:#0f1b3d\">portal de parceiros da Credios</strong>. Por lá você indica clientes, acompanha cada operação e vê as suas comissões.",
       ) +
       contrato +
       p("O link abaixo vale por 7 dias e só pode ser usado uma vez."),
     cta: { href: portalParceiroUrl(`/convite/${input.token}`), label: "Criar minha senha" },
-    footer: "Se você não esperava este convite, pode ignorar este e-mail.",
+    footer: "Se você não esperava este e-mail, pode ignorá-lo.",
   });
   return enviar({
     to: input.email,
     subject: "Seu acesso ao portal de parceiros da Credios",
     html,
     tag: "convite",
+  });
+}
+
+/** Foto, nome, cargo e os dois jeitos de falar com a pessoa. */
+function blocoContato(c: ContatoRelacionamento): string {
+  const wa = linkWhatsAppContato(c);
+  // O Outlook não abre .webp: cada foto de public/equipe tem uma cópia .jpg.
+  const foto = c.foto
+    ? `${new URL(portalParceiroUrl()).origin}${c.foto.replace(/\.webp$/, ".jpg")}`
+    : null;
+  const link = "color:#2f55c7;text-decoration:none;font-weight:600";
+  const linha = `font-size:15px;line-height:1.6;font-family:${FONT}`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 22px;background:#f5f7fb;border-radius:14px"><tr>
+    ${foto ? `<td width="72" valign="top" style="padding:18px 0 18px 18px"><img src="${foto}" alt="${esc(c.nome)}" width="72" height="72" style="display:block;width:72px;height:72px;border-radius:36px;border:0"></td>` : ""}
+    <td valign="top" style="padding:18px">
+      <p style="margin:0;color:#0f1b3d;font-weight:700;${linha}">${esc(c.nome)}</p>
+      <p style="margin:0 0 8px;color:#475467;font-size:14px;line-height:1.5;font-family:${FONT}">${esc(c.cargo)}</p>
+      ${wa ? `<p style="margin:0;${linha}"><a href="${esc(wa)}" style="${link}">Chamar no WhatsApp</a></p>` : ""}
+      <p style="margin:0;${linha}"><a href="mailto:${esc(c.email)}" style="${link}">${esc(c.email)}</a></p>
+    </td>
+  </tr></table>`;
+}
+
+/**
+ * Boas-vindas: uma vez, quando o parceiro cria a primeira senha. Sem percentual
+ * de comissão (esse fica no contrato e no portal, com login).
+ */
+export async function sendBoasVindasParceiroEmail(input: {
+  nome: string;
+  email: string;
+  produtos: string[];
+  contato: ContatoRelacionamento | null;
+}): Promise<{ ok: boolean; reason?: string }> {
+  const { contato } = input;
+  const produtos = listaDeProdutos(input.produtos);
+  const passos = [
+    "Ler o contrato de parceria e assinar, se ainda faltar a sua assinatura.",
+    "Cadastrar a chave PIX em que você quer receber as comissões.",
+    "Fazer uma simulação.",
+    "Cadastrar o seu primeiro cliente.",
+  ];
+  const html = renderClientEmail({
+    preheader: "Veja quem atende você e quais são os próximos passos.",
+    title: `${primeiroNome(input.nome)}, que bom ter você com a gente`,
+    bodyHtml:
+      p(
+        `A sua senha foi criada e o acesso ao portal de parceiros está pronto.${produtos ? ` Você vai trabalhar com ${produtos}.` : ""}`,
+      ) +
+      (contato
+        ? p(`Quem cuida da parceria com você é ${esc(primeiroNomeDe(contato.nome))}. Pode chamar quando precisar.`) +
+          blocoContato(contato)
+        : p(
+            `Ficou alguma dúvida? Escreva para <a href="mailto:parceiros@credios.com.br" style="color:#2f55c7">parceiros@credios.com.br</a>.`,
+          )) +
+      p('<strong style="color:#0f1b3d">Próximos passos</strong>') +
+      `<ol style="margin:0 0 16px;padding-left:22px;color:#475467;font-size:16px;line-height:1.65;font-family:${FONT}">${passos
+        .map((x) => `<li style="margin:0 0 6px">${x}</li>`)
+        .join("")}</ol>` +
+      p("No portal você também encontra como funciona a sua remuneração e as dúvidas mais comuns."),
+    cta: { href: portalParceiroUrl("/boas-vindas"), label: "Abrir o portal" },
+  });
+  return enviar({
+    to: input.email,
+    subject: "Boas-vindas à parceria com a Credios",
+    html,
+    tag: "boas-vindas",
   });
 }
 
@@ -111,12 +178,12 @@ export async function sendResetSenhaParceiroEmail(input: {
     title: `${nome}, vamos redefinir sua senha`,
     bodyHtml:
       p("Recebemos um pedido para redefinir a senha do seu acesso ao portal de parceiros.") +
-      p("O link vale por 1 hora. Se não foi você, ignore este e-mail — sua senha continua a mesma."),
+      p("O link vale por 1 hora. Se não foi você, ignore este e-mail: a sua senha continua a mesma."),
     cta: { href: portalParceiroUrl(`/redefinir-senha/${input.token}`), label: "Redefinir senha" },
   });
   return enviar({
     to: input.email,
-    subject: "Redefinição de senha — portal de parceiros Credios",
+    subject: "Redefinição de senha do portal de parceiros da Credios",
     html,
     tag: "reset",
   });
@@ -140,7 +207,7 @@ export async function sendAvisoSegurancaParceiroEmail(input: {
     bodyHtml:
       p(`Em ${quando}, ${coisa} no portal de parceiros da Credios foi alterada.`) +
       p(
-        `Se foi você, não precisa fazer nada. <strong style="color:#0f1b3d">Se não foi</strong>, responda este e-mail ou escreva para parceiros@credios.com.br agora mesmo${input.oque === "pix" ? " — seguramos o próximo pagamento até confirmar com você" : ""}.`,
+        `Se foi você, não precisa fazer nada. <strong style="color:#0f1b3d">Se não foi</strong>, responda este e-mail ou escreva para parceiros@credios.com.br agora mesmo.${input.oque === "pix" ? " Seguramos o próximo pagamento até confirmar com você." : ""}`,
       ),
   });
   return enviar({
@@ -186,7 +253,7 @@ export async function sendEtapaIndicacaoEmail(input: {
   etapa: Etapa;
   produto?: string | null;
 }) {
-  const meta = ETAPA_META[input.etapa];
+  const meta = metaDaEtapa(input.etapa, input.produto);
   // Uma frase por etapa: "avançou para Não aprovada" não faz sentido.
   const cliente = `<strong style="color:#0f1b3d">${esc(input.clienteNome)}</strong>`;
   const frase: Partial<Record<Etapa, string>> = {
@@ -242,8 +309,8 @@ export async function sendNovoContratoParceiroEmail(input: {
   return enviar({
     to: input.email,
     subject: input.novaVersao
-      ? "Nova versão do seu contrato de parceria — Credios"
-      : "Seu contrato de parceria está pronto — Credios",
+      ? "Nova versão do seu contrato de parceria com a Credios"
+      : "Seu contrato de parceria com a Credios está pronto",
     html,
     tag: "novo-contrato",
   });
@@ -262,7 +329,7 @@ export async function sendLembreteContratoEmail(input: {
     title: `${primeiroNome(input.nome)}, falta só assinar`,
     bodyHtml:
       p(
-        `Seu contrato de parceria com a Credios (${listaDeProdutos(input.produtos)}) está pronto e esperando a sua assinatura. Leva dois minutos: você lê, recebe um código neste e-mail e assina pelo portal.`,
+        `Seu contrato de parceria com a Credios (${listaDeProdutos(input.produtos)}) está pronto e esperando a sua assinatura. Você lê, recebe um código neste e-mail e assina pelo portal.`,
       ) +
       p(
         input.ordem === 2
@@ -297,7 +364,7 @@ export async function sendLembreteNotaFiscalEmail(input: {
   });
   return enviar({
     to: input.email,
-    subject: "Envie a nota fiscal para receber sua comissão — Credios",
+    subject: "Envie a nota fiscal para receber a sua comissão da Credios",
     html,
     tag: "lembrete-nf",
   });
@@ -314,7 +381,7 @@ export async function sendOtpContratoEmail(input: { nome: string; email: string;
   });
   return enviar({
     to: input.email,
-    subject: `${input.otp} é o seu código de assinatura — Credios`,
+    subject: `${input.otp} é o seu código de assinatura da Credios`,
     html,
     tag: "otp",
   });
@@ -333,7 +400,7 @@ export async function sendContratoAssinadoParceiroEmail(input: {
       p(`A via final, com a assinatura da Credios, fica disponível no portal em seguida. Código de verificação: <strong style="color:#0f1b3d">${input.codigo}</strong>.`),
     cta: { href: portalParceiroUrl(""), label: "Abrir o portal" },
   });
-  return enviar({ to: input.email, subject: "Contrato de parceria assinado — Credios", html, tag: "assinado" });
+  return enviar({ to: input.email, subject: "Contrato de parceria com a Credios assinado", html, tag: "assinado" });
 }
 
 export async function sendContratoConcluidoEmail(input: {
@@ -348,7 +415,7 @@ export async function sendContratoConcluidoEmail(input: {
     title: "Contrato de parceria concluído",
     bodyHtml:
       p(
-        `O contrato de parceria entre <strong style="color:#0f1b3d">${esc(input.nome)}</strong> e a Credios foi assinado pelas duas partes. A via final, com as assinaturas e a trilha de auditoria, segue <strong style="color:#0f1b3d">em anexo</strong> — guarde este e-mail.`,
+        `O contrato de parceria entre <strong style="color:#0f1b3d">${esc(input.nome)}</strong> e a Credios foi assinado pelas duas partes. A via final, com as assinaturas e a trilha de auditoria, segue <strong style="color:#0f1b3d">em anexo</strong>. Guarde este e-mail.`,
       ) +
       p(`Código de verificação: <strong style="color:#0f1b3d">${input.codigo}</strong>`) +
       p(
@@ -358,7 +425,7 @@ export async function sendContratoConcluidoEmail(input: {
   });
   return enviar({
     to: [...new Set(input.para.filter(Boolean))],
-    subject: `Contrato de parceria concluído — ${input.codigo}`,
+    subject: `Contrato de parceria concluído: ${input.codigo}`,
     html,
     tag: "concluido",
     attachments: [{ filename: `contrato-credios-${input.codigo}.pdf`, content: input.pdf }],

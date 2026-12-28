@@ -48,14 +48,14 @@ export default async function VerificarCodigoPage({ params }: Props) {
   return (
     <div className="space-y-4">
       <div className="text-center">
-        <CheckCircle2 className="mx-auto size-10 text-emerald-600" aria-hidden />
+        <CheckCircle2 className="mx-auto size-10 text-success-fg" aria-hidden />
         <h1 className="mt-2 text-lg font-semibold">Contrato autêntico</h1>
         <p className="text-sm text-muted-foreground">Código {c.codigo}</p>
       </div>
       <dl className="space-y-2 text-sm">
         <div>
           <dt className="text-xs text-muted-foreground">Documento</dt>
-          <dd>Contrato de Parceria Comercial — Programa de Parceiros Credios</dd>
+          <dd>Contrato de Parceria Comercial, Programa de Parceiros Credios</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Parceiro</dt>
@@ -82,9 +82,11 @@ export default async function VerificarCodigoPage({ params }: Props) {
           </div>
         )}
       </dl>
-      <p className="text-xs text-muted-foreground">
-        Para conferir um arquivo, calcule o SHA-256 do PDF e compare com o valor acima.
-      </p>
+      {c.hashDocumento && (
+        <p className="text-xs text-muted-foreground">
+          Para conferir um arquivo, calcule o SHA-256 do PDF e compare com o valor acima.
+        </p>
+      )}
     </div>
   );
 }

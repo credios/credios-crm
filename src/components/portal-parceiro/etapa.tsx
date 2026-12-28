@@ -1,24 +1,24 @@
 import { Check } from "lucide-react";
 
 import {
-  ETAPA_META,
   ETAPAS_FUNIL,
   etapaEncerrada,
+  metaDaEtapa,
   type Etapa,
 } from "@/lib/portal-parceiro/status";
 import { cn } from "@/lib/utils";
 
 const TOM: Record<string, string> = {
-  info: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200",
-  alerta:
-    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  sucesso:
-    "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  info: "border-transparent bg-primary-soft text-primary-soft-fg",
+  alerta: "border-warning-border bg-warning-bg text-warning-fg",
+  sucesso: "border-success-border bg-success-bg text-success-fg",
   neutro: "border-border bg-muted text-muted-foreground",
 };
 
-export function EtapaBadge({ etapa }: { etapa: Etapa }) {
-  const meta = ETAPA_META[etapa];
+type Props = { etapa: Etapa; produto: string };
+
+export function EtapaBadge({ etapa, produto }: Props) {
+  const meta = metaDaEtapa(etapa, produto);
   return (
     <span
       className={cn(
@@ -32,20 +32,20 @@ export function EtapaBadge({ etapa }: { etapa: Etapa }) {
 }
 
 /** Progresso no caminho feliz. Em etapa de encerramento sem liberação, some. */
-export function EtapaProgresso({ etapa }: { etapa: Etapa }) {
+export function EtapaProgresso({ etapa, produto }: Props) {
   if (etapaEncerrada(etapa) && etapa !== "liberada") return null;
   const atual = ETAPAS_FUNIL.indexOf(etapa);
   return (
-    <ol className="flex flex-wrap gap-x-2 gap-y-3">
+    <ol className="flex flex-col gap-x-2 gap-y-3 sm:flex-row sm:flex-wrap">
       {ETAPAS_FUNIL.map((e, i) => {
         const feito = i < atual || etapa === "liberada";
         const ativo = i === atual && etapa !== "liberada";
         return (
-          <li key={e} className="flex items-center gap-2 text-xs">
+          <li key={e} aria-current={ativo ? "step" : undefined} className="flex items-center gap-2 text-xs">
             <span
               className={cn(
-                "flex size-5 items-center justify-center rounded-full border text-[10px] font-semibold",
-                feito && "border-emerald-600 bg-emerald-600 text-white",
+                "flex size-5 items-center justify-center rounded-full border text-xs font-semibold",
+                feito && "border-success-border bg-success-bg text-success-fg",
                 ativo && "border-primary bg-primary text-primary-foreground",
                 !feito && !ativo && "border-border text-muted-foreground",
               )}
@@ -53,7 +53,8 @@ export function EtapaProgresso({ etapa }: { etapa: Etapa }) {
               {feito ? <Check className="size-3" aria-hidden /> : i + 1}
             </span>
             <span className={cn(ativo ? "font-medium" : "text-muted-foreground")}>
-              {ETAPA_META[e].label}
+              {metaDaEtapa(e, produto).label}
+              {feito && <span className="sr-only"> (concluída)</span>}
             </span>
           </li>
         );

@@ -167,7 +167,7 @@ export async function criarIndicacao(
   if (input.produto === "CGI") {
     const campos = prequalCgi(input);
     if (Object.keys(campos).length > 0) {
-      return { ok: false, erro: "A operação não se enquadra na política de crédito.", campos };
+      return { ok: false, erro: "Ainda não conseguimos atender este caso. Veja os campos marcados.", campos };
     }
   }
 
@@ -348,7 +348,8 @@ export async function listarIndicacoes(
   filtros: { q?: string } = {},
 ): Promise<IndicacaoResumo[]> {
   const conds = [eq(leads.parceiroId, parceiroId)];
-  const q = filtros.q?.trim();
+  // O Postgres recusa o caractere nulo, e a busca vem do endereço da página.
+  const q = filtros.q?.replaceAll("\0", "").trim();
   if (q) conds.push(ilike(leads.nome, `%${q.replace(/[%_\\]/g, "\\$&")}%`));
 
   const rows = await db

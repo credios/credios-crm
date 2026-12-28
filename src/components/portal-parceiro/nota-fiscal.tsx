@@ -47,13 +47,15 @@ export function EnviarNotaFiscal({ comissaoId, jaTem }: { comissaoId: string; ja
   }
 
   return (
-    <span className="inline-flex flex-col items-end gap-1">
+    <span className="flex w-full flex-col items-start gap-1 sm:w-auto sm:items-end">
       <input
         ref={input}
         type="file"
         accept="application/pdf,image/png,image/jpeg"
-        className="sr-only"
-        aria-label="Arquivo da nota fiscal"
+        // Só o botão recebe o foco: o campo escondido seria uma parada muda no Tab.
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void enviar(f);
@@ -69,9 +71,9 @@ export function EnviarNotaFiscal({ comissaoId, jaTem }: { comissaoId: string; ja
         {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
         {jaTem ? "Trocar nota fiscal" : "Enviar nota fiscal"}
       </Button>
-      {!erro && !ok && <span className="text-xs text-muted-foreground">PDF, PNG ou JPG até 4 MB</span>}
+      {!erro && !ok && <span className="text-xs text-muted-foreground">PDF, PNG ou JPG de até 4 MB</span>}
       {ok && (
-        <span role="status" className="text-xs text-success">
+        <span role="status" className="text-xs text-success-fg">
           Nota fiscal enviada.
         </span>
       )}

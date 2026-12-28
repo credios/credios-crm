@@ -44,7 +44,7 @@ export const ETAPA_META: Record<
   },
   nao_aprovada: {
     label: "Não aprovada",
-    descricao: "A operação não foi aprovada. Agradecemos a indicação — o próximo cliente pode ter outro resultado.",
+    descricao: "A operação não foi aprovada. Agradecemos a indicação. O próximo cliente pode ter outro resultado.",
     tom: "neutro",
   },
   cancelada: {
@@ -53,6 +53,20 @@ export const ETAPA_META: Record<
     tom: "neutro",
   },
 };
+
+/**
+ * Textos da etapa conforme o produto. Condomínio conclui na assinatura do
+ * contrato de crédito (CLAUDE.md §14) e o dinheiro pode sair depois, em
+ * parcelas: dizer "liberado" ali seria falso. O e-mail e a tela usam o mesmo.
+ */
+export function metaDaEtapa(etapa: Etapa, produto?: string | null): (typeof ETAPA_META)[Etapa] {
+  if (etapa !== "liberada" || produto !== "CONDOMINIO") return ETAPA_META[etapa];
+  return {
+    ...ETAPA_META.liberada,
+    label: "Contrato assinado",
+    descricao: "O contrato de crédito do condomínio foi assinado.",
+  };
+}
 
 /** Etapas do caminho feliz, em ordem — pra desenhar o progresso. */
 export const ETAPAS_FUNIL: Etapa[] = [

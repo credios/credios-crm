@@ -15,9 +15,10 @@ export default function PortalLegalLayout({ children }: { children: React.ReactN
       <main className="mx-auto max-w-3xl px-6 py-12">{children}</main>
       <footer className="border-t">
         <nav className="mx-auto flex max-w-3xl flex-wrap gap-x-5 gap-y-2 px-6 py-8 text-sm text-muted-foreground">
-          <Link href="/portal-parceiro/termos" className="hover:text-foreground">Termos de Uso</Link>
-          <Link href="/portal-parceiro/privacidade" className="hover:text-foreground">Aviso de Privacidade</Link>
+          <Link href="/portal-parceiro/termos" className="hover:text-foreground">Termos de uso</Link>
+          <Link href="/portal-parceiro/privacidade" className="hover:text-foreground">Aviso de privacidade</Link>
           <Link href="/portal-parceiro/verificar" className="hover:text-foreground">Verificar contrato</Link>
+          <Link href="/portal-parceiro/duvidas" className="hover:text-foreground">Dúvidas frequentes</Link>
         </nav>
       </footer>
     </>

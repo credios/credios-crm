@@ -6,7 +6,7 @@ import { CREDIOS } from "@/lib/portal-parceiro/contrato/modelo";
 
 export const metadata: Metadata = { title: "Termos de Uso" };
 
-const ATUALIZADO_EM = "13 de outubro de 2026";
+const ATUALIZADO_EM = "28 de dezembro de 2026";
 
 export default function TermosPortalPage() {
   return (
@@ -36,7 +36,7 @@ export default function TermosPortalPage() {
           contrato de parceria e consultam suas comissões.
         </p>
         <p>
-          As condições comerciais da parceria — produtos, comissões, prazos e obrigações —
+          As condições comerciais da parceria (produtos, comissões, prazos e obrigações)
           estão no <strong>Contrato de Parceria Comercial</strong>, assinado eletronicamente
           dentro do Portal. Em caso de divergência entre estes Termos e o Contrato, vale o
           Contrato.
@@ -45,7 +45,7 @@ export default function TermosPortalPage() {
 
       <LegalSection title="2. Acesso e conta">
         <p>
-          O acesso é concedido por convite da Credios e é pessoal e intransferível. Você é
+          O acesso é concedido por convite da Credios ou depois do seu cadastro, e é pessoal e intransferível. Você é
           responsável por manter sua senha em sigilo e por toda atividade realizada com o
           seu login. Avise a Credios imediatamente se suspeitar de uso indevido.
         </p>
@@ -67,7 +67,7 @@ export default function TermosPortalPage() {
         <p>
           Se o cliente já tiver indicação ou atendimento em andamento na Credios, a nova
           indicação não é aceita: prevalece o registro mais antigo. A indicação não garante
-          aprovação de crédito — a análise cabe exclusivamente ao financiador.
+          aprovação de crédito: toda operação passa por análise.
         </p>
       </LegalSection>
 

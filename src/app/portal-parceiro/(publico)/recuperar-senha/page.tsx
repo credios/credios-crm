@@ -10,8 +10,8 @@ export default function RecuperarSenhaPage() {
       <div>
         <h1 className="text-lg font-semibold">Primeiro acesso ou nova senha</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Informe o e-mail cadastrado na Credios. Enviamos um link para você criar sua
-          senha — vale tanto para o primeiro acesso quanto para quem esqueceu.
+          Informe o e-mail cadastrado na Credios. Enviamos um link para você criar a sua
+          senha. Vale tanto para o primeiro acesso quanto para quem esqueceu.
         </p>
       </div>
       <RecuperarForm />

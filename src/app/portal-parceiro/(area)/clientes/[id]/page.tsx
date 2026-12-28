@@ -9,8 +9,9 @@ import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { buscarIndicacao, comissaoDaIndicacao } from "@/lib/portal-parceiro/indicacoes";
 import { exigirParceiroComContrato } from "@/lib/portal-parceiro/acesso";
 import { COMISSAO_STATUS_LABEL, type ComissaoStatus } from "@/lib/parceiros/constants";
-import { ETAPA_META } from "@/lib/portal-parceiro/status";
+import { metaDaEtapa } from "@/lib/portal-parceiro/status";
 import { PRODUTO_LABEL, type Produto } from "@/lib/produtos";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Indicação" };
@@ -43,11 +44,12 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
   ]);
   if (!ind) notFound();
 
-  const meta = ETAPA_META[ind.etapa];
+  const meta = metaDaEtapa(ind.etapa, ind.produto);
+  const condominio = ind.produto === "CONDOMINIO";
 
   return (
     <>
-      <Link href="/portal-parceiro/clientes" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link href="/portal-parceiro/clientes" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground sm:min-h-0">
         <ArrowLeft className="size-4" /> Meus clientes
       </Link>
 
@@ -57,15 +59,16 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
           className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-success-border bg-success-bg px-4 py-3 text-sm"
         >
           <p className="flex items-start gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success-fg" aria-hidden />
             <span>
               <span className="font-medium">Indicação enviada.</span> Nossa equipe fala com o
-              cliente em até 1 dia útil, e você recebe um e-mail a cada avanço importante.
+              cliente em até 1 dia útil. Você recebe um e-mail quando a operação entra em análise
+              de crédito e quando sai o resultado.
             </span>
           </p>
           <Link
             href="/portal-parceiro/clientes/novo"
-            className={buttonVariants({ size: "sm", variant: "outline", className: "h-11 gap-1.5 sm:h-8" })}
+            className={cn(buttonVariants({ size: "sm", variant: "outline", className: "h-11 gap-1.5 sm:h-8" }))}
           >
             <Plus className="size-4" /> Indicar outro cliente
           </Link>
@@ -73,8 +76,8 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
       )}
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="font-display text-2xl font-semibold tracking-[-0.02em]">{ind.nome}</h1>
-        <EtapaBadge etapa={ind.etapa} />
+        <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] break-words">{ind.nome}</h1>
+        <EtapaBadge etapa={ind.etapa} produto={ind.produto} />
       </div>
 
       <Card>
@@ -82,7 +85,7 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
           <CardTitle className="text-base">Andamento</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <EtapaProgresso etapa={ind.etapa} />
+          <EtapaProgresso etapa={ind.etapa} produto={ind.produto} />
           <p className="text-sm text-muted-foreground">{meta.descricao}</p>
         </CardContent>
       </Card>
@@ -93,14 +96,14 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
             <CardTitle className="text-base">Operação</CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid gap-y-2 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-4">
+            <dl className="grid grid-cols-[minmax(0,1fr)] text-sm sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-2 [&_dd]:mb-3 sm:[&_dd]:mb-0 [&_dd:last-child]:mb-0">
               <dt className="text-muted-foreground">Produto</dt>
               <dd>{PRODUTO_LABEL[ind.produto as Produto] ?? ind.produto}</dd>
               <dt className="text-muted-foreground">Crédito solicitado</dt>
-              <dd>{ind.valorCreditoCentavos != null ? formatBrlFromCents(ind.valorCreditoCentavos) : "—"}</dd>
+              <dd>{ind.valorCreditoCentavos != null ? formatBrlFromCents(ind.valorCreditoCentavos) : "Não informado"}</dd>
               {ind.valorLiberadoCentavos != null && (
                 <>
-                  <dt className="text-muted-foreground">Crédito liberado</dt>
+                  <dt className="text-muted-foreground">{condominio ? "Crédito contratado" : "Crédito liberado"}</dt>
                   <dd className="font-medium">{formatBrlFromCents(ind.valorLiberadoCentavos)}</dd>
                 </>
               )}
@@ -119,11 +122,11 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
                 </>
               )}
               <dt className="text-muted-foreground">Local</dt>
-              <dd>{[ind.cidade, ind.estado].filter(Boolean).join("/") || "—"}</dd>
+              <dd>{[ind.cidade, ind.estado].filter(Boolean).join("/") || "Não informado"}</dd>
               {ind.observacoes && (
                 <>
                   <dt className="text-muted-foreground">Suas observações</dt>
-                  <dd className="whitespace-pre-wrap">{ind.observacoes}</dd>
+                  <dd className="break-words whitespace-pre-wrap">{ind.observacoes}</dd>
                 </>
               )}
             </dl>
@@ -138,7 +141,7 @@ export default async function IndicacaoPage({ params, searchParams }: Props) {
             <ul className="space-y-3">
               {[...ind.historico].reverse().map((h, i) => (
                 <li key={i} className="border-l-2 border-border pl-3">
-                  <p className="text-sm font-medium">{ETAPA_META[h.etapa].label}</p>
+                  <p className="text-sm font-medium">{metaDaEtapa(h.etapa, ind.produto).label}</p>
                   <p className="text-xs text-muted-foreground">{fmtData.format(h.em)}</p>
                 </li>
               ))}

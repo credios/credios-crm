@@ -13,6 +13,7 @@ import {
 } from "@/lib/portal-parceiro/contrato/servico";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
 import { exigirParceiro } from "@/lib/portal-parceiro/sessao";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Contrato" };
@@ -52,7 +53,9 @@ export default async function ContratoPage({ searchParams }: Props) {
               <RepresentanteForm nomeSugerido={sessao.nome} />
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">{pendente.erro}</p>
+            <p className="max-w-xl text-sm text-muted-foreground">
+              {pendente.erro} Se precisar de ajuda, fale com o seu contato aqui embaixo.
+            </p>
           )}
         </>
       );
@@ -72,7 +75,7 @@ export default async function ContratoPage({ searchParams }: Props) {
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           {!situacao.vigente
-            ? "Leia o contrato com calma — o resumo no começo traz os pontos principais. Para assinar, você confirma um código enviado ao seu e-mail. Depois disso já pode indicar clientes."
+            ? "Leia o contrato com calma. O resumo no começo traz os pontos principais. Para assinar, você confirma um código enviado ao seu e-mail. Depois disso já pode indicar clientes."
             : situacao.faltando.length > 0
               ? `Sua parceria passou a incluir ${listaDeProdutos(situacao.faltando)}, que o contrato atual não cobre. Leia a versão nova abaixo e assine para indicar ${situacao.faltando.length > 1 ? "esses produtos" : "esse produto"}.${situacao.liberados.length > 0 ? ` Enquanto isso, ${listaDeProdutos(situacao.liberados)} continua liberado.` : ""}`
               : "A Credios emitiu uma nova versão do seu contrato. Leia e assine; até lá, o contrato atual continua valendo."}
@@ -88,6 +91,7 @@ export default async function ContratoPage({ searchParams }: Props) {
           parceiro entram escapados (mescla.ts). Página inteira, sem rolagem
           interna: a barra de assinatura fica presa embaixo. */}
       <article
+        data-contrato-pendente
         className="rounded-xl border bg-card p-5 text-sm leading-relaxed sm:p-8 [&_h1]:mb-5 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:font-semibold [&_p]:mb-3"
         dangerouslySetInnerHTML={{ __html: pendente.corpoHtml }}
       />
@@ -108,15 +112,15 @@ export default async function ContratoPage({ searchParams }: Props) {
   return (
     <>
       {assinado === "1" && (
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-900 dark:bg-emerald-950">
-          <CheckCircle2 className="size-8 shrink-0 text-emerald-600" aria-hidden />
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-success-border bg-success-bg p-5">
+          <CheckCircle2 className="size-8 shrink-0 text-success-fg" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="font-semibold">Contrato assinado. Seu acesso está liberado.</p>
             <p className="text-sm text-muted-foreground">
               A Credios assina em seguida e você recebe a via final por e-mail.
             </p>
           </div>
-          <Link href="/portal-parceiro/clientes/novo" className={buttonVariants({})}>
+          <Link href="/portal-parceiro/clientes/novo" className={cn(buttonVariants({}))}>
             Indicar um cliente
           </Link>
         </div>
@@ -137,11 +141,11 @@ export default async function ContratoPage({ searchParams }: Props) {
           <ul className="divide-y">
             {contratos.map((c, i) => (
               <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                   <p className="font-medium">
                     {c.status === "concluido"
                       ? "Assinado pelas duas partes"
-                      : "Assinado por você — aguardando a assinatura da Credios"}
+                      : "Assinado por você, aguardando a assinatura da Credios"}
                     {i === 0 ? "" : " · substituído por versão mais nova"}
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -151,7 +155,7 @@ export default async function ContratoPage({ searchParams }: Props) {
                 </div>
                 <a
                   href={`/api/portal-parceiro/contrato/${c.id}/pdf`}
-                  className="text-primary hover:underline"
+                  className="inline-flex min-h-11 items-center text-primary hover:underline sm:min-h-0"
                 >
                   {c.status === "concluido" ? "Baixar via final (PDF)" : "Baixar o contrato (PDF)"}
                 </a>
@@ -160,8 +164,8 @@ export default async function ContratoPage({ searchParams }: Props) {
           </ul>
           {contratos.some((c) => c.status !== "concluido") && (
             <p className="mt-3 text-xs text-muted-foreground">
-              A via final, com as duas assinaturas e a trilha de auditoria, fica disponível aqui e
-              chega por e-mail assim que a Credios assinar.
+              A via final, com as duas assinaturas e o registro de cada etapa, fica disponível aqui
+              e chega por e-mail assim que a Credios assinar.
             </p>
           )}
         </CardContent>

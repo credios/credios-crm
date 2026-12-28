@@ -1,27 +1,39 @@
 import { eq } from "drizzle-orm";
 import { Calculator, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { parceiros } from "../../../../db/schema";
-
+import { CartaoContato } from "@/components/portal-parceiro/contato";
 import { EtapaBadge } from "@/components/portal-parceiro/etapa";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
+import { contatoRelacionamento } from "@/lib/portal-parceiro/contato";
 import { contratoVigente } from "@/lib/portal-parceiro/contrato/servico";
 import { listarIndicacoes, resumoDoParceiro } from "@/lib/portal-parceiro/indicacoes";
 import { exigirParceiroComContrato } from "@/lib/portal-parceiro/acesso";
-import { podeSimularCondominio } from "@/lib/portal-parceiro/simulacoes";
+import { exigirParceiro } from "@/lib/portal-parceiro/sessao";
+import { podeSimular } from "@/lib/portal-parceiro/simulacoes";
+import { cn } from "@/lib/utils";
+
+import { jaViuBoasVindas } from "./boas-vindas/dados";
 
 export const dynamic = "force-dynamic";
 
 export default async function InicioPage() {
+  // Primeiro acesso: as boas-vindas vêm antes de tudo, inclusive do contrato (que
+  // é o primeiro passo delas). Só o Início desvia: quem chega pelo link do
+  // contrato segue direto para a assinatura.
+  const { parceiroId } = await exigirParceiro("/portal-parceiro/");
+  if (!(await jaViuBoasVindas(parceiroId))) redirect("/portal-parceiro/boas-vindas");
   const sessao = await exigirParceiroComContrato("/portal-parceiro/");
-  const [resumo, indicacoes, contrato, [cad]] = await Promise.all([
+  const [resumo, indicacoes, contrato, contato, [cad]] = await Promise.all([
     resumoDoParceiro(sessao.parceiroId),
     listarIndicacoes(sessao.parceiroId),
     contratoVigente(sessao.parceiroId),
+    contatoRelacionamento().catch(() => null),
     db
       .select({ pixChave: parceiros.pixChave })
       .from(parceiros)
@@ -34,7 +46,7 @@ export default async function InicioPage() {
   const cards = [
     { label: "Indicações", valor: String(resumo.total) },
     { label: "Em andamento", valor: String(resumo.emAndamento) },
-    { label: "Créditos liberados", valor: String(resumo.liberadas) },
+    { label: "Concluídas", valor: String(resumo.liberadas) },
     { label: "Comissão a receber", valor: formatBrlFromCents(resumo.aReceberCentavos) },
   ];
 
@@ -50,17 +62,23 @@ export default async function InicioPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {podeSimularCondominio(sessao) && (
+          {podeSimular(sessao) && (
             <Link
               href="/portal-parceiro/simulacoes"
-              className={buttonVariants({ variant: "outline", className: "gap-1.5" })}
+              className={cn(buttonVariants({ variant: "outline", className: "gap-1.5" }))}
             >
-              <Calculator className="size-4" /> Simular condomínio
+              <Calculator className="size-4" aria-hidden /> Simular
             </Link>
           )}
-          <Link href="/portal-parceiro/clientes/novo" className={buttonVariants({ className: "gap-1.5" })}>
-            <Plus className="size-4" /> Indicar cliente
-          </Link>
+          {/* Sem indicação ainda, o botão está no cartão de baixo, com o passo a passo. */}
+          {indicacoes.length > 0 && (
+            <Link
+              href="/portal-parceiro/clientes/novo"
+              className={cn(buttonVariants({ className: "gap-1.5" }))}
+            >
+              <Plus className="size-4" aria-hidden /> Indicar cliente
+            </Link>
+          )}
         </div>
       </div>
 
@@ -69,12 +87,12 @@ export default async function InicioPage() {
           {semPix && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm">
               <p>
-                <span className="font-medium">Cadastre sua chave PIX</span> — é para ela que
-                transferimos suas comissões.
+                <span className="font-medium">Cadastre a sua chave PIX.</span> É para ela que
+                transferimos as suas comissões.
               </p>
               <Link
-                href="/portal-parceiro/perfil"
-                className={buttonVariants({ size: "sm", variant: "outline", className: "h-11 sm:h-8" })}
+                href="/portal-parceiro/perfil#pagamento"
+                className={cn(buttonVariants({ size: "sm", variant: "outline", className: "h-11 sm:h-8" }))}
               >
                 Cadastrar chave PIX
               </Link>
@@ -83,7 +101,7 @@ export default async function InicioPage() {
           {aguardandoCredios && (
             <div className="rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
               Seu contrato está assinado e aguarda a assinatura da Credios. Você já pode
-              indicar normalmente — a via final chega por e-mail assim que for concluída.
+              indicar normalmente. A via final chega por e-mail assim que for concluída.
             </div>
           )}
         </div>
@@ -92,7 +110,7 @@ export default async function InicioPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((c) => (
           <Card key={c.label}>
-            <CardContent className="pt-5">
+            <CardContent>
               {/* text-xl no celular: "R$ 12.345,67" não estoura o card de meia largura */}
               <p className="text-xl font-semibold tabular-nums sm:text-2xl">{c.valor}</p>
               <p className="text-xs text-muted-foreground">{c.label}</p>
@@ -103,7 +121,9 @@ export default async function InicioPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Últimas indicações</CardTitle>
+          <CardTitle className="text-base">
+            <h2>Últimas indicações</h2>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {indicacoes.length === 0 ? (
@@ -112,10 +132,10 @@ export default async function InicioPage() {
               <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
                 <li>Você indica o cliente com nome, WhatsApp e o valor que ele procura.</li>
                 <li>Nossa equipe fala com ele em até 1 dia útil.</li>
-                <li>Você acompanha cada etapa aqui e recebe a comissão quando o crédito sai.</li>
+                <li>Você acompanha cada etapa aqui e recebe a comissão quando a operação é concluída.</li>
               </ol>
-              <Link href="/portal-parceiro/clientes/novo" className={buttonVariants({ className: "gap-1.5" })}>
-                <Plus className="size-4" /> Indicar meu primeiro cliente
+              <Link href="/portal-parceiro/clientes/novo" className={cn(buttonVariants({ className: "gap-1.5" }))}>
+                <Plus className="size-4" aria-hidden /> Indicar meu primeiro cliente
               </Link>
             </div>
           ) : (
@@ -128,8 +148,8 @@ export default async function InicioPage() {
                       href={`/portal-parceiro/clientes/${i.id}`}
                       className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2.5 text-sm hover:bg-muted/50"
                     >
-                      <span className="min-w-0 flex-1 font-medium">{i.nome}</span>
-                      <EtapaBadge etapa={i.etapa} />
+                      <span className="min-w-0 flex-1 font-medium break-words">{i.nome}</span>
+                      <EtapaBadge etapa={i.etapa} produto={i.produto} />
                     </Link>
                   </li>
                 ))}
@@ -146,6 +166,8 @@ export default async function InicioPage() {
           )}
         </CardContent>
       </Card>
+
+      <CartaoContato contato={contato} compacto />
     </>
   );
 }

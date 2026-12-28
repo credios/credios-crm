@@ -1,12 +1,19 @@
 import "server-only";
 
-import { and, eq, gt, sql } from "drizzle-orm";
-
-import { parceiroInteracoes, parceiroUsuarios, parceiros } from "../../../db/schema";
-import { db } from "@/lib/db";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 
 import {
+  parceiroContratos,
+  parceiroInteracoes,
+  parceiroUsuarios,
+  parceiros,
+} from "../../../db/schema";
+import { db } from "@/lib/db";
+
+import { contatoRelacionamento } from "./contato";
+import {
   sendAvisoSegurancaParceiroEmail,
+  sendBoasVindasParceiroEmail,
   sendConviteParceiroEmail,
   sendResetSenhaParceiroEmail,
 } from "./email";
@@ -284,6 +291,14 @@ export async function aceitarConvite(
     return { ok: false, erro: "Este convite expirou ou já foi usado. Peça um novo à Credios." };
   }
 
+  // O convite também serve para trocar a senha: boas-vindas só na primeira.
+  const [antes] = await db
+    .select({ senhaHash: parceiroUsuarios.senhaHash })
+    .from(parceiroUsuarios)
+    .where(eq(parceiroUsuarios.conviteTokenHash, hashToken(token)))
+    .limit(1);
+  const primeiraSenha = !!antes && !antes.senhaHash;
+
   const senhaHash = await hashSenha(senha);
   // UPDATE condicionado ao token: consome o convite de forma atômica (dois
   // cliques simultâneos não criam duas senhas).
@@ -334,8 +349,35 @@ export async function aceitarConvite(
         .from(parceiros)
         .where(eq(parceiros.id, u.parceiroId))
         .limit(1);
-  if (atual?.portalAcesso === "ativo") await criarSessao(u.id, meta);
+  if (atual?.portalAcesso === "ativo") {
+    await criarSessao(u.id, meta);
+    // Falha aqui não pode custar o acesso de quem acabou de criar a senha.
+    if (primeiraSenha) {
+      await enviarBoasVindas(u.parceiroId).catch(() =>
+        console.error("[portal-parceiro] boas-vindas não enviadas"),
+      );
+    }
+  }
   return { ok: true };
+}
+
+async function enviarBoasVindas(parceiroId: string): Promise<void> {
+  const [p] = await db
+    .select({
+      nome: parceiros.nome,
+      email: parceiros.email,
+      produtos: parceiros.produtosHabilitados,
+    })
+    .from(parceiros)
+    .where(eq(parceiros.id, parceiroId))
+    .limit(1);
+  if (!p?.email) return;
+  await sendBoasVindasParceiroEmail({
+    nome: p.nome,
+    email: p.email,
+    produtos: p.produtos,
+    contato: await contatoRelacionamento(),
+  });
 }
 
 /** Link de redefinição ainda válido? A tela confere antes de pedir a senha. */
@@ -406,6 +448,49 @@ export async function solicitarResetSenha(emailRaw: string): Promise<void> {
     .set({ resetTokenHash: hash, resetExpiraEm: new Date(Date.now() + RESET_MS) })
     .where(eq(parceiroUsuarios.id, u.id));
   await sendResetSenhaParceiroEmail({ nome: u.nome, email, token });
+}
+
+/**
+ * Quem já tem cadastro pediu para entrar de novo (cadastro repetido, conversa
+ * com a Heloísa): manda o acesso para o e-mail que JÁ está no cadastro. Não
+ * recebe e-mail de fora de propósito: mandar o acesso para o endereço digitado
+ * entregaria a conta a quem soubesse o CPF.
+ */
+export async function reenviarAcesso(
+  parceiroId: string,
+): Promise<{ ok: true; via: "convite" | "senha" } | { ok: false; erro: string }> {
+  const [p] = await db
+    .select({
+      status: parceiros.status,
+      portalAcesso: parceiros.portalAcesso,
+      loginEmail: parceiroUsuarios.email,
+      senhaHash: parceiroUsuarios.senhaHash,
+    })
+    .from(parceiros)
+    .leftJoin(parceiroUsuarios, eq(parceiroUsuarios.parceiroId, parceiros.id))
+    .where(eq(parceiros.id, parceiroId))
+    .limit(1);
+  if (!p) return { ok: false, erro: "Parceiro não encontrado." };
+  if (p.status === "encerrado") return { ok: false, erro: "Esta parceria está encerrada." };
+  if (p.portalAcesso === "suspenso") return { ok: false, erro: "O acesso ao portal está suspenso." };
+
+  if (p.loginEmail && p.senhaHash && p.portalAcesso === "ativo") {
+    await solicitarResetSenha(p.loginEmail);
+    return { ok: true, via: "senha" };
+  }
+  // Ainda sem senha: convite novo, dizendo se já há contrato esperando.
+  const [contrato] = await db
+    .select({ produtos: parceiroContratos.produtos })
+    .from(parceiroContratos)
+    .where(
+      and(
+        eq(parceiroContratos.parceiroId, parceiroId),
+        inArray(parceiroContratos.status, ["enviado", "visualizado"]),
+      ),
+    )
+    .limit(1);
+  const r = await convidarParceiro(parceiroId, null, { contratoProdutos: contrato?.produtos ?? null });
+  return r.ok ? { ok: true, via: "convite" } : r;
 }
 
 export async function redefinirSenha(token: string, senha: string): Promise<Resultado> {
