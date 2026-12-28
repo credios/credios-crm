@@ -12,11 +12,13 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { removerMidiasAvulsas } from "@/lib/whatsapp/midia";
 
 import { leadsDaChave, listarMensagens, type MensagemInbox } from "./consultas";
+import { registrarEnvioNaFicha } from "./ficha";
 import { NUMERO_PRINCIPAL } from "./numeros";
 import { destinoMeta, ehChaveValida, janelaAberta, motivoFalhaEnvio } from "./regras";
 
 // Resposta escrita pelo admin na caixa de entrada do WhatsApp, pelo número da
-// Heloísa (números acompanhados são só leitura). Regras (owner, 04/12/2026):
+// Heloísa ou pelo dele mesmo (owner, 28/12/2026; ver `responderPeloProprioNumero`
+// no fim). Número de outra pessoa é só leitura. Regras (owner, 04/12/2026):
 //  1. Só dentro da janela de 24h do Meta (última mensagem do cliente).
 //  2. Em conversa de lead, a resposta conta como contato do consultor
 //     (CLAUDE.md §16): a Heloísa sai da conversa.
@@ -38,13 +40,14 @@ export type ResultadoEnvio =
 async function ultimaEntrada(
   chave: string,
   leadIds: string[],
+  numero: string = NUMERO_PRINCIPAL,
 ): Promise<{ em: Date; waId: string | null } | null> {
   const [daAvulsa] = await db
     .select({ em: whatsappAvulsas.criadoEm, waId: whatsappAvulsas.telefone })
     .from(whatsappAvulsas)
     .where(
       and(
-        eq(whatsappAvulsas.numero, NUMERO_PRINCIPAL),
+        eq(whatsappAvulsas.numero, numero),
         eq(whatsappAvulsas.chave, chave),
         eq(whatsappAvulsas.direcao, "recebida"),
       ),
@@ -91,8 +94,13 @@ async function estadoDoPedido(leadIds: string[], clientId: string): Promise<Esta
 }
 
 /** A mensagem recém-gravada, no formato da tela. */
-async function mensagemGravada(chave: string, leadIds: string[], id: string): Promise<MensagemInbox | null> {
-  const { mensagens } = await listarMensagens(chave, leadIds, { limite: 10 });
+async function mensagemGravada(
+  chave: string,
+  leadIds: string[],
+  id: string,
+  numero: string = NUMERO_PRINCIPAL,
+): Promise<MensagemInbox | null> {
+  const { mensagens } = await listarMensagens(chave, leadIds, { limite: 10, numero });
   return mensagens.find((m) => m.id === id) ?? null;
 }
 
@@ -100,6 +108,12 @@ const REPETIDO: ResultadoEnvio = {
   ok: false,
   status: 409,
   erro: "Essa mensagem ainda está sendo enviada. Espere alguns segundos.",
+};
+
+const JANELA_FECHADA: ResultadoEnvio = {
+  ok: false,
+  status: 409,
+  erro: "Já passaram 24h da última mensagem do cliente: o WhatsApp só deixa responder quando ele escrever de novo.",
 };
 
 export async function enviarRespostaManual(p: {
@@ -120,13 +134,7 @@ export async function enviarRespostaManual(p: {
   if (estado === "enviada") return { ok: true, mensagem: null, leadId: lead?.id ?? null };
 
   const entrada = await ultimaEntrada(p.chave, leadIds);
-  if (!entrada || !janelaAberta(entrada.em)) {
-    return {
-      ok: false,
-      status: 409,
-      erro: "Já passaram 24h da última mensagem do cliente: o WhatsApp só deixa responder quando ele escrever de novo.",
-    };
-  }
+  if (!entrada || !janelaAberta(entrada.em)) return JANELA_FECHADA;
   // O número exato que escreveu; mensagem antiga (antes de guardarmos o wa_id) → o do lead.
   const destino = entrada.waId || destinoMeta(lead?.whatsapp);
   if (!destino) return { ok: false, status: 404, erro: "Conversa não encontrada." };
@@ -209,12 +217,28 @@ export async function enviarRespostaManual(p: {
     };
   }
 
+  return enviarAvulsa({ ...p, numero: NUMERO_PRINCIPAL, destino });
+}
+
+/**
+ * Envia e grava em `whatsapp_avulsas` (número sem cadastro no da Heloísa, ou
+ * qualquer conversa no número de quem responde). "enviando" antes do Meta; o
+ * Meta recusou, o registro sai.
+ */
+async function enviarAvulsa(p: {
+  numero: string;
+  chave: string;
+  destino: string;
+  texto: string;
+  clientId: string;
+  usuario: { id: string };
+}): Promise<ResultadoEnvio> {
   const [criada] = await db
     .insert(whatsappAvulsas)
     .values({
-      numero: NUMERO_PRINCIPAL,
+      numero: p.numero,
       chave: p.chave,
-      telefone: destino,
+      telefone: p.destino,
       direcao: "enviada",
       conteudo: p.texto,
       autorId: p.usuario.id,
@@ -225,7 +249,7 @@ export async function enviarRespostaManual(p: {
     .returning({ id: whatsappAvulsas.id });
   if (!criada) return REPETIDO;
 
-  const env = await enviarTextoWhatsApp(destino, p.texto);
+  const env = await enviarTextoWhatsApp(p.destino, p.texto, p.numero === NUMERO_PRINCIPAL ? undefined : p.numero);
   if (!env.ok) {
     await db.delete(whatsappAvulsas).where(eq(whatsappAvulsas.id, criada.id));
     return { ok: false, status: 502, erro: motivoFalhaEnvio({ status: env.status, corpo: env.error }) };
@@ -237,12 +261,40 @@ export async function enviarRespostaManual(p: {
       entrega: sql`CASE WHEN ${whatsappAvulsas.entrega} = 'enviando' THEN NULL ELSE ${whatsappAvulsas.entrega} END`,
     })
     .where(eq(whatsappAvulsas.id, criada.id));
-  await marcarLida(NUMERO_PRINCIPAL, p.chave).catch(() => {});
+  await marcarLida(p.numero, p.chave).catch(() => {});
   return {
     ok: true,
-    mensagem: await mensagemGravada(p.chave, [], `a:${criada.id}`).catch(() => null),
+    mensagem: await mensagemGravada(p.chave, [], `a:${criada.id}`, p.numero).catch(() => null),
     leadId: null,
   };
+}
+
+/**
+ * Resposta pelo número de quem está usando (o de trabalho dele, em
+ * coexistência): sai como se fosse do celular. A rota confere que o número é
+ * dele (`numeroParaEnviar`). O Meta não manda cópia do que sai pela API, então
+ * o registro do dia na ficha é feito aqui, igual ao que ele manda pelo celular:
+ * conta como contato do consultor, e a Heloísa sai da conversa.
+ */
+export async function responderPeloProprioNumero(p: {
+  numero: string;
+  chave: string;
+  texto: string;
+  clientId: string;
+  usuario: { id: string };
+}): Promise<ResultadoEnvio> {
+  if (!ehChaveValida(p.chave)) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+  const estado = await estadoDoPedido([], p.clientId);
+  if (estado === "enviando") return REPETIDO;
+  if (estado === "enviada") return { ok: true, mensagem: null, leadId: null };
+
+  const entrada = await ultimaEntrada(p.chave, [], p.numero);
+  if (!entrada || !janelaAberta(entrada.em)) return JANELA_FECHADA;
+  if (!entrada.waId) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+
+  const r = await enviarAvulsa({ ...p, destino: entrada.waId });
+  if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, p.texto);
+  return r;
 }
 
 /** Marca a conversa como lida agora (zera as não lidas). */

@@ -17,7 +17,8 @@ import { AUTO_RESPOSTA_INTERVALO_MS, chaveWhatsapp, podeResponderAutomatico } fr
 //    log da Vercel: a Heloísa respondia "faça a simulação" a cada mensagem e
 //    ninguém da equipe via a conversa;
 //  - nos números acompanhados (ex.: o do Rodrigo), todas: as recebidas e as que
-//    ele manda pelo celular. Só leitura — nada é enviado por esses números.
+//    ele manda pelo celular. Daqui nada é enviado por esses números; o dono
+//    responde pelo dele na caixa de entrada (enviar.ts).
 
 type Entrada = {
   telefone: string;

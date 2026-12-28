@@ -58,7 +58,7 @@ export type DetalheConversa = {
   leads: LeadDaConversa[];
   /** Número da Credios da conversa ("principal" = Heloísa). */
   numero: string;
-  /** Número acompanhado: só leitura (o consultor responde pelo celular). */
+  /** Número de outra pessoa: só leitura (ela responde pelo celular). */
   somenteLeitura: boolean;
   mensagens: MensagemTela[];
   anteriores: string | null;
@@ -239,7 +239,7 @@ function Cabecalho({
           {lead ? <StatusBadge status={lead.status} className="shrink-0" /> : null}
         </div>
         <p className="truncate text-xs text-fg-tertiary">
-          {d.somenteLeitura ? `${rotuloNumero} · ` : ""}
+          {d.numero === "principal" ? "" : `${rotuloNumero} · `}
           {telefone}
           {lead?.consultorNome ? ` · com ${lead.consultorNome}` : lead ? " · sem dono" : " · sem cadastro"}
           {d.leads.length > 1 ? ` · ${d.leads.length} cadastros com este número` : ""}

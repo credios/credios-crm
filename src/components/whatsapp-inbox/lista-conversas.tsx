@@ -174,7 +174,11 @@ export function ListaConversas({
                   role="tab"
                   aria-selected={ativo}
                   onClick={() => onNumero(n)}
-                  title={n.somenteLeitura ? `WhatsApp de ${n.rotulo} (só leitura)` : "WhatsApp da Credios (Heloísa)"}
+                  title={
+                    n.id === "principal"
+                      ? "WhatsApp da Credios (Heloísa)"
+                      : `WhatsApp de ${n.rotulo}${n.somenteLeitura ? " (só leitura)" : ""}`
+                  }
                   className={cn(
                     "flex h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-2 text-xs transition-colors",
                     ativo ? "bg-background font-medium text-fg-primary shadow-xs" : "text-fg-secondary hover:text-fg-primary",

@@ -141,9 +141,11 @@ export async function enviarTemplateWhatsApp(
 export async function enviarTextoWhatsApp(
   to: string,
   texto: string,
+  /** De qual número sai (phone_number_id). Sem ele, o da Heloísa. */
+  de?: string,
 ): Promise<{ ok: boolean; status: number; id?: string; error?: string }> {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
-  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const phoneId = de || process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!token || !phoneId) {
     console.error(
       "[whatsapp] credenciais ausentes (WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID)",

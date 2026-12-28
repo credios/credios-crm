@@ -12,8 +12,9 @@ import { ehChaveValida } from "@/lib/whatsapp/inbox/regras";
 
 // Caixa de entrada do WhatsApp da Credios — só admin (owner, 04/12/2026).
 // Conversas do número da Heloísa (leads e números sem cadastro), ao vivo, com
-// resposta pelo próprio número dentro da janela de 24h do Meta; e, só para
-// leitura, os números de consultores configurados (WHATSAPP_NUMEROS_MONITORADOS).
+// resposta pelo próprio número dentro da janela de 24h do Meta; e os números de
+// consultores configurados (WHATSAPP_NUMEROS_MONITORADOS), em que só o dono
+// responde: para os outros é só leitura.
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<{ c?: string }> };
@@ -41,7 +42,7 @@ export default async function WhatsappPage({ searchParams }: Props) {
       <CaixaWhatsapp
         inicial={inicial}
         esperandoInicial={esperando}
-        numeros={numerosDaCaixa()}
+        numeros={numerosDaCaixa(user.email)}
         chaveInicial={ehChaveValida(c) ? c : null}
         usuarioNome={user.nome}
         agoraServidor={new Date().toISOString()}

@@ -71,7 +71,7 @@ export function CaixaWhatsapp({
   /** Esperando resposta por número ("principal" = Heloísa). */
   esperandoInicial: Record<string, number>;
   chaveInicial: string | null;
-  /** O da Heloísa primeiro; os demais são acompanhados (só leitura). */
+  /** O da Heloísa primeiro; os demais são acompanhados (só o dono responde). */
   numeros: NumeroInbox[];
   /** Nome de quem está usando (na mensagem que ainda está saindo). */
   usuarioNome: string;
@@ -97,6 +97,7 @@ export function CaixaWhatsapp({
   const [erroDetalhe, setErroDetalhe] = useState<string | null>(null);
   const [carregandoAnteriores, setCarregandoAnteriores] = useState(false);
   const [resolvendo, setResolvendo] = useState(false);
+  // Por número e conversa: o mesmo cliente pode falar com dois números.
   const [rascunhos, setRascunhos] = useState<Record<string, string>>({});
   const [aoVivo, setAoVivo] = useState(false);
   const [agora, setAgora] = useState(() => new Date(agoraServidor));
@@ -420,6 +421,7 @@ export function CaixaWhatsapp({
     const d = detalheRef.current;
     if (!chave || !d || d.somenteLeitura) return;
     const nome = d.conversa.nome;
+    const numeroId = d.numero;
     const clientId = clientIdExistente ?? crypto.randomUUID();
     const local: MensagemTela = {
       id: `tmp:${clientId}`,
@@ -439,7 +441,7 @@ export function CaixaWhatsapp({
     };
     const naConversa = (fn: (d: DetalheConversa) => DetalheConversa) =>
       setDetalhe((atual) =>
-        atual && atual.conversa.chave === chave && atual.numero === principal.id ? fn(atual) : atual,
+        atual && atual.conversa.chave === chave && atual.numero === numeroId ? fn(atual) : atual,
       );
     naConversa((atual) => ({ ...atual, mensagens: [...atual.mensagens.filter((m) => m.id !== local.id), local] }));
     try {
@@ -447,7 +449,7 @@ export function CaixaWhatsapp({
         await fetch(`${API}/${chave}/mensagens`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ texto, clientId }),
+          body: JSON.stringify({ texto, clientId, numero: numeroId }),
         }),
       );
       const confirmada = r.mensagem;
@@ -463,14 +465,15 @@ export function CaixaWhatsapp({
       agendar(chave);
     } catch (e) {
       const motivo = e instanceof Error ? e.message : "A mensagem não saiu.";
-      if (selecionadaRef.current === chave && numeroRef.current.id === principal.id) {
+      if (selecionadaRef.current === chave && numeroRef.current.id === numeroId) {
         naConversa((atual) => ({
           ...atual,
           mensagens: atual.mensagens.map((m) => (m.id === local.id ? { ...m, pendente: false, falhou: motivo } : m)),
         }));
       } else {
         // Já saiu da conversa: avisa e devolve o texto para o campo de resposta dela.
-        setRascunhos((rs) => ({ ...rs, [chave]: rs[chave] ? rs[chave] : texto }));
+        const k = `${numeroId}|${chave}`;
+        setRascunhos((rs) => ({ ...rs, [k]: rs[k] ? rs[k] : texto }));
         toast.error(`A mensagem para ${nome} não saiu: ${motivo} O texto voltou para o campo de resposta.`);
       }
     }
@@ -547,7 +550,7 @@ export function CaixaWhatsapp({
     setConversas((cs) => cs.filter((c) => c.chave !== chave));
     setRascunhos((r) => {
       const resto = { ...r };
-      delete resto[chave];
+      delete resto[`${numeroId}|${chave}`];
       return resto;
     });
     if (selecionadaRef.current === chave) abrir(null);
@@ -573,6 +576,7 @@ export function CaixaWhatsapp({
   }, []);
 
   const chaveAberta = selecionada;
+  const chaveRascunho = `${numero.id}|${selecionada ?? ""}`;
   return (
     <div
       ref={caixa}
@@ -608,9 +612,9 @@ export function CaixaWhatsapp({
           erro={erroDetalhe}
           carregandoAnteriores={carregandoAnteriores}
           agora={agora}
-          rascunho={chaveAberta ? (rascunhos[chaveAberta] ?? "") : ""}
+          rascunho={chaveAberta ? (rascunhos[chaveRascunho] ?? "") : ""}
           onRascunho={(t) => {
-            if (chaveAberta) setRascunhos((r) => ({ ...r, [chaveAberta]: t }));
+            if (chaveAberta) setRascunhos((r) => ({ ...r, [chaveRascunho]: t }));
           }}
           onEnviar={(t) => void enviar(t)}
           onTentarDeNovo={(m) => {

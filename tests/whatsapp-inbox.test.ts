@@ -21,7 +21,15 @@ import {
   textoEnviosDoDia,
 } from "@/lib/whatsapp/inbox/regras";
 import { iniciais, quandoCurto, rotuloDia, telefoneLegivel } from "@/components/whatsapp-inbox/formatos";
-import { emailDoNumero, lerNumerosMonitorados, papelDoNumero, usuarioDoNumero } from "@/lib/whatsapp/inbox/numeros";
+import {
+  emailDoNumero,
+  lerNumerosMonitorados,
+  numeroDaCaixa,
+  numeroParaEnviar,
+  numerosDaCaixa,
+  papelDoNumero,
+  usuarioDoNumero,
+} from "@/lib/whatsapp/inbox/numeros";
 
 const H = 60 * 60 * 1000;
 const D = 24 * H;
@@ -242,6 +250,28 @@ describe("dois números acompanhados ao mesmo tempo (Rodrigo e Gabriel)", () => 
   it("o mesmo cliente falando com os dois: um registro por número, sem misturar", () => {
     const chaves = ["111111111111111", "222222222222222"].map((n) => chaveRegistroDoDia(n, "lead-1", "2026-12-28"));
     expect(new Set(chaves).size).toBe(2);
+  });
+
+  it("só o dono responde pelo número dele; o dos outros é só leitura", () => {
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "999999999999999");
+    vi.stubEnv("WHATSAPP_NUMEROS_MONITORADOS", valor);
+    const leitura = (email?: string) => numerosDaCaixa(email).map((n) => [n.rotulo, n.somenteLeitura]);
+    expect(leitura("Gabriel@Credios.com.br")).toEqual([["Credios", false], ["Rodrigo", true], ["Gabriel", false]]);
+    // O número do Rodrigo está sem e-mail: nem ele responde por lá.
+    expect(leitura("rodrigo@credios.com.br")).toEqual([["Credios", false], ["Rodrigo", true], ["Gabriel", true]]);
+    expect(leitura()).toEqual([["Credios", false], ["Rodrigo", true], ["Gabriel", true]]);
+  });
+
+  it("enviar por número de outra pessoa ou desconhecido não vira envio pela Heloísa", () => {
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "999999999999999");
+    vi.stubEnv("WHATSAPP_NUMEROS_MONITORADOS", valor);
+    const g = "gabriel@credios.com.br";
+    expect(numeroParaEnviar("222222222222222", g)?.rotulo).toBe("Gabriel");
+    expect(numeroParaEnviar(undefined, g)?.id).toBe("principal");
+    expect(numeroParaEnviar("principal", g)?.id).toBe("principal");
+    expect(numeroParaEnviar("111111111111111", g)).toBeNull();
+    expect(numeroParaEnviar("333333333333333", g)).toBeNull();
+    expect(numeroDaCaixa("333333333333333", g).id).toBe("principal"); // só leitura de tela
   });
 });
 

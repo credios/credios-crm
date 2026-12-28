@@ -2,13 +2,15 @@
 //
 // "principal" = o número da Heloísa (WHATSAPP_PHONE_NUMBER_ID): conversa com
 // a Heloísa, resposta pelo CRM. Os demais são números de consultores que o
-// admin só ACOMPANHA (somente leitura): o consultor responde pelo celular e o
-// Meta manda ao CRM uma cópia do que chega e do que ele envia (coexistência,
-// webhook `smb_message_echoes`). Configuração na Vercel:
+// admin ACOMPANHA: o consultor responde pelo celular e o Meta manda ao CRM uma
+// cópia do que chega e do que ele envia (coexistência, webhook
+// `smb_message_echoes`). Pelo CRM, só o próprio dono responde por eles (owner,
+// 28/12/2026); para os outros é somente leitura. Configuração na Vercel:
 //   WHATSAPP_NUMEROS_MONITORADOS="<phone_number_id>:<Nome>[:<e-mail>],..."
 // (hoje, Rodrigo e Gabriel; ligados ao Meta pelo Kommo). O e-mail (opcional)
-// diz qual usuário do CRM é o dono do número; sem ele, vale o usuário ativo
-// cujo primeiro nome é o <Nome> — se houver um só (ver usuarioDoNumero).
+// diz qual usuário do CRM é o dono do número; sem ele, o registro na ficha vai
+// para o usuário ativo cujo primeiro nome é o <Nome> — se houver um só (ver
+// usuarioDoNumero) — e ninguém responde por esse número pelo CRM.
 
 export const NUMERO_PRINCIPAL = "principal";
 
@@ -40,15 +42,35 @@ export function numerosMonitorados(): NumeroInbox[] {
   return lerNumerosMonitorados(process.env.WHATSAPP_NUMEROS_MONITORADOS).filter((n) => n.id !== principal);
 }
 
-/** Todos os números da tela: o da Heloísa primeiro. */
-export function numerosDaCaixa(): NumeroInbox[] {
-  return [{ id: NUMERO_PRINCIPAL, rotulo: "Credios", somenteLeitura: false }, ...numerosMonitorados()];
+/**
+ * Todos os números da tela: o da Heloísa primeiro. Com o e-mail de quem está
+ * usando, o número dele deixa de ser só leitura.
+ */
+export function numerosDaCaixa(emailDoUsuario?: string | null): NumeroInbox[] {
+  const email = emailDoUsuario?.trim().toLowerCase() || null;
+  return [
+    { id: NUMERO_PRINCIPAL, rotulo: "Credios", somenteLeitura: false },
+    ...numerosMonitorados().map((n) => ({
+      ...n,
+      somenteLeitura: !email || emailDoNumero(process.env.WHATSAPP_NUMEROS_MONITORADOS, n.id) !== email,
+    })),
+  ];
 }
 
 /** Número válido para a tela (o da Heloísa se vier vazio ou desconhecido). */
-export function numeroDaCaixa(id: string | null | undefined): NumeroInbox {
-  const todos = numerosDaCaixa();
+export function numeroDaCaixa(id: string | null | undefined, emailDoUsuario?: string | null): NumeroInbox {
+  const todos = numerosDaCaixa(emailDoUsuario);
   return todos.find((n) => n.id === id) ?? todos[0]!;
+}
+
+/**
+ * Por qual número esta pessoa pode ENVIAR: o da Heloísa ou o dela. Diferente de
+ * `numeroDaCaixa`, um número desconhecido ou de outra pessoa nunca vira o da
+ * Heloísa: a mensagem sairia do lugar errado.
+ */
+export function numeroParaEnviar(id: string | null | undefined, emailDoUsuario: string): NumeroInbox | null {
+  const numero = numerosDaCaixa(emailDoUsuario).find((n) => n.id === (id || NUMERO_PRINCIPAL));
+  return numero && !numero.somenteLeitura ? numero : null;
 }
 
 /** Como o webhook trata um evento, pelo número que o recebeu. */

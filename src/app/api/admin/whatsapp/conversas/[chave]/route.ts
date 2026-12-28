@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     return NextResponse.json({ error: "Conversa não encontrada." }, { status: 404 });
   }
   const url = new URL(request.url);
-  const numero = numeroDaCaixa(url.searchParams.get("numero"));
+  const numero = numeroDaCaixa(url.searchParams.get("numero"), acesso.user.email);
   const antes = url.searchParams.get("antes");
 
   try {
