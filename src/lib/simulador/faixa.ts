@@ -24,7 +24,7 @@ import { todayYmdBrt } from "@/lib/datetime/brt";
 
 import type { Indexacao, SegurosConfig, SimulacaoFaixaConfig } from "./faixa-config";
 import { calculateIRR, calculatePricePMT } from "./financial";
-import { iofRatePorTipoPessoa } from "./simple-simulator";
+import { IOF_RATE } from "./simple-simulator";
 
 export type Range = { min: number; max: number };
 
@@ -155,7 +155,7 @@ export function buildProposta(
   const taxaAm: Range = { min: faixa.taxaMinAm, max: faixa.taxaMaxAm };
 
   const valorImovel = input.propertyValue && input.propertyValue > 0 ? input.propertyValue : 0;
-  const iof = input.creditAmount * iofRatePorTipoPessoa(input.tipoPessoa);
+  const iof = input.creditAmount * IOF_RATE;
   const totalTomado = input.creditAmount + iof;
   const ltv = valorImovel > 0 ? (input.creditAmount / valorImovel) * 100 : 0;
 

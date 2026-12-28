@@ -149,8 +149,8 @@ export function SimulacaoConfigEditor({ initial }: Props) {
         </div>
         <p className="mt-3 text-xs text-fg-secondary">
           A renda mínima sugerida na proposta é a menor 1ª parcela do prazo em destaque, já com
-          seguros, dividida pelo comprometimento. O IOF segue o teto anual do Decreto 12.499/2025: 3,38% para pessoa
-          física e 3,95% para pessoa jurídica.
+          seguros, dividida pelo comprometimento. O IOF segue o teto anual do Decreto 12.499/2025: 3,38%, o
+          mesmo para pessoa física e jurídica.
         </p>
       </Section>
 
