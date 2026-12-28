@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { ehNumeroDaEquipe } from "@/lib/notifications/aviso-lead-consultor";
 import { after, NextResponse, type NextRequest } from "next/server";
 
+import { erroSemDados } from "@/lib/parceiros/cadastro";
 import { preAnaliseAutomatica } from "@/lib/pre-analise/gerar";
 import { ESPERA_RESPOSTA_MS, responderComoConsultor } from "@/lib/whatsapp/assistente/responder";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/lib/whatsapp/inbox/avulsas";
 import { papelDoNumero } from "@/lib/whatsapp/inbox/numeros";
 import { marcarLidaEDigitando } from "@/lib/whatsapp/meta";
+import { processarConversaParceiro, registrarEntradaParceiro } from "@/lib/whatsapp/parceiros";
 import {
   msgNaoIdentificado,
   processarConversa,
@@ -33,7 +35,9 @@ import { transcreverAudioWhatsapp } from "@/lib/whatsapp/transcrever";
 // vê "digitando…" nesse meio-tempo.
 const ESPERA_AGRUPAR_MS = 8_000;
 // Cabe a espera (8s) + eventual espera pela rodada anterior (até 75s) +
-// transcrição + IA (com retries) + agenda/e-mails + envio.
+// transcrição + IA (com retries) + agenda/e-mails + envio. Conversas de parceiro
+// correm em paralelo e têm trava própria de 4 min; o que não couber, o cron
+// heloisa-parceiros retoma.
 export const maxDuration = 300;
 
 /**
@@ -282,14 +286,15 @@ export async function POST(request: NextRequest) {
   // outra chegar nesse meio-tempo (em outro webhook), quem responde é ela.
   after(async () => {
     const ultimaPorTelefone = new Map<string, EntradaRegistrada>();
+    // Conversa de parceiro → a última mensagem dela neste webhook.
+    const ultimaPorParceiro = new Map<string, string>();
     for (const msg of mensagens) {
       try {
         const texto = msg.audioId ? await transcreverAudioWhatsapp(msg.audioId) : msg.text;
+        // Sem o conteúdo nem o telefone inteiro: por aqui passam CPF, CNPJ e e-mail.
         console.log(
-          "[whatsapp] recebido de",
-          msg.from,
-          msg.audioId ? "| (áudio) " : msg.midia ? `| (${msg.midia.tipo}) ` : "| texto:",
-          texto.slice(0, 200),
+          `[whatsapp] recebido: ${msg.audioId ? "áudio" : (msg.midia?.tipo ?? "texto")},`,
+          `${texto.length} caracteres, final ${msg.from.slice(-4)}`,
         );
         const entrada: EntradaWhatsApp = {
           texto,
@@ -297,6 +302,25 @@ export async function POST(request: NextRequest) {
           eraAudio: !!msg.audioId,
           midia: msg.midia,
         };
+        // Parceiro, ou quem quer ser, conversa com a Heloísa dos parceiros. Na
+        // dúvida, na falha ou com a chave desligada, segue como sempre foi.
+        const parceiro = await registrarEntradaParceiro({
+          telefone: msg.from,
+          wamid: msg.wamid,
+          texto,
+          eraAudio: !!msg.audioId,
+          midia: msg.midia,
+          nomePerfil: msg.nomePerfil,
+        }).catch((e) => {
+          console.error("[whatsapp] entrada de parceiro falhou:", erroSemDados(e));
+          return { tipo: "nao_e_parceiro" as const };
+        });
+        if (parceiro.tipo === "ignorada") continue;
+        if (parceiro.tipo === "registrada") {
+          if (msg.wamid) void marcarLidaEDigitando(msg.wamid);
+          ultimaPorParceiro.set(parceiro.conversaId, parceiro.mensagemId);
+          continue;
+        }
         const r = await registrarEntrada(msg.from, entrada);
         if (r.tipo === "sem_lead") {
           // Consultor respondendo ao aviso de lead não é cliente: silêncio.
@@ -352,16 +376,26 @@ export async function POST(request: NextRequest) {
         console.error("[whatsapp] erro gravando número acompanhado:", e);
       }
     }
-    const preAnalises: string[] = [];
-    if (ultimaPorTelefone.size > 0) {
+    if (ultimaPorTelefone.size > 0 || ultimaPorParceiro.size > 0) {
       await new Promise((ok) => setTimeout(ok, ESPERA_AGRUPAR_MS));
-      for (const [phone, ref] of ultimaPorTelefone) {
+    }
+    // Em paralelo com os clientes: a demora de um lado não segura o outro.
+    const parceiros = Promise.all(
+      [...ultimaPorParceiro].map(async ([conversaId, mensagemId]) => {
         try {
-          const r = await processarConversa(phone, ref);
-          if (r) preAnalises.push(r.preAnalise);
+          await processarConversaParceiro(conversaId, mensagemId);
         } catch (e) {
-          console.error("[whatsapp] erro processando conversa:", e);
+          console.error("[whatsapp] erro processando conversa de parceiro:", erroSemDados(e));
         }
+      }),
+    );
+    const preAnalises: string[] = [];
+    for (const [phone, ref] of ultimaPorTelefone) {
+      try {
+        const r = await processarConversa(phone, ref);
+        if (r) preAnalises.push(r.preAnalise);
+      } catch (e) {
+        console.error("[whatsapp] erro processando conversa:", e);
       }
     }
     // Status de entrega do Meta → atualiza a mensagem (casa por wamid). 'failed'
@@ -392,6 +426,7 @@ export async function POST(request: NextRequest) {
     for (const leadId of preAnalises) {
       await preAnaliseAutomatica(leadId).catch((e) => console.error("[pre-analise] falhou:", e));
     }
+    await parceiros;
   });
 
   return NextResponse.json({ ok: true }, { status: 200 });

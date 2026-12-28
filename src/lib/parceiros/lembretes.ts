@@ -1,8 +1,8 @@
 import "server-only";
 
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
-import { parceiroContratoEventos, parceiroInteracoes } from "../../../db/schema";
+import { parceiroContratoEventos, parceiroConversas, parceiroInteracoes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { convidarParceiro } from "@/lib/portal-parceiro/conta";
 import { coberturaDoContrato } from "@/lib/portal-parceiro/contrato/modelo";
@@ -20,6 +20,11 @@ import { sendResumoSemanalCarteiraEmail } from "./email";
 //   1. contrato emitido e não assinado: lembrete no 3º e no 7º dia (no máximo 2)
 //   2. comissão a pagar de PJ sem nota fiscal há 5 dias: um por semana, até 3
 //   3. às segundas, resumo da carteira para cada responsável
+//
+// Quem conversa com a Heloísa também é lembrado do contrato pelo WhatsApp (cron
+// heloisa-parceiros, de hora em hora). Os dois canais não falam no mesmo dia: o
+// e-mail espera 24 horas depois da última mensagem da conversa e, quando sai,
+// empurra o próximo lembrete do WhatsApp. "Pare" vale para os dois.
 
 /** Lembretes de contrato a enviar hoje: devolve quantos saíram. */
 export async function lembrarContratosParados(): Promise<number> {
@@ -33,7 +38,6 @@ export async function lembrarContratosParados(): Promise<number> {
     dias: number;
     lembretes: number;
     tem_senha: boolean;
-    convite_vencido: boolean;
     portal_acesso: string;
   }>(sql`
     SELECT c.id AS contrato_id, p.id AS parceiro_id, p.nome, p.email, c.versao_modelo, c.produtos,
@@ -41,7 +45,6 @@ export async function lembrarContratosParados(): Promise<number> {
            (SELECT count(*)::int FROM public.parceiro_contrato_eventos e
              WHERE e.contrato_id = c.id AND e.evento = 'REMINDER_SENT') AS lembretes,
            (pu.senha_hash IS NOT NULL) AS tem_senha,
-           coalesce(pu.convite_expira_em < now(), false) AS convite_vencido,
            p.portal_acesso
     FROM public.parceiro_contratos c
     JOIN public.parceiros p ON p.id = c.parceiro_id
@@ -51,6 +54,12 @@ export async function lembrarContratosParados(): Promise<number> {
       AND p.portal_acesso <> 'suspenso'
       AND p.email IS NOT NULL
       AND c.created_at < now() - interval '3 days'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.parceiro_conversas h
+        WHERE h.parceiro_id = p.id
+          AND (h.situacao = 'parou'
+            OR (h.situacao = 'ativa' AND h.etapa IN ('aguardando_senha', 'aguardando_assinatura')
+              AND greatest(h.ultima_recebida_em, h.ultimo_lembrete_em) > now() - interval '24 hours')))
   `);
 
   let enviados = 0;
@@ -64,14 +73,15 @@ export async function lembrarContratosParados(): Promise<number> {
     } catch {
       produtos = c.produtos ?? [];
     }
-    // Sem senha e convite vencido: o lembrete é um convite novo (link válido).
-    const r =
-      !c.tem_senha && c.convite_vencido
-        ? await convidarParceiro(c.parceiro_id, null, { contratoProdutos: produtos })
-        : !c.tem_senha
-          ? { ok: true } // convite ainda vale; o e-mail do convite já fala do contrato
-          : await sendLembreteContratoEmail({ nome: c.nome, email: c.email!, produtos, ordem });
+    // Quem ainda não criou a senha não tem como assinar: o lembrete é um convite novo.
+    const r = c.tem_senha
+      ? await sendLembreteContratoEmail({ nome: c.nome, email: c.email!, produtos, ordem })
+      : await convidarParceiro(c.parceiro_id, null, { contratoProdutos: produtos });
     if (!r.ok) continue;
+    await db
+      .update(parceiroConversas)
+      .set({ ultimoLembreteEm: new Date() })
+      .where(and(eq(parceiroConversas.parceiroId, c.parceiro_id), eq(parceiroConversas.situacao, "ativa")));
     await db.insert(parceiroContratoEventos).values({
       contratoId: c.contrato_id,
       evento: "REMINDER_SENT",

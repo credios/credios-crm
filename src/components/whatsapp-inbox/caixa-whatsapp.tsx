@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { ConversaResumo, FiltroConversas, MensagemInbox, NumeroInbox } from "@/lib/whatsapp/inbox/tipos";
 
 import { PainelConversa, type DetalheConversa, type MensagemTela } from "./conversa";
+import type { RotulosParceiro } from "./formatos";
 import { ListaConversas } from "./lista-conversas";
 
 // Caixa de entrada do WhatsApp da Credios (admin). Tempo real pelo canal
@@ -21,8 +22,11 @@ const CONFERENCIA_SEM_TEMPO_REAL_MS = 15_000;
 
 type Lista = { conversas: ConversaResumo[]; proximo: string | null };
 
+class NaoEncontrada extends Error {}
+
 async function lerJson<T>(r: Response): Promise<T> {
   const corpo = (await r.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (r.status === 404) throw new NaoEncontrada(corpo?.error ?? "Conversa não encontrada.");
   if (!r.ok || !corpo) throw new Error(corpo?.error ?? "Não foi possível falar com o CRM. Confira a internet.");
   return corpo;
 }
@@ -63,6 +67,7 @@ export function CaixaWhatsapp({
   inicial,
   esperandoInicial,
   chaveInicial,
+  rotulosParceiro,
   numeros,
   usuarioNome,
   agoraServidor,
@@ -71,6 +76,8 @@ export function CaixaWhatsapp({
   /** Esperando resposta por número ("principal" = Heloísa). */
   esperandoInicial: Record<string, number>;
   chaveInicial: string | null;
+  /** Etapa e situação da conversa de parceiro por extenso (o módulo é do servidor). */
+  rotulosParceiro: RotulosParceiro;
   /** O da Heloísa primeiro; os demais são acompanhados (só o dono responde). */
   numeros: NumeroInbox[];
   /** Nome de quem está usando (na mensagem que ainda está saindo). */
@@ -97,6 +104,7 @@ export function CaixaWhatsapp({
   const [erroDetalhe, setErroDetalhe] = useState<string | null>(null);
   const [carregandoAnteriores, setCarregandoAnteriores] = useState(false);
   const [resolvendo, setResolvendo] = useState(false);
+  const [devolvendo, setDevolvendo] = useState(false);
   // Por número e conversa: o mesmo cliente pode falar com dois números.
   const [rascunhos, setRascunhos] = useState<Record<string, string>>({});
   const [aoVivo, setAoVivo] = useState(false);
@@ -216,7 +224,12 @@ export function CaixaWhatsapp({
           ),
         );
       } catch (e) {
-        if (seq === seqDetalhe.current && !opts.silencioso) {
+        if (seq !== seqDetalhe.current || opts.silencioso) return;
+        if (e instanceof NaoEncontrada) {
+          // Link antigo (e-mail, alerta) de conversa que saiu da caixa: volta para a lista.
+          setSelecionada(null);
+          toast("Esta conversa não está na caixa de entrada.");
+        } else {
           setErroDetalhe(e instanceof Error ? e.message : "Erro ao abrir a conversa.");
         }
       } finally {
@@ -515,6 +528,19 @@ export function CaixaWhatsapp({
     }
   }
 
+  async function devolver(chave: string) {
+    setDevolvendo(true);
+    try {
+      await lerJson(await fetch(`${API}/${chave}/devolver`, { method: "POST" }));
+      toast("A Heloísa volta a responder na próxima mensagem.");
+      agendar(chave);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível devolver a conversa.");
+    } finally {
+      setDevolvendo(false);
+    }
+  }
+
   async function arquivar(chave: string, numeroId: string, arquivarConversa: boolean) {
     try {
       await lerJson(
@@ -631,6 +657,7 @@ export function CaixaWhatsapp({
           busca={busca}
           esperando={esperando}
           selecionada={chaveAberta}
+          rotulosParceiro={rotulosParceiro}
           carregando={carregandoLista}
           carregandoMais={carregandoMais}
           erro={erroLista}
@@ -647,6 +674,7 @@ export function CaixaWhatsapp({
         <PainelConversa
           detalhe={detalhe}
           rotuloNumero={numero.rotulo}
+          rotulosParceiro={rotulosParceiro}
           carregando={carregandoDetalhe}
           erro={erroDetalhe}
           carregandoAnteriores={carregandoAnteriores}
@@ -675,6 +703,10 @@ export function CaixaWhatsapp({
             if (chaveAberta) await mudarAssistente(chaveAberta, numero.id, p);
           }}
           resolvendo={resolvendo}
+          onDevolver={() => {
+            if (chaveAberta) void devolver(chaveAberta);
+          }}
+          devolvendo={devolvendo}
         />
       </div>
     </div>

@@ -2,15 +2,17 @@ import "server-only";
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
-import { interacoes, leads, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
+import { interacoes, leads, parceiroConversas, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { avancarPasso, reagendarPorInteracao } from "@/lib/cadencia/engine";
 import { db } from "@/lib/db";
+import { erroSemDados } from "@/lib/parceiros/cadastro";
 import { envioRecente, mensagemReconhecida, tarefaDaMensagem } from "@/lib/mensagens/envio";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { removerMidiasAvulsas } from "@/lib/whatsapp/midia";
+import { assumirConversaParceiro } from "@/lib/whatsapp/parceiros";
 
 import { leadsDaChave, listarMensagens, type MensagemInbox } from "./consultas";
 import { registrarEnvioNaFicha } from "./ficha";
@@ -139,6 +141,12 @@ export async function enviarRespostaManual(p: {
   // O número exato que escreveu; mensagem antiga (antes de guardarmos o wa_id) → o do lead.
   const destino = entrada.waId || destinoMeta(lead?.whatsapp);
   if (!destino) return { ok: false, status: 404, erro: "Conversa não encontrada." };
+
+  // Conversa de parceiro: a Heloísa se cala antes de a resposta sair. A falha
+  // não segura o envio, mas fica no log: ela pode falar junto.
+  await assumirConversaParceiro(p.chave).catch((e) =>
+    console.error("[whatsapp/inbox] a Heloísa segue ativa na conversa de parceiro:", erroSemDados(e)),
+  );
 
   if (lead) {
     // 1) A Heloísa sai — `assumiu`: quem responde pelo próprio número da Credios
@@ -370,6 +378,7 @@ export async function marcarArquivada(numero: string, chave: string, arquivar: b
  * acompanhados, com os arquivos. Mensagens de lead NÃO são apagadas: continuam
  * na ficha do lead (aba Conversa) e no histórico que a Heloísa usa — só somem
  * da caixa. Se a pessoa escrever de novo, a conversa volta só com o que é novo.
+ * Na conversa de parceiro, os dados que a Heloísa coletou também saem.
  */
 export async function excluirConversa(numero: string, chave: string): Promise<{ apagadas: number }> {
   if (!ehChaveValida(chave)) return { apagadas: 0 };
@@ -398,6 +407,11 @@ export async function excluirConversa(numero: string, chave: string): Promise<{ 
         ),
       )
       .returning({ midia: whatsappAvulsas.midia });
+    // O que a Heloísa coletou nela (CPF, CNPJ, e-mail) vai junto. O cadastro do
+    // parceiro, se já existe, fica; o "pare" fica em contatos_bloqueados.
+    if (numero === NUMERO_PRINCIPAL) {
+      await tx.delete(parceiroConversas).where(eq(parceiroConversas.chave, chave));
+    }
     return {
       apagadas: removidas.length,
       arquivos: removidas.flatMap((r) => (r.midia?.storagePath ? [r.midia.storagePath] : [])),

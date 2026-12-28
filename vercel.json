@@ -38,7 +38,11 @@
     },
     {
       "path": "/api/cron/parceiros-lembretes",
-      "schedule": "0 12 * * *"
+      "schedule": "10 12 * * *"
+    },
+    {
+      "path": "/api/cron/heloisa-parceiros",
+      "schedule": "0 * * * *"
     },
     {
       "path": "/api/cron/piloto-ia",

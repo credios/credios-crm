@@ -3,15 +3,9 @@ import Link from "next/link";
 import { DefinitionList } from "@/components/shared/definition-list";
 import { Section } from "@/components/shared/section";
 
-const SITUACAO_ROTULO = {
-  ativa: "Em andamento",
-  humano: "Com a equipe",
-  concluida: "Concluída",
-  parou: "Pediu para parar",
-} as const;
-
 export type ConversaDaFicha = {
-  situacao: keyof typeof SITUACAO_ROTULO;
+  /** O mesmo rótulo da caixa de entrada. */
+  situacao: string;
   /** Data e hora já formatadas (fuso de Brasília). */
   ultimaRecebida: string | null;
   /** Só o admin recebe: abre a conversa na caixa de entrada. */
@@ -34,7 +28,7 @@ export function ParceiroConversa({ conversa }: { conversa: ConversaDaFicha }) {
       <DefinitionList
         mostrarVazios
         campos={[
-          { label: "Situação", valor: SITUACAO_ROTULO[conversa.situacao] },
+          { label: "Situação", valor: conversa.situacao },
           { label: "Última mensagem", valor: conversa.ultimaRecebida ?? "Nenhuma recebida" },
         ]}
       />

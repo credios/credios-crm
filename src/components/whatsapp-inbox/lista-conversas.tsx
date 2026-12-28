@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { ConversaResumo, FiltroConversas, NumeroInbox } from "@/lib/whatsapp/inbox/tipos";
 
-import { iniciais, quandoCurto } from "./formatos";
+import { andamentoDoParceiro, iniciais, quandoCurto, tipoDeParceiro, type RotulosParceiro } from "./formatos";
 
 const ROTULOS: { valor: FiltroConversas; rotulo: string }[] = [
   { valor: "todas", rotulo: "Todas" },
@@ -49,12 +49,14 @@ function Item({
   ativa,
   agora,
   rotuloNumero,
+  rotulosParceiro,
   onAbrir,
 }: {
   c: ConversaResumo;
   ativa: boolean;
   agora: Date;
   rotuloNumero: string;
+  rotulosParceiro: RotulosParceiro;
   onAbrir: (chave: string) => void;
 }) {
   const naoLida = c.naoLidas > 0;
@@ -69,7 +71,7 @@ function Item({
           ativa ? "bg-selected" : "hover:bg-hover",
         )}
       >
-        {c.leadId ? (
+        {c.leadId || c.parceiro?.parceiroId ? (
           <span
             aria-hidden
             className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-fg-secondary"
@@ -120,6 +122,11 @@ function Item({
               ) : null}
             </span>
           </span>
+          {c.parceiro ? (
+            <span className="truncate text-2xs text-fg-tertiary">
+              {tipoDeParceiro(c.parceiro)} · {andamentoDoParceiro(c.parceiro, rotulosParceiro)}
+            </span>
+          ) : null}
         </span>
       </button>
     </li>
@@ -135,6 +142,7 @@ export function ListaConversas({
   busca,
   esperando,
   selecionada,
+  rotulosParceiro,
   carregando,
   carregandoMais,
   erro,
@@ -154,6 +162,7 @@ export function ListaConversas({
   /** Esperando resposta por número. */
   esperando: Record<string, number>;
   selecionada: string | null;
+  rotulosParceiro: RotulosParceiro;
   carregando: boolean;
   carregandoMais: boolean;
   erro: string | null;
@@ -260,6 +269,7 @@ export function ListaConversas({
                 ativa={c.chave === selecionada}
                 agora={agora}
                 rotuloNumero={numero.rotulo}
+                rotulosParceiro={rotulosParceiro}
                 onAbrir={onAbrir}
               />
             ))}

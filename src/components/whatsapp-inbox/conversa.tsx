@@ -43,10 +43,25 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
-import type { AssistenteDaTela, ConversaResumo, LeadDaConversa, MensagemInbox } from "@/lib/whatsapp/inbox/tipos";
+import type {
+  AssistenteDaTela,
+  ConversaResumo,
+  LeadDaConversa,
+  MensagemInbox,
+  ParceiroDaConversa,
+} from "@/lib/whatsapp/inbox/tipos";
 
 import { DialogoAssistente, FaixaAssistente, type MudarAssistente } from "./assistente";
-import { diaDe, faltaPara, hora, rotuloDia, telefoneLegivel } from "./formatos";
+import {
+  andamentoDoParceiro,
+  diaDe,
+  faltaPara,
+  hora,
+  rotuloDia,
+  telefoneLegivel,
+  tipoDeParceiro,
+  type RotulosParceiro,
+} from "./formatos";
 
 export type MensagemTela = MensagemInbox & {
   /** Enviando (ainda sem resposta do servidor). */
@@ -254,7 +269,13 @@ function Cabecalho({
         <p className="truncate text-xs text-fg-tertiary">
           {d.numero === "principal" ? "" : `${rotuloNumero} · `}
           {telefone}
-          {lead?.consultorNome ? ` · com ${lead.consultorNome}` : lead ? " · sem dono" : " · sem cadastro"}
+          {lead?.consultorNome
+            ? ` · com ${lead.consultorNome}`
+            : lead
+              ? " · sem dono"
+              : c.parceiro?.parceiroId
+                ? ""
+                : " · sem cadastro"}
           {d.leads.length > 1 ? ` · ${d.leads.length} cadastros com este número` : ""}
           {c.arquivada ? " · arquivada" : ""}
         </p>
@@ -299,7 +320,7 @@ function Cabecalho({
             <ExternalLink aria-hidden />
             <span className="hidden sm:inline">Abrir ficha</span>
           </Link>
-        ) : (
+        ) : c.parceiro?.parceiroId ? null : (
           <Link
             href={novoLead}
             aria-label="Criar lead com este número"
@@ -344,6 +365,51 @@ function Cabecalho({
   );
 }
 
+/** Conversa de parceiro: quem é, em que etapa está e quem conduz. */
+function FaixaParceiro({
+  p,
+  titulo,
+  rotulos,
+  onDevolver,
+  devolvendo,
+}: {
+  p: ParceiroDaConversa;
+  /** Nome que já está no cabeçalho: aqui só se repete quando é outro (o do lead). */
+  titulo: string;
+  rotulos: RotulosParceiro;
+  onDevolver: () => void;
+  devolvendo: boolean;
+}) {
+  return (
+    <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-3 border-b border-line-subtle px-3 py-1">
+      <p className="min-w-0 text-xs text-fg-secondary">
+        {tipoDeParceiro(p)}
+        {p.nome && p.nome !== titulo ? `: ${p.nome}` : ""} · {andamentoDoParceiro(p, rotulos)}
+        {p.parceiroId ? (
+          <>
+            {" · "}
+            <Link href={`/parceiros/${p.parceiroId}`} className="whitespace-nowrap text-text-link hover:underline">
+              Abrir ficha
+            </Link>
+          </>
+        ) : null}
+      </p>
+      {p.situacao === "humano" ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-mx-2.5"
+          onClick={onDevolver}
+          disabled={devolvendo}
+          title="A Heloísa volta a responder na próxima mensagem da pessoa"
+        >
+          Devolver para a Heloísa
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** Número acompanhado: no lugar do campo de resposta, o aviso de só leitura. */
 function SoLeitura({ rotuloNumero }: { rotuloNumero: string }) {
   return (
@@ -372,6 +438,7 @@ function Compositor({
   const aberta = !!c.janelaFechaEm && Date.parse(c.janelaFechaEm) > agora.getTime();
   const texto = rascunho;
   const valido = texto.trim().length > 0 && texto.length <= LIMITE_TEXTO;
+  const comHeloisa = c.leadId || c.parceiro?.situacao === "ativa" || c.parceiro?.situacao === "concluida";
 
   // No computador o cursor já vai para a resposta; no celular não (abriria o
   // teclado em cima da conversa).
@@ -412,7 +479,7 @@ function Compositor({
         Dá para responder por mais {faltaPara(c.janelaFechaEm!, agora)} (24h desde a última mensagem do cliente).
         {assistenteLigado
           ? " Se você escrever, o assistente sai da conversa."
-          : c.leadId
+          : comHeloisa
             ? " Responder daqui tira a Heloísa da conversa."
             : ""}
       </p>
@@ -465,6 +532,7 @@ const SEM_MENSAGENS: MensagemTela[] = [];
 export function PainelConversa({
   detalhe,
   rotuloNumero,
+  rotulosParceiro,
   carregando,
   erro,
   carregandoAnteriores,
@@ -481,10 +549,13 @@ export function PainelConversa({
   onExcluir,
   onAssistente,
   resolvendo,
+  onDevolver,
+  devolvendo,
 }: {
   detalhe: DetalheConversa | null;
   /** Nome do número escolhido ("Credios", "Rodrigo"). */
   rotuloNumero: string;
+  rotulosParceiro: RotulosParceiro;
   carregando: boolean;
   erro: string | null;
   carregandoAnteriores: boolean;
@@ -502,6 +573,9 @@ export function PainelConversa({
   onExcluir: () => Promise<void>;
   onAssistente: MudarAssistente;
   resolvendo: boolean;
+  /** Conversa de parceiro com a equipe: a Heloísa volta a responder. */
+  onDevolver: () => void;
+  devolvendo: boolean;
 }) {
   const rolagem = useRef<HTMLDivElement>(null);
   const pertoDoFim = useRef(true);
@@ -607,6 +681,15 @@ export function PainelConversa({
           atual={detalhe.assistente}
           esperando={esperandoNaJanela(detalhe.conversa)}
           onMudar={onAssistente}
+        />
+      ) : null}
+      {detalhe.conversa.parceiro ? (
+        <FaixaParceiro
+          p={detalhe.conversa.parceiro}
+          titulo={detalhe.conversa.nome}
+          rotulos={rotulosParceiro}
+          onDevolver={onDevolver}
+          devolvendo={devolvendo}
         />
       ) : null}
       <div className="relative min-h-0 flex-1">

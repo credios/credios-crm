@@ -3,8 +3,9 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import type { EtapaConversa, SituacaoConversa } from "@/lib/whatsapp/parceiros";
 
-import { NUMERO_PRINCIPAL, numerosDaCaixa } from "./numeros";
+import { NUMERO_PRINCIPAL, numerosDaCaixa, numerosMonitorados } from "./numeros";
 import {
   chaveWhatsapp,
   destinoMeta,
@@ -67,12 +68,16 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
   const corteA = o.desde ? sql`AND a.criado_em > ${o.desde.toISOString()}::timestamptz` : sql``;
   const soChaveLead = o.chave ? sql`AND public.wa_chave(l.whatsapp) = ${o.chave}` : sql``;
   const soChaveA = o.chave ? sql`AND a.chave = ${o.chave}` : sql``;
+  // Pelo índice (número, chave): sem o número, seria a tabela inteira por conversa.
+  const outrosNumeros = sql.join([...numerosMonitorados().map((n) => sql`${n.id}`), sql`NULL`], sql`, `);
+  const soChaveParceira = o.chave ? sql`AND pc.chave = ${o.chave}` : sql``;
   // No número da Heloísa, as mensagens de lead estão na timeline do lead.
   const doLead =
     o.numero === NUMERO_PRINCIPAL
       ? sql`
       SELECT c.chave, i.criado_em,
         (i.tipo = 'whatsapp_recebido') AS entrada,
+        (i.tipo = 'whatsapp_recebido') AS pendente,
         -- Conta como resposta: saiu de fato (não falhou) e não é aviso
         -- automático que deixa o cliente sem resposta (abertura, lembrete,
         -- "o consultor vai falar com você", "já avisei o consultor").
@@ -109,18 +114,46 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
       FROM public.leads l
       WHERE l.whatsapp IS NOT NULL ${soChaveLead}
     ),
+    -- Conversa da Heloísa com parceiro (só no número dela), a mais recente da
+    -- chave. As respostas dela são automáticas, então quem diz o que falta
+    -- responder é a conversa: com a Heloísa, encerrada ou parada, o que ela já
+    -- tratou não espera ninguém; com a equipe, espera desde que passou, até
+    -- alguém responder (também pelo próprio número ou com um contato na ficha).
+    -- Sem CPF nem CNPJ: de "dados" só saem o nome e o que já foi tratado.
+    parceira AS (
+      SELECT DISTINCT ON (pc.chave) pc.chave, pc.id, pc.parceiro_id, pc.etapa, pc.situacao,
+        coalesce(pa.nome, nullif(pc.dados ->> 'empresa', ''), nullif(pc.dados ->> 'nome', ''),
+          nullif(pc.dados ->> 'representanteNome', '')) AS nome,
+        greatest(pa.ultimo_contato, CASE WHEN pc.situacao = 'humano' THEN (
+          SELECT max(o.criado_em) FROM public.whatsapp_avulsas o
+          WHERE o.chave = pc.chave AND o.numero IN (${outrosNumeros}) AND o.direcao = 'enviada'
+            AND NOT o.automatica AND coalesce(o.entrega, '') <> 'failed') END) AS respondida_em,
+        -- Folga de 5 s: quem assume respondendo grava as duas coisas quase
+        -- juntas, uma no relógio do servidor e outra no do banco.
+        CASE WHEN pc.situacao = 'humano' THEN pc.humano_desde - interval '5 seconds' END AS humano_desde,
+        CASE WHEN pc.situacao <> 'humano'
+          THEN (pc.dados -> '_conversa' ->> 'tratadaAte')::timestamptz END AS tratada_ate
+      FROM public.parceiro_conversas pc
+      LEFT JOIN public.parceiros pa ON pa.id = pc.parceiro_id
+      WHERE ${o.numero === NUMERO_PRINCIPAL} ${soChaveParceira}
+        -- Respondeu que o assunto é o crédito dela: é cliente.
+        AND pc.dados -> '_conversa' ->> 'assunto' IS DISTINCT FROM 'credito'
+      ORDER BY pc.chave, pc.ultima_recebida_em DESC NULLS LAST
+    ),
     msgs AS (
       ${doLead}
       -- Nomes explícitos: no número acompanhado este SELECT é o único (sem a
       -- parte dos leads acima), e é dele que vêm os nomes das colunas.
       SELECT a.chave, a.criado_em,
         (a.direcao = 'recebida') AS entrada,
+        (a.direcao = 'recebida' AND (h.tratada_ate IS NULL OR a.criado_em > h.tratada_ate)) AS pendente,
         -- A resposta automática a número sem cadastro não é resposta de verdade.
         (a.direcao = 'enviada' AND NOT a.automatica AND coalesce(a.entrega, '') <> 'failed') AS conta,
         a.conteudo, a.autor_id, a.ecoada, a.entrega,
         (a.midia ->> 'mime') AS midia_mime
       FROM public.whatsapp_avulsas a
       LEFT JOIN estado ea ON ea.chave = a.chave
+      LEFT JOIN parceira h ON h.chave = a.chave
       WHERE a.numero = ${o.numero} ${soChaveA} ${corteA}
         AND a.criado_em > coalesce(ea.excluida_em, '-infinity'::timestamptz)
     ),
@@ -147,6 +180,7 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
       SELECT m.chave,
         max(m.criado_em) AS ultima_em,
         max(m.criado_em) FILTER (WHERE m.entrada) AS ultima_entrada_em,
+        max(m.criado_em) FILTER (WHERE m.pendente) AS ultima_pendente_em,
         max(m.criado_em) FILTER (WHERE m.conta) AS ultima_saida_em,
         count(*) FILTER (
           WHERE m.entrada AND m.criado_em > coalesce(e.lida_em, '-infinity'::timestamptz)
@@ -157,10 +191,13 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
     ),
     conv AS (
       SELECT g.*, e.resolvida_em, e.arquivada_em,
-        greatest(g.ultima_saida_em, x.em) AS ultima_resposta_em
+        greatest(g.ultima_saida_em, x.em, h.respondida_em) AS ultima_resposta_em,
+        -- Desde quando alguém da equipe deve resposta (null = nada em aberto).
+        greatest(g.ultima_pendente_em, h.humano_desde) AS pendente_em
       FROM agg g
       LEFT JOIN estado e ON e.chave = g.chave
       LEFT JOIN externas x ON x.chave = g.chave
+      LEFT JOIN parceira h ON h.chave = g.chave
     )
   `;
 }
@@ -168,13 +205,13 @@ function ctes(o: { numero: string; desde: Date | null; chave: string | null }): 
 /** Mesma regra de `estaEsperando` (regras.ts), em SQL. */
 function condicaoEsperando(janelaMs: number = ESPERANDO_JANELA_MS): SQL {
   const desde = new Date(Date.now() - janelaMs).toISOString();
-  return sql`(conv.ultima_entrada_em > ${desde}::timestamptz
-    AND conv.ultima_entrada_em > coalesce(greatest(conv.ultima_resposta_em, conv.resolvida_em, conv.arquivada_em), '-infinity'::timestamptz))`;
+  return sql`(conv.pendente_em > ${desde}::timestamptz
+    AND conv.pendente_em > coalesce(greatest(conv.ultima_resposta_em, conv.resolvida_em, conv.arquivada_em), '-infinity'::timestamptz))`;
 }
 
 /** Mesma regra de `estaArquivada` (regras.ts), em SQL. */
 const ARQUIVADA = sql`(conv.arquivada_em IS NOT NULL
-  AND conv.arquivada_em >= coalesce(conv.ultima_entrada_em, '-infinity'::timestamptz))`;
+  AND conv.arquivada_em >= coalesce(greatest(conv.ultima_entrada_em, conv.pendente_em), '-infinity'::timestamptz))`;
 
 function escaparLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -185,6 +222,7 @@ type LinhaConversa = {
   ultima_em: unknown;
   cursor: string;
   ultima_entrada_em: unknown;
+  pendente_em: unknown;
   ultima_resposta_em: unknown;
   resolvida_em: unknown;
   arquivada_em: unknown;
@@ -201,6 +239,11 @@ type LinhaConversa = {
   lead_whatsapp: string | null;
   nome_perfil: string | null;
   avulsa_telefone: string | null;
+  parceira_id: string | null;
+  parceira_parceiro_id: string | null;
+  parceira_nome: string | null;
+  parceira_etapa: EtapaConversa;
+  parceira_situacao: SituacaoConversa;
 };
 
 /** Mensagem sem autor: a Heloísa, no número dela; o assistente, no do consultor. */
@@ -208,10 +251,12 @@ const autorAutomatico = (numero: string) => (numero === NUMERO_PRINCIPAL ? "helo
 
 function montarResumo(r: LinhaConversa, agora: Date, numero: string): ConversaResumo {
   const ultimaEntrada = aData(r.ultima_entrada_em);
+  const pendente = aData(r.pendente_em);
   // O número que escreveu (wa_id, com DDI) vem primeiro; senão o do lead, com o
   // 55 se foi salvo sem ele.
   const telefone = r.avulsa_telefone?.replace(/[^0-9]/g, "") || destinoMeta(r.lead_whatsapp);
-  const nome = r.lead_nome?.trim() || r.nome_perfil?.trim() || (telefone ? `+${telefone}` : r.chave);
+  const nome =
+    r.lead_nome?.trim() || r.parceira_nome?.trim() || r.nome_perfil?.trim() || (telefone ? `+${telefone}` : r.chave);
   const fecha = janelaFechaEm(ultimaEntrada);
   return {
     chave: r.chave,
@@ -220,6 +265,15 @@ function montarResumo(r: LinhaConversa, agora: Date, numero: string): ConversaRe
     telefone,
     leadId: r.lead_id,
     leadStatus: r.lead_status,
+    parceiro: r.parceira_id
+      ? {
+          parceiroId: r.parceira_parceiro_id,
+          conversaId: r.parceira_id,
+          nome: r.parceira_nome?.trim() || null,
+          etapa: r.parceira_etapa,
+          situacao: r.parceira_situacao,
+        }
+      : null,
     ultimaEm: aIso(r.ultima_em) ?? agora.toISOString(),
     ultimaPrevia: previaMensagem(r.ultima_conteudo, r.ultima_midia_mime),
     ultimaAutor: r.ultima_entrada
@@ -233,14 +287,17 @@ function montarResumo(r: LinhaConversa, agora: Date, numero: string): ConversaRe
     naoLidas: Number(r.nao_lidas ?? 0),
     esperando: estaEsperando(
       {
-        ultimaEntradaEm: ultimaEntrada,
+        ultimaEntradaEm: pendente,
         ultimaRespostaEm: aData(r.ultima_resposta_em),
         resolvidaEm: aData(r.resolvida_em),
         arquivadaEm: aData(r.arquivada_em),
       },
       agora,
     ),
-    arquivada: estaArquivada({ arquivadaEm: aData(r.arquivada_em), ultimaEntradaEm: ultimaEntrada }),
+    arquivada: estaArquivada({
+      arquivadaEm: aData(r.arquivada_em),
+      ultimaEntradaEm: pendente && (!ultimaEntrada || pendente > ultimaEntrada) ? pendente : ultimaEntrada,
+    }),
     ultimaEntradaEm: ultimaEntrada?.toISOString() ?? null,
     janelaFechaEm: fecha && janelaAberta(ultimaEntrada, agora) ? fecha.toISOString() : null,
     resolvidaEm: aIso(r.resolvida_em),
@@ -282,7 +339,7 @@ export async function clientesSemResposta(
         SELECT alvo.id AS lead_id, m.criado_em, m.conteudo
         FROM conv
         JOIN alvo ON alvo.chave = conv.chave
-        JOIN msgs m ON m.chave = conv.chave AND m.entrada
+        JOIN msgs m ON m.chave = conv.chave AND m.pendente
           AND m.criado_em > coalesce(
             greatest(conv.ultima_resposta_em, conv.resolvida_em, conv.arquivada_em),
             '-infinity'::timestamptz)
@@ -307,8 +364,8 @@ export const POR_PAGINA_CONVERSAS = 40;
 
 /**
  * Lista de conversas de um número, da mais recente para a mais antiga. `chave`
- * busca uma só (cabeçalho da conversa aberta). `busca`: nome do lead ou do
- * perfil, ou parte do telefone (4+ dígitos).
+ * busca uma só (cabeçalho da conversa aberta). `busca`: nome do lead, do
+ * parceiro ou do perfil, ou parte do telefone (4+ dígitos).
  */
 export async function listarConversas(opts: {
   numero?: string;
@@ -335,7 +392,7 @@ export async function listarConversas(opts: {
       filtros.push(condicaoEsperando());
       break;
     case "sem_cadastro":
-      filtros.push(sql`p.id IS NULL`);
+      filtros.push(sql`(p.id IS NULL AND h.parceiro_id IS NULL)`);
       break;
   }
   const busca = opts.busca?.trim().slice(0, 80);
@@ -349,7 +406,9 @@ export async function listarConversas(opts: {
       )`);
     } else {
       const padrao = `%${escaparLike(busca)}%`;
-      filtros.push(sql`(p.nome ILIKE ${padrao} OR perfil.nome_perfil ILIKE ${padrao})`);
+      filtros.push(
+        sql`(p.nome ILIKE ${padrao} OR h.nome ILIKE ${padrao} OR perfil.nome_perfil ILIKE ${padrao})`,
+      );
     }
   }
   const cur = lerCursor(opts.cursor);
@@ -382,6 +441,7 @@ export async function listarConversas(opts: {
       conv.ultima_em,
       conv.ultima_em::text AS cursor,
       conv.ultima_entrada_em,
+      conv.pendente_em,
       conv.ultima_resposta_em,
       conv.resolvida_em,
       conv.arquivada_em,
@@ -397,10 +457,16 @@ export async function listarConversas(opts: {
       p.status AS lead_status,
       p.whatsapp AS lead_whatsapp,
       perfil.nome_perfil,
-      perfil.telefone AS avulsa_telefone
+      perfil.telefone AS avulsa_telefone,
+      h.id AS parceira_id,
+      h.parceiro_id AS parceira_parceiro_id,
+      h.nome AS parceira_nome,
+      h.etapa AS parceira_etapa,
+      h.situacao AS parceira_situacao
     FROM conv
     JOIN ult ON ult.chave = conv.chave
     LEFT JOIN principal p ON p.chave = conv.chave
+    LEFT JOIN parceira h ON h.chave = conv.chave
     LEFT JOIN LATERAL (
       SELECT a.nome_perfil, a.telefone
       FROM public.whatsapp_avulsas a

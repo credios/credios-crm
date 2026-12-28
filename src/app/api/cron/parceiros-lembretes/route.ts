@@ -10,7 +10,8 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-// GET /api/cron/parceiros-lembretes — uma vez por dia (9h de Brasília):
+// GET /api/cron/parceiros-lembretes — uma vez por dia (9h10 de Brasília, depois
+// que a rodada das 9h do heloisa-parceiros terminou: os dois não se atropelam):
 // lembretes ao parceiro (contrato parado, nota fiscal) e, às segundas, o
 // resumo semanal de cada carteira. Cada etapa falha sozinha.
 export async function GET(request: NextRequest) {

@@ -1,5 +1,7 @@
 // Tipos da caixa de entrada do WhatsApp, usados no servidor e na tela.
 
+import type { EtapaConversa, SituacaoConversa } from "@/lib/whatsapp/parceiros";
+
 export type FiltroConversas = "todas" | "nao_lidas" | "esperando" | "sem_cadastro" | "arquivadas";
 
 export const FILTROS: FiltroConversas[] = ["todas", "nao_lidas", "esperando", "sem_cadastro", "arquivadas"];
@@ -19,15 +21,27 @@ export type AssistenteDaTela = {
   nota: string | null;
 };
 
+/** Conversa da Heloísa com quem é ou quer ser parceiro. Nunca leva CPF nem CNPJ. */
+export type ParceiroDaConversa = {
+  /** Null = ainda sem cadastro. */
+  parceiroId: string | null;
+  conversaId: string;
+  /** Do cadastro; sem ele, o que a pessoa informou. */
+  nome: string | null;
+  etapa: EtapaConversa;
+  situacao: SituacaoConversa;
+};
+
 export type ConversaResumo = {
   chave: string;
-  /** Lead, nome do perfil no WhatsApp ou o telefone. */
+  /** Lead, parceiro, nome do perfil no WhatsApp ou o telefone. */
   nome: string;
   nomePerfil: string | null;
   /** Só dígitos, com DDI. */
   telefone: string | null;
   leadId: string | null;
   leadStatus: string | null;
+  parceiro: ParceiroDaConversa | null;
   ultimaEm: string;
   ultimaPrevia: string;
   ultimaAutor: AutorMensagem;

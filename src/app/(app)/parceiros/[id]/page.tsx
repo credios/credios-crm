@@ -24,6 +24,7 @@ import { saudeDoParceiro } from "@/lib/parceiros/saude";
 import { coberturaDoContrato } from "@/lib/portal-parceiro/contrato/modelo";
 import { contratosDoParceiro } from "@/lib/portal-parceiro/contrato/servico";
 import { listaDeProdutos } from "@/lib/portal-parceiro/produtos-texto";
+import { SITUACAO_CONVERSA_LABEL } from "@/lib/whatsapp/parceiros";
 
 import { comissoesDaFicha, conversaComHeloisa } from "./dados";
 
@@ -267,7 +268,7 @@ export default async function ParceiroDetalhePage({ params }: Props) {
       comissaoNaEmissao={comissoesFicha.emissao}
       conversa={
         conversa && {
-          situacao: conversa.situacao,
+          situacao: SITUACAO_CONVERSA_LABEL[conversa.situacao],
           ultimaRecebida: conversa.ultimaRecebidaEm
             ? fmtDataHora.format(conversa.ultimaRecebidaEm)
             : null,

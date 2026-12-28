@@ -1,5 +1,7 @@
 // Datas e nomes da caixa de entrada do WhatsApp, sempre no horário de Brasília.
 
+import type { ParceiroDaConversa } from "@/lib/whatsapp/inbox/tipos";
+
 const TZ = "America/Sao_Paulo";
 
 const fmtHora = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
@@ -81,6 +83,21 @@ export function iniciais(nome: string): string {
   const primeira = palavras[0]!.charAt(0);
   const ultima = palavras.length > 1 ? palavras[palavras.length - 1]!.charAt(0) : "";
   return (primeira + ultima).toUpperCase();
+}
+
+export type RotulosParceiro = {
+  etapa: Record<ParceiroDaConversa["etapa"], string>;
+  situacao: Record<ParceiroDaConversa["situacao"], string>;
+};
+
+/** "Parceiro" ou, sem cadastro ainda, "Quer ser parceiro". */
+export function tipoDeParceiro(p: ParceiroDaConversa): string {
+  return p.parceiroId ? "Parceiro" : "Quer ser parceiro";
+}
+
+/** "Com a equipe · Falta assinar o contrato". */
+export function andamentoDoParceiro(p: ParceiroDaConversa, r: RotulosParceiro): string {
+  return [r.situacao[p.situacao], r.etapa[p.etapa]].filter(Boolean).join(" · ");
 }
 
 /** Quanto falta para a janela de 24h fechar ("3h", "40 min"). */

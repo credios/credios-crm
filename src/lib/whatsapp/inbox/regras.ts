@@ -49,7 +49,8 @@ export function janelaAberta(ultimaEntradaEm: Date | null, agora: Date = new Dat
  * dias) veio depois da última resposta (da Heloísa, de alguém da equipe pelo
  * número ou por ligação/e-mail/reunião registrados), de quem a deu como
  * resolvida e de quem a arquivou. A resposta automática a número sem cadastro
- * não conta.
+ * não conta. Em conversa de parceiro, `ultimaEntradaEm` é a última mensagem que
+ * a Heloísa ainda não tratou, ou quando ela passou a conversa para a equipe.
  */
 export function estaEsperando(
   c: {

@@ -9,6 +9,7 @@ import { isAdmin } from "@/lib/auth/permissions";
 import { contarEsperandoPorNumero, listarConversas } from "@/lib/whatsapp/inbox/consultas";
 import { NUMERO_PRINCIPAL, numerosDaCaixa } from "@/lib/whatsapp/inbox/numeros";
 import { ehChaveValida } from "@/lib/whatsapp/inbox/regras";
+import { ETAPA_CONVERSA_LABEL, SITUACAO_CONVERSA_LABEL } from "@/lib/whatsapp/parceiros";
 
 // Caixa de entrada do WhatsApp da Credios — só admin (owner, 04/12/2026).
 // Conversas do número da Heloísa (leads e números sem cadastro), ao vivo, com
@@ -17,7 +18,9 @@ import { ehChaveValida } from "@/lib/whatsapp/inbox/regras";
 // responde: para os outros é só leitura.
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ c?: string }> };
+// ?c=<8 últimos dígitos>: abre direto essa conversa no número da Heloísa. É o
+// endereço dos e-mails, dos alertas e da ficha do parceiro.
+type Props = { searchParams: Promise<{ c?: string | string[] }> };
 
 export default async function WhatsappPage({ searchParams }: Props) {
   const user = await getAppUser();
@@ -43,7 +46,8 @@ export default async function WhatsappPage({ searchParams }: Props) {
         inicial={inicial}
         esperandoInicial={esperando}
         numeros={numerosDaCaixa(user.email)}
-        chaveInicial={ehChaveValida(c) ? c : null}
+        chaveInicial={typeof c === "string" && ehChaveValida(c) ? c : null}
+        rotulosParceiro={{ etapa: ETAPA_CONVERSA_LABEL, situacao: SITUACAO_CONVERSA_LABEL }}
         usuarioNome={user.nome}
         agoraServidor={new Date().toISOString()}
       />
