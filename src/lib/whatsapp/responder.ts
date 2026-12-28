@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { interacoes, leads, reunioes } from "../../../db/schema";
+import { interacoes, leadBancos, leads, reunioes } from "../../../db/schema";
 import { db } from "@/lib/db";
 import {
   conversarComHeloisa,
@@ -122,6 +122,7 @@ import {
 import { type EnvioNaExplicacao, msgExplicacao, msgPessoaComHorarios } from "@/lib/piloto/mensagens";
 import { DIAS_LINK_PILOTO, escolheuHeloisa, tocouFalarComPessoa } from "@/lib/piloto/regras";
 import { pontosJaDitos, pontosPorDizer } from "@/lib/whatsapp/base-credios";
+import { momentoDoAtendimento } from "@/lib/whatsapp/momento";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
@@ -1016,6 +1017,7 @@ async function pedirPaginasDaMatricula(lead: Lead, lidos: ArquivoLido[], saida: 
 type ContextoExtra = Pick<
   OpcoesTurno,
   | "porDizer"
+  | "momento"
   | "quemConfere"
   | "simulacao"
   | "avaliacaoSimulacao"
@@ -1870,6 +1872,24 @@ async function jaEnviouComTag(leadId: string, tag: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Em que pé está o atendimento: documentos entregues e instituições na ficha. */
+async function momentoDoLead(
+  lead: Lead,
+  docs: { algumRecebido: boolean; completo: boolean },
+): Promise<NonNullable<OpcoesTurno["momento"]>> {
+  const [{ bancos } = { bancos: 0 }] = await db
+    .select({ bancos: sql<number>`count(*)::int` })
+    .from(leadBancos)
+    .where(eq(leadBancos.leadId, lead.id));
+  const qual = momentoDoAtendimento({
+    status: lead.status,
+    bancos,
+    algumDocumento: docs.algumRecebido,
+    documentosCompletos: docs.completo,
+  });
+  return { qual, bancos };
+}
+
 /** O link do cliente já saiu, no texto ou no botão de um lembrete? */
 async function jaMandouLink(leadId: string): Promise<boolean> {
   const rows = await db
@@ -2062,6 +2082,8 @@ async function decidirResposta(
     piloto,
     ...(piloto
       ? {
+          // Na qualificação ela ainda precisa perguntar do imóvel.
+          momento: posQualificacao ? await momentoDoLead(lead, docs) : undefined,
           porDizer: pontosPorDizer(pontosJaDitos(await textosEnviados(lead.id))),
           quemConfere: await consultorParaLead(lead).then((c) => (c ? comArtigo(quemFala(c)) : null)),
         }

@@ -2,6 +2,7 @@ import "server-only";
 
 import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import { aparar, quaseIgual } from "@/lib/whatsapp/guardas";
+import { excessoNaResposta, type Momento } from "@/lib/whatsapp/momento";
 
 import { PROMPT_ASSISTENTE, SCHEMA_ASSISTENTE } from "./prompt";
 import { limparEscrita, MOTIVOS_DA_IA, problemaNoTexto, type MotivoDaIA, type NumerosPermitidos } from "./regras";
@@ -54,6 +55,9 @@ export async function gerarTurno(p: {
   faltaAntesDoLink?: (resposta: string) => string[];
   /** O cliente pediu para seguir: o link não espera a conversa toda. */
   pediuDocumentos?: boolean;
+  momento: Momento;
+  /** O que o cliente escreveu e está sem resposta. */
+  doCliente: string;
 }): Promise<Turno> {
   const rodar = async (correcao?: string) =>
     lerTurno(
@@ -85,15 +89,22 @@ export async function gerarTurno(p: {
     if (!falta.length) return null;
     return p.pediuDocumentos
       ? `Ele pediu para seguir, então mantenha documentos = "${t.documentos}". Mas ele ainda não ouviu ${falta.join("; nem ")}. Reescreva a mensagem contando isso em até três frases curtas, sem pergunta.`
-      : `Ainda é cedo para os documentos: ele não ouviu ${falta.join("; nem ")}. Escreva outra mensagem, ligada ao que ele acabou de dizer, que conte UM desses pontos e termine com uma pergunta sobre o caso dele. documentos = "nao".`;
+      : `Ainda é cedo para os documentos: ele não ouviu ${falta.join("; nem ")}. Escreva outra mensagem, ligada ao que ele acabou de dizer, que conte UM desses pontos. Se couber pergunta, que seja sobre o pedido (parcela, prazo, outro banco), nunca sobre o trabalho dele. documentos = "nao".`;
   };
 
   let turno = await rodar();
-  const primeiro = problema(turno) ?? cedo(turno);
-  if (primeiro) {
-    turno = await rodar(primeiro);
-    const segundo = problema(turno);
-    if (segundo) throw new TextoRecusado(segundo);
+  const barrado = problema(turno);
+  const ajuste =
+    barrado ??
+    cedo(turno) ??
+    (turno.parar || turno.simularCreditoReais ? null : excessoNaResposta(turno.resposta, p.doCliente, p.momento));
+  if (ajuste) {
+    const outra = await rodar(ajuste);
+    const segundo = problema(outra);
+    if (!segundo) turno = outra;
+    // Só o que não pode sair em nome do consultor para a conversa. Num ajuste de
+    // estilo em que a segunda saiu pior, vale a primeira: ela já tinha passado.
+    else if (barrado) throw new TextoRecusado(segundo);
   }
   // Parou, mas sabia responder parte: essa parte sai só se passar na mesma conferência.
   if (turno.parar && (turno.parar !== "fora_da_base" || problemaNoTexto(turno.resposta, p.permitidos))) {

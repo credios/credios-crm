@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
-import { leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
+import { leadBancos, leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
 import { msgDocumentosDoConsultor } from "@/lib/documentos/essenciais";
 import { faltaAntesDosDocumentos } from "@/lib/whatsapp/base-credios";
@@ -18,6 +18,7 @@ import { marcarResolvida, responderPeloProprioNumero } from "@/lib/whatsapp/inbo
 import { autorDoNumero } from "@/lib/whatsapp/inbox/ficha";
 import { numerosMonitorados } from "@/lib/whatsapp/inbox/numeros";
 import { janelaAberta } from "@/lib/whatsapp/inbox/regras";
+import { momentoDoAtendimento } from "@/lib/whatsapp/momento";
 
 import { caminhoNaFicha, levarArquivosParaFicha } from "./arquivos";
 import {
@@ -186,6 +187,16 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
   const nossas = msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo);
   const dele = abertas.map((m) => m.conteudo).join("\n");
   const pediu = querMandarDocumentos(dele) || aceitouOLink(nossas.at(-1), dele);
+  const [{ bancos } = { bancos: 0 }] = await db
+    .select({ bancos: sql<number>`count(*)::int` })
+    .from(leadBancos)
+    .where(eq(leadBancos.leadId, r.lead.id));
+  const momento = momentoDoAtendimento({
+    status: r.lead.status,
+    bancos,
+    algumDocumento: documentos.algumRecebido,
+    documentosCompletos: documentos.completo,
+  });
   const ctx = await montarContexto({
     lead: r.lead,
     consultor: r.dono.nome,
@@ -194,8 +205,12 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     documentos,
     linkEnviado,
     chegaram,
+    momento,
+    bancos,
   });
   const pedido = {
+    momento,
+    doCliente: dele,
     contexto: ctx.texto,
     mensagens: paraIA(msgs, abertas),
     permitidos: ctx.permitidos,

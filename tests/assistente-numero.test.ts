@@ -22,7 +22,9 @@ import {
   POR_QUE_A_CREDIOS,
   prazoEmDatas,
   REGRAS_DE_CONVERSA,
+  SO_O_NECESSARIO,
 } from "@/lib/whatsapp/base-credios";
+import { buildLeadContext } from "@/lib/whatsapp/heloisa";
 
 const LIVRE = { reais: [250_000, 420_000, 3_136, 4_298], percentuais: [1.09, 1.59, 60, 100] };
 
@@ -126,6 +128,33 @@ describe("problemaNoTexto: o que a revisão de 28/12/2026 achou passando", () =>
   ])("deixa passar: %s", (t) => expect(problemaNoTexto(t, { ...LIVRE, reais: [...LIVRE.reais, 12_345] })).toBeNull());
 });
 
+describe("links confiáveis podem sair (owner, 28/12/2026)", () => {
+  it.each([
+    "Falta a autorização assinada pelo gov.br.",
+    "Pode assinar pelo gov.br, ou à mão, igual ao seu documento",
+    "Dá para assinar em https://assinador.iti.br, com a conta gov.br.",
+    "A matrícula sai pela internet em https://ridigital.org.br.",
+    "O comprovante está em https://meu.inss.gov.br.",
+  ])("deixa passar: %s", (t) => expect(problemaNoTexto(t, LIVRE)).toBeNull());
+
+  it.each([
+    "Assine em https://assinador-iti.com.br",
+    "Entre em gov.br.golpe.com",
+    "Entre em https://gov.br@golpe.com",
+    "Baixe em bit.ly/3xYz",
+    "O seu link é https://crm.credios.com.br/portal/inventado",
+  ])("barra: %s", (t) => expect(problemaNoTexto(t, LIVRE)).toContain("não está entre os confiáveis"));
+
+  it("e-mail continua fora", () => expect(problemaNoTexto("Escreva para x@gov.br", LIVRE)).toContain("e-mail"));
+
+  it("o link que nós já mandamos pode ser repetido; o que o cliente mandou, não", () => {
+    const portal = "https://crm.credios.com.br/portal/aB3-xyz";
+    expect(problemaNoTexto(`É este aqui: ${portal}`, { ...LIVRE, nossos: [`Mande por aqui: ${portal}`] })).toBeNull();
+    expect(problemaNoTexto(`É este aqui: ${portal.replace("xyz", "xyw")}`, { ...LIVRE, nossos: [portal] })).not.toBeNull();
+    expect(problemaNoTexto("Vi o anúncio em casa-do-cliente.com.br", LIVRE)).not.toBeNull();
+  });
+});
+
 describe("semResposta", () => {
   const c = (id: string) => ({ id, entrada: true, clientId: null, naoSaiu: false });
   const nossa = (id: string, clientId: string | null = null, naoSaiu = false) => ({ id, entrada: false, clientId, naoSaiu });
@@ -189,6 +218,21 @@ describe("prompt", () => {
   });
 });
 
+describe("só o necessário (owner, 28/12/2026)", () => {
+  const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
+
+  it("vale para os dois: o assistente do número e a Heloísa do atendimento por IA", () => {
+    expect(SO_O_NECESSARIO).toMatch(/nota fiscal.*clientes fixos.*rede social/);
+    expect(SO_O_NECESSARIO).toMatch(/aviso óbvio/);
+    expect(PROMPT_ASSISTENTE).toContain(SO_O_NECESSARIO);
+    expect(buildLeadContext(lead, { piloto: true })).toContain(SO_O_NECESSARIO);
+  });
+
+  it("a Heloísa das outras páginas segue como estava (teste A/B)", () => {
+    expect(buildLeadContext(lead)).not.toContain(SO_O_NECESSARIO);
+  });
+});
+
 describe("a conversa antes dos documentos (owner, 28/12/2026)", () => {
   const PARCEIROS = "A gente trabalha com mais de 30 instituições, entre bancos, fundos e fintechs.";
   const CUSTO = "Quem remunera a gente é a instituição que fecha a operação.";
@@ -249,11 +293,11 @@ it("aceitar a oferta do link vale como pedido", () => {
 
 describe("dúvidas de quem desconfia", () => {
   const semNumeros = { reais: [150_000_000], percentuais: [60] };
-  it("pode dar o CNPJ, o endereço e o site de conferência, e nenhum outro link", () => {
+  it("pode dar o CNPJ, o endereço e o site de conferência, e nenhuma página inventada", () => {
     const texto =
       "A empresa é a Credios Serviços Ltda, CNPJ 55.986.282/0001-30, na Rua Ingo Hering, 20, sala 803, em Blumenau. São mais de R$ 150 milhões em crédito liberado. Confira em credios.com.br/e-a-credios.";
     expect(problemaNoTexto(texto, semNumeros)).toBeNull();
-    expect(problemaNoTexto("Veja em credios.com.br/simulador", semNumeros)).toMatch(/link/);
+    expect(problemaNoTexto("Veja em credios.com.br/pagina-inventada", semNumeros)).toMatch(/confiáveis/);
   });
   it("reconhece os pontos como as pessoas escrevem", () => {
     expect(pontosJaDitos(["Você não paga nada à Credios nem assina contrato com a gente."]).has("sem_compromisso")).toBe(true);

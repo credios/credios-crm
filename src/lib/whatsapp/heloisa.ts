@@ -4,6 +4,7 @@ import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
 import {
   DUVIDAS_DELICADAS,
+  ENDERECOS_UTEIS,
   FATOS_DO_CREDITO,
   FATOS_DO_PROCESSO,
   POR_QUE_A_CREDIOS,
@@ -14,6 +15,8 @@ import {
   SOBRE_A_CREDIOS,
 } from "@/lib/whatsapp/base-credios";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
+import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
+import { blocoMomento, excessoNaResposta, type Momento } from "@/lib/whatsapp/momento";
 
 type Lead = InferSelectModel<typeof leads>;
 
@@ -310,6 +313,8 @@ export type OpcoesTurno = {
   piloto?: boolean;
   /** O que ele ainda não ouviu da Credios, em palavras. Só no piloto. */
   porDizer?: string[];
+  /** Em que pé está o atendimento, pelo CRM. Só no piloto, depois da qualificação. */
+  momento?: { qual: Momento; bancos: number };
   /** Quem da equipe confere o caso ("o Rodrigo"). Só no piloto. */
   quemConfere?: string | null;
   /** Documentação essencial deste cliente. */
@@ -354,7 +359,7 @@ O que a Credios faz por ele:
 ${POR_QUE_A_CREDIOS}
 ${QUEM_E_A_CREDIOS}
 Como misturar as duas coisas:
-- Objetivo: quando ele contar, pergunte UM detalhe antes de ir para o imóvel (que negócio é, que obra, quais dívidas pesam mais).
+- Objetivo: uma resposta curta basta ("abrir uma padaria", "quitar o cartão"). Só pergunte qual é o negócio, a obra ou a dívida se ele não disse, uma vez, e siga para o imóvel.
 - Antes das perguntas do imóvel, pergunte também se ele já procurou algum banco ou tem proposta e, se couber, o que pesa mais para ele: parcela, prazo ou rapidez. Não é obrigatório: se ele responde seco ou tem pressa, pule.
 - Conte um ponto da Credios por mensagem, junto da próxima pergunta, quando ele servir para o que o cliente acabou de dizer: os parceiros, quando ele contar o objetivo ou citar um banco; quem paga a Credios e a falta de compromisso, quando ele falar de custo, de comparar ou hesitar, ou antes de começar as perguntas do imóvel. Veja no fim o que ele ainda não ouviu. O caminho e o prazo o sistema conta na explicação.
 - Pergunta sobre o imóvel sem motivo parece interrogatório: diga em poucas palavras para que serve ("é a primeira coisa que as instituições olham").
@@ -363,6 +368,8 @@ Como misturar as duas coisas:
 O imóvel que entra como garantia está no seu nome?"
 
 ## Regras deste atendimento
+- Links: aqui, no lugar da regra de nunca escrever URL, você pode escrever os endereços oficiais abaixo, do jeito que estão. Nunca invente um endereço nem repasse um que o cliente mandou. O link dos documentos e o da reunião continuam com o sistema.
+${ENDERECOS_UTEIS}
 - Na qualificação, pule o passo 10: registre em quanto tempo ele precisa só se ele disser. Se ele não souber da matrícula, explique que é o documento do cartório que mostra quem é o dono do imóvel e, se continuar sem saber, registre nao_sei e siga: a matrícula responde depois. O mesmo vale para pendência no imóvel. Matrícula é UMA pergunta só, em palavras simples ("a casa tem registro no cartório de imóveis?"): "acho que sim" já basta, não insista.
 - Dúvida sobre como a operação funciona VOCÊ responde, com calma. Isso NÃO é precisa_consultor. Use só estes fatos:
 ${FATOS_DO_CREDITO}
@@ -374,7 +381,7 @@ ${FATOS_DO_PROCESSO}
 - precisa_consultor avisa a equipe em silêncio; no máximo, o sistema lembra que ele pode falar com o consultor se quiser. Por isso responda o que os fatos acima permitem, em vez de só dizer que o consultor avalia.
 - Pergunta sobre a condição DELE (taxa final, valor aprovado, quando o dinheiro sai): diga que isso vem na proposta, depois da análise dos documentos. O tempo médio de retorno da análise, que está na sua base, você pode dizer. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
 - Durante a qualificação, respondida a dúvida, siga com a próxima pergunta que falta.
-- Depois da qualificação, o link é consequência da conversa. Enquanto ele tiver dúvida, medo ou estiver comparando, responda e continue o assunto com uma pergunta sobre o caso dele, sem falar em link. Quando não houver dúvida aberta, ofereça o link (ofereceu_documentos=true), dizendo para que serve no caso dele: com os documentos, o pedido vai às instituições e as propostas deixam de ser estimativa. Nunca ofereça em duas mensagens seguidas. Se a explicação do sistema terminou oferecendo o link e ele respondeu sem dúvida ("ok", "certo", "pode ser", "não tenho dúvida"), isso é um sim: marque pedir_documentos.
+- Depois da qualificação, o link é consequência da conversa. Enquanto ele tiver dúvida, medo ou estiver comparando, responda sem falar em link e sem inventar pergunta para esticar o assunto. Quando não houver dúvida aberta, ofereça o link (ofereceu_documentos=true), dizendo para que serve no caso dele: com os documentos, o pedido vai às instituições e as propostas deixam de ser estimativa. Nunca ofereça em duas mensagens seguidas. Se a explicação do sistema terminou oferecendo o link e ele respondeu sem dúvida ("ok", "certo", "pode ser", "não tenho dúvida"), isso é um sim: marque pedir_documentos.
 - Quem é MEI entra como Autônomo em ocupacao_informada. Cidade não tem campo: se ele corrigir, siga em frente sem dizer que alterou o cadastro.
 - Ele diz que já tem os documentos em mãos, ou que separou para outro banco: ótimo, servem os mesmos arquivos. Marque pedir_documentos.
 - Ele pediu o link no meio da qualificação: não segure. Marque pedir_documentos, conte em até duas frases o que ele ainda não ouviu de mais importante (mais de 30 instituições, sem custo, sem contrato nem exclusividade) e termine com a próxima pergunta que falta. O sistema põe o link no meio e a sua pergunta no fim.
@@ -538,7 +545,12 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
           : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
   }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}${opts.piloto ? `${BLOCO_PILOTO}\n- Prazo: ${prazoEmDatas()}${
           opts.quemConfere ? `\n- O consultor que confere o caso é ${opts.quemConfere}. Diga o nome se ele perguntar quem é ou se tem uma pessoa cuidando; não ofereça ligação.` : ""
-        }${blocoPorDizer(opts.porDizer)}` : ""}`;
+        }${
+          // Quem já manda documentos não precisa mais ser convencido.
+          opts.momento && opts.momento.qual !== "conhecendo"
+            ? `\n\n${blocoMomento(opts.momento.qual, opts.momento.bancos)}\nIsto vale sobre "Uma conversa, não um questionário".`
+            : blocoPorDizer(opts.porDizer)
+        }` : ""}`;
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────
@@ -701,7 +713,31 @@ export async function conversarComHeloisa(
       console.warn("[heloisa] segunda tentativa falhou — segue com a primeira:", e);
     }
   }
-  return { ...turn, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
+  if (!opts.piloto) return { ...turn, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
+
+  // Atendimento por IA: as mesmas conferências do assistente do número (§23).
+  const nossos = mensagens.filter((m) => m.role === "assistant").map((m) => textoDe(m));
+  const doCliente = textoDe([...mensagens].reverse().find((m) => m.role === "user"));
+  const duvidoso = linkDuvidoso(turn.resposta, nossos);
+  const ajuste = duvidoso
+    ? `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Reescreva sem ele.`
+    : excessoNaResposta(turn.resposta, doCliente, opts.momento?.qual);
+  if (ajuste) {
+    try {
+      const outra = normalizarTurno(await gerar(lead, mensagens, opts, ajuste));
+      if (outra.resposta && !problema(outra)) turn = { ...turn, resposta: outra.resposta };
+    } catch (e) {
+      console.warn("[heloisa] ajuste do texto falhou — segue com a primeira:", e);
+    }
+  }
+  return { ...turn, resposta: aparar(tirarLinkDuvidoso(turn.resposta, nossos), { primeiroNome, anterior }) };
+}
+
+/** Só o texto da mensagem (a do cliente pode trazer foto e PDF). */
+function textoDe(m: Mensagem | undefined): string {
+  if (!m) return "";
+  if (typeof m.content === "string") return m.content;
+  return m.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
 }
 
 /** Última mensagem de texto que a Heloísa mandou, para não se repetir. */

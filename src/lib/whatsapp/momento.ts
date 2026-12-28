@@ -1,0 +1,77 @@
+// Em que pé está o atendimento, e o que isso muda na conversa. Vale para o
+// assistente do número do consultor e para a Heloísa do atendimento por IA.
+// Puro, testado em tests/momento-atendimento.test.ts.
+//
+// Origem (owner, 28/12/2026): o assistente tratava como cliente novo quem já
+// tinha mandado 43 arquivos e estava com o pedido em dois bancos. Ninguém dizia
+// a ele a etapa, e o roteiro era um só: conhecer o caso e conquistar.
+
+export type Momento = "conhecendo" | "documentos" | "analise";
+
+const JA_FOI_AOS_BANCOS = new Set(["documentacao_enviada", "em_negociacao"]);
+
+/** Sai do que está no CRM, nunca da leitura da IA. */
+export function momentoDoAtendimento(p: {
+  status: string;
+  /** Instituições na ficha do lead ("Bancos e propostas"). */
+  bancos: number;
+  algumDocumento: boolean;
+  documentosCompletos: boolean;
+}): Momento {
+  if (p.bancos > 0 || p.documentosCompletos || JA_FOI_AOS_BANCOS.has(p.status)) return "analise";
+  return p.algumDocumento ? "documentos" : "conhecendo";
+}
+
+/** O bloco do contexto que diz à IA qual é o trabalho dela agora. */
+export function blocoMomento(momento: Momento, bancos: number): string {
+  if (momento === "conhecendo") {
+    return `# Em que pé está: CONHECENDO
+- Ele ainda decide se confia e se quer seguir. O seu trabalho: entender o pedido com poucas perguntas, contar como a Credios ajuda e tirar as dúvidas dele.`;
+  }
+  const comum = `- Ele já decidiu seguir. Não há mais o que descobrir sobre ele nem do que convencer: o que a instituição precisa saber do trabalho e da renda sai dos documentos.
+- Não pergunte nada sobre ele, o trabalho, o negócio ou o uso do dinheiro. Só cabe pergunta sobre um documento ou sobre o que este contexto mandar perguntar.`;
+  if (momento === "documentos") {
+    return `# Em que pé está: ELE ESTÁ MANDANDO OS DOCUMENTOS
+${comum}
+- O seu trabalho agora: receber o que falta. Responda o que ele perguntou ou diga o que chegou e o que falta, e pare aí.`;
+  }
+  return `# Em que pé está: ${
+    bancos > 0
+      ? `O PEDIDO JÁ FOI ENVIADO a ${bancos === 1 ? "uma instituição" : `${bancos} instituições`}`
+      : "OS DOCUMENTOS JÁ FORAM ENTREGUES e o consultor cuida do envio"
+  }
+${comum}
+- O seu trabalho agora: pedir o que ainda falta, se faltar, e responder o que ele perguntar. Sem nada faltando, a resposta termina sem pergunta.
+- Andamento, só se ele perguntar: conte em que pé está, em uma frase. Resultado, valor, taxa dele ou para quais instituições foi: é com o consultor.`;
+}
+
+const normalizar = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+const frases = (t: string) => t.split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+
+const RE_DETALHE =
+  /\bnotas? fiscal|\bnotas? fiscais|\bemite nota|\bclientes? (fixos?|certos?|diferentes?)|\bredes? socia|\binstagram\b|\bfacebook\b|\bfatura(mento|r|s)?\b(?! do cartao)|\bquanto (voce |vc )?(ganha|tira) (por|ao|no|com)\b|\bha quanto tempo (voce |vc )?(ja )?(trabalha|atua|atende|faz isso|esta n[oa] (ramo|area))|\bcomo (voce |vc )?(divulga|consegue (os )?clientes)\b|\bsua rotina\b/;
+const RE_AVISO =
+  /\b(toma|tome|tenha|tem que ter) (so )?(um )?(pouco de )?cuidado\b|\bnao (conte|conta) com (ess[ea]|o|a) (dinheiro|valor|credito|quantia)|\b(ainda|continua|segue) (esta |ta )?em analise\b|\bainda nao (esta|ta|foi|e|ha) (nada )?(aprovad|garantid|liberad|certo)/;
+/** Ele tocou no assunto: aí a resposta sobre a análise não é aviso. */
+const RE_PERGUNTOU_DA_ANALISE =
+  /\b(aprov|garanti|liber|libera|analise|andamento|novidade|retorno|resposta|resultado|proposta)|\b(ja )?(saiu|deu certo|caiu|cai|sai)\b|\bquando\b|\bquanto tempo\b|\bem que pe\b/;
+const RE_SOBRE_DOCUMENTO =
+  /\b(document|arquivo|foto|pdf|certid|matricula|iptu|extrato|declara|recibo|holerite|contracheque|comprovante|rg\b|cnh|imposto|autorizac|assin|conta gov|gov\.br|link|pagina|legivel|manda|envia|uniao estavel|casad|solteir|divorciad|viuv|conjuge|companheir|estado civil)/;
+
+/**
+ * Perguntou demais ou avisou o óbvio? Devolve a correção para a IA reescrever
+ * uma vez (não barra: na segunda, vale o que ela escrever).
+ */
+export function excessoNaResposta(resposta: string, doCliente: string, momento?: Momento | null): string | null {
+  const perguntas = frases(resposta).filter((f) => f.includes("?"));
+  if (perguntas.some((f) => RE_DETALHE.test(normalizar(f)))) {
+    return "Você pediu detalhe do trabalho ou do negócio dele. Isso sai dos documentos. Reescreva sem essa pergunta e sem trocar por outra parecida; se não faltar nada para o próximo passo, termine sem pergunta. (Só mantenha se a orientação do consultor pedir exatamente essa pergunta.)";
+  }
+  if (momento && momento !== "conhecendo" && perguntas.some((f) => !RE_SOBRE_DOCUMENTO.test(normalizar(f)))) {
+    return "Nesta etapa não se pergunta mais nada sobre ele, o trabalho ou o pedido. Reescreva sem a pergunta: responda o que ele disse e, se faltar documento, diga qual.";
+  }
+  if (RE_AVISO.test(normalizar(resposta)) && !RE_PERGUNTOU_DA_ANALISE.test(normalizar(doCliente))) {
+    return "Você deu um aviso óbvio que ele não pediu (que está em análise, que não está garantido, para tomar cuidado). Reescreva sem o aviso.";
+  }
+  return null;
+}

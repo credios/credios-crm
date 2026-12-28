@@ -12,7 +12,15 @@ import { buildProposta } from "@/lib/simulador/faixa";
 import { textoTaxaAPartirDe, type SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { elegivelSimulacaoIndicativa } from "@/lib/simulador/indicativa";
 import { LTV_MAX } from "@/lib/simulador/validator";
-import { pontosJaDitos, pontosPorDizer, prazoEmDatas, VALORES_DO_EXEMPLO, VOLUME_CREDIOS } from "@/lib/whatsapp/base-credios";
+import {
+  ANTES_DE_ASSINAR,
+  pontosJaDitos,
+  pontosPorDizer,
+  prazoEmDatas,
+  VALORES_DO_EXEMPLO,
+  VOLUME_CREDIOS,
+} from "@/lib/whatsapp/base-credios";
+import { blocoMomento, type Momento } from "@/lib/whatsapp/momento";
 
 import { percentuais, valoresEmReais, type NumerosPermitidos } from "./regras";
 
@@ -222,6 +230,8 @@ export async function montarContexto(p: {
   documentos: Documentos;
   linkEnviado: boolean;
   chegaram: string[];
+  momento: Momento;
+  bancos: number;
 }): Promise<Contexto> {
   const { lead } = p;
   const [cfg, heloisa, reuniao] = await Promise.all([
@@ -236,8 +246,11 @@ export async function montarContexto(p: {
   const maximo = conferir ? 0 : imovel * LTV_MAX;
   const tabela = elegivelSimulacaoIndicativa(lead) ? tabelaDeParcelas(credito, imovel, cfg) : null;
 
+  const conhecendo = p.momento === "conhecendo";
   const porDizer = pontosPorDizer(
     pontosJaDitos(p.msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo)),
+    // Quem já decidiu seguir não precisa ser convencido: fica só o que ele tem de saber antes de assinar.
+    conhecendo ? undefined : ANTES_DE_ASSINAR,
   );
 
   const dado = (rotulo: string, v: string | null | undefined) => (v?.trim() ? `- ${rotulo}: ${v.trim()}` : null);
@@ -248,6 +261,8 @@ export async function montarContexto(p: {
     "",
     "# Orientação do consultor para esta conversa",
     p.orientacao || "(nenhuma: siga o roteiro)",
+    "",
+    blocoMomento(p.momento, p.bancos),
     "",
     "# Cliente e pedido",
     ...[
@@ -272,7 +287,9 @@ export async function montarContexto(p: {
     ...(conferir ? ["- Os valores do cadastro ainda vão ser conferidos pelo consultor: não fale deles nem de parcela."] : []),
     tabela?.texto ?? "- Sem tabela de parcelas para os valores do cadastro. Não estime parcela.",
     "",
-    "# O que ele ainda não ouviu de você sobre a Credios",
+    conhecendo
+      ? "# O que ele ainda não ouviu de você sobre a Credios"
+      : "# Ele ainda não ouviu isto. Conte só se o assunto aparecer",
     ...(porDizer.length ? porDizer.map((x) => `- ${x}`) : ["- nada: já ouviu o essencial. Não repita."]),
     "",
     blocoDocumentos(p.documentos, p.linkEnviado, p.chegaram),
@@ -309,6 +326,7 @@ export async function montarContexto(p: {
         ...percentuais(nossa),
       ],
       percentuaisDeFora: percentuais(daConversa),
+      nossos: [nossa],
     },
   };
 }

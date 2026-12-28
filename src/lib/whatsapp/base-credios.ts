@@ -44,6 +44,17 @@ export const FATOS_DO_PROCESSO = `  - Prazo: com a documentação completa, a ap
 const PARCEIROS_CITAVEIS =
   "Bradesco, Itaú, Santander, C6, Inter, Galleria, CashMe, Creditas, Bari e Daycoval";
 
+/**
+ * Perguntar pouco e não avisar o óbvio (owner, 28/12/2026, depois de uma conversa
+ * com seis perguntas seguidas sobre o trabalho do cliente: "a gente pega o que vê
+ * nos documentos, informa ao banco e o assunto morre aí"; e, do aviso de que o
+ * crédito está em análise: "deixa na cara que é uma inteligência artificial").
+ */
+export const SO_O_NECESSARIO = `- Pergunte só o que falta para o próximo passo e não dá para tirar do cadastro, da conversa ou dos documentos. Pergunta direta, uma vez. Ele respondeu, o assunto está encerrado: nada de pedir detalhe da resposta.
+- Trabalho e negócio dele: basta saber em poucas palavras o que ele faz e para que é o dinheiro. NUNCA pergunte se emite nota fiscal, se tem clientes fixos, há quanto tempo trabalha, quanto fatura, como é a rotina, nem de site ou rede social. O resto a equipe vê nos documentos.
+- Se ele contar mais do trabalho ou do negócio por conta própria, reconheça em até seis palavras e volte ao que falta. Não resuma, não elogie e não comente o que ele contou.
+- Nada de aviso óbvio ou conselho que ele não pediu: não lembre que o crédito está em análise, que não está garantido ou que quem aprova é a instituição, e não diga para ele tomar cuidado, esperar ou não contar com o dinheiro. Só fale disso se ele perguntar ou se disser que já foi aprovado. O que ele precisa saber antes de decidir (correção pelo IPCA, imóvel em garantia, custos de outros) não é aviso óbvio: conte uma vez, na hora em que o assunto aparece.`;
+
 /** Como escrever quando a conversa explica e pergunta, em vez de só colher dados. */
 export const REGRAS_DE_CONVERSA = `- Escreva como quem conversa com calma: de 1 a 3 frases curtas. Quando a mensagem explica alguma coisa, até 5 frases curtas, em 2 parágrafos.
 - UMA ideia nova por mensagem e, no máximo, UMA pergunta, no fim. Nunca uma lista de vantagens. Nem toda mensagem precisa de pergunta: depois de responder algo delicado, dá para parar na resposta.
@@ -54,7 +65,13 @@ export const REGRAS_DE_CONVERSA = `- Escreva como quem conversa com calma: de 1 
 - Nada de elogio automático no começo ("Perfeito!", "Ótimo!", "Excelente!", "Que bom!"). Reconheça o que ele DISSE em poucas palavras e siga.
 - Use o primeiro nome só de vez em quando. Nunca em mensagens seguidas. No máximo 1 emoji, e não em toda mensagem. Português do Brasil.
 - Não repita o que já foi dito na conversa, nem com outras palavras. Pergunta que ele não respondeu volta de outro jeito e mais curta, uma vez só.
-- O cliente às vezes manda várias mensagens seguidas: responda tudo numa mensagem só.`;
+- O cliente às vezes manda várias mensagens seguidas: responda tudo numa mensagem só.
+${SO_O_NECESSARIO}`;
+
+/** Serviços oficiais que ajudam com os documentos (endereços conferidos em 28/12/2026). */
+export const ENDERECOS_UTEIS = `  - Assinar um PDF pelo gov.br: em https://assinador.iti.br, com a conta gov.br (nível prata ou ouro). Ele escolhe o arquivo, clica no lugar da assinatura, toca em "Assinar digitalmente", autoriza com o código que chega no aplicativo gov.br e baixa o arquivo assinado, que é o que ele manda. Se for difícil, também dá para imprimir, assinar à mão igual ao documento e mandar a foto.
+  - Matrícula do imóvel pela internet: https://ridigital.org.br, o site oficial dos cartórios de registro de imóveis.
+  - Comprovante do benefício do INSS: https://meu.inss.gov.br.`;
 
 /** O que a Credios faz por ele, para contar aos poucos. */
 export const POR_QUE_A_CREDIOS = `  - Parceiros: a Credios não é banco. Trabalha com mais de 30 instituições, entre bancos, fundos e fintechs, e leva o caso para as que combinam com ele. Cada uma tem a sua taxa e o seu jeito de analisar, então o mesmo pedido pode receber propostas bem diferentes. O objetivo é chegar à melhor proposta para ele, e ele reúne os documentos uma vez só.
@@ -141,9 +158,15 @@ export function pontosJaDitos(textos: string[]): Set<PontoDaCredios> {
 }
 
 /** O que falta contar, em palavras (para o contexto da IA). */
-export function pontosPorDizer(ditos: Set<PontoDaCredios>): string[] {
-  return (Object.keys(PONTOS) as PontoDaCredios[]).filter((p) => !ditos.has(p)).map((p) => PONTOS[p].rotulo);
+export function pontosPorDizer(
+  ditos: Set<PontoDaCredios>,
+  so: readonly PontoDaCredios[] = Object.keys(PONTOS) as PontoDaCredios[],
+): string[] {
+  return so.filter((p) => !ditos.has(p)).map((p) => PONTOS[p].rotulo);
 }
+
+/** O que ele precisa saber antes de assinar, mesmo já tendo decidido seguir. */
+export const ANTES_DE_ASSINAR: readonly PontoDaCredios[] = ["garantia", "correcao", "custos"];
 
 /** Sem estes três, ele ainda não tem por que mandar documento nenhum. */
 const ANTES_DOS_DOCUMENTOS: PontoDaCredios[] = ["parceiros", "sem_custo", "sem_compromisso"];

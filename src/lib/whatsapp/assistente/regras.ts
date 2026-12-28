@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
-import { CNPJ_CREDIOS, SITE_CONFERIR } from "@/lib/whatsapp/base-credios";
+import { CNPJ_CREDIOS } from "@/lib/whatsapp/base-credios";
 import { prometeContato } from "@/lib/whatsapp/guardas";
+import { linkDuvidoso, semLinks } from "@/lib/whatsapp/links";
 
 // Regras puras do assistente que responde pelo número do consultor, só nas
 // conversas que ele liga (owner, 28/12/2026). Testadas em
@@ -149,6 +150,8 @@ export type NumerosPermitidos = {
   percentuais: number[];
   /** Taxas que o cliente contou de outro lugar: só saem ditas como sendo de lá. */
   percentuaisDeFora?: number[];
+  /** O que já escrevemos nesta conversa e a orientação: os links que estão ali são nossos. */
+  nossos?: string[];
 };
 
 const perto = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, b * 0.02);
@@ -171,13 +174,14 @@ const RE_SOU_HUMANO =
  */
 export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): string | null {
   const t = normalizar(texto);
-  // O endereço para conferir se é mesmo a Credios é o único que ela pode
-  // escrever, e o CNPJ não é um valor em reais.
-  const semConferir = texto.replaceAll(SITE_CONFERIR, "").replaceAll(CNPJ_CREDIOS, "");
-  if (/https?:|www\.|\.(com|br|net|org|me|io|app|ly|link)\b|\S@\S/i.test(semConferir)) {
-    return "Você escreveu um link ou e-mail. Quem escreve link é o sistema: use o campo documentos.";
+  const duvidoso = linkDuvidoso(texto, permitidos.nossos);
+  if (duvidoso) {
+    return `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Use só os endereços deste texto ou da orientação do consultor, ou reescreva sem ele. O link dos documentos vai pelo campo documentos.`;
   }
-  if (/(\(?\b\d{2}\)?[\s.-]?)9?\d{4}[\s.-]?\d{4}\b|\b0800\b/.test(texto)) {
+  // Link confiável e CNPJ não são telefone nem valor em reais.
+  const semEndereco = semLinks(texto).replaceAll(CNPJ_CREDIOS, "");
+  if (/\S@\S/.test(semEndereco)) return "Você escreveu um e-mail. Reescreva sem ele.";
+  if (/(\(?\b\d{2}\)?[\s.-]?)9?\d{4}[\s.-]?\d{4}\b|\b0800\b/.test(semEndereco)) {
     return "Você escreveu um telefone. Reescreva sem ele.";
   }
   if (RE_SOU_HUMANO.test(t)) {
@@ -187,12 +191,12 @@ export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): s
   if (RE_PROMESSA.test(t) || RE_PROMETE_ENVIO.test(t) || prometeContato(texto)) {
     return "Você prometeu fazer algo depois (ligar, conferir, enviar, retornar, avisar). Reescreva sem a promessa; se só o consultor resolve, preencha parar com fora_da_base.";
   }
-  const estranho = valoresEmReais(semConferir).find((v) => !permitidos.reais.some((p) => perto(v, p)));
+  const estranho = valoresEmReais(semEndereco).find((v) => !permitidos.reais.some((p) => perto(v, p)));
   if (estranho != null) {
     return `Você citou R$ ${estranho.toLocaleString("pt-BR")}, que não está no contexto. Use só os valores do contexto ou peça o cálculo em simular_credito_reais.`;
   }
   const igual = (v: number) => (p: number) => Math.abs(p - v) < 0.006;
-  const taxa = texto
+  const taxa = semEndereco
     .split(/(?<=[.!?])\s+|\n+/)
     .flatMap((frase) => {
       const deLa = RE_DE_OUTRO_LUGAR.test(normalizar(frase)) ? (permitidos.percentuaisDeFora ?? []) : [];
