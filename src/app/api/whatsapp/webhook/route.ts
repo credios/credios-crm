@@ -89,6 +89,29 @@ type MetaChange = {
 
 type Conteudo = { text: string; audioId?: string; midia?: MidiaRecebida };
 
+type Entrega = { wamid: string; status: "delivered" | "read" | "failed"; to?: string; erro?: string };
+
+/**
+ * Status de ENTREGA do Meta. Rastreamos delivered/read/failed (o 'sent' já
+ * sabemos do envio). 'failed' carrega o motivo (ex.: 131026 = nº inválido).
+ */
+function lerEntregas(statuses: MetaStatus[] | undefined): Entrega[] {
+  const saida: Entrega[] = [];
+  for (const st of statuses ?? []) {
+    if (!st.id || !st.status) continue;
+    if (st.status === "delivered" || st.status === "read" || st.status === "failed") {
+      const err = st.errors?.[0];
+      const erro =
+        st.status === "failed"
+          ? [err?.code, err?.title].filter(Boolean).join(" — ") +
+            (err?.error_data?.details ? ` (${err.error_data.details})` : "")
+          : undefined;
+      saida.push({ wamid: st.id, status: st.status, to: st.recipient_id, erro });
+    }
+  }
+  return saida;
+}
+
 /**
  * Texto, áudio (transcrito depois) ou arquivo de uma mensagem do Meta. Null
  * para o que não pede registro (reação, evento de sistema, tipo desconhecido).
@@ -172,12 +195,7 @@ export async function POST(request: NextRequest) {
   // Números de consultores que o admin acompanha (só leitura): nada de Heloísa,
   // resposta automática, "lido" ou "digitando…" — só gravar.
   const doMonitorado: AcompanhadaWebhook[] = [];
-  const statusEntrega: {
-    wamid: string;
-    status: "delivered" | "read" | "failed";
-    to?: string;
-    erro?: string;
-  }[] = [];
+  const statusEntrega: Entrega[] = [];
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const papel = papelDoNumero(change.value?.metadata?.phone_number_id);
@@ -235,7 +253,10 @@ export async function POST(request: NextRequest) {
           if (!c) continue;
           doMonitorado.push({ numero: papel.numero.id, direcao: "enviada", telefone: m.to, wamid: m.id, ...c });
         }
-        // Status de entrega do número acompanhado não interessa à tela.
+        // Entrega do que o dono respondeu pela caixa de entrada. Sem `to`: o que
+        // ele manda pelo celular ou pelo Kommo não casa com nada nosso, e a falha
+        // não pode ir para o lead pelo telefone, como na Heloísa.
+        for (const s of lerEntregas(change.value?.statuses)) statusEntrega.push({ ...s, to: undefined });
         continue;
       }
 
@@ -250,20 +271,7 @@ export async function POST(request: NextRequest) {
         if (!c) continue; // reaction, system, unsupported…
         mensagens.push({ from: m.from, wamid: m.id, nomePerfil: nomes.get(m.from), ...c });
       }
-      // Status de ENTREGA do Meta. Rastreamos delivered/read/failed (o 'sent' já
-      // sabemos do envio). 'failed' carrega o motivo (ex.: 131026 = nº inválido).
-      for (const st of change.value?.statuses ?? []) {
-        if (!st.id || !st.status) continue;
-        if (st.status === "delivered" || st.status === "read" || st.status === "failed") {
-          const err = st.errors?.[0];
-          const erro =
-            st.status === "failed"
-              ? [err?.code, err?.title].filter(Boolean).join(" — ") +
-                (err?.error_data?.details ? ` (${err.error_data.details})` : "")
-              : undefined;
-          statusEntrega.push({ wamid: st.id, status: st.status, to: st.recipient_id, erro });
-        }
-      }
+      statusEntrega.push(...lerEntregas(change.value?.statuses));
     }
   }
 
