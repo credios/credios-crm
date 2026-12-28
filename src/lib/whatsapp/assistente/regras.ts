@@ -144,7 +144,12 @@ export function percentuais(texto: string): number[] {
 }
 
 /** Os números que podem aparecer na resposta. */
-export type NumerosPermitidos = { reais: number[]; percentuais: number[] };
+export type NumerosPermitidos = {
+  reais: number[];
+  percentuais: number[];
+  /** Taxas que o cliente contou de outro lugar: só saem ditas como sendo de lá. */
+  percentuaisDeFora?: number[];
+};
 
 const perto = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, b * 0.02);
 
@@ -155,6 +160,8 @@ const RE_PROMESSA =
   /\b(vou|irei) (te |lhe |ja )*(analisar|simular|cadastrar|providenciar|pedir|resolver|ver)\b|\bvolto (aqui|com|a falar|logo|ja)\b|\b(confiro|verifico|analiso|consulto) (isso|aqui|e|com|para)\b|\b(te|lhe|ja te) (ligo|retorno|chamo|aviso|respondo|confirmo|falo|passo)\b|\b(vou|irei|posso|consigo) (te |lhe )?(ligar|retornar|verificar|conferir|checar|consultar|avisar|confirmar com|falar com|ver com|negociar)\b|\b(ja|logo|em breve) (te )?retorno\b|\bassim que (eu )?(tiver|souber|conseguir)\b/;
 const RE_APROVADO =
   /\b(aprovou|aprovaram|aprovamos|liberou|liberaram|libero|liberamos|(esta|estao|foi|ja) liberad[oa]s?|(consigo|vou) liberar|(passa|passou|se enquadra|enquadra) na politica|(perfil|renda|imovel|caso|pedido) (ja )?((passa|passou)(?! (por|pel))|foi aceito|esta aceito)|pre ?-?aprovad[oa]s?|(esta|foi|ja|sera|vai ser|fica|ficou) (pre-? ?)?aprovad[oa]|aprovacao (garantida|certa)|credito (garantido|certo))\b/;
+const RE_DE_OUTRO_LUGAR =
+  /\b(dele|deles|dela|delas|ele|eles|gerente|la|bradesco|itau|santander|caixa|inter|c6|creditas|cashme|outr[ao] (banco|financeira|proposta)|te (passou|passaram|falou|falaram|disse|disseram|ofereceu|ofereceram))\b/;
 const RE_SOU_HUMANO =
   /\b(nao sou (um |uma )?(robo|bot|ia|maquina|assistente)|sou (humano|(uma )?pessoa|gente)|sou eu\b|eu mesmo|(aqui e|aqui sou|sou) (eu|o [a-z]+) mesmo|nao (e|eh) (um )?(robo|bot|automatico))\b/;
 
@@ -184,7 +191,14 @@ export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): s
   if (estranho != null) {
     return `Você citou R$ ${estranho.toLocaleString("pt-BR")}, que não está no contexto. Use só os valores do contexto ou peça o cálculo em simular_credito_reais.`;
   }
-  const taxa = percentuais(texto).find((v) => !permitidos.percentuais.some((p) => Math.abs(p - v) < 0.006));
+  const igual = (v: number) => (p: number) => Math.abs(p - v) < 0.006;
+  const taxa = texto
+    .split(/(?<=[.!?])\s+|\n+/)
+    .flatMap((frase) => {
+      const deLa = RE_DE_OUTRO_LUGAR.test(normalizar(frase)) ? (permitidos.percentuaisDeFora ?? []) : [];
+      return percentuais(frase).filter((v) => ![...permitidos.percentuais, ...deLa].some(igual(v)));
+    })
+    .at(0);
   if (taxa != null) {
     return `Você citou ${String(taxa).replace(".", ",")}%, que não está no contexto. Use só os percentuais do contexto.`;
   }

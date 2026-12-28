@@ -112,6 +112,12 @@ describe("mensagens do fluxo", () => {
     expect(msgConfirmacao("segunda", null, false)).not.toContain("documentos");
   });
 
+  it("pediu telefone: diz quem liga e de que número, sem link de vídeo nem documentos", () => {
+    const m = msgConfirmacao("terça-feira, 29/12 às 17:30", null, false, { nome: "Rodrigo", artigo: "o", numero: "5547900000000" });
+    expect(m).toContain("por telefone. Quem liga para você é o Rodrigo, por este número: (47) 90000-0000");
+    expect(m).not.toMatch(/https?:|documentos/);
+  });
+
   it("fila manual sem link quando documento não resolve (valor, LTV, renda)", () => {
     expect(reprovacaoDispensaDocumentos(["crédito abaixo de R$ 100.000"])).toBe(true);
     expect(reprovacaoDispensaDocumentos(["LTV 70% acima de 60%"])).toBe(true);

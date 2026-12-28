@@ -67,6 +67,7 @@ export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean
     const meta = (marcacao?.metadata ?? {}) as {
       remarcada?: boolean;
       marcada_por?: string;
+      por_telefone?: boolean;
       consultorId?: string | null;
     };
     // O próprio consultor marcou ou mudou o horário: já sabe. (A reunião que
@@ -91,6 +92,7 @@ export async function avisarConsultorReuniao(reuniaoId: string): Promise<boolean
         cidade: lead.cidade,
         estado: lead.estado,
         meetLink: r.meetLink,
+        porTelefone: meta.por_telefone === true,
       }),
       { botaoUrlSufixo: lead.id },
     );

@@ -3,6 +3,7 @@ import "server-only";
 import { Resend } from "resend";
 
 import type { InferSelectModel } from "drizzle-orm";
+import { formatPhoneBr } from "@/lib/formatters/phone";
 import { ehPerfilA } from "@/lib/leads/perfil";
 import type { leads as leadsTable } from "../../../db/schema";
 import {
@@ -277,6 +278,8 @@ export async function sendReuniaoLembreteConsultorEmail(params: {
   lead: Lead;
   quando: string;
   meetLink: string | null;
+  /** O cliente pediu ligação: é o consultor quem liga, sem sala de vídeo. */
+  porTelefone?: boolean;
 }): Promise<{ ok: boolean; reason?: string }> {
   if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
   if (!params.to) return { ok: false, reason: "destinatário vazio" };
@@ -284,11 +287,12 @@ export async function sendReuniaoLembreteConsultorEmail(params: {
   const primeiro = params.consultorNome.split(" ")[0] || params.consultorNome;
 
   const ctas: Array<{ href: string; label: string; tone?: "primary" | "secondary" }> = [];
-  if (params.meetLink) ctas.push({ href: params.meetLink, label: "Entrar no Meet" });
+  const sala = params.porTelefone ? null : params.meetLink;
+  if (sala) ctas.push({ href: sala, label: "Entrar no Meet" });
   ctas.push({
     href: appUrl(`/leads/${lead.id}`),
     label: "Revisar o lead no CRM",
-    tone: params.meetLink ? "secondary" : "primary",
+    tone: sala ? "secondary" : "primary",
   });
 
   const html = renderEmailLayout({
@@ -296,7 +300,9 @@ export async function sendReuniaoLembreteConsultorEmail(params: {
     eyebrow: "Reunião em 15 minutos",
     eyebrowTone: "warning",
     title: lead.nome,
-    intro: `Olá, ${primeiro}. Sua conversa por vídeo com ${lead.nome} começa ${quando} (horário de Brasília) — em cerca de 15 minutos. Vale abrir o lead antes pra chegar afiado.`,
+    intro: params.porTelefone
+      ? `Olá, ${primeiro}. A conversa com ${lead.nome} é por telefone, ${quando} (horário de Brasília), em cerca de 15 minutos: o cliente pediu ligação, e é você quem liga${lead.whatsapp ? ` para ${formatPhoneBr(lead.whatsapp)}` : ""}.`
+      : `Olá, ${primeiro}. Sua conversa por vídeo com ${lead.nome} começa ${quando} (horário de Brasília) — em cerca de 15 minutos. Vale abrir o lead antes pra chegar afiado.`,
     contentHtml: buildLeadKpis(lead),
     ctas,
   });

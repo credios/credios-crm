@@ -182,7 +182,17 @@ export function msgOfertaHorarios(primeiroNome: string, slots: Slot[]): string {
 }
 
 /** Reunião marcada. O próximo passo é a pergunta dos documentos (sem link solto). */
-export function msgConfirmacao(rotulo: string, meetLink: string | null, perguntarDocs = true): string {
+export function msgConfirmacao(
+  rotulo: string,
+  meetLink: string | null,
+  perguntarDocs = true,
+  /** Pediu ligação em vez de vídeo: quem liga. O link do vídeo não vai, para não confundir. */
+  porTelefone: QuemFala | null = null,
+): string {
+  if (porTelefone) {
+    const numero = porTelefone.numero ? `, por este número: ${telefoneNaFrase(porTelefone.numero)}` : "";
+    return `Agendado! ✅ ${rotulo} (horário de Brasília), por telefone. Quem liga para você é ${comArtigo(porTelefone)}${numero}. O convite que chega no seu e-mail traz um link de vídeo, mas você não precisa usar.`;
+  }
   const link = meetLink ? `\nLink da videochamada: ${meetLink}` : "";
   const confirmacao = `Agendado! ✅ ${rotulo} (horário de Brasília). Você vai receber o convite no seu e-mail.${link}`;
   return perguntarDocs ? [confirmacao, perguntaAdiantarDocumentos(true)].join("\n\n") : confirmacao;

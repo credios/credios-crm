@@ -221,6 +221,7 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
       ...pedido,
       contexto: `${ctx.texto}\n\n# Outro valor, que o cliente acabou de pedir\n${tabela.texto}\nUse esta tabela na resposta. simular_credito_reais agora é null.`,
       permitidos: {
+        ...ctx.permitidos,
         reais: [...ctx.permitidos.reais, ...tabela.numeros.reais],
         percentuais: [...ctx.permitidos.percentuais, ...tabela.numeros.percentuais],
       },

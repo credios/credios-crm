@@ -51,7 +51,6 @@ export type EnvioNaExplicacao = "comecar" | "junto" | "pedido" | "andamento" | "
  */
 export function msgExplicacao(p: {
   nome: string;
-  taxa: string;
   envio: EnvioNaExplicacao;
   /** Quem confere e envia ("o Rodrigo"): na primeira vez, com a apresentação. */
   quem?: string | null;
@@ -70,30 +69,34 @@ export function msgExplicacao(p: {
     andamento: "você termina de enviar os documentos, do jeito que já começou",
     completo: "os seus documentos já chegaram, então essa parte está resolvida",
   }[p.envio];
+  // Curto de propósito: o resumo em cinco blocos não era lido ("mta coisa pra
+  // ler", conversas simuladas de 28/12/2026). Só o que ele ainda não ouviu.
+  const juntas = (rotulo: string, frases: (string | null | false)[]) => {
+    const f = frases.filter(Boolean).join(" ");
+    return f ? `*${rotulo}:* ${f.charAt(0).toLowerCase()}${f.slice(1)}` : null;
+  };
   const antes = [
-    ouviu.has("parceiros")
-      ? null
-      : "*A Credios:* não somos um banco. Levamos o seu caso às instituições que combinam com ele, entre mais de 30 bancos, fundos e fintechs, e você escolhe entre as propostas.",
-    ouviu.has("sem_custo") && ouviu.has("sem_compromisso")
-      ? null
-      : `*Sem compromisso:* ${[
-          ouviu.has("sem_custo") ? null : "você não paga nada à Credios, porque quem nos remunera é a instituição que fecha a operação.",
-          ouviu.has("sem_compromisso") ? null : "você não assina contrato com a gente e pode continuar procurando por conta própria.",
-        ]
-          .filter(Boolean)
-          .join(" E ")}`,
-    ouviu.has("garantia")
-      ? null
-      : "*Garantia:* você continua usando o imóvel normalmente. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas, por isso vale escolher uma parcela confortável.",
-    ouviu.has("custos")
-      ? null
-      : `*Custos da operação:* o IOF já está na parcela estimada. A avaliação do imóvel e o cartório ficam à parte e vêm por escrito na proposta, com a sua taxa (${p.taxa}), antes de você assinar.`,
+    juntas("A Credios", [
+      !ouviu.has("parceiros") &&
+        "Levamos o seu caso às instituições que combinam com ele, entre mais de 30 bancos, fundos e fintechs, e você escolhe entre as propostas.",
+      !ouviu.has("sem_custo") && "Você não paga nada à Credios, porque quem nos remunera é a instituição que fecha a operação.",
+      !ouviu.has("sem_compromisso") && "Você não assina contrato com a gente e pode continuar procurando por conta própria.",
+    ]),
+    juntas("Garantia", [
+      !ouviu.has("garantia") &&
+        "Você continua usando o imóvel. A instituição só pode retomá-lo se as parcelas deixarem de ser pagas.",
+    ]),
+    juntas("Parcela e custos", [
+      !ouviu.has("correcao") && "A parcela é corrigida todo mês pela inflação (IPCA).",
+      !ouviu.has("custos") &&
+        "A avaliação do imóvel e o cartório ficam à parte e vêm por escrito na proposta, antes de você assinar.",
+    ]),
   ].filter(Boolean);
   const obrigada = p.resposta ? "" : `Obrigada${p.nome ? `, ${p.nome}` : ""}! `;
-  const caminho = `${envia}. ${Quem} confere tudo e envia o seu caso para os nossos bancos parceiros, em busca da melhor proposta para você.${
+  const caminho = `${envia}. ${Quem} confere e envia o seu caso aos bancos parceiros, em busca da melhor proposta para você.${
     ouviu.has("caminho")
       ? ""
-      : " Com tudo completo, a aprovação sai em cerca de 7 dias corridos, em média. Depois vêm a vistoria do imóvel e o contrato."
+      : " Com tudo completo, a aprovação sai em cerca de 7 dias corridos, em média."
   }${p.envio === "completo" ? " Eu te aviso por aqui a cada etapa." : ""}`;
   return [
     p.resposta || null,

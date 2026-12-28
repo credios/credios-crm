@@ -104,8 +104,8 @@ describe("lembretes de documentos", () => {
 
 describe("textos ao cliente", () => {
   const textos = [
-    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", envio: "comecar" }),
-    msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", envio: "completo", quem: "o Gabriel" }),
+    msgExplicacao({ nome: "Ana", envio: "comecar" }),
+    msgExplicacao({ nome: "Ana", envio: "completo", quem: "o Gabriel" }),
     msgDocumentosCompletos({ nome: "Ana", quem: "o Gabriel", url: "https://x/portal/t", dentroDoHorario: false }),
     ...([1, 2, 3] as const).map((n) => textoLembreteDocumentos(n, { nome: "Ana", faltando: "matrícula" })),
     textoAndamento({ nome: "Ana", novidade: "chegou uma proposta de Inter" }),
@@ -127,7 +127,7 @@ describe("textos ao cliente", () => {
   });
   it("a explicação não pede de novo o que o cliente já fez", () => {
     const com = (envio: "junto" | "andamento" | "completo") =>
-      msgExplicacao({ nome: "Ana", taxa: "a partir de 1,09% a.m. + IPCA", envio, quem: "o Gabriel" });
+      msgExplicacao({ nome: "Ana", envio, quem: "o Gabriel" });
     expect(com("completo")).toMatch(/já chegaram/);
     expect(com("completo")).not.toMatch(/você envia os documentos/);
     expect(com("andamento")).toMatch(/termina de enviar/);
@@ -135,25 +135,27 @@ describe("textos ao cliente", () => {
     expect(com("junto")).not.toMatch(/\?/);
   });
   it("a explicação conta da Credios só o que ele ainda não ouviu", () => {
-    const base = { nome: "Ana", taxa: "x", envio: "comecar" as const };
+    const base = { nome: "Ana", envio: "comecar" as const };
     const tudo = msgExplicacao(base);
     expect(tudo).toMatch(/mais de 30 bancos, fundos e fintechs/);
     expect(tudo).toMatch(/quem nos remunera é a instituição/);
     expect(faltaAntesDosDocumentos([tudo])).toEqual([]);
+    expect(tudo).toMatch(/corrigida todo mês pela inflação/);
+    expect(tudo.length).toBeLessThan(1100);
     const curta = msgExplicacao({ ...base, jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso"]) });
-    expect(curta).not.toMatch(/A Credios:|Sem compromisso:/);
+    expect(curta).not.toMatch(/A Credios:/);
     expect(curta).toMatch(/\*Garantia:\*/);
-    expect(msgExplicacao({ ...base, jaOuviu: new Set(["parceiros"]) })).toMatch(/\*Sem compromisso:\* você não paga nada à Credios/);
+    expect(msgExplicacao({ ...base, jaOuviu: new Set(["parceiros"]) })).toMatch(/\*A Credios:\* você não paga nada à Credios/);
     // Já ouviu tudo na conversa: sobra o próximo passo, em poucas linhas.
     const minima = msgExplicacao({
       ...base,
-      jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "garantia", "custos", "caminho"]),
+      jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "garantia", "correcao", "custos", "caminho"]),
     });
     expect(minima).not.toMatch(/\*/);
     expect(minima.length).toBeLessThan(420);
   });
   it("a resposta da Heloísa sai antes da explicação, sem agradecer duas vezes", () => {
-    const t = msgExplicacao({ nome: "Ana", taxa: "x", envio: "comecar", resposta: "A sua mãe manda o RG e a matrícula." });
+    const t = msgExplicacao({ nome: "Ana", envio: "comecar", resposta: "A sua mãe manda o RG e a matrícula." });
     expect(t.startsWith("A sua mãe manda o RG e a matrícula.")).toBe(true);
     expect(t).not.toMatch(/Obrigada/);
   });

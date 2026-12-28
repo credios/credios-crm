@@ -80,6 +80,7 @@ import {
   ehCortesia,
   ehOptOut,
   ehPedidoDeParada,
+  prefereTelefone,
   querConferirContato,
   querMexerNaReuniao,
   querMexerNaReuniaoNoRoteiro,
@@ -1139,13 +1140,9 @@ async function seguirComHeloisa(
         : (await jaMandouLink(lead.id))
           ? "pedido"
           : "comecar";
-  const taxa = await getSimulacaoConfig()
-    .then((c) => textoTaxaAPartirDe(c))
-    .catch(() => "a partir de 1,09% a.m. + IPCA");
   return {
     texto: msgExplicacao({
       nome: primeiroNome(lead),
-      taxa,
       envio,
       quem: consultor ? comArtigo(quemFala(consultor)) : null,
       resposta: p.resposta,
@@ -1187,6 +1184,7 @@ async function pessoaNoPiloto(lead: Lead, turn: HeloisaTurn, mensagemCliente: st
       quem: comArtigo(quemFala(consultor)),
       horarios: slots.map((s) => s.label),
     }),
+    tag: { ofereceu_telefone: true },
     simulacao: "nao",
   };
 }
@@ -1307,6 +1305,8 @@ async function fluxoSdr(
       const chk = await horarioEstaLivre(consultor.email, turn.agendar.inicio);
       if (chk.ok) {
         try {
+          // Só quem recebeu a oferta "por vídeo ou telefone" (saiu do piloto).
+          const porTelefone = prefereTelefone(textoCliente) && (await jaEnviouComTag(lead.id, "ofereceu_telefone"));
           const ag = await agendarReuniao({
             leadId: lead.id,
             leadNome: lead.nome ?? "",
@@ -1315,6 +1315,7 @@ async function fluxoSdr(
             clienteEmail: lead.email,
             inicioISO: turn.agendar.inicio,
             fimISO: chk.fimISO,
+            porTelefone,
           });
           await marcarReuniaoAgendada(lead, consultor.id);
           const docsUrl = await gerarPortalUrl(lead.id);
@@ -1323,8 +1324,8 @@ async function fluxoSdr(
               to: lead.email,
               primeiroNome: nome,
               consultorNome: consultor.nome,
-              quando: ag.rotulo,
-              meetLink: ag.meetLink,
+              quando: porTelefone ? `${ag.rotulo}, por telefone` : ag.rotulo,
+              meetLink: porTelefone ? null : ag.meetLink,
               docsUrl,
             }).catch((e) => console.error("[sdr] email de confirmação falhou:", e));
           }
@@ -1334,10 +1335,11 @@ async function fluxoSdr(
             to: consultor.email,
             consultorNome: consultor.nome,
             lead,
-            quando: ag.rotulo,
+            quando: porTelefone ? `${ag.rotulo}, por TELEFONE (ele pediu ligação, não vídeo)` : ag.rotulo,
             meetLink: ag.meetLink,
             tipo: "agendada",
           }).catch((e) => console.error("[sdr] email pro consultor falhou:", e));
+          if (porTelefone) return { texto: msgConfirmacao(ag.rotulo, null, false, quemFala(consultor)) };
           return { texto: msgConfirmacao(ag.rotulo, ag.meetLink, ofertaDocs), tag: tagDocs };
         } catch (e) {
           console.error("[sdr] agendarReuniao falhou — reoferta:", e);

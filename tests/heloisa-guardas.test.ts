@@ -6,6 +6,7 @@ import {
   querConferirContato,
   querMexerNaReuniao,
   querMexerNaReuniaoNoRoteiro,
+  prefereTelefone,
   recusaLigacao,
 } from "@/lib/whatsapp/guardas";
 
@@ -106,5 +107,14 @@ describe("recusaLigacao", () => {
   );
   it.each(["Pode me ligar", "Dá pra usar dois imóveis?", "Não sei. Me liga amanhã"])("não recusa: %s", (t) =>
     expect(recusaLigacao(t)).toBe(false),
+  );
+});
+
+describe("prefereTelefone", () => {
+  it.each(["Terça 17:30 então, por telefone mesmo", "Ele me liga?", "pode ligar amanhã às 8"])("sim: %s", (t) =>
+    expect(prefereTelefone(t)).toBe(true),
+  );
+  it.each(["terça 17:30", "vou entrar pelo celular", "não quero por telefone", "por vídeo está bom"])("não: %s", (t) =>
+    expect(prefereTelefone(t)).toBe(false),
   );
 });

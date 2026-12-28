@@ -213,8 +213,8 @@ describe("a conversa antes dos documentos (owner, 28/12/2026)", () => {
     expect(faltaAntesDosDocumentos([])).toHaveLength(3);
     expect(faltaAntesDosDocumentos([PARCEIROS, CUSTO])).toHaveLength(1);
     expect(faltaAntesDosDocumentos([PARCEIROS, CUSTO, LIVRE_DE])).toEqual([]);
-    // Garantia, custos de terceiros e caminho continuam na lista, sem segurar o link.
-    expect(pontosPorDizer(pontosJaDitos([PARCEIROS, CUSTO, LIVRE_DE]))).toHaveLength(3);
+    // Garantia, correção, custos de terceiros e caminho continuam na lista, sem segurar o link.
+    expect(pontosPorDizer(pontosJaDitos([PARCEIROS, CUSTO, LIVRE_DE]))).toHaveLength(4);
   });
 
   it.each([
@@ -266,5 +266,25 @@ describe("dúvidas de quem desconfia", () => {
     expect(somarDiasUteis(hoje, 2).toISOString().slice(0, 10)).toBe("2026-12-30");
     expect(somarDiasUteis(hoje, 3).toISOString().slice(0, 10)).toBe("2027-01-04");
     expect(prazoEmDatas(hoje)).toMatch(/20 a 40 dias úteis vão de \d{2}\/01 a \d{2}\/0[23]/);
+  });
+});
+
+describe("taxa que o cliente trouxe de outro lugar", () => {
+  const nums = { reais: [], percentuais: [1.09, 1.59], percentuaisDeFora: [1.49] };
+  it("pode ser citada como sendo de lá", () => {
+    expect(problemaNoTexto("O 1,49% que o Bradesco te passou tem alguma correção junto?", nums)).toBeNull();
+  });
+  it("não vira taxa nossa", () => {
+    expect(problemaNoTexto("A nossa taxa fica em 1,49% ao mês.", nums)).not.toBeNull();
+    expect(problemaNoTexto("Consigo 1,49% ao mês. O Bradesco é mais caro.", nums)).not.toBeNull();
+  });
+  it("taxa que ninguém disse não passa", () => {
+    expect(problemaNoTexto("Lá no Bradesco fica em 1,99%.", nums)).not.toBeNull();
+  });
+});
+
+describe("mais de 30 instituições", () => {
+  it("conta também quando a frase inverte a ordem", () => {
+    expect([...pontosJaDitos(["levo às instituições que combinam com ele, entre mais de 30."])]).toContain("parceiros");
   });
 });

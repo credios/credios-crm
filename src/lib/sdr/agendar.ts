@@ -47,6 +47,9 @@ export type DadosAgendamento = {
   marcadaPor?: "heloisa" | "site" | "consultor";
   /** false: nada vai ao cliente (nem convite, nem lembrete). Padrão: avisa. */
   avisarCliente?: boolean;
+  /** O cliente pediu ligação em vez de vídeo: o consultor liga. O lembrete
+   * automático, que leva o link da sala, não sai. */
+  porTelefone?: boolean;
   /** Evento que já existe na agenda do consultor: muda de horário e mantém o link. */
   evento?: { id: string; meetLink: string | null };
 };
@@ -107,7 +110,7 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
       fim: new Date(d.fimISO),
       status: "agendada",
       // Marcada para daqui a pouco: o convite acabou de sair, sem lembrete.
-      lembreteEnviado: silenciosa || marcadaEmCimaDaHora(new Date(), new Date(d.inicioISO)),
+      lembreteEnviado: silenciosa || !!d.porTelefone || marcadaEmCimaDaHora(new Date(), new Date(d.inicioISO)),
     })
     .returning({ id: reunioes.id });
 
@@ -115,7 +118,9 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
     leadId: d.leadId,
     autorId: null,
     tipo: "reuniao",
-    conteudo: `📅 Reunião por vídeo agendada — ${rot}${ev.meetLink ? ` · ${ev.meetLink}` : ""}${
+    conteudo: `${d.porTelefone ? "📞 Conversa por telefone agendada" : "📅 Reunião por vídeo agendada"} — ${rot}${
+      d.porTelefone ? " · o cliente pediu ligação, não vídeo" : ev.meetLink ? ` · ${ev.meetLink}` : ""
+    }${
       silenciosa ? " · sem aviso automático ao cliente" : ""
     }`,
     metadata: {
@@ -124,6 +129,7 @@ export async function agendarReuniao(d: DadosAgendamento): Promise<ReuniaoAgenda
       eventId: ev.eventId,
       consultorId: d.consultorId,
       marcada_por: d.marcadaPor ?? "heloisa",
+      ...(d.porTelefone ? { por_telefone: true } : {}),
     } as never,
   });
   await sairAoMarcarReuniao(d.leadId); // piloto de IA; não lança

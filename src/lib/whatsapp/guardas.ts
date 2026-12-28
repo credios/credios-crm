@@ -139,6 +139,14 @@ export function recusaLigacao(texto: string): boolean {
   return /\b(nao|nem|sem|ninguem)\b[^.!?]{0,30}\b(liga|ligar|ligue|liguem|ligando|ligacao|ligacoes|telefone)\b/.test(normalizar(texto));
 }
 
+/** O cliente quer a conversa por ligação, não por vídeo. */
+export function prefereTelefone(texto: string): boolean {
+  return (
+    /\b(por|no|pelo|via) (telefone|ligacao)\b|\b(me|pode) lig(a|ar|ue|uem)\b|\bele (me )?liga\b/.test(normalizar(texto)) &&
+    !recusaLigacao(texto)
+  );
+}
+
 /** A IA prometeu contato de alguém? Quem escreve isso, com hora, é o sistema. */
 export function prometeContato(texto: string): boolean {
   return RE_PROMESSA_CONTATO.test(normalizar(texto));

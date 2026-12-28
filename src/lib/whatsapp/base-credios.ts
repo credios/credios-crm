@@ -78,15 +78,18 @@ export const QUEM_E_A_CREDIOS = `  - Empresa: Credios Serviços Ltda, CNPJ ${CNP
  */
 export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atraso. A lei prevê um aviso formal pelo cartório e 15 dias para pagar o que está atrasado, e antes disso a instituição costuma preferir renegociar. Se nada for pago, aí sim ela pode ficar com o imóvel e levar a leilão. Por isso a parcela precisa caber com folga.
   - Consulta ao CPF: a simulação não consulta. Na análise, a instituição consulta o CPF. O pedido vai só para as que combinam com o caso, não para as mais de 30.
-  - Idade: a idade somada ao prazo costuma ir até 80 anos (com 66, até 14 anos de prazo). Não puxe o assunto, mas não ofereça prazo maior a quem é aposentado ou contou a idade sem fazer essa conta.
+  - Idade: a idade somada ao prazo costuma ir até 80 anos (com 66, até 14 anos de prazo). Não puxe o assunto, mas não ofereça prazo maior sem fazer essa conta. Com aposentado que não disse a idade, fique em até 120 meses e, se ele pedir mais, diga que o prazo máximo quem define é a instituição, na análise.
   - Adiantar só uma parte também pode, com desconto proporcional dos juros. Para pessoa física, não há tarifa por quitar nem por adiantar.
   - Quanto custam a avaliação e o cartório: mudam conforme a instituição, o valor e o estado. Numa proposta real publicada no nosso site, de R$ 100 mil com um imóvel de R$ 320 mil, somaram R$ 7 mil com a formalização, financiados junto com o crédito. Conte como exemplo, nunca como estimativa para o caso dele. Se ele perguntar se paga isso mesmo sem fechar, você não sabe: quem responde é o consultor. À Credios, ele não deve nada.
   - Quanto dá para pedir: até 60% do valor do imóvel.
   - Imóveis aceitos: casa, apartamento, imóvel comercial (loja, sala, galpão) e terreno dentro de condomínio. Rural e terreno fora de condomínio, não.
   - Imóvel de mais de um dono ou do casal: todos participam e assinam. O RG ou a CNH do outro dono vai junto com os documentos.
   - Comparar com outra proposta: o número certo é o CET, que soma juros, IOF e seguros, no mesmo valor e no mesmo prazo. A nossa parcela estimada já inclui os seguros e o IOF, e a do outro banco pode não incluir: diga isso ao comparar parcela com parcela. A nossa tem duas pontas porque a taxa dele ainda não foi definida. Correção: IPCA é a inflação oficial; TR é outro índice, que também corrige o contrato.
-  - Trocar dívidas: a comparação que importa é quanto ele paga hoje por mês nelas, somando tudo. Pergunte isso antes de falar da taxa de outro banco.
-  - Documentos: servem os que ele já separou para outro banco. Matrícula antiga serve para começar, e a atualizada pode ser pedida mais à frente: diga as duas coisas juntas. Quem tem mais de uma conta manda o extrato das que mais usa.`;
+  - Trocar dívidas: a comparação que importa é quanto ele paga hoje por mês nelas, somando tudo. Pergunte isso e ponha lado a lado com a parcela estimada, lembrando que o prazo é mais longo e que a parcela é corrigida pelo IPCA.
+  - Achou a parcela alta: primeiro o prazo mais longo da simulação (cuidado com a idade), depois um valor menor.
+  - Carência, para começar a pagar depois: algumas instituições oferecem alguns meses, e isso vem na proposta. Não prometa.
+  - Se ele desistir, pode pedir que os documentos sejam apagados: é um direito dele, pela lei de proteção de dados. Quem apaga é a equipe, quando ele pedir.
+  - Documentos: servem os que ele já separou para outro banco. Matrícula antiga serve para começar, e a atualizada pode ser pedida mais à frente: diga as duas coisas juntas. Só fale em já pedir a atualizada a quem perguntar como acelerar, deixando claro que a antiga já serve hoje. Escritura é outro documento e não substitui a matrícula. O comprovante do benefício do INSS sai no site ou no aplicativo Meu INSS, com o nome de "Extrato de pagamento". Quem tem mais de uma conta manda o extrato das que mais usa.`;
 
 /** "20 a 40 dias úteis" em datas, para ele não ter de fazer a conta. */
 export function prazoEmDatas(hoje = new Date()): string {
@@ -95,12 +98,12 @@ export function prazoEmDatas(hoje = new Date()): string {
   return `Contando de hoje, 20 a 40 dias úteis vão de ${dia(20)} a ${dia(40)}. Se ele tem uma data, use estas datas e diga com franqueza se dá tempo. É média, não promessa.`;
 }
 
-export type PontoDaCredios = "parceiros" | "sem_custo" | "sem_compromisso" | "garantia" | "custos" | "caminho";
+export type PontoDaCredios = "parceiros" | "sem_custo" | "sem_compromisso" | "garantia" | "custos" | "correcao" | "caminho";
 
 const PONTOS: Record<PontoDaCredios, { rotulo: string; dito: RegExp }> = {
   parceiros: {
     rotulo: "que leva o caso a mais de 30 instituições",
-    dito: /\b(mais de |[+]\s?)?(30|trinta) (outr[oa]s )?(bancos|institui|parceir|financeiras)/,
+    dito: /\b(30|trinta) (outr[oa]s )?(bancos|institui|parceir|financeiras)|\bentre (as |os )?mais de (30|trinta)\b/,
   },
   sem_custo: {
     rotulo: "que ele não paga nada à Credios, porque quem remunera é a instituição",
@@ -114,6 +117,10 @@ const PONTOS: Record<PontoDaCredios, { rotulo: string; dito: RegExp }> = {
   garantia: {
     rotulo: "que o imóvel fica em garantia e pode ser retomado se as parcelas deixarem de ser pagas (conte antes de ele decidir)",
     dito: /\bretoma|\bleilao\b/,
+  },
+  correcao: {
+    rotulo: "que a parcela é corrigida todo mês pela inflação, o IPCA (conte sempre que falar de parcela)",
+    dito: /\bcorrig|\bcorrecao\b|\binflacao\b/,
   },
   custos: {
     rotulo: "os custos que não são da Credios: IOF, avaliação do imóvel e cartório, por escrito na proposta",

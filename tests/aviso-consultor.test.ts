@@ -48,6 +48,27 @@ describe("aviso de reunião ao consultor", () => {
       "https://meet.google.com/abc-defg-hij",
     ]);
   });
+
+  it("cliente pediu telefone: o aviso diz que é o consultor quem liga, sem link", () => {
+    const v = variaveisDaReuniao({
+      consultorNome: "Rodrigo Silva",
+      situacao: situacaoDaReuniao(false, "heloisa"),
+      leadNome: "Fulana",
+      perfil: null,
+      produto: "CGI",
+      inicio: new Date("2026-12-29T20:30:00Z"),
+      telefone: "+55 11 99999-9999",
+      valorCreditoCentavos: null,
+      valorImovelCentavos: null,
+      tipoImovel: null,
+      cidade: null,
+      estado: null,
+      meetLink: "https://meet.google.com/abc-defg-hij",
+      porTelefone: true,
+    });
+    expect(v.at(-1)).toMatch(/por TELEFONE/);
+    expect(v.join(" ")).not.toContain("meet.google");
+  });
   it("diz quando foi remarcada ou marcada com a Heloísa", () => {
     expect(situacaoDaReuniao(true, "site")).toContain("remarcada");
     expect(situacaoDaReuniao(false, null)).toContain("Heloísa");

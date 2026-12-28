@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, lte, notInArray } from "drizzle-orm";
+import { and, eq, gte, lte, notInArray, sql } from "drizzle-orm";
 
 import { interacoes, leads, reunioes, users as usersTable } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -217,6 +217,12 @@ export async function processarLembretesConsultor(): Promise<ResultadoLembretes>
       reuniaoId: reunioes.id,
       inicio: reunioes.inicio,
       meetLink: reunioes.meetLink,
+      porTelefone: sql<boolean>`exists (
+        select 1 from ${interacoes} m
+        where m.lead_id = ${reunioes.leadId} and m.tipo = 'reuniao'
+          and m.metadata ->> 'reuniaoId' = ${reunioes.id}::text
+          and m.metadata ->> 'por_telefone' = 'true'
+      )`,
       lead: leads,
       consultorNome: usersTable.nome,
       consultorEmail: usersTable.email,
@@ -253,6 +259,7 @@ export async function processarLembretesConsultor(): Promise<ResultadoLembretes>
       lead: r.lead,
       quando: quandoLabel(r.inicio),
       meetLink: r.meetLink,
+      porTelefone: r.porTelefone,
     }).catch(() => ({ ok: false as const }));
     if (!em.ok) {
       console.error(`[lembrete-consultor] falha e-mail reunião ${r.reuniaoId}`);

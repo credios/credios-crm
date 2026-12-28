@@ -308,6 +308,7 @@ export async function montarContexto(p: {
         ...(tabela?.numeros.percentuais ?? []),
         ...percentuais(nossa),
       ],
+      percentuaisDeFora: percentuais(daConversa),
     },
   };
 }

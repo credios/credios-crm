@@ -68,6 +68,7 @@ export function variaveisDaReuniao(input: {
   cidade: string | null;
   estado: string | null;
   meetLink: string | null;
+  porTelefone?: boolean;
 }): string[] {
   const p = fmtQuando.formatToParts(input.inicio);
   const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
@@ -93,6 +94,11 @@ export function variaveisDaReuniao(input: {
     variavelLimpa(input.telefone),
     reais(input.valorCreditoCentavos),
     variavelLimpa(imovel, 100),
-    variavelLimpa(input.meetLink ?? "sem link (ver o convite na agenda)", 100),
+    variavelLimpa(
+      input.porTelefone
+        ? "por TELEFONE: o cliente pediu ligação, é você quem liga"
+        : (input.meetLink ?? "sem link (ver o convite na agenda)"),
+      100,
+    ),
   ];
 }
