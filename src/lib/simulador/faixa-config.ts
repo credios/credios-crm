@@ -31,10 +31,15 @@ export type SimulacaoFaixaConfig = {
   validadeDias: number;
   /** 0 e 0 = conta sem seguros. */
   seguros: SegurosConfig;
+  /** Avaliação do imóvel e cartório: % do crédito, financiado junto. 0 = fora da conta. */
+  despesasPct: number;
 };
 
 /** Teto aceito para cada seguro (% ao mês). Acima disso é erro de digitação. */
 export const SEGURO_MAX_PCT_MES = 0.5;
+
+/** Teto aceito para avaliação e cartório (% do crédito). */
+export const DESPESAS_MAX_PCT = 10;
 
 export const SIMULACAO_FAIXA_DEFAULTS: SimulacaoFaixaConfig = {
   pos: { taxaMinAm: 1.09, taxaMaxAm: 1.59 },
@@ -44,6 +49,8 @@ export const SIMULACAO_FAIXA_DEFAULTS: SimulacaoFaixaConfig = {
   comprometimentoRendaPct: 30,
   validadeDias: 30,
   seguros: { mipPctMes: 0.02, dfiPctMes: 0.01 },
+  // Os mesmos 2% do simulador interno do site (owner, 29/12/2026).
+  despesasPct: 2,
 };
 
 /** Saneia um JSONB arbitrário pro shape válido (defaults onde inválido). */
@@ -72,9 +79,9 @@ export function saneSimulacaoConfig(raw: unknown): SimulacaoFaixaConfig {
     Number.isInteger(c.validadeDias) && (c.validadeDias as number) >= 1
       ? (c.validadeDias as number)
       : d.validadeDias;
-  // Zero é escolha válida do admin (sem seguro); ausente ou inválido = padrão.
-  const seguro = (v: unknown, def: number): number =>
-    typeof v === "number" && v >= 0 && v <= SEGURO_MAX_PCT_MES ? v : def;
+  // Zero é escolha válida do admin (fora da conta); ausente ou inválido = padrão.
+  const ate = (max: number, v: unknown, def: number): number =>
+    typeof v === "number" && v >= 0 && v <= max ? v : def;
   return {
     pos: faixa(c.pos, d.pos),
     pre: faixa(c.pre, d.pre),
@@ -83,9 +90,10 @@ export function saneSimulacaoConfig(raw: unknown): SimulacaoFaixaConfig {
     comprometimentoRendaPct: comprometimento,
     validadeDias: validade,
     seguros: {
-      mipPctMes: seguro(c.seguros?.mipPctMes, d.seguros.mipPctMes),
-      dfiPctMes: seguro(c.seguros?.dfiPctMes, d.seguros.dfiPctMes),
+      mipPctMes: ate(SEGURO_MAX_PCT_MES, c.seguros?.mipPctMes, d.seguros.mipPctMes),
+      dfiPctMes: ate(SEGURO_MAX_PCT_MES, c.seguros?.dfiPctMes, d.seguros.dfiPctMes),
     },
+    despesasPct: ate(DESPESAS_MAX_PCT, c.despesasPct, d.despesasPct),
   };
 }
 

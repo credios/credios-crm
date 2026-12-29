@@ -7,7 +7,7 @@ import {
   type SimulacaoFaixaConfig,
   textoTaxaAPartirDe,
 } from "@/lib/simulador/faixa-config";
-import { oQueAParcelaInclui, rotuloParcela, segurosAParte } from "@/lib/simulador/faixa-texto";
+import { foraDaConta, notaDaConta, oQueAParcelaInclui, oQueOCetInclui, rotuloParcela } from "@/lib/simulador/faixa-texto";
 import { calculatePricePMT } from "@/lib/simulador/financial";
 import { resumoSimulacao } from "@/lib/simulador/indicativa";
 
@@ -22,6 +22,7 @@ const CONFIG: SimulacaoFaixaConfig = {
   comprometimentoRendaPct: 30,
   validadeDias: 30,
   seguros: { mipPctMes: 0.02, dfiPctMes: 0.01 },
+  despesasPct: 0,
 };
 const SEM_SEGUROS: SimulacaoFaixaConfig = { ...CONFIG, seguros: { mipPctMes: 0, dfiPctMes: 0 } };
 
@@ -169,10 +170,48 @@ describe("seguro que o admin desligou", () => {
     const soVida = { seguros: { mip: 60, dfi: 0 } };
     expect(rotuloParcela(soVida)).toBe("1ª parcela estimada, já com o seguro de vida");
     expect(oQueAParcelaInclui(soVida)).toContain("morte e invalidez");
-    expect(segurosAParte(soVida)).toBe("Seguro do imóvel (DFI)");
+    expect(notaDaConta(soVida)).toBe("Não estão nesta conta: seguro do imóvel, avaliação do imóvel e cartório.");
     const soImovel = { seguros: { mip: 0, dfi: 90 } };
     expect(rotuloParcela(soImovel)).toBe("1ª parcela estimada, já com o seguro do imóvel");
-    expect(segurosAParte(soImovel)).toBe("Seguro de morte e invalidez (MIP)");
-    expect(segurosAParte({ seguros: { mip: 60, dfi: 90 } })).toBeNull();
+    expect(notaDaConta(soImovel)).toContain("seguro de morte e invalidez,");
+  });
+});
+
+// Owner, 29/12/2026: a conta soma 2% do crédito, como o simulador interno do site.
+describe("avaliação e cartório", () => {
+  const r = buildProposta({ ...INPUT, creditAmount: 500_000, propertyValue: 1_200_000 }, { ...CONFIG, despesasPct: 2 }, opts);
+
+  it("R$ 500 mil: 16.900 de IOF e 10.000 de despesas financiados; 6.428 a 8.798 em 240 meses", () => {
+    expect([r.iof, r.despesas, r.totalTomado].map((v) => Math.round(v!))).toEqual([16_900, 10_000, 526_900]);
+    expect(Math.round(r.parcelaDestaque.min)).toBe(6428);
+    expect(Math.round(r.parcelaDestaque.max)).toBe(8798);
+    expect(r.creditAmount).toBe(500_000);
+  });
+
+  it("o CET também soma", () => {
+    const sem = buildProposta({ ...INPUT, creditAmount: 500_000, propertyValue: 1_200_000 }, CONFIG, opts);
+    r.linhas.forEach((l, i) => expect(l.cetAm.min).toBeGreaterThan(sem.linhas[i]!.cetAm.min));
+  });
+
+  it("os textos contam o que entrou; sem despesas, dizem que ficou fora", () => {
+    expect(oQueAParcelaInclui(r)).toBe(
+      "juros, IOF, a estimativa dos seguros obrigatórios e 2% do crédito para avaliação do imóvel e cartório",
+    );
+    expect(oQueOCetInclui(r)).toBe("juros, IOF, seguros e despesas");
+    expect(notaDaConta(r)).toBe("A conta já inclui 2% do crédito para avaliação do imóvel e cartório.");
+    expect(notaDaConta(r, ["tarifa mensal, quando houver"])).toContain("Não está nesta conta: tarifa mensal, quando houver.");
+    expect(foraDaConta(r)).toBeNull();
+    const antiga = { seguros: { mip: 60, dfi: 90 } };
+    expect(notaDaConta(antiga)).toBe("Não estão nesta conta: avaliação do imóvel e cartório.");
+    expect(oQueOCetInclui(antiga)).toBe("juros, IOF e seguros");
+    expect(oQueAParcelaInclui(antiga)).toBe("juros, IOF e a estimativa dos seguros obrigatórios");
+  });
+
+  it("configuração: 2% por padrão, zero respeitado, fora da régua volta ao padrão", () => {
+    const { despesasPct: _d, ...antiga } = CONFIG;
+    void _d;
+    expect(saneSimulacaoConfig(antiga).despesasPct).toBe(2);
+    expect(saneSimulacaoConfig({ ...CONFIG, despesasPct: 0 }).despesasPct).toBe(0);
+    expect(saneSimulacaoConfig({ ...CONFIG, despesasPct: 50 }).despesasPct).toBe(2);
   });
 });

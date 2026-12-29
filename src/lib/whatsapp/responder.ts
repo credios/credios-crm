@@ -113,7 +113,6 @@ import { quemFala } from "@/lib/leads/numero-consultor";
 import { msgRecusa } from "@/lib/leads/recusa";
 import type { MotivoPromessa } from "@/lib/promessas/regras";
 import { comArtigo } from "@/lib/promessas/texto";
-import { getSimulacaoConfig } from "@/lib/simulador/config";
 import { textoTaxaAPartirDe } from "@/lib/simulador/faixa-config";
 import { oQueAParcelaInclui } from "@/lib/simulador/faixa-texto";
 import { elegivelSimulacaoIndicativa } from "@/lib/simulador/indicativa";
@@ -139,6 +138,7 @@ import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { blocoMidiaParaIA, midiaGuardavel, salvarMidiaNoLead } from "@/lib/whatsapp/midia";
 import {
   avaliacaoDaSimulacao,
+  configDaConversa,
   estadoNoRoteiro,
   estadoSimulacao,
   heloisaJaFalou,
@@ -2203,7 +2203,7 @@ async function decidirResposta(
     !(await estadoCivilJaInformado(lead.id))
       ? docs.conjugeCitado
       : null;
-  const daSimulacao = await getSimulacaoConfig()
+  const daSimulacao = await configDaConversa(lead.id)
     .then((c) => ({
       ...(estilo && elegivelSimulacaoIndicativa(lead)
         ? {
@@ -2213,6 +2213,7 @@ async function decidirResposta(
       taxa: textoTaxaAPartirDe(c),
       parcelaInclui: oQueAParcelaInclui({
         seguros: { mip: c.seguros.mipPctMes, dfi: c.seguros.dfiPctMes },
+        despesasPct: c.despesasPct,
       }),
     }))
     .catch(() => ({}));

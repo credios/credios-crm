@@ -50,7 +50,7 @@ describe("simuladores conferidos por outra conta", () => {
     }
   });
 
-  it("garantia de imóvel: primeira e última parcela, com IOF e seguros, e o CET", () => {
+  it("garantia de imóvel: primeira e última parcela, com IOF, despesas e seguros, e o CET", () => {
     const config = SIMULACAO_FAIXA_DEFAULTS;
     const [credito, imovel] = [300_000, 900_000];
     const r = buildProposta(
@@ -58,7 +58,7 @@ describe("simuladores conferidos por outra conta", () => {
       config,
       { simulationId: "HE-1" },
     );
-    const financiado = credito + r.iof;
+    const financiado = credito * (1 + 0.0338 + 0.02);
     for (const l of r.linhas) {
       for (const k of ["min", "max"] as const) {
         const taxa = r.taxaAm[k] / 100;

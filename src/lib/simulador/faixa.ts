@@ -9,10 +9,11 @@
 //                    + DFI (% do valor do imóvel)
 // O MIP cai junto com o saldo, então a 1ª parcela é a maior — antes do
 // IPCA, que a conta não projeta. O CET é a TIR do fluxo do cliente: recebe
-// o líquido, paga as parcelas com seguros sobre líquido + IOF.
+// o líquido, paga as parcelas com seguros sobre o total financiado: líquido +
+// IOF + avaliação e cartório (estimados em % do crédito, como no site).
 //
-// Conferência (R$ 300.000, imóvel de R$ 900.000, 240 meses, Price, MIP
-// 0,02% e DFI 0,01% ao mês):
+// Conferência sem avaliação e cartório (R$ 300.000, imóvel de R$ 900.000, 240
+// meses, Price, MIP 0,02% e DFI 0,01% ao mês):
 //   1,09% a.m. → 3.651,21 sem seguros; 1ª 3.803,24, última 3.741,94;
 //                CET 1,19% a.m.; renda mínima (30%) 12.677
 //   1,59% a.m. → 5.045,70; 1ª 5.197,72, última 5.136,69; CET 1,70% a.m.
@@ -71,6 +72,9 @@ export type PropostaFaixaResult = {
   propertyValue: number;
   ltv: number;
   iof: number;
+  /** Avaliação e cartório. Ausentes em simulação de parceiro anterior a 29/12/2026. */
+  despesas?: number;
+  despesasPct?: number;
   totalTomado: number;
   /** Seguros na 1ª parcela (não dependem da taxa nem do prazo). */
   seguros: { mip: number; dfi: number; total: number };
@@ -156,7 +160,8 @@ export function buildProposta(
 
   const valorImovel = input.propertyValue && input.propertyValue > 0 ? input.propertyValue : 0;
   const iof = input.creditAmount * IOF_RATE;
-  const totalTomado = input.creditAmount + iof;
+  const despesas = input.creditAmount * (config.despesasPct / 100);
+  const totalTomado = input.creditAmount + iof + despesas;
   const ltv = valorImovel > 0 ? (input.creditAmount / valorImovel) * 100 : 0;
 
   const mip = totalTomado * (config.seguros.mipPctMes / 100);
@@ -212,6 +217,8 @@ export function buildProposta(
     propertyValue: valorImovel,
     ltv,
     iof,
+    despesas,
+    despesasPct: config.despesasPct,
     totalTomado,
     seguros: { mip, dfi, total: mip + dfi },
 

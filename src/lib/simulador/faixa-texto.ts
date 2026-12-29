@@ -67,6 +67,10 @@ export function linhaDestaque(sim: PropostaFaixaResult) {
 }
 
 type Seguros = { mip: number; dfi: number };
+type NaConta = { seguros: Seguros; despesasPct?: number };
+
+const lista = (itens: string[]) =>
+  itens.length < 2 ? (itens[0] ?? "") : `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`;
 
 /** O que entrou na conta e o que ficou fora: o admin pode zerar cada seguro. */
 function segurosNaConta(s: Seguros): "todos" | "vida" | "imovel" | "nenhum" {
@@ -74,24 +78,51 @@ function segurosNaConta(s: Seguros): "todos" | "vida" | "imovel" | "nenhum" {
   return s.mip > 0 ? "vida" : s.dfi > 0 ? "imovel" : "nenhum";
 }
 
+/** "2% do crédito para avaliação do imóvel e cartório"; null quando ficou fora da conta. */
+export function despesasNaConta(sim: { despesasPct?: number }): string | null {
+  if (!sim.despesasPct) return null;
+  const quanto = sim.despesasPct.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  return `${quanto}% do crédito para avaliação do imóvel e cartório`;
+}
+
 /** "juros, IOF e a estimativa dos seguros obrigatórios" (só o que entrou na conta). */
-export function oQueAParcelaInclui(sim: { seguros: Seguros }): string {
-  return {
-    todos: "juros, IOF e a estimativa dos seguros obrigatórios",
-    vida: "juros, IOF e a estimativa do seguro de morte e invalidez",
-    imovel: "juros, IOF e a estimativa do seguro do imóvel",
-    nenhum: "juros e IOF",
+export function oQueAParcelaInclui(sim: NaConta): string {
+  const seguro = {
+    todos: "a estimativa dos seguros obrigatórios",
+    vida: "a estimativa do seguro de morte e invalidez",
+    imovel: "a estimativa do seguro do imóvel",
+    nenhum: null,
   }[segurosNaConta(sim.seguros)];
+  return lista(["juros", "IOF", seguro, despesasNaConta(sim)].filter((x): x is string => !!x));
 }
 
 /** Seguro que ficou fora da conta, para listar entre os custos à parte. */
-export function segurosAParte(sim: { seguros: Seguros }): string | null {
+function segurosAParte(sim: NaConta): string | null {
   return {
     todos: null,
-    vida: "Seguro do imóvel (DFI)",
-    imovel: "Seguro de morte e invalidez (MIP)",
-    nenhum: "Seguros obrigatórios",
+    vida: "seguro do imóvel",
+    imovel: "seguro de morte e invalidez",
+    nenhum: "seguros obrigatórios",
   }[segurosNaConta(sim.seguros)];
+}
+
+/**
+ * "Não estão nesta conta: ..."; null quando nada ficou fora. Não é "pago à parte":
+ * a avaliação o banco paga e inclui no contrato (owner, 29/12/2026).
+ */
+export function foraDaConta(sim: NaConta, outros: string[] = []): string | null {
+  const fora = [
+    segurosAParte(sim),
+    ...(despesasNaConta(sim) ? [] : ["avaliação do imóvel", "cartório"]),
+    ...outros,
+  ].filter((x): x is string => !!x);
+  return fora.length ? `${fora.length > 1 ? "Não estão" : "Não está"} nesta conta: ${lista(fora)}.` : null;
+}
+
+/** As frases que fecham a conta no PDF: avaliação e cartório somados e o que ficou fora. */
+export function notaDaConta(sim: NaConta, outros: string[] = []): string {
+  const somadas = despesasNaConta(sim);
+  return [somadas && `A conta já inclui ${somadas}.`, foraDaConta(sim, outros)].filter(Boolean).join(" ");
 }
 
 /** Rótulo da parcela: só diz "já com seguros" quando os dois entraram na conta. */
@@ -105,11 +136,7 @@ export function rotuloParcela(sim: { seguros: Seguros }): string {
 }
 
 /** O que o CET soma, em poucas palavras, para ficar ao lado do número. */
-export function oQueOCetInclui(sim: { seguros: Seguros }): string {
-  return {
-    todos: "juros, IOF e seguros",
-    vida: "juros, IOF e seguro",
-    imovel: "juros, IOF e seguro",
-    nenhum: "juros e IOF",
-  }[segurosNaConta(sim.seguros)];
+export function oQueOCetInclui(sim: NaConta): string {
+  const seguro = { todos: "seguros", vida: "seguro", imovel: "seguro", nenhum: null }[segurosNaConta(sim.seguros)];
+  return lista(["juros", "IOF", seguro, sim.despesasPct ? "despesas" : null].filter((x): x is string => !!x));
 }

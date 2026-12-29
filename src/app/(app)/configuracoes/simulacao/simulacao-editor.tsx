@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { mensagemDeErro } from "@/lib/mensagens-erro";
 import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 
-// Editor das taxas, seguros e prazos da proposta (admin). Campos numéricos simples + prazos
+// Editor das taxas, seguros, despesas e prazos da proposta (admin). Campos numéricos simples + prazos
 // como lista separada por vírgula — salvar valida no server (zod) e invalida
 // o cache; a próxima proposta gerada já usa os valores novos.
 
@@ -33,6 +33,7 @@ export function SimulacaoConfigEditor({ initial }: Props) {
   const [validade, setValidade] = useState(String(initial.validadeDias));
   const [mip, setMip] = useState(decimal(initial.seguros.mipPctMes));
   const [dfi, setDfi] = useState(decimal(initial.seguros.dfiPctMes));
+  const [despesas, setDespesas] = useState(decimal(initial.despesasPct));
   const [saving, setSaving] = useState(false);
 
   // Campo em branco vira inválido (não zero): zero desliga o seguro da conta.
@@ -50,6 +51,7 @@ export function SimulacaoConfigEditor({ initial }: Props) {
       comprometimentoRendaPct: num(comprometimento),
       validadeDias: num(validade),
       seguros: { mipPctMes: num(mip), dfiPctMes: num(dfi) },
+      despesasPct: num(despesas),
     };
     setSaving(true);
     const res = await fetch("/api/configuracoes/simulacao", {
@@ -124,6 +126,18 @@ export function SimulacaoConfigEditor({ initial }: Props) {
             <p id="seguro-dfi-ajuda" className="text-xs text-fg-secondary">
               Cobre incêndio, alagamento e desmoronamento. Calculado sobre o valor do imóvel.
             </p>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Avaliação do imóvel e cartório (estimativa)">
+        <p className="mb-3 text-sm text-fg-secondary">
+          Entram no valor financiado, com o IOF, e por isso na parcela e no CET. Use 0 para não contar.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="despesas">Avaliação e cartório, % do crédito</Label>
+            <Input id="despesas" value={despesas} onChange={(e) => setDespesas(e.currentTarget.value)} inputMode="decimal" />
           </div>
         </div>
       </Section>

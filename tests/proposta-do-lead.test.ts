@@ -76,6 +76,16 @@ describe("propostaDoLead", () => {
     expect(p.sim.simulationId).toBe(NUMERO);
   });
 
+  it("avaliação e cartório: valem os da proposta; a que saiu antes de existirem continua sem", async () => {
+    selects.push([lead], [evento]);
+    const antiga = await propostaDoLead(consultor, "l1", NUMERO);
+    expect(antiga.ok && antiga.sim.despesas).toBe(0);
+    selects.push([lead], [{ ...evento, metadata: { ...evento.metadata, despesas_pct: 2 } }]);
+    config.mockResolvedValue({ ...SIMULACAO_FAIXA_DEFAULTS, despesasPct: 5 });
+    const nova = await propostaDoLead(consultor, "l1", NUMERO);
+    expect(nova.ok && nova.sim.despesas).toBe(6000);
+  });
+
   it("evento antigo, sem os seguros guardados: usa a configuração de hoje", async () => {
     const { seguros: _s, ...antigo } = evento.metadata;
     void _s;

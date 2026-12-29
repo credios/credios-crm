@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { aceitaContatoAutomatizado, ehCgi } from "@/lib/produtos";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
 import { buildProposta } from "@/lib/simulador/faixa";
+import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { nomeArquivoSimulacaoIndicativa, renderSimulacaoIndicativaPdf } from "@/lib/simulador/faixa-pdf";
 import {
   elegivelSimulacaoIndicativa,
@@ -69,6 +70,30 @@ export async function simulacaoJaEnviada(leadId: string): Promise<boolean> {
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * A configuração das contas da conversa. Quem já tem uma simulação feita sem
+ * avaliação e cartório continua vendo as mesmas parcelas dela.
+ */
+export async function configDaConversa(leadId: string): Promise<SimulacaoFaixaConfig> {
+  const [config, [ultima]] = await Promise.all([
+    getSimulacaoConfig(),
+    db
+      .select({ metadata: interacoes.metadata })
+      .from(interacoes)
+      .where(
+        and(
+          eq(interacoes.leadId, leadId),
+          eq(interacoes.tipo, "evento_sistema"),
+          sql`${interacoes.metadata} ->> 'kind' = 'proposta_faixa_gerada'`,
+        ),
+      )
+      .orderBy(desc(interacoes.criadoEm))
+      .limit(1),
+  ]);
+  if (!ultima) return config;
+  return { ...config, despesasPct: Number((ultima.metadata as { despesas_pct?: number } | null)?.despesas_pct ?? 0) };
 }
 
 /** O que o cliente disse da simulação (último registro), pro contexto da Heloísa. */
@@ -280,6 +305,7 @@ export async function talvezEnviarSimulacao(
         validade_dias: config.validadeDias,
         renda_pct: config.comprometimentoRendaPct,
         seguros: config.seguros,
+        despesas_pct: config.despesasPct,
       } as never,
     });
     console.log(`[simulacao] ${sim.simulationId} enviada ao lead ${lead.id}`);

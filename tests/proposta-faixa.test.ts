@@ -9,7 +9,7 @@ import { buildProposta } from "@/lib/simulador/faixa";
 // 6.590,48–9.335,21 · taxa a.a. 12,68–20,84 · CET 1,05–1,64% a.m. ·
 // renda mínima (30%) 17.074,54.
 //
-// A referência não tinha seguros: aqui eles vão zerados, e o resultado tem
+// A referência não tinha seguros, avaliação nem cartório: aqui vão zerados, e o resultado tem
 // que ser exatamente o de antes de 25/12/2026. A conta com seguros está em
 // tests/simulacao-seguros.test.ts.
 
@@ -20,6 +20,7 @@ const CONFIG: SimulacaoFaixaConfig = {
   prazos: [60, 120, 180, 240],
   prazoDestaque: 240,
   seguros: { mipPctMes: 0, dfiPctMes: 0 },
+  despesasPct: 0,
 };
 
 const INPUT = {

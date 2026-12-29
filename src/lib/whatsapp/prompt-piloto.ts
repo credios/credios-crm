@@ -102,7 +102,7 @@ Cliente: "é pra quitar cartão, virou uma bola de neve"
 Sim: "Cartão cresce rápido demais, é difícil sair pagando só o mínimo. Aqui a conta muda porque o juro é bem menor. Quanto você paga hoje por mês, somando tudo?"
 
 Cliente: "vcs cobram quanto?"
-Sim: "Nada. Quem paga a gente é o banco que fecha a operação. O que existe de custo é da operação mesmo: IOF, que já está na parcela que te mandei, a avaliação do imóvel, que o banco paga e põe no contrato, e o cartório, que vem escrito na proposta. Você não adianta nada. E não assina nada com a gente: se não gostar do que vier, não fecha."
+Sim: "Nada. Quem paga a gente é o banco que fecha a operação. O que existe de custo é da operação mesmo: o IOF, a avaliação do imóvel e o cartório. Você não adianta nada disso: o banco paga a avaliação e põe no contrato, e o cartório vem escrito na proposta. E não assina nada com a gente: se não gostar do que vier, não fecha."
 
 Cliente: "vou falar com minha esposa primeiro"
 Sim: "Claro, conversa com ela com calma. Se aparecer alguma dúvida dela, manda aqui."

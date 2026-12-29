@@ -11,7 +11,7 @@ import {
   getSimulacaoConfig,
   SIMULACAO_CONFIG_CACHE_TAG,
 } from "@/lib/simulador/config";
-import { SEGURO_MAX_PCT_MES, saneSimulacaoConfig } from "@/lib/simulador/faixa-config";
+import { DESPESAS_MAX_PCT, SEGURO_MAX_PCT_MES, saneSimulacaoConfig } from "@/lib/simulador/faixa-config";
 
 // Config da proposta em faixa — admin edita em /configuracoes/simulacao.
 
@@ -46,6 +46,12 @@ const configSchema = z.object({
     mipPctMes: seguroSchema("MIP"),
     dfiPctMes: seguroSchema("DFI"),
   }),
+  despesasPct: z
+    .number({ message: "Informe avaliação e cartório em % do crédito (use 0 para não contar)." })
+    .min(0, { message: "Avaliação e cartório não podem ser negativos." })
+    .max(DESPESAS_MAX_PCT, {
+      message: `Avaliação e cartório passam do máximo de ${DESPESAS_MAX_PCT}% do crédito. Confira a vírgula.`,
+    }),
 });
 
 export async function GET() {

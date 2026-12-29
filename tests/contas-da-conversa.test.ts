@@ -86,3 +86,31 @@ describe("condições que o owner confirmou", () => {
     expect(CONDICOES_DA_OPERACAO).not.toContain("—");
   });
 });
+
+// Owner, 29/12/2026: a simulação passou a somar 2% para avaliação e cartório.
+describe("avaliação e cartório na conversa", () => {
+  const tabela = (credito: number, despesasPct = 2) =>
+    tabelaDeParcelas(credito, 1_300_000, { ...SIMULACAO_FAIXA_DEFAULTS, despesasPct })!;
+  const conferir = (t: ReturnType<typeof tabela>, texto: string) => problemaNoTexto(texto, { ...t.numeros, nossos: [] });
+
+  it("somados: a IA sabe quanto entrou e pode dizer", () => {
+    const t = tabela(700_000);
+    expect(t.texto).toMatch(/já com IOF, seguros e 2% do crédito para avaliação do imóvel e cartório \(R\$\s?14\.000\)/);
+    expect(t.texto).not.toMatch(/ainda não estão|falta avaliação/);
+    expect(conferir(t, "A parcela já conta com R$ 14.000, 2% do crédito, para avaliação e cartório.")).toBeNull();
+  });
+  it("crédito pequeno: conta que só a avaliação costuma passar da estimativa", () => {
+    expect(tabela(100_000).texto).toMatch(/custa em média R\$\s?5\.000, mais do que os R\$\s?2\.000/);
+    expect(tabela(250_000).texto).not.toContain("mais do que os");
+  });
+  it("cliente com simulação antiga, sem as despesas: diz que ainda não estão nas parcelas", () => {
+    const t = tabela(700_000, 0);
+    expect(t.texto).toContain("Avaliação do imóvel e cartório ainda não estão nestas parcelas.");
+    expect(t.texto).toContain("falta avaliação e cartório");
+  });
+  it("os textos fixos não dizem se estão ou não na parcela: quem diz é o contexto", () => {
+    for (const prompt of [PROMPT_ASSISTENTE, PROMPT_PILOTO, readFileSync("src/lib/whatsapp/heloisa.ts", "utf8")]) {
+      expect(prompt).not.toMatch(/ainda não est[aá] nela|ainda não tem avaliação|Fora dela ficam/);
+    }
+  });
+});

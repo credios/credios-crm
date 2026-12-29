@@ -25,12 +25,12 @@ import {
   dataBr,
   linhaDestaque,
   maisIpca,
+  notaDaConta,
   oQueOCetInclui,
   pct,
   prazoEmAnos,
   reais,
   rotuloParcela,
-  segurosAParte,
 } from "./faixa-texto";
 
 // ═══════════════════════════════════════════════════════════
@@ -176,14 +176,23 @@ function taxas(f: Folha, sim: PropostaFaixaResult, y: number): number {
 
   y += 34;
   escreve(f, "Custo total (CET)", M, y, { size: 13 });
-  escreve(f, oQueOCetInclui(sim), M, y + 18, { size: 11.5, cor: COR.apoio });
+  // Quebra em duas linhas quando encostaria no CET ao ano da menor taxa.
+  const aoAno = larguraTrechos(f, cet(unica ? sim.cetAa.max : sim.cetAa.min, "ao ano"), size);
+  const fimDoRotulo = escreveParagrafo(
+    f,
+    oQueOCetInclui(sim),
+    M,
+    y + 18,
+    (unica ? COL_MAIOR : COL_MENOR) - M - aoAno - 10,
+    { size: 11.5, entrelinha: 15, cor: COR.apoio },
+  );
   if (!unica) {
     escreveTrechos(f, cet(sim.cetAm.min, "ao mês"), y, { size, ate: COL_MENOR });
     escreveTrechos(f, cet(sim.cetAa.min, "ao ano"), y + 18, { size, ate: COL_MENOR });
   }
   escreveTrechos(f, cet(sim.cetAm.max, "ao mês"), y, { size, ate: COL_MAIOR });
   escreveTrechos(f, cet(sim.cetAa.max, "ao ano"), y + 18, { size, ate: COL_MAIOR });
-  return y + 18;
+  return Math.max(y + 18, fimDoRotulo);
 }
 
 /** Com quem falar e as condições, sobre o fundo claro que fecha a página. */
@@ -206,21 +215,6 @@ function fecho(f: Folha, y: number, chamada: Chamada, condicoes: string, numero:
   y = escreveParagrafo(f, condicoes, M, y + 30, LARGURA, { size: 11.5, entrelinha: 16.5 });
   escreve(f, numero, M, y + 22, { size: 11.5, cor: COR.apoio });
   return y + 22 + 24;
-}
-
-/**
- * O que esta conta não soma, contando o seguro que o admin tirou dela. Não é "pago
- * à parte": a avaliação o banco paga e inclui no contrato (owner, 29/12/2026).
- */
-function foraDaConta(sim: PropostaFaixaResult, documento: Documento): string {
-  const seguro = segurosAParte(sim)?.replace(/ \(.*\)$/, "").toLowerCase();
-  const itens = [
-    ...(seguro ? [seguro] : []),
-    "avaliação do imóvel",
-    "cartório",
-    ...(documento === "Proposta" ? ["tarifa mensal, quando houver"] : []),
-  ];
-  return `Não estão nesta conta: ${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}.`;
 }
 
 export function primeiraPagina(
@@ -247,7 +241,7 @@ export function primeiraPagina(
   const condicoes = [
     "Valores estimados: a aprovação e a taxa final dependem da análise de crédito e da avaliação do imóvel.",
     ...(sim.indexation === "pos" ? ["As parcelas são corrigidas pelo IPCA, a inflação oficial."] : []),
-    foraDaConta(sim, o.documento),
+    notaDaConta(sim, o.documento === "Proposta" ? ["tarifa mensal, quando houver"] : []),
   ].join(" ");
   return fecho(f, y + 28, o.chamada, condicoes, `${o.documento} ${sim.simulationId}, de ${dataBr(sim.generatedAt)}`);
 }
@@ -256,6 +250,7 @@ export function primeiraPagina(
 
 /** Crédito + IOF = total financiado, como uma conta de verdade. */
 function contaDoCredito(f: Folha, sim: PropostaFaixaResult, y: number): number {
+  if (sim.despesas) return contaComDespesas(f, sim, y);
   const partes = [
     { valor: reais(sim.creditAmount), rotulo: "você recebe" },
     { sinal: "+", valor: reais(sim.iof), rotulo: "IOF, o imposto" },
@@ -277,6 +272,24 @@ function contaDoCredito(f: Folha, sim: PropostaFaixaResult, y: number): number {
     x += Math.max(w, wRotulo);
   }
   return y + 18;
+}
+
+/** A mesma conta com avaliação e cartório: quatro valores não cabem lado a lado. */
+function contaComDespesas(f: Folha, sim: PropostaFaixaResult, y: number): number {
+  const linhas = [
+    ["Você recebe", sim.creditAmount],
+    ["IOF, o imposto", sim.iof],
+    ["Avaliação e cartório", sim.despesas ?? 0],
+    ["Total financiado", sim.totalTomado],
+  ] as const;
+  linhas.forEach(([rotulo, valor], i) => {
+    const total = i === linhas.length - 1;
+    if (total) fio(f, y - 18);
+    escreve(f, rotulo, M, y, { size: 13, forte: total });
+    escreve(f, reais(valor), 0, y, { size: 14.5, forte: total, tabular: true, ate: COL_MAIOR });
+    y += i === linhas.length - 2 ? 28 : 24;
+  });
+  return y - 24;
 }
 
 /** Do que é feita a 1ª parcela, como ela termina e a renda que pede. */

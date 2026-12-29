@@ -226,7 +226,7 @@ export function PropostaDialog({
           </p>
         </div>
         <p className="text-xs text-fg-tertiary">
-          Taxas, prazos e seguros são definidos pelo admin em Configurações › Proposta (CGI).
+          Taxas, prazos, seguros e despesas são definidos pelo admin em Configurações › Proposta (CGI).
         </p>
 
         <DialogFooter>

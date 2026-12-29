@@ -7,9 +7,9 @@ import { db } from "@/lib/db";
 import type { StatusItem } from "@/lib/documentos/essenciais";
 import type { situacaoDocumentos } from "@/lib/documentos/leitura";
 import type { Mensagem } from "@/lib/ia/conversa";
-import { getSimulacaoConfig } from "@/lib/simulador/config";
 import { buildProposta, parcelasComSeguros } from "@/lib/simulador/faixa";
 import { textoTaxaAPartirDe, type SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
+import { despesasNaConta, oQueOCetInclui } from "@/lib/simulador/faixa-texto";
 import { elegivelSimulacaoIndicativa } from "@/lib/simulador/indicativa";
 import { LTV_MAX } from "@/lib/simulador/validator";
 import {
@@ -24,6 +24,7 @@ import {
 } from "@/lib/whatsapp/base-credios";
 import { audioParaIA, blocoAudio, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
 import { blocoMomento, type Momento } from "@/lib/whatsapp/momento";
+import { configDaConversa } from "@/lib/whatsapp/simulacao";
 
 import { percentuais, valoresEmReais, type NumerosPermitidos } from "./regras";
 
@@ -287,11 +288,22 @@ export function tabelaDeParcelas(
       })),
     }));
   const faixa = (r: { min: number; max: number }) => `de ${reais(r.min)} a ${reais(r.max)}`;
+  const despesas = p.despesas ?? 0;
+  const somadas = despesasNaConta(p);
   return {
     texto: [
-      `Parcelas de ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com IOF e seguros, antes da correção pelo IPCA (na menor e na maior taxa):`,
+      `Parcelas de ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com IOF${somadas ? `, seguros e ${somadas} (${reais(despesas)})` : " e seguros"}, antes da correção pelo IPCA (na menor e na maior taxa):`,
+      ...(somadas
+        ? [
+            `Avaliação e cartório são uma estimativa: o valor exato vem por escrito na proposta da instituição.${
+              despesas < AVALIACAO_MEDIA
+                ? ` Só a avaliação custa em média ${reais(AVALIACAO_MEDIA)}, mais do que os ${reais(despesas)} somados aqui: se ele perguntar quanto ela custa, conte que a parcela pode subir um pouco por isso.`
+                : ""
+            }`,
+          ]
+        : ["Avaliação do imóvel e cartório ainda não estão nestas parcelas."]),
       ...linhas.map((l) => `- ${l.prazo} meses: ${faixa(l.price)}`),
-      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, em valores de hoje: o IPCA também corrige o que falta, então ao dizer um destes conte que é em valores de hoje; o total soma as parcelas já pagas com essa quitação; no começo passa do valor do crédito porque o IOF, ${reais(p.totalTomado - creditoReais)}, entra financiado: se o número que você disser passar, conte isso junto, senão parece erro):`,
+      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, em valores de hoje: o IPCA também corrige o que falta, então ao dizer um destes conte que é em valores de hoje; o total soma as parcelas já pagas com essa quitação; no começo passa do valor do crédito porque ${somadas ? `o IOF, a avaliação e o cartório, ${reais(p.totalTomado - creditoReais)}, entram financiados` : `o IOF, ${reais(p.iof)}, entra financiado`}: se o número que você disser passar, conte isso junto, senão parece erro):`,
       ...linhas
         .filter((l) => l.quitar.length)
         .map((l) => `- em ${l.prazo} meses: ${l.quitar.map((q) => `depois de ${anos(q.meses)}, ${faixa(q)} (total ${faixa(q.total)})`).join("; ")}`),
@@ -314,7 +326,7 @@ export function tabelaDeParcelas(
         (l) =>
           `- ${l.prazo} meses: a primeira ${faixa(l.sacPrimeira)}; soma de todas ${faixa(l.sac.soma)}${l.prazo > 60 ? `; total de quem quita depois de 5 anos ${faixa(l.sac.em5)}` : ""}`,
       ),
-      `Parcela fixa, sem IPCA, só se ele perguntar ou se o incômodo for a correção (já com IOF e seguros; o primeiro valor é a ${pct(TAXA_FIXA_AM.min)} ao mês, o segundo a ${pct(TAXA_FIXA_AM.media)}; o CET, só se ele perguntar):`,
+      `Parcela fixa, sem IPCA, só se ele perguntar ou se o incômodo for a correção (com os mesmos custos somados; o primeiro valor é a ${pct(TAXA_FIXA_AM.min)} ao mês, o segundo a ${pct(TAXA_FIXA_AM.media)}; o CET, só se ele perguntar):`,
       ...fixas.map(
         (l) => `- ${l.prazo} meses: ${reais(l.price.min)} e ${reais(l.price.max)}; CET de ${pct(l.cetAm.min)} e ${pct(l.cetAm.max)} ao mês`,
       ),
@@ -325,8 +337,8 @@ export function tabelaDeParcelas(
       }),
       "Com 90 dias para começar a pagar, só se ele perguntar (dois meses de juros a mais entram na dívida):",
       ...extras.map((e) => `- ${e.prazo} meses: com IPCA, ${faixa(e.carencia)}; parcela fixa, ${faixa(e.carenciaFixa)}`),
-      `Cada R$ 1.000 a mais no contrato (a avaliação, por exemplo) aumenta a parcela em cerca de: ${extras.map((e) => `${faixa(e.mil).replace(/^de /, "")} em ${e.prazo} meses`).join("; ")}.`,
-      `CET, só se ele perguntar (soma juros, IOF e seguros; falta avaliação e cartório): ${linhas.map((l) => `${l.prazo} meses, de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA`).join("; ")}.`,
+      `Cada R$ 1.000 a mais no contrato (${somadas ? "avaliação e cartório acima da estimativa" : "a avaliação"}, por exemplo) aumenta a parcela em cerca de: ${extras.map((e) => `${faixa(e.mil).replace(/^de /, "")} em ${e.prazo} meses`).join("; ")}.`,
+      `CET, só se ele perguntar (soma ${oQueOCetInclui(p)}${somadas ? ", que são avaliação e cartório" : "; falta avaliação e cartório"}): ${linhas.map((l) => `${l.prazo} meses, de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA`).join("; ")}.`,
       `Taxas usadas: de ${pct(p.taxaAm.min)} a ${pct(p.taxaAm.max)} ao mês + IPCA.`,
     ].join("\n"),
     numeros: {
@@ -334,6 +346,8 @@ export function tabelaDeParcelas(
         creditoReais,
         imovelReais,
         p.totalTomado - creditoReais,
+        p.iof,
+        despesas,
         ...fixas.flatMap((l) => [l.price.min, l.price.max, renda(l.price.min), renda(l.price.max)]),
         ...linhas.flatMap((l) => [renda(l.price.min), renda(l.price.max)]),
         1000,
@@ -349,6 +363,7 @@ export function tabelaDeParcelas(
         p.taxaAm.max,
         IPCA_DO_EXEMPLO,
         cfg.comprometimentoRendaPct,
+        cfg.despesasPct,
         ...[...linhas, ...fixas].flatMap((l) => [l.cetAm.min, l.cetAm.max].map((v) => Math.round(v * 100) / 100)),
       ],
     },
@@ -402,7 +417,7 @@ export async function montarContexto(p: {
 }): Promise<Contexto> {
   const { lead } = p;
   const [cfg, heloisa, reuniao] = await Promise.all([
-    getSimulacaoConfig(),
+    configDaConversa(lead.id),
     conversaComHeloisa(lead.id),
     reuniaoMarcada(lead.id),
   ]);

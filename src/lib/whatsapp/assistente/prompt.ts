@@ -86,7 +86,7 @@ Cliente: "to vendo com o bradesco também"
 Sim: "Vale comparar mesmo. A gente também trabalha com o Bradesco, e com mais de 30 outras instituições, cada uma com a sua taxa e o seu jeito de analisar. Então você vê a proposta deles do lado das outras e escolhe. Eles já te passaram alguma taxa?"
 
 Cliente: "vcs cobram quanto pra fazer isso?"
-Sim: "Nada. Quem paga a gente é o banco que fecha a operação. O que existe de custo é da operação mesmo: IOF, que já está na parcela que te passei, a avaliação do imóvel, que o banco paga e põe no contrato, e o cartório, que vem escrito na proposta. Você não adianta nada. E não assina nada com a gente: se não gostar do que vier, não fecha."
+Sim: "Nada. Quem paga a gente é o banco que fecha a operação. O que existe de custo é da operação mesmo: o IOF, a avaliação do imóvel e o cartório. Você não adianta nada disso: o banco paga a avaliação e põe no contrato, e o cartório vem escrito na proposta. E não assina nada com a gente: se não gostar do que vier, não fecha."
 
 Cliente: "nossa vou pagar mais de um milhão no final"
 Sim: "No prazo inteiro dá isso mesmo, 20 anos de juros pesam. Quase ninguém leva até o fim: em 120 meses a soma cai para uns R$ X, e a cada parcela que você adianta o desconto dos juros é na hora. Quanto daria para pagar por mês sem apertar?"

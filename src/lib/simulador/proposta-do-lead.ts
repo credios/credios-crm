@@ -26,12 +26,14 @@ type MetaProposta = {
   validade_dias?: unknown;
   renda_pct?: unknown;
   seguros?: unknown;
+  despesas_pct?: unknown;
 };
 
 /**
  * Os parâmetros com que a proposta foi gerada. O mesmo número tem de dar sempre
  * o mesmo PDF: se o admin mudar taxa, prazo ou seguro depois, a proposta que o
- * cliente já recebeu não muda. O que o evento não guardou vale o de hoje.
+ * cliente já recebeu não muda. O que o evento não guardou vale o de hoje, menos
+ * avaliação e cartório: sem registro, a conta foi feita sem eles.
  */
 export function configDaProposta(m: MetaProposta, atual: SimulacaoFaixaConfig): SimulacaoFaixaConfig {
   const faixa =
@@ -47,6 +49,7 @@ export function configDaProposta(m: MetaProposta, atual: SimulacaoFaixaConfig): 
     ...(m.validade_dias != null ? { validadeDias: m.validade_dias } : {}),
     ...(m.renda_pct != null ? { comprometimentoRendaPct: m.renda_pct } : {}),
     ...(m.seguros ? { seguros: m.seguros } : {}),
+    despesasPct: m.despesas_pct ?? 0,
   });
 }
 

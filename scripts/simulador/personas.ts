@@ -120,7 +120,7 @@ export const PERSONAS: Persona[] = [
     quem: "Sérgio, 49, dono de uma transportadora pequena com um sócio. Está sufocado: dois empréstimos de capital de giro caros, cheque especial e fornecedor atrasado. A empresa está negativada e o CPF do sócio também; o dele ainda não. Tem vergonha, conta aos poucos e já levou não de dois bancos. Quer saber se isso já elimina, se vai adiantar mandar documento ou se é perda de tempo, e se dá para juntar tudo numa parcela só. Se sentir julgamento ou promessa fácil, desconfia. Mais para o fim pergunta de um parcelamento de imposto atrasado com a Receita.",
   },
   {
-    id: "denise",
+    id: "denise-cnpj",
     com: "heloisa",
     lead: { nome: "Denise Arruda", ocupacao: "Empresário", estadoCivil: "Casado(a)", cidade: "Londrina", estado: "PR", valorCreditoCentavos: mil(600), valorImovelCentavos: mil(1500), objetivoCredito: "Capital de Giro" },
     quem: "Denise, 44, sócia de uma clínica de estética, quer fazer pela empresa (CNPJ). Pergunta logo de custo: quer saber em reais quanto custa essa avaliação do imóvel e quem paga. Depois pergunta se, sendo CNPJ, tem multa para quitar antes, porque vai receber uma herança em uns 2 anos. Por fim, o marido viaja muito e ela não quer pedir o documento dele agora: insiste em saber se dá para ter a resposta do banco antes. Direta, sem paciência para enrolação.",

@@ -7,6 +7,7 @@ import { suspeitosPendentes, type ValoresSuspeitos } from "@/lib/leads/valores-s
 import type { PropostaFaixaResult } from "./faixa";
 import { taxaAPartirDe } from "./faixa-config";
 import {
+  despesasNaConta,
   faixaPct,
   faixaReais,
   faixaTaxa,
@@ -139,6 +140,7 @@ export const MAX_SIMULACOES_POR_LEAD = 3;
 export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): string {
   const idx = maisIpca(sim.indexation);
   const d = linhaDestaque(sim);
+  const despesas = despesasNaConta(sim);
   const imovel = sim.propertyValue > 0 ? ` com imóvel de ${reais(sim.propertyValue)}` : "";
   const partes = [
     `simulação ${sim.simulationId} de ${reais(sim.creditAmount)}${imovel}`,
@@ -146,6 +148,7 @@ export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): 
     `${rotuloParcela(sim)}, pela Price: ${sim.linhas
       .map((l) => `${faixaReais(l.price)} em ${l.prazo} meses`)
       .join(", ")}`,
+    ...(despesas ? [`a conta já inclui ${despesas} (${reais(sim.despesas ?? 0)})`] : []),
     `CET estimado em ${d.prazo} meses: ${faixaPct(d.cetAm)} a.m.${idx} (${faixaPct(d.cetAa)} a.a.)`,
     `CET ao mês${idx} nos outros prazos, só se ele perguntar: ${sim.linhas
       .filter((l) => l.prazo !== d.prazo)

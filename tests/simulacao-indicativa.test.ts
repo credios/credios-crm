@@ -46,6 +46,7 @@ const CONFIG: SimulacaoFaixaConfig = {
   comprometimentoRendaPct: 30,
   validadeDias: 30,
   seguros: { mipPctMes: 0.02, dfiPctMes: 0.01 },
+  despesasPct: 2,
 };
 
 const sim = buildProposta(
@@ -184,9 +185,10 @@ describe("textos da simulação", () => {
     expect(r).toMatch(/^\[PDF anexado: x\.pdf — simulação HE-2026-0427 de R\$ 300\.000 com imóvel de R\$ 900\.000/);
     expect(r).toContain("taxa a partir de 1,09% a.m. + IPCA");
     expect(r).toContain("1ª parcela estimada, já com seguros");
-    expect(r).toContain("R$ 3.803 a R$ 5.198 em 240 meses");
+    expect(r).toContain("R$ 3.875 a R$ 5.297 em 240 meses");
+    expect(r).toContain("a conta já inclui 2% do crédito para avaliação do imóvel e cartório (R$ 6.000)");
     for (const prazo of CONFIG.prazos) expect(r).toContain(`em ${prazo} meses`);
-    expect(r).toContain("CET estimado em 240 meses: 1,19% a 1,70% a.m. + IPCA");
+    expect(r).toContain("CET estimado em 240 meses: 1,22% a 1,74% a.m. + IPCA");
     // A SAC saiu do PDF da Heloísa: ela sabe o número, e sabe que o cliente não o viu.
     expect(r).toContain("fora do PDF, só se o cliente perguntar: pela SAC a parcela diminui com o tempo");
     expect(r.endsWith("]")).toBe(true);
@@ -261,16 +263,17 @@ describe("PDF da simulação indicativa", () => {
       "Você recebe R$ 300.000",
       "R$ 900.000",
       "1ª parcela estimada, já com seguros",
-      "R$ 3.803 R$ 5.198 na menor taxa na maior taxa",
+      "R$ 3.875 R$ 5.297 na menor taxa na maior taxa",
       "As taxas em 20 anos Juros a partir de 1,09% a.m. + IPCA até 1,59% a.m. + IPCA",
       "Custo total (CET)",
-      "1,19% ao mês + IPCA",
-      "1,70% ao mês + IPCA",
-      "15,27% ao ano + IPCA",
-      "22,44% ao ano + IPCA",
+      "juros, IOF, seguros e despesas",
+      "1,22% ao mês + IPCA",
+      "1,74% ao mês + IPCA",
+      "15,64% ao ano + IPCA",
+      "22,94% ao ano + IPCA",
       "Valores estimados: a aprovação e a taxa final dependem da análise de crédito e da avaliação do imóvel.",
       "corrigidas pelo IPCA",
-      "Não estão nesta conta: avaliação do imóvel e cartório.",
+      "A conta já inclui 2% do crédito para avaliação do imóvel e cartório.",
       "Válida até 26/12/2026",
       "Simulação HE-2026-0427, de 26/11/2026",
     ]) {
@@ -333,14 +336,14 @@ describe("PDF da proposta do consultor", () => {
     for (const t of [
       "Proposta inicial de crédito com garantia de imóvel",
       "a partir de 1,09% a.m. + IPCA até 1,59% a.m. + IPCA",
-      "R$ 300.000 você recebe + R$ 10.140 IOF, o imposto = R$ 310.140 total financiado",
-      "Crédito com juros R$ 3.651 R$ 5.046",
-      "Seguros de vida e do imóvel R$ 152 R$ 152",
-      "1ª parcela R$ 3.803 R$ 5.198",
-      "Renda sugerida R$ 12.677 R$ 17.326",
+      "Você recebe R$ 300.000 IOF, o imposto R$ 10.140 Avaliação e cartório R$ 6.000 Total financiado R$ 316.140",
+      "Crédito com juros R$ 3.722 R$ 5.144",
+      "Seguros de vida e do imóvel R$ 153 R$ 153",
+      "1ª parcela R$ 3.875 R$ 5.297",
+      "Renda sugerida R$ 12.917 R$ 17.655",
       "tabela SAC",
       "Próximos passos",
-      "cartório e tarifa mensal, quando houver.",
+      "para avaliação do imóvel e cartório. Não está nesta conta: tarifa mensal, quando houver.",
     ]) {
       expect(tudo).toContain(t);
     }
@@ -377,11 +380,13 @@ describe("PDF da proposta do consultor", () => {
     }
   });
 
-  it("seguro que ficou fora da conta aparece entre os custos à parte", async () => {
-    const sem = buildProposta(VARIANTES[6]![1], VARIANTES[6]![2], { simulationId: "HE-2026-0427" });
+  it("o que ficou fora da conta aparece entre os custos à parte", async () => {
+    const sem = buildProposta(VARIANTES[6]![1], { ...VARIANTES[6]![2], despesasPct: 0 }, { simulationId: "HE-2026-0427" });
     const tudo = await textoDe(() => renderPropostaPdf(sem, CONTATO));
     expect(tudo).not.toMatch(/já com|Crédito com juros|IOF e seguro/);
     expect(tudo).toContain("Não estão nesta conta: seguros obrigatórios, avaliação do imóvel, cartório");
+    expect(tudo).toContain("R$ 300.000 você recebe + R$ 10.140 IOF, o imposto = R$ 310.140 total financiado");
+    expect(tudo).not.toMatch(/já inclui/);
   });
 
   it("contato: o que existir, tocável e dentro da página", async () => {

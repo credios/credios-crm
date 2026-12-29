@@ -145,6 +145,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       validade_dias: config.validadeDias,
       renda_pct: config.comprometimentoRendaPct,
       seguros: config.seguros,
+      despesas_pct: config.despesasPct,
     } as never,
   });
 

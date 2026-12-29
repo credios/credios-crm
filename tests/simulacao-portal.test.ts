@@ -242,10 +242,10 @@ describe("simulação de garantia de imóvel no portal", () => {
     expect(doCrm.linhas).toHaveLength(3);
   });
 
-  it("conferência: R$ 300 mil com imóvel de R$ 900 mil dá de R$ 3.803 a R$ 5.198 em 20 anos", async () => {
+  it("conferência: R$ 300 mil com imóvel de R$ 900 mil dá de R$ 3.875 a R$ 5.297 em 20 anos", async () => {
     const { parametros } = await gerar(cgi);
     const { parcelaDestaque, prazoDestaque } = parametros.resultado as ReturnType<typeof buildProposta>;
-    expect([prazoDestaque, reais(parcelaDestaque.min), reais(parcelaDestaque.max)]).toEqual([240, "R$ 3.803", "R$ 5.198"]);
+    expect([prazoDestaque, reais(parcelaDestaque.min), reais(parcelaDestaque.max)]).toEqual([240, "R$ 3.875", "R$ 5.297"]);
   });
 
   it("PDF: números congelados, contato da parceria e nada de CPF ou instituição", async () => {
@@ -254,8 +254,8 @@ describe("simulação de garantia de imóvel no portal", () => {
     const { texto, links: enderecos } = (await pdf())!;
     expect(texto).toContain("Marcos Lima");
     expect(texto).toContain(codigo);
-    expect(texto).toContain("3.803");
-    expect(texto).toContain("5.198");
+    expect(texto).toContain("3.875");
+    expect(texto).toContain("5.297");
     expect(texto).toContain("a aprovação e a taxa final dependem da análise de crédito");
     expect(texto).toContain("Apresentada por Souza Consultoria, em parceria com a Credios.");
     expect(texto).not.toMatch(/CPF|\bbanco|institui|spread|undefined|null|NaN/i);

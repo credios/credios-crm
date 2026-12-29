@@ -16,12 +16,12 @@ import {
   faixaPct,
   faixaReais,
   faixaTaxa,
+  foraDaConta,
   maisIpca,
   oQueAParcelaInclui,
   prazoEmAnos,
   reais,
   rotuloParcela,
-  segurosAParte,
 } from "@/lib/simulador/faixa-texto";
 
 import { CartaoPdf, useGerarSimulacao } from "./simulacao-gerar";
@@ -268,7 +268,7 @@ export function SimulacaoCgi({ config }: { config: SimulacaoFaixaConfig }) {
 function Parcelas({ sim }: { sim: PropostaFaixaResult }) {
   const unica = sim.taxaAm.min === sim.taxaAm.max;
   const ipca = maisIpca(sim.indexation);
-  const seguro = segurosAParte(sim)?.replace(/ \(.*\)$/, "").toLowerCase();
+  const fora = foraDaConta(sim);
   const celula = "py-2.5 pl-3 text-right whitespace-nowrap tabular-nums";
   return (
     <Card className="order-3">
@@ -322,9 +322,7 @@ function Parcelas({ sim }: { sim: PropostaFaixaResult }) {
             ]}
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Não estão nesta conta: {seguro ? `${seguro}, ` : ""}avaliação do imóvel e cartório.
-        </p>
+        {fora && <p className="text-xs text-muted-foreground">{fora}</p>}
       </CardContent>
     </Card>
   );
