@@ -42,6 +42,7 @@ vi.mock("@/lib/mcp/consultas", async () => {
     buscarLeads: vi.fn(async () => ({ total: 0, leads: [] })),
     fichaDoLead: consultas.ficha,
     historicoDoLead: vi.fn(async () => ({ itens: [] })),
+    conversasDoWhatsapp: vi.fn(async () => ({ total: 0, conversas: [] })),
     minhasReunioes: vi.fn(async () => ({ total: 0, reunioes: [] })),
   };
 });
@@ -139,7 +140,7 @@ describe("/api/mcp — porta", () => {
 });
 
 describe("/api/mcp — ferramentas", () => {
-  it("inicia e lista cinco ferramentas, todas marcadas como só leitura", async () => {
+  it("inicia e lista seis ferramentas, todas marcadas como só leitura", async () => {
     const ini = await chamar(
       rpc("initialize", {
         protocolVersion: "2025-06-18",
@@ -154,6 +155,7 @@ describe("/api/mcp — ferramentas", () => {
     const { result } = await lerRpc(await chamar(rpc("tools/list")));
     expect(result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
       "buscar_leads",
+      "conversas_do_whatsapp",
       "ficha_do_lead",
       "historico_do_lead",
       "minha_mesa",
@@ -214,6 +216,13 @@ describe("conector só lê e não toca no que é restrito", () => {
       expect(fonte, a).not.toMatch(/\.(insert|update|delete)\(\s*\w+(Table|s)\b/);
       expect(fonte, a).not.toMatch(/logAction|audit_log|auditLog/);
     }
+  });
+
+  it("as consultas da caixa do WhatsApp usadas aqui só leem", () => {
+    // Elas usam db.execute com SQL escrito: o que não pode aparecer é o comando.
+    const fonte = ler("src/lib/whatsapp/inbox/consultas.ts");
+    expect(fonte).not.toMatch(/\bdb\s*\.\s*(insert|update|delete|transaction)\b/);
+    expect(fonte).not.toMatch(/\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+public\.|TRUNCATE)\b/i);
   });
 
   it("nenhuma coluna restrita é lida nas consultas do conector", () => {

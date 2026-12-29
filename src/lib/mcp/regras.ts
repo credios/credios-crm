@@ -6,6 +6,7 @@
 
 import { isValidCpf } from "@/lib/formatters/cpf-cnpj";
 import { isEventoSistema } from "@/lib/leads/interacao-tipos";
+import { legendaSemMarcador } from "@/lib/whatsapp/inbox/regras";
 
 import type { Perfil } from "@/lib/auth/types";
 
@@ -73,6 +74,18 @@ export function semDadosRestritos(texto: string | null | undefined): string | nu
     .replace(CPF_SOLTO, (m) => (isValidCpf(m) ? "[CPF omitido]" : m))
     .replace(SCORE, "$1$2[omitido]")
     .replace(SCORE_ANTES, "[omitido]");
+}
+
+/** Foto e PDF viram uma etiqueta, com a legenda: o conector não abre arquivo. */
+export function textoDaMensagem(
+  conteudo: string | null,
+  midia: { mime?: string; nome?: string | null } | null,
+): string | null {
+  if (!midia?.mime) return conteudo;
+  const tipo =
+    midia.mime === "application/pdf" ? "PDF" : midia.mime.startsWith("image/") ? "Foto" : "Arquivo";
+  const legenda = legendaSemMarcador(conteudo);
+  return `[${tipo}${midia.nome ? `: ${midia.nome}` : ""}]${legenda ? ` ${legenda}` : ""}`;
 }
 
 export function cortar(texto: string | null, max: number): string | null {

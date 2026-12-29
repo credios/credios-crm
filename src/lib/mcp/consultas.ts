@@ -9,6 +9,7 @@ import {
   leads as leadsTable,
   reunioes,
   users as usersTable,
+  whatsappAvulsas,
 } from "../../../db/schema";
 import type { AppUser } from "@/lib/auth/get-app-user";
 import { db } from "@/lib/db";
@@ -19,12 +20,22 @@ import { isEventoSistema } from "@/lib/leads/interacao-tipos";
 import { listLeads } from "@/lib/leads/list-leads";
 import { textoDaInteracao, type RotulosTimeline } from "@/lib/leads/timeline-texto";
 import { urlDoCrm } from "@/lib/mcp/acesso";
-import { cortar, eventoPermitido, EVENTOS_PERMITIDOS, semDadosRestritos } from "@/lib/mcp/regras";
+import {
+  cortar,
+  eventoPermitido,
+  EVENTOS_PERMITIDOS,
+  semDadosRestritos,
+  textoDaMensagem,
+} from "@/lib/mcp/regras";
 import { GRUPOS, type FilaItem } from "@/lib/minha-mesa/grupos";
 import { getFilaMesa, getProximasReunioes } from "@/lib/minha-mesa/queries";
 import { PRODUTO_LABEL, type Produto } from "@/lib/produtos";
+import { isSystemTerminal } from "@/lib/status/canonical";
 import { listAllStatuses } from "@/lib/status/queries";
 import { listLeadsQuerySchema } from "@/lib/validators/lead";
+import { clientesSemResposta } from "@/lib/whatsapp/inbox/consultas";
+import { numerosDoUsuario } from "@/lib/whatsapp/inbox/numeros";
+import { chaveWhatsapp, escolherLeadDaConversa } from "@/lib/whatsapp/inbox/regras";
 
 // Consultas do conector do Claude. SÓ LEITURA: nada aqui grava, nem auditoria
 // (tests/mcp-conector.test.ts falha se aparecer insert/update/delete).
@@ -37,6 +48,7 @@ export class ErroDoConector extends Error {}
 
 const ITENS_POR_GRUPO = 15;
 const LEADS_POR_PAGINA = 20;
+const CONVERSAS_POR_PAGINA = 20;
 
 const dataHora = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
@@ -370,28 +382,178 @@ const DA_CONVERSA = and(
   or(isNull(interacoes.autorId), sql`coalesce(${interacoes.metadata} ->> 'canal', '') = 'whatsapp_ia'`),
 )!;
 
+// ─── WhatsApp do próprio consultor ──────────────────────────────────────────
+// O número corporativo dele, acompanhado pela caixa de entrada (CLAUDE.md §19):
+// o que o cliente manda e o que ele responde pelo celular ficam em
+// `whatsapp_avulsas`. Aqui só entra o número do dono do token, e só as conversas
+// com telefone de lead dele (owner, 29/12/2026).
+
+const usuariosDoCrm = () =>
+  db
+    .select({ id: usersTable.id, nome: usersTable.nome, email: usersTable.email, ativo: usersTable.ativo })
+    .from(usersTable);
+
+const MENSAGEM = {
+  chave: whatsappAvulsas.chave,
+  direcao: whatsappAvulsas.direcao,
+  conteudo: whatsappAvulsas.conteudo,
+  midia: whatsappAvulsas.midia,
+  ecoada: whatsappAvulsas.ecoada,
+  entrega: whatsappAvulsas.entrega,
+  criadoEm: whatsappAvulsas.criadoEm,
+  autorNome: usersTable.nome,
+};
+type Mensagem = {
+  direcao: "recebida" | "enviada";
+  conteudo: string | null;
+  midia: typeof whatsappAvulsas.$inferSelect.midia;
+  ecoada: boolean;
+  entrega: string | null;
+  autorNome: string | null;
+};
+
+function quemEscreveu(m: Mensagem, user: AppUser): string {
+  if (m.direcao === "recebida") return "Cliente";
+  // `ecoada`: ele mandou pelo celular, e a cópia do Meta vem sem autor.
+  return m.autorNome ?? (m.ecoada ? user.nome : "Assistente");
+}
+
+async function mensagensDoConsultor(numeros: string[], telefone: string | null, limite: number, antesDe?: Date) {
+  const chave = chaveWhatsapp(telefone);
+  if (numeros.length === 0 || !chave) return [];
+  return db
+    .select(MENSAGEM)
+    .from(whatsappAvulsas)
+    .leftJoin(usersTable, eq(usersTable.id, whatsappAvulsas.autorId))
+    .where(
+      and(
+        inArray(whatsappAvulsas.numero, numeros),
+        eq(whatsappAvulsas.chave, chave),
+        antesDe ? lt(whatsappAvulsas.criadoEm, antesDe) : undefined,
+      ),
+    )
+    .orderBy(desc(whatsappAvulsas.criadoEm))
+    .limit(limite);
+}
+
+/** Conversas do número do consultor com os leads dele, da mais recente para a mais antiga. */
+export async function conversasDoWhatsapp(
+  user: AppUser,
+  f: { so_sem_resposta?: boolean; pagina?: number },
+) {
+  const numeros = numerosDoUsuario(user.id, await usuariosDoCrm());
+  if (numeros.length === 0) {
+    throw new ErroDoConector(
+      "O WhatsApp deste consultor não está ligado ao CRM. A conversa com a Heloísa está em historico_do_lead.",
+    );
+  }
+
+  // Vale para os dois números: quem escreveu para a Credios também espera.
+  // `estrito`: uma falha aqui não pode virar "ninguém está sem resposta".
+  const esperando = await clientesSemResposta({ consultorId: user.id }, { estrito: true });
+  const chaveDoLead = sql<string>`public.wa_chave(${leadsTable.whatsapp})`;
+  const [ultimas, meus, status] = await Promise.all([
+    db
+      .selectDistinctOn([whatsappAvulsas.chave], MENSAGEM)
+      .from(whatsappAvulsas)
+      .leftJoin(usersTable, eq(usersTable.id, whatsappAvulsas.autorId))
+      .where(inArray(whatsappAvulsas.numero, numeros))
+      .orderBy(whatsappAvulsas.chave, desc(whatsappAvulsas.criadoEm)),
+    db
+      .select({
+        id: leadsTable.id,
+        nome: leadsTable.nome,
+        status: leadsTable.status,
+        consultorId: leadsTable.consultorId,
+        chave: chaveDoLead,
+      })
+      .from(leadsTable)
+      .where(
+        and(
+          eq(leadsTable.consultorId, user.id),
+          or(
+            inArray(
+              chaveDoLead,
+              db
+                .selectDistinct({ chave: whatsappAvulsas.chave })
+                .from(whatsappAvulsas)
+                .where(inArray(whatsappAvulsas.numero, numeros)),
+            ),
+            esperando.size > 0 ? inArray(leadsTable.id, [...esperando.keys()]) : undefined,
+          ),
+        ),
+      )
+      .orderBy(desc(leadsTable.createdAt)),
+    rotulosDeStatus(),
+  ]);
+
+  const ultimaPorChave = new Map(ultimas.map((m) => [m.chave, m]));
+  const leadsPorChave = new Map<string, typeof meus>();
+  for (const l of meus) leadsPorChave.set(l.chave, [...(leadsPorChave.get(l.chave) ?? []), l]);
+
+  const conversas = [...leadsPorChave]
+    .map(([chave, doTelefone]) => {
+      // Cadastro repetido do mesmo telefone: o que espera; senão, o em andamento mais novo.
+      const lead =
+        doTelefone.find((l) => esperando.has(l.id)) ??
+        escolherLeadDaConversa(
+          doTelefone.map((l) => ({ ...l, ativo: !isSystemTerminal(l.status) })),
+          user.id,
+        )!;
+      const ultima = ultimaPorChave.get(chave);
+      const desde = esperando.get(lead.id);
+      return { lead, ultima, desde, em: Math.max(ultima?.criadoEm.getTime() ?? 0, desde?.getTime() ?? 0) };
+    })
+    .filter((c) => !f.so_sem_resposta || c.desde)
+    .sort((a, b) => b.em - a.em);
+
+  const pagina = f.pagina ?? 1;
+  return {
+    total: conversas.length,
+    pagina,
+    paginas: Math.ceil(conversas.length / CONVERSAS_POR_PAGINA),
+    conversas: conversas
+      .slice((pagina - 1) * CONVERSAS_POR_PAGINA, pagina * CONVERSAS_POR_PAGINA)
+      .map(({ lead, ultima, desde }) =>
+        semVazios({
+          lead_id: lead.id,
+          nome: lead.nome,
+          etapa: status[lead.status] ?? lead.status,
+          sem_resposta_desde: quando(desde),
+          ultima_mensagem_em: quando(ultima?.criadoEm),
+          ultima_mensagem_de: ultima ? quemEscreveu(ultima, user) : null,
+          ultima_mensagem: ultima ? livre(textoDaMensagem(ultima.conteudo, ultima.midia), 200) : null,
+          // Nunca falou pelo número do consultor: a mensagem sem resposta está no da Credios.
+          observacao: ultima ? null : "Escreveu para o número da Credios",
+          link: linkDoLead(lead.id),
+        }),
+      ),
+  };
+}
+
 export async function historicoDoLead(
   user: AppUser,
   f: { lead_id: string; parte: "atividade" | "conversa"; limite: number; antes_de?: string },
 ) {
   const [dono] = await db
-    .select({ id: leadsTable.id, nome: leadsTable.nome })
+    .select({ id: leadsTable.id, nome: leadsTable.nome, whatsapp: leadsTable.whatsapp })
     .from(leadsTable)
     .where(doConsultor(user, f.lead_id))
     .limit(1);
   if (!dono) throw naoEncontrado();
 
-  const filtro =
-    f.parte === "conversa"
-      ? DA_CONVERSA
-      : and(
-          inArray(interacoes.tipo, [...TIPOS_VISIVEIS] as (typeof interacoes.$inferSelect)["tipo"][]),
-          not(DA_CONVERSA),
-          or(
-            not(eq(interacoes.tipo, "evento_sistema")),
-            inArray(sql`coalesce(${interacoes.metadata} ->> 'kind', '')`, [...EVENTOS_PERMITIDOS]),
-          ),
-        );
+  const conversa = f.parte === "conversa";
+  const antesDe = f.antes_de ? new Date(f.antes_de) : undefined;
+  const filtro = conversa
+    ? DA_CONVERSA
+    : and(
+        inArray(interacoes.tipo, [...TIPOS_VISIVEIS] as (typeof interacoes.$inferSelect)["tipo"][]),
+        not(DA_CONVERSA),
+        or(
+          not(eq(interacoes.tipo, "evento_sistema")),
+          inArray(sql`coalesce(${interacoes.metadata} ->> 'kind', '')`, [...EVENTOS_PERMITIDOS]),
+        ),
+      );
 
   const [rows, status, pessoas] = await Promise.all([
     db
@@ -408,39 +570,63 @@ export async function historicoDoLead(
         and(
           eq(interacoes.leadId, dono.id),
           filtro,
-          f.antes_de ? lt(interacoes.criadoEm, new Date(f.antes_de)) : undefined,
+          antesDe ? lt(interacoes.criadoEm, antesDe) : undefined,
         ),
       )
       .orderBy(desc(interacoes.criadoEm))
       .limit(f.limite),
     rotulosDeStatus(),
-    db.select({ id: usersTable.id, nome: usersTable.nome }).from(usersTable),
+    usuariosDoCrm(),
   ]);
+  const proprias = conversa
+    ? await mensagensDoConsultor(numerosDoUsuario(user.id, pessoas), dono.whatsapp, f.limite, antesDe)
+    : [];
   const rotulos: RotulosTimeline = {
     status,
     usuarios: Object.fromEntries(pessoas.map((p) => [p.id, p.nome])),
   };
+
+  // Os dois números numa conversa só, em ordem. Cada fonte traz até `limite`,
+  // então as `limite` mais recentes das duas estão garantidas aqui.
+  const lidas = [
+    ...rows.map((r) => ({
+      em: r.criadoEm,
+      item: !eventoPermitido(r)
+        ? null
+        : semVazios({
+            em: quando(r.criadoEm),
+            quem: conversa
+              ? r.tipo === "whatsapp_recebido"
+                ? "Cliente"
+                : (r.autorNome ?? "Heloísa")
+              : r.autorNome,
+            numero: conversa ? "Credios" : null,
+            tipo: conversa ? null : isEventoSistema(r.tipo) ? "Sistema" : tituloDoContato(r),
+            texto: livre(textoDaInteracao(r, rotulos)),
+          }),
+    })),
+    ...proprias.map((m) => ({
+      em: m.criadoEm,
+      item: semVazios({
+        em: quando(m.criadoEm),
+        quem: quemEscreveu(m, user),
+        numero: "Consultor",
+        texto: livre(textoDaMensagem(m.conteudo, m.midia)),
+        nao_entregue: m.entrega === "failed" || null,
+      }),
+    })),
+  ].sort((a, b) => b.em.getTime() - a.em.getTime());
+  const pagina = lidas.slice(0, f.limite);
+  const temMais = lidas.length > f.limite || rows.length === f.limite || proprias.length === f.limite;
 
   return {
     lead_id: dono.id,
     nome: dono.nome,
     parte: f.parte,
     ordem: "do mais recente para o mais antigo",
-    itens: rows.filter(eventoPermitido).map((r) =>
-      semVazios({
-        em: quando(r.criadoEm),
-        quem:
-          f.parte === "conversa"
-            ? r.tipo === "whatsapp_recebido"
-              ? "Cliente"
-              : (r.autorNome ?? "Heloísa")
-            : r.autorNome,
-        tipo: f.parte === "conversa" ? null : isEventoSistema(r.tipo) ? "Sistema" : tituloDoContato(r),
-        texto: livre(textoDaInteracao(r, rotulos)),
-      }),
-    ),
+    itens: pagina.flatMap((l) => (l.item ? [l.item] : [])),
     // Passar em `antes_de` para ver os mais antigos.
-    ...(rows.length === f.limite ? { continua_em: rows.at(-1)!.criadoEm.toISOString() } : {}),
+    ...(temMais ? { continua_em: pagina.at(-1)!.em.toISOString() } : {}),
     link: linkDoLead(dono.id),
   };
 }
