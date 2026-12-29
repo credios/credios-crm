@@ -154,7 +154,9 @@ export function LeadBancosCard({
                   <Td className="py-2 align-top">
                     <p className="font-medium text-fg-primary">{row.banco}</p>
                     {row.observacoes && (
-                      <p className="mt-0.5 text-xs text-fg-secondary">{row.observacoes}</p>
+                      <p className="mt-0.5 text-xs break-words whitespace-normal text-fg-secondary">
+                        {row.observacoes}
+                      </p>
                     )}
                   </Td>
                   <Td className="py-2 align-top">
