@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { CNPJ_CREDIOS } from "@/lib/whatsapp/base-credios";
-import { prometeContato } from "@/lib/whatsapp/guardas";
+import { prometeContato, semNegarContato } from "@/lib/whatsapp/guardas";
 import { linkDuvidoso, semLinks } from "@/lib/whatsapp/links";
 
 // Regras puras do assistente que responde pelo número do consultor, só nas
@@ -236,7 +236,7 @@ const PODE_SEGUIR = [/\b(vou|irei) (ja )?(enviar|mandar|encaminhar|analisar)\b/g
 
 function prometeu(t: string, pode: Promessa): boolean {
   const livres = pode === "nenhuma" ? [] : pode === "confirmar" ? PODE_CONFIRMAR : [...PODE_CONFIRMAR, ...PODE_SEGUIR];
-  const resto = livres.reduce((x, re) => x.replace(re, " "), t);
+  const resto = livres.reduce((x, re) => x.replace(re, " "), semNegarContato(t));
   return RE_PROMESSA.test(resto) || RE_PROMETE_ENVIO.test(resto);
 }
 

@@ -13,6 +13,7 @@ import {
   statusEssenciais,
   TIPOS_LIDOS,
   type DocRecebido,
+  type PerfilDocs,
   type PessoaLida,
   type StatusItem,
   type TipoLido,
@@ -444,6 +445,8 @@ export const CAMPOS_PERFIL_DOCS = {
   imovelTitular: leads.imovelTitular,
   titularidadeNaConversa: leads.qualifTitularidade,
   conjugeOcupacao: leads.conjugeOcupacao,
+  conjugeWhatsapp: leads.conjugeWhatsapp,
+  conjugeEmail: leads.conjugeEmail,
 };
 
 /** Depois de pedir as páginas da matrícula, quanto esperar antes de seguir sem elas. */
@@ -454,9 +457,14 @@ export type ArquivoSemLugar = { id: string; nome: string; motivo: "senha" | "ile
 
 /** Situação da documentação essencial do lead (docs + leituras da IA). */
 export async function situacaoDocumentos(leadId: string): Promise<{
+  /** O que define a lista deste cliente (as mesmas colunas para toda tela). */
+  perfil: PerfilDocs;
   itens: StatusItem[];
   faltando: StatusItem[];
+  /** Chegaram todos os DOCUMENTOS. O contato do cônjuge não segura a análise. */
   completo: boolean;
+  /** Telefone e e-mail do cônjuge que ainda faltam (inteiros ou um dos dois). */
+  contatoFalta: StatusItem | null;
   algumRecebido: boolean;
   /** Cônjuge/companheiro citado em algum documento lido. */
   conjugeCitado: string | null;
@@ -585,11 +593,8 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     !!pedidas &&
     (Date.now() - pedidas.getTime() > ESPERA_PAGINAS_MS ||
       docs.some((d) => d.tipo === "matricula" && d.criadoEm > pedidas));
-  const itens = statusEssenciais(
-    lead ?? { estadoCivil: null, conjugeCompoeRenda: null },
-    recebidos,
-    { irDispensado, matriculaPaginasPedidas },
-  );
+  const perfil: PerfilDocs = lead ?? { estadoCivil: null, conjugeCompoeRenda: null };
+  const itens = statusEssenciais(perfil, recebidos, { irDispensado, matriculaPaginasPedidas });
   const faltando = itens.filter((i) => !i.ok);
   const naFila = docs
     .filter(
@@ -607,9 +612,11 @@ export async function situacaoDocumentos(leadId: string): Promise<{
     return [{ id: d.id, nome: d.nome ?? d.rotulo, motivo }];
   });
   return {
+    perfil,
     itens,
     faltando,
-    completo: faltando.length === 0,
+    completo: faltando.every((i) => i.dado),
+    contatoFalta: faltando.find((i) => i.dado) ?? null,
     algumRecebido: docs.some((d) => d.tipo !== "whatsapp_outro"),
     conjugeCitado,
     paginasJaPedidas: !!paginasPedidasEm,

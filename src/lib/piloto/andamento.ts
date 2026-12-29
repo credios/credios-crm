@@ -55,7 +55,16 @@ export type DadosAndamento = {
   criadoEm: Date;
   /** Quando a Heloísa explicou a operação. */
   conversaEm: Date | null;
-  documentos: { recebidos: number; total: number; completo: boolean; completoEm: Date | null };
+  documentos: {
+    recebidos: number;
+    total: number;
+    completo: boolean;
+    completoEm: Date | null;
+    /** Falta o telefone ou o e-mail do cônjuge (está na conta, mas não segura a análise). */
+    faltaContato?: boolean;
+    /** Chegou algum arquivo (o contato pode ter vindo da simulação). */
+    algumArquivo?: boolean;
+  };
   bancos: { banco: string; status: SituacaoBanco; enviadoEm: Date; atualizadoEm: Date }[];
   consultor: string | null;
   /** "o" | "a" quando sabemos, para "Agora é com o Gabriel". */
@@ -84,12 +93,21 @@ const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
 
 type Momento = Pick<Andamento, "titulo" | "detalhe" | "vez" | "vezDoCliente">;
 
+/** Os documentos chegaram, e falta o telefone ou o e-mail do cônjuge. */
+const MOMENTO_CONTATO: Momento = {
+  titulo: "Falta só um contato para o cadastro",
+  detalhe: "Os seus documentos chegaram. Os bancos pedem também o telefone e o e-mail de cada pessoa.",
+  vez: "Agora é com você",
+  vezDoCliente: true,
+};
+
 /**
  * O momento enquanto os documentos chegam. A página refaz a conta a cada
  * arquivo enviado, sem esperar o servidor.
  */
-export function momentoDocumentos(recebidos: number, total: number, separando = false): Momento {
+export function momentoDocumentos(recebidos: number, total: number, separando = false, faltaContato = false): Momento {
   const faltam = total - recebidos;
+  if (faltaContato && faltam === 1 && !separando) return MOMENTO_CONTATO;
   if (separando && faltam > 0) {
     return {
       titulo: "Estamos separando os seus arquivos",
@@ -111,7 +129,7 @@ export function momentoDocumentos(recebidos: number, total: number, separando = 
       ? "Agora faltam os seus documentos"
       : faltam === 1
         ? "Falta 1 documento para a análise começar"
-        : `Faltam ${faltam} documentos para a análise começar`,
+        : `Faltam ${faltam} ${faltaContato ? "itens" : "documentos"} para a análise começar`,
     detalhe: recebidos
       ? "O que você já mandou está guardado. O resto pode vir junto ou aos poucos, por este mesmo link."
       : "Mande tudo de uma vez, ou comece só pelo RG ou pela CNH e volte depois, por este mesmo link.",
@@ -150,7 +168,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
   const pendencia = pedindo.length > 0;
   const soRecusas = d.bancos.length > 0 && d.bancos.every((b) => b.status === "recusado");
   const docsProntos = d.documentos.completo || enviado;
-  const conversou = !!d.conversaEm || d.documentos.recebidos > 0 || docsProntos;
+  const conversou = !!d.conversaEm || (d.documentos.algumArquivo ?? d.documentos.recebidos > 0) || docsProntos;
 
   const feitas: Record<EtapaId, boolean> = {
     pedido: true,
@@ -244,6 +262,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
         vezDoCliente: false,
       };
     }
+    if (d.documentos.completo && d.documentos.faltaContato) return MOMENTO_CONTATO;
     if (d.documentos.completo) {
       return {
         titulo: "Recebemos tudo para começar",
@@ -252,7 +271,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
         vezDoCliente: false,
       };
     }
-    return momentoDocumentos(recebidos, total);
+    return momentoDocumentos(recebidos, total, false, d.documentos.faltaContato);
   })();
 
   // O que o título já explica não se repete na linha do banco.

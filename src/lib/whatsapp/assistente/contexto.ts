@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import type { StatusItem } from "@/lib/documentos/essenciais";
 import type { situacaoDocumentos } from "@/lib/documentos/leitura";
 import type { Mensagem } from "@/lib/ia/conversa";
+import { contatoEmPalavras } from "@/lib/piloto/mensagens";
 import { buildProposta, parcelasComSeguros } from "@/lib/simulador/faixa";
 import { textoTaxaAPartirDe, type SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { despesasNaConta, oQueOCetInclui } from "@/lib/simulador/faixa-texto";
@@ -378,14 +379,19 @@ export function valoresPorConferir(lead: Pick<Lead, "valoresSuspeitos" | "valore
 const nomes = (itens: StatusItem[]) => itens.map((i) => i.rotulo).join("; ");
 
 function blocoDocumentos(d: Documentos, linkEnviado: boolean, chegaram: string[]): string {
-  const ok = d.itens.filter((i) => i.ok && !i.dispensado);
-  const comPendencia = d.itens.filter((i) => !i.ok && i.pendencia);
+  // O contato do cônjuge pode ter vindo da simulação: não é documento recebido.
+  const ok = d.itens.filter((i) => i.ok && !i.dispensado && !i.dado);
+  const comPendencia = d.itens.filter((i) => !i.ok && i.pendencia && !i.dado);
+  const contato = d.contatoFalta;
   return [
     "# Documentos",
     `- Link para enviar: ${linkEnviado ? "JÁ ENVIADO nesta conversa ou antes" : "ainda não enviado"}`,
     `- Já recebidos: ${ok.length ? nomes(ok) : "nenhum"}`,
     `- Faltam: ${d.faltando.length ? nomes(d.faltando) : "nada, a documentação para começar está completa"}`,
     ...comPendencia.map((i) => `- ${i.rotulo}: chegou, mas ${i.pendencia}`),
+    ...(contato
+      ? [`- ${contato.rotulo}: ${contato.pendencia ?? "falta"}. Ele escreve aqui mesmo. Ao solicitar, diga que é só para o cadastro: ${contato.sossego}.`]
+      : []),
     ...(chegaram.length ? [`- Chegou agora, junto da última mensagem: ${chegaram.join("; ")}`] : []),
   ].join("\n");
 }
@@ -478,6 +484,9 @@ export async function montarContexto(p: {
     ...(p.completou
       ? [
           "- A documentação ficou completa AGORA, com o que ele acabou de mandar. Diga que chegou tudo e agradeça, e conte em uma ou duas frases o que vem depois: você confere, leva a solicitação às instituições que combinam com ele, a resposta costuma vir em uns 7 dias e você avisa por aqui. Se ele perguntou algo, responda também.",
+          ...(p.documentos.contatoFalta
+            ? [`- Dos documentos não falta nada. Para o cadastro nos bancos, peça ${contatoEmPalavras(p.documentos.contatoFalta)}, e diga que é só para isso.`]
+            : []),
         ]
       : []),
     "",

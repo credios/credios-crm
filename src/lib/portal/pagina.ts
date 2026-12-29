@@ -118,6 +118,8 @@ export async function carregarPagina(leadId: string): Promise<DadosDaPagina | nu
             // da primeira vez, mandar um documento a mais não faz a página recuar.
             completo: situacao.completo && situacao.algumRecebido && (!situacao.lendo || !!piloto.completoEm),
             completoEm: piloto.completoEm,
+            faltaContato: !!situacao.contatoFalta,
+            algumArquivo: situacao.algumRecebido,
           },
           bancos: piloto.bancos,
           consultor: quem?.nome ?? null,

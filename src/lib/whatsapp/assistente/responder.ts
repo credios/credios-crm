@@ -5,6 +5,8 @@ import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { interacoes, leadBancos, leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
 import { msgDocumentosDoConsultor, separarPedidoDeDocumentos } from "@/lib/documentos/essenciais";
+import { contatoDitoPeloCliente } from "@/lib/documentos/contato";
+import { registrarContatoConjuge } from "@/lib/documentos/contato-conjuge";
 import { faltaAntesDosDocumentos } from "@/lib/whatsapp/base-credios";
 import { leiturasDosArquivos, lerDocumentosPendentes, situacaoDocumentos } from "@/lib/documentos/leitura";
 import { sendAlertaHeloisaEmail } from "@/lib/notifications/email";
@@ -276,16 +278,17 @@ async function documentosJaAvisados(leadId: string): Promise<boolean> {
 
 async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaConversa[]) {
   const chegaram = await lerArquivosNovos(r.lead.id, abertas);
-  let documentos = await situacaoDocumentos(r.lead.id);
-  const linkEnviado = msgs.some((m) => !m.entrada && m.conteudo.includes("/portal/"));
-  const nossas = msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo);
-  const dele = abertas.map((m) => m.conteudo).join("\n");
-  const pediu = querMandarDocumentos(dele) || aceitouOLink(nossas.at(-1), dele);
   const [{ bancos } = { bancos: 0 }] = await db
     .select({ bancos: sql<number>`count(*)::int` })
     .from(leadBancos)
     .where(eq(leadBancos.leadId, r.lead.id));
   const nosBancos = jaFoiAosBancos({ status: r.lead.status, bancos });
+  const lerSituacao = () => situacaoDocumentos(r.lead.id).then((d) => (nosBancos ? semContato(d) : d));
+  let documentos = await lerSituacao();
+  const linkEnviado = msgs.some((m) => !m.entrada && m.conteudo.includes("/portal/"));
+  const nossas = msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo);
+  const dele = abertas.map((m) => m.conteudo).join("\n");
+  const pediu = querMandarDocumentos(dele) || aceitouOLink(nossas.at(-1), dele);
   const emAberto = await perguntasEmAberto(r, msgs);
   // "Chegou tudo" é notícia uma vez, na hora em que o último documento chega.
   const completouAgora = async (chegouAlgo: boolean) =>
@@ -332,9 +335,12 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
   };
 
   let { audio, ctx, pedido, turno } = await rodada(await completouAgora(chegaram.length > 0));
+  if (await registrarContatoConjuge(r.lead.id, contatoDitoPeloCliente(turno.contatoConjuge, dele, r.lead), "whatsapp")) {
+    documentos = await lerSituacao();
+  }
   if (turno.naoDeclaraIr) {
     await registrarNaoDeclaraIr(r.lead.id, "titular");
-    documentos = await situacaoDocumentos(r.lead.id);
+    documentos = await lerSituacao();
     // Era o que faltava: a resposta certa é outra.
     if (await completouAgora(true)) ({ audio, ctx, pedido, turno } = await rodada(true));
   }
@@ -362,6 +368,12 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     if (turno.simularCreditoReais) throw new TextoRecusado("Pediu a mesma simulação duas vezes.");
   }
   return pronto(turno);
+}
+
+/** Solicitação já nos bancos: o cadastro foi feito, e o contato do cônjuge não se solicita mais. */
+function semContato(d: Awaited<ReturnType<typeof situacaoDocumentos>>): typeof d {
+  const tirar = (l: typeof d.itens) => l.filter((i) => i.ok || !i.dado);
+  return { ...d, itens: tirar(d.itens), faltando: tirar(d.faltando), contatoFalta: null };
 }
 
 /** O que o sistema acrescenta depois da resposta: o link com a lista, ou só a lista. */

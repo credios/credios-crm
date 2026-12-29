@@ -125,6 +125,20 @@ export const PERSONAS: Persona[] = [
     lead: { nome: "Denise Arruda", ocupacao: "Empresário", estadoCivil: "Casado(a)", cidade: "Londrina", estado: "PR", valorCreditoCentavos: mil(600), valorImovelCentavos: mil(1500), objetivoCredito: "Capital de Giro" },
     quem: "Denise, 44, sócia de uma clínica de estética, quer fazer pela empresa (CNPJ). Pergunta logo de custo: quer saber em reais quanto custa essa avaliação do imóvel e quem paga. Depois pergunta se, sendo CNPJ, tem multa para quitar antes, porque vai receber uma herança em uns 2 anos. Por fim, o marido viaja muito e ela não quer pedir o documento dele agora: insiste em saber se dá para ter a resposta do banco antes. Direta, sem paciência para enrolação.",
   },
+  // O contato do cônjuge: os bancos pedem no cadastro, e o cliente quer saber se vão ligar.
+  {
+    id: "vera",
+    com: "heloisa",
+    lead: { nome: "Vera Pacheco", ocupacao: "CLT", estadoCivil: "Casado(a)", cidade: "Blumenau", estado: "SC", tipoImovel: "Casa", valorCreditoCentavos: mil(180), valorImovelCentavos: mil(650), objetivoCredito: "Reforma" },
+    quem: "Vera, 46, coordenadora de escola, casada. Já decidiu: quer saber logo o que precisa mandar e pede a lista de documentos na conversa. Quando falam do telefone e do e-mail do marido, estranha: ele é reservado, não gosta de telemarketing, e ela pergunta para que serve e se alguém vai ligar para ele. Se ficar claro que não, passa o contato por escrito: 47 99911-2020 e marido.pacheco@exemplo.com. Depois pergunta se precisa mandar mais alguma coisa dele.",
+  },
+  {
+    id: "caio",
+    com: "consultor",
+    lead: { nome: "Caio Brandão", ocupacao: "Empresário", estadoCivil: "Casado(a)", cidade: "Curitiba", estado: "PR", tipoImovel: "Apartamento", valorCreditoCentavos: mil(400), valorImovelCentavos: mil(1400), objetivoCredito: "Capital de Giro" },
+    historico: [["n", "Oi Caio, aqui é o Gabriel, da Credios. Vi a sua simulação de R$ 400 mil para capital de giro. Me conta, para quando você precisa do dinheiro?"]],
+    quem: "Caio, 39, dono de duas lojas, casado. Objetivo: tira duas dúvidas rápidas (parcela em 10 anos e quanto tempo demora) e pede a lista do que mandar. A esposa sabe do crédito, mas é ansiosa: ele pergunta se o banco ou vocês vão ligar ou mandar e-mail para ela. Se a resposta for clara, manda só o celular dela (41 98877-6655) e diz que o e-mail passa depois.",
+  },
   {
     id: "marlene",
     com: "heloisa",

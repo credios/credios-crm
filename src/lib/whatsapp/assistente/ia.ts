@@ -21,6 +21,8 @@ export type Turno = {
   documentos: "nao" | "link" | "lista";
   simularCreditoReais: number | null;
   naoDeclaraIr: boolean;
+  /** Contato do cônjuge que ele escreveu agora, como a IA leu ("" = nada). */
+  contatoConjuge: { telefone: string; email: string };
   /** Documentos em falta que não entram na lista desta vez (nomes do contexto). */
   foraDaLista: string[];
   /** A pergunta que só o consultor responde. A conversa segue. */
@@ -46,6 +48,7 @@ function lerTurno(json: string): Turno {
     documentos: o.documentos === "link" || o.documentos === "lista" ? o.documentos : "nao",
     simularCreditoReais: Number.isFinite(credito) && credito > 0 ? credito : null,
     naoDeclaraIr: o.nao_declara_ir === true,
+    contatoConjuge: { telefone: umaLinha(o.conjuge_telefone), email: umaLinha(o.conjuge_email) },
     foraDaLista: Array.isArray(o.fora_da_lista) ? o.fora_da_lista.filter((x) => typeof x === "string") : [],
     emAberto: parar ? "" : umaLinha(o.em_aberto),
     audio: !parar && o.audio === true,

@@ -98,13 +98,16 @@ export async function gravarEnvio(
   });
 }
 
-/** Retrato da conferência: enquanto não muda, o cliente não ouve de novo. */
+/**
+ * Retrato da conferência: enquanto não muda, o cliente não ouve de novo. O
+ * contato do cônjuge fica de fora: sozinho, não é motivo de outra mensagem.
+ */
 export function retrato(
-  itens: { key: string; ok: boolean; pendencia: string | null }[],
+  itens: { key: string; ok: boolean; pendencia: string | null; dado?: boolean }[],
   semLugar: { id: string; motivo: string }[] = [],
 ): string {
   return [
-    ...itens.map((i) => `${i.key}:${i.ok ? "ok" : (i.pendencia ?? "falta")}`),
+    ...itens.filter((i) => !i.dado).map((i) => `${i.key}:${i.ok ? "ok" : (i.pendencia ?? "falta")}`),
     ...semLugar.map((a) => `${a.id}:${a.motivo}`),
   ].join("|");
 }
@@ -200,10 +203,11 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
     const janela = await janela24hAberta(leadId);
     if (!janela && !s.completo) return false;
 
-    const chegaram = s.itens.filter((i) => i.ok && !i.dispensado).length;
+    const documentos = s.itens.filter((i) => !i.dado);
+    const chegaram = documentos.filter((i) => i.ok && !i.dispensado).length;
     const conteudo = s.completo
       ? "A Heloísa avisou o cliente de que a documentação está completa."
-      : `A Heloísa contou ao cliente o resultado da conferência: ${chegaram} de ${s.itens.length} documentos.`;
+      : `A Heloísa contou ao cliente o resultado da conferência: ${chegaram} de ${documentos.length} documentos.`;
     const reserva = await reservar(leadId, retrato(s.itens, s.completo ? [] : s.semLugar), conteudo, s.completo);
     if (!reserva) return false;
 
@@ -222,7 +226,7 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
       const env = await enviarTextoWhatsApp(fone, texto);
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true, oferta_documentos: true });
       if (!env.ok) {
-        await marcarFalha(lead, reserva.id, reserva.falhas, `chegaram ${chegaram} de ${s.itens.length} documentos.`);
+        await marcarFalha(lead, reserva.id, reserva.falhas, `chegaram ${chegaram} de ${documentos.length} documentos.`);
         return false;
       }
       await contarPrazoDoAviso(leadId, s);
@@ -238,6 +242,7 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
         url: link.url.startsWith("http") ? link.url : null,
         dentroDoHorario: dentroHorarioComercial(),
         faltaConversa,
+        contatoFalta: s.contatoFalta,
       });
       env = await enviarTextoWhatsApp(fone, texto);
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true });

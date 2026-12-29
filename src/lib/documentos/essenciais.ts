@@ -5,7 +5,9 @@
 
 import {
   conjugeEhODono,
+  listaDocumentos,
   listaInicial,
+  ninguemProcura,
   normEstadoCivil,
   valePara,
   type CategoriaDoc,
@@ -89,6 +91,14 @@ export function paginasFaltandoNaMatricula(legiveis: DocRecebido[]): string | nu
   return null;
 }
 
+/** O contato do cônjuge está no cadastro, inteiro ou pela metade? */
+function statusContato(p: PerfilDocs): Pick<StatusItem, "ok" | "pendencia"> {
+  const telefone = !!p.conjugeWhatsapp?.trim();
+  const email = !!p.conjugeEmail?.trim();
+  if (telefone && email) return { ok: true, pendencia: null };
+  return { ok: false, pendencia: telefone ? "falta o e-mail" : email ? "falta o telefone" : null };
+}
+
 /**
  * Situação de cada item da lista inicial. Regras:
  *  - arquivo ilegível (lido pela IA) não conta, nem outro documento posto no
@@ -98,7 +108,8 @@ export function paginasFaltandoNaMatricula(legiveis: DocRecebido[]): string | nu
  *  - IR lido pela IA precisa da declaração E do recibo;
  *  - IR dispensado quando o cliente diz que não declara;
  *  - documento em nome de outra pessoa não conta até o cliente ser avisado (só
- *    no piloto de atendimento por IA).
+ *    no piloto de atendimento por IA);
+ *  - telefone e e-mail do cônjuge vêm do cadastro, não de um arquivo.
  */
 export function statusEssenciais(
   perfil: PerfilDocs,
@@ -110,6 +121,7 @@ export function statusEssenciais(
   } = {},
 ): StatusItem[] {
   return itensEssenciais(perfil).map((item) => {
+    if (item.dado) return { ...item, ...statusContato(perfil) };
     const doTipo = docs.filter((d) => valePara(item, d.tipo));
     const legiveis = doTipo.filter((d) => d.legivel !== false && !d.outroDocumento && !d.outraPessoa);
     const deOutro = legiveis.find((d) => d.outraPessoaAceita)?.outraPessoaAceita;
@@ -178,8 +190,11 @@ export function separarPergunta(texto: string): { corpo: string; pergunta: strin
 
 const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 
-/** Quantos já chegaram de verdade ("não declaro IR" dispensa, mas não chega). */
-const recebidos = (situacao: StatusItem[]) => situacao.filter((i) => i.ok && !i.dispensado).length;
+/**
+ * Quantos documentos já chegaram de verdade ("não declaro IR" dispensa, mas não
+ * chega; o contato do cônjuge pode ter vindo da simulação).
+ */
+const recebidos = (situacao: StatusItem[]) => situacao.filter((i) => i.ok && !i.dispensado && !i.dado).length;
 
 /** Como o item aparece no pedido por partes: curto, sem perder o que evita refazer. */
 const PEDIDO_CURTO: Record<string, string> = {
@@ -224,6 +239,7 @@ export function msgLinkDocumentos(
     faltam.length
       ? `${chegou ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`
       : null,
+    avisoDoContato(faltam),
     faltam.length > 1
       ? "Pode mandar tudo junto ou aos poucos, por lá ou aqui mesmo na conversa."
       : faltam.length
@@ -247,14 +263,41 @@ export function separarPedidoDeDocumentos(texto: string): string[] {
   return i < 160 ? [texto] : [texto.slice(0, i).trim(), texto.slice(i).trim()];
 }
 
+/**
+ * Vai em toda mensagem que solicita o contato do cônjuge: para que serve e que
+ * ninguém vai ligar nem escrever para ele (owner, 29/12/2026).
+ */
+export function avisoDoContato(itens: Pick<StatusItem, "ok" | "sossego" | "pendencia">[]): string | null {
+  const contato = itens.find((i) => !i.ok && i.sossego);
+  if (!contato) return null;
+  const oQue =
+    contato.pendencia === "falta o e-mail"
+      ? "O e-mail é"
+      : contato.pendencia === "falta o telefone"
+        ? "O telefone é"
+        : "O telefone e o e-mail são";
+  return `${oQue} só para o cadastro: ${contato.sossego}.`;
+}
+
 /** O cliente prefere o WhatsApp: aí sim a lista, numerada e curta. */
 export function msgListaWhatsApp(situacao: StatusItem[], porPartes = false): string {
   const faltam = situacao.filter((i) => !i.ok);
+  // Telefone e e-mail se escrevem: nada de "foto ou PDF".
+  if (faltam.length === 1 && faltam[0]!.dado) {
+    return soOContato(faltam[0]!, " 🙂");
+  }
+  const aviso = avisoDoContato(faltam);
   if (porPartes && faltam.length) {
     if (faltam.length === 1) {
       return `Falta só este: ${pedidoCurto(faltam[0]!)}.\n\nPode mandar aqui mesmo na conversa, em foto ou PDF 🙂`;
     }
-    return `${recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}\n\nPode mandar aqui mesmo na conversa, em foto ou PDF, tudo junto ou aos poucos.`;
+    return [
+      `${recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`,
+      aviso,
+      "Pode mandar aqui mesmo na conversa, em foto ou PDF, tudo junto ou aos poucos.",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   }
   const lista = faltam
     .map((i, n) => `${n + 1}. ${i.pedido}${i.pendencia ? ` (${i.pendencia})` : ""}`)
@@ -262,8 +305,11 @@ export function msgListaWhatsApp(situacao: StatusItem[], porPartes = false): str
   return [
     recebidos(situacao) ? "Para o seu caso, ainda faltam:" : "Para o seu caso, são estes:",
     lista,
+    aviso,
     "Pode ser foto nítida ou PDF, na ordem que preferir e aos poucos.",
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /**
@@ -275,12 +321,46 @@ export function msgDocumentosDoConsultor(situacao: StatusItem[], url: string | n
   const faltam = situacao.filter((i) => !i.ok);
   const link = url ? `Este é o link para enviar os documentos:\n${url}` : "";
   if (soLink || !faltam.length) return link;
+  if (!url && faltam.every((i) => i.dado)) return soOContato(faltam[0]!);
   const titulo = recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:";
   const como = url
     ? "Pode mandar tudo junto ou aos poucos, pelo link ou aqui mesmo na conversa."
     : "Pode mandar tudo junto ou aos poucos, aqui mesmo na conversa.";
-  return [link, `${titulo}\n${listaEmLinhas(faltam)}`, como].filter(Boolean).join("\n\n");
+  return [link, `${titulo}\n${listaEmLinhas(faltam)}`, avisoDoContato(faltam), como].filter(Boolean).join("\n\n");
 }
+
+/** Só falta o telefone ou o e-mail: isso se escreve, nada de "foto ou PDF". */
+const soOContato = (i: StatusItem, fim = ".") =>
+  `Falta só isto: ${pedidoCurto(i)}.\n\n${avisoDoContato([i])}\n\nPode escrever aqui mesmo na conversa${fim}`;
+
+/**
+ * A lista que o consultor copia no CRM e cola na conversa (owner, 29/12/2026):
+ * o que falta para a análise começar ou, com tudo isso entregue, o que vem na
+ * etapa seguinte e ainda não chegou (`tipos` = os arquivos do lead). Null = não
+ * falta nada.
+ */
+export function textoListaParaCopiar(perfil: PerfilDocs, situacao: StatusItem[], tipos: string[]): string | null {
+  const depois = listaDocumentos(perfil).filter((i) => i.fase === "depois" && !tipos.some((t) => valePara(i, t)));
+  // Sem estado civil no cadastro, a lista não sabe se há cônjuge.
+  const semEstadoCivil =
+    normEstadoCivil(perfil.estadoCivil) === "desconhecido" && !situacao.some((i) => i.categoria === "conjuge");
+  const faltam = doMaisFacil(situacao.filter((i) => !i.ok));
+  if (!faltam.length) {
+    return depois.length
+      ? `Para a próxima etapa, preciso destes documentos:\n${depois.map((i) => `• ${i.rotulo}`).join("\n")}\n\n${COMO_MANDAR}`
+      : null;
+  }
+  if (faltam.every((i) => i.dado)) return soOContato(faltam[0]!);
+  const linhas = faltam.map((i) => `• ${pedidoCurto(i)}`);
+  if (semEstadoCivil) linhas.push("• Se você é casado(a) ou vive em união estável: RG ou CNH, telefone e e-mail do cônjuge");
+  const aviso = semEstadoCivil
+    ? `O telefone e o e-mail são só para o cadastro: ${ninguemProcura("o cônjuge")}.`
+    : avisoDoContato(faltam);
+  const titulo = recebidos(situacao) ? "Para a análise, ainda falta:" : "Para começar a análise, preciso do seguinte:";
+  return [`${titulo}\n${linhas.join("\n")}`, aviso, COMO_MANDAR].filter(Boolean).join("\n\n");
+}
+
+const COMO_MANDAR = "Pode mandar aqui mesmo na conversa, em foto ou PDF, tudo junto ou aos poucos.";
 
 /** Pergunta de fim de etapa: quer adiantar a documentação? */
 export function perguntaAdiantarDocumentos(antesDaReuniao: boolean): string {

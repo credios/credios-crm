@@ -147,9 +147,14 @@ export function prefereTelefone(texto: string): boolean {
   );
 }
 
+/** "ninguém entra em contato com ela", "nem os bancos vão ligar": o contrário de prometer. */
+const RE_NINGUEM_PROCURA =
+  /\b(ninguem|nem [^.!?,]{1,40}?|nao|nunca)( (se|te|lhe|vai|vao|vou|vamos|ira|irao|iremos))* (entr(a|am|amos|ar) em contato|(lig|fal|mand|cham|procur)(a|am|amos|ar)|escrev(e|em|emos|er))\b/g;
+export const semNegarContato = (normalizado: string) => normalizado.replace(RE_NINGUEM_PROCURA, " ");
+
 /** A IA prometeu contato de alguém? Quem escreve isso, com hora, é o sistema. */
 export function prometeContato(texto: string): boolean {
-  return RE_PROMESSA_CONTATO.test(normalizar(texto));
+  return RE_PROMESSA_CONTATO.test(semNegarContato(normalizar(texto)));
 }
 
 /** Tira só as frases que prometem contato. Perguntas ficam. */

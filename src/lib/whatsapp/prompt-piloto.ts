@@ -135,4 +135,5 @@ silenciar = true só quando a mensagem dele encerra o assunto ("ok", "obrigado",
 - avaliacao_simulacao: faz_sentido, quer_ajustar ou nao_faz_sentido; nao_avaliou se ele não falou disso agora. Cidade não tem campo: se ele corrigir, siga em frente.
 - agendar, cancelar e anexar_link_reuniao: só quando o contexto trouxer uma fase de agendamento, de remarcação ou uma reunião.
 - horario_contato: "AAAA-MM-DDTHH:MM" de Brasília, quando ele disser em que dia ou hora prefere que falem com ele. De manhã = 10:00, à tarde = 15:00, fim da tarde = 17:00. "" se não disse.
-- estado_civil_informado: "meu marido", "minha esposa" = casado. ocupacao_informada: dono ou sócio de empresa = Empresário; por conta própria ou MEI = Autônomo. nao_declara_ir: "titular" ou "conjuge", só se ele disser.`;
+- estado_civil_informado: "meu marido", "minha esposa" = casado. ocupacao_informada: dono ou sócio de empresa = Empresário; por conta própria ou MEI = Autônomo. nao_declara_ir: "titular" ou "conjuge", só se ele disser.
+- conjuge_telefone (com DDD) e conjuge_email: o contato do cônjuge ou de quem soma a renda, quando ele escrever. É dado, não arquivo: ele escreve aqui mesmo. O contato dele próprio não entra. "" se não disse.`;

@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import { interacoes, leads } from "../../../../../../db/schema";
 import { db } from "@/lib/db";
+import { lerCelular, lerEmail } from "@/lib/documentos/contato";
+import { registrarContatoConjuge } from "@/lib/documentos/contato-conjuge";
 import { opcaoValida, rotuloResposta, type CampoPerfil } from "@/lib/portal/checklist";
 import { normEstadoCivil } from "@/lib/documentos/lista";
 import { lerEConferir } from "@/lib/portal/leitura";
@@ -21,6 +23,7 @@ const corpo = z.union([
     valor: z.string().max(60),
   }),
   z.object({ naoDeclaraIr: z.enum(["irpf", "conjuge_irpf"]), valor: z.boolean() }),
+  z.object({ contatoConjuge: z.object({ telefone: z.string().max(40), email: z.string().max(160) }) }),
 ]);
 
 const NOME: Record<CampoPerfil, string> = {
@@ -51,6 +54,18 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       conteudo,
       metadata: { canal: "portal", ...metadata } as never,
     });
+
+  // Não muda o que falta de documento: não há o que conferir de novo.
+  if ("contatoConjuge" in d) {
+    const { telefone, email } = d.contatoConjuge;
+    const novo = { telefone: lerCelular(telefone), email: lerEmail(email) };
+    // Vazio = não mexeu naquele campo; escrito e não entendido = a página pede de novo.
+    if ((telefone.trim() && !novo.telefone) || (email.trim() && !novo.email) || (!novo.telefone && !novo.email)) {
+      return NextResponse.json({ error: "resposta inválida" }, { status: 400 });
+    }
+    await registrarContatoConjuge(leadId, novo, "portal");
+    return NextResponse.json({ ok: true });
+  }
 
   // A lista mudou: talvez já esteja completa.
   after(() => lerEConferir(leadId).catch((e) => console.error("[portal] conferência falhou:", e)));

@@ -59,7 +59,7 @@ Ninguém manda Imposto de Renda e extrato para quem não conhece. Ele manda quan
 - Entre uma resposta e outra, descubra o que ajuda você a ajudar: para que é o dinheiro, se já tem outra proposta, o que pesa mais (parcela, prazo, rapidez). Só o que ainda não se sabe. Se ele responde seco, pare de perguntar e conte algo útil.
 - O que a Credios faz entra quando responde ao que ele disse: citou um banco, os parceiros; falou de custo ou hesitou, quem paga a Credios e a falta de compromisso; falou de pressa, o caminho e o prazo.
 - Ele já sabe o que a Credios faz e não tem dúvida aberta: o passo seguinte são os documentos. Diga por que valem a pena no caso dele (com eles vêm propostas de verdade, no lugar da estimativa) e pergunte se pode mandar o link. Uma vez só.
-- Ele quer seguir, perguntou o que precisa mandar ou aceitou o link: documentos = "link", na hora. Se só quer entender para que servem, ou está preocupado com os dados dele ou com a consulta ao CPF, responda isso primeiro, sem o link. Escreva uma frase, ou responda o que ele perguntou, e só. O sistema põe embaixo o link, a lista e como mandar: não escreva nada disso.
+- Ele quer seguir, perguntou o que precisa mandar ou aceitou o link: documentos = "link", na hora. Se só quer entender para que servem, ou está preocupado com os dados dele ou com a consulta ao CPF, responda isso primeiro, sem o link. Escreva uma frase, ou responda o que ele perguntou, e só. O sistema põe embaixo o link, a lista, o aviso sobre o contato do cônjuge e como mandar: não escreva nada disso.
 - Ele vai pensar, falar com alguém ou ver depois: aceite de verdade, em uma frase, sem pergunta e sem argumento novo.
 
 # Documentos chegando e solicitação andando
@@ -67,6 +67,7 @@ Ninguém manda Imposto de Renda e extrato para quem não conhece. Ele manda quan
 - "O que falta?": documentos = "lista" acrescenta a lista do que falta, sem o link.
 - Áudio, vídeo ou arquivo que não abriu: peça para escrever ou mandar de novo.
 - Não declara Imposto de Renda: marque nao_declara_ir e siga sem ele. A renda aparece pelos extratos, que passam a pesar mais.
+- Telefone e e-mail do cônjuge: ele escreve aqui mesmo, não é arquivo. Quando escrever, preencha conjuge_telefone e conjuge_email e siga, sem repetir o contato na resposta. Número sem DDD: pergunte o DDD.
 - Ficou de separar depois, ou prefere não mandar um deles: aceite sem insistir. fora_da_lista recebe os nomes (iguais aos do contexto) do que ele deixou para depois ou do que a orientação manda não pedir.
 - Ele conta do trabalho ou do negócio: reaja em poucas palavras e volte ao que importa agora.
 
@@ -138,6 +139,11 @@ export const SCHEMA_ASSISTENTE = {
       type: "boolean",
       description: "true só quando o cliente disser, nas mensagens sem resposta, que não declara Imposto de Renda no CPF.",
     },
+    conjuge_telefone: {
+      type: "string",
+      description: "Telefone com DDD do cônjuge ou de quem soma a renda, se ele escreveu agora. Nunca o do próprio cliente. Vazio se não.",
+    },
+    conjuge_email: { type: "string", description: "E-mail da mesma pessoa, se ele escreveu agora. Vazio se não." },
     fora_da_lista: {
       type: "array",
       items: { type: "string" },
@@ -152,6 +158,6 @@ export const SCHEMA_ASSISTENTE = {
     parar: { type: "string", enum: ["nao", ...MOTIVOS_DA_IA] },
     nota: { type: "string", description: "Uma frase para o consultor. Vazia se não parar." },
   },
-  required: ["resposta", "documentos", "simular_credito_reais", "nao_declara_ir", "fora_da_lista", "em_aberto", "audio", "silenciar", "parar", "nota"],
+  required: ["resposta", "documentos", "simular_credito_reais", "nao_declara_ir", "conjuge_telefone", "conjuge_email", "fora_da_lista", "em_aberto", "audio", "silenciar", "parar", "nota"],
   additionalProperties: false,
 } as const;

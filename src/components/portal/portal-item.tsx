@@ -5,9 +5,11 @@ import { useRef, useState } from "react";
 import type { ArquivoDaPagina } from "@/lib/portal/pagina";
 import type { ItemPagina } from "@/lib/portal/checklist";
 
+import { ContatoConjuge } from "./contato-conjuge";
 import type { Envio } from "./envio";
 import { BOTAO_TEXTO, FOCO } from "./estilos";
 import { tamanhoLegivel } from "./textos";
+import type { Portal } from "./use-portal";
 
 export const ACEITOS = "image/*,application/pdf,.pdf,.heic,.heif";
 
@@ -157,6 +159,29 @@ export function PortalItem(p: Props) {
             e.target.value = "";
           }}
         />
+      </div>
+    </li>
+  );
+}
+
+/** O item que se escreve em vez de enviar: telefone e e-mail do cônjuge. */
+export function PortalContato({ item, onSalvar }: { item: ItemPagina; onSalvar: Portal["salvarContato"] }) {
+  return (
+    <li className="grid grid-cols-[1.75rem_1fr] gap-x-4 px-5 py-5 sm:px-7 sm:py-6">
+      <Marca recebido={item.ok} atencao={false} dispensado={false} />
+      <div className="min-w-0">
+        <h4 className="text-lg leading-snug font-semibold">
+          {item.rotulo}
+          {item.ok && <span className="sr-only"> (recebido)</span>}
+        </h4>
+        {!item.ok && <p className="mt-1 leading-relaxed text-charcoal-500">{item.descricao}</p>}
+        <div className={item.ok ? "mt-1" : "mt-4"}>
+          <ContatoConjuge
+            item={item}
+            onSalvar={onSalvar}
+            botao={`inline-flex min-h-12 cursor-pointer items-center justify-center rounded-xl border-2 border-blue-700 bg-white px-7 font-semibold text-blue-700 hover:bg-blue-700 hover:text-white ${FOCO}`}
+          />
+        </div>
       </div>
     </li>
   );

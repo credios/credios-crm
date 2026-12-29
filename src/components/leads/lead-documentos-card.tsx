@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, Check, Circle, Download, FileText, Link2, Loader2, Mail } from "lucide-react";
+import { Archive, Check, Circle, Copy, Download, FileText, Link2, Loader2, Mail } from "lucide-react";
 import { toast } from "sonner";
 
 import { Section } from "@/components/shared/section";
@@ -25,6 +25,8 @@ export type DocEssencial = {
   ok: boolean;
   /** Por que ainda não está ok quando chegou algo que não serve. */
   pendencia: string | null;
+  /** Não é arquivo: telefone e e-mail do cônjuge, que ficam em Dados. */
+  dado?: boolean;
 };
 
 const CAT_LABEL: Record<string, string> = {
@@ -53,16 +55,32 @@ export function LeadDocumentosCard({
   leadId,
   docs,
   essenciais = [],
+  textoLista = null,
   canGerarLink,
   leadTemEmail,
 }: {
   leadId: string;
   docs: LeadDoc[];
   essenciais?: DocEssencial[];
+  /** A lista do que falta, pronta para colar na conversa. Null = não falta nada. */
+  textoLista?: string | null;
   canGerarLink: boolean;
   leadTemEmail: boolean;
 }) {
   const [busy, setBusy] = useState<"link" | "email" | null>(null);
+  const [copiada, setCopiada] = useState(false);
+
+  async function copiarLista() {
+    if (!textoLista) return;
+    try {
+      await navigator.clipboard.writeText(textoLista);
+      setCopiada(true);
+      setTimeout(() => setCopiada(false), 1500);
+      toast.success("Lista copiada. É só colar na conversa com o cliente.");
+    } catch {
+      toast.error("Não consegui copiar a lista. Tente de novo.");
+    }
+  }
 
   async function gerar(enviarEmail: boolean) {
     setBusy(enviarEmail ? "email" : "link");
@@ -122,22 +140,32 @@ export function LeadDocumentosCard({
         bare
         title="Documentos"
         action={
-          canGerarLink ? (
+          canGerarLink || textoLista ? (
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => gerar(false)} disabled={busy !== null}>
-                {busy === "link" ? <Loader2 className="animate-spin" /> : <Link2 />}
-                Copiar link do portal
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => gerar(true)}
-                disabled={busy !== null || !leadTemEmail}
-                title={leadTemEmail ? undefined : "Lead sem e-mail cadastrado"}
-              >
-                {busy === "email" ? <Loader2 className="animate-spin" /> : <Mail />}
-                Enviar por e-mail
-              </Button>
+              {textoLista && (
+                <Button variant="outline" size="sm" onClick={copiarLista} title={textoLista}>
+                  {copiada ? <Check /> : <Copy />}
+                  Copiar lista
+                </Button>
+              )}
+              {canGerarLink && (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => gerar(false)} disabled={busy !== null}>
+                    {busy === "link" ? <Loader2 className="animate-spin" /> : <Link2 />}
+                    Copiar link do portal
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => gerar(true)}
+                    disabled={busy !== null || !leadTemEmail}
+                    title={leadTemEmail ? undefined : "Lead sem e-mail cadastrado"}
+                  >
+                    {busy === "email" ? <Loader2 className="animate-spin" /> : <Mail />}
+                    Enviar por e-mail
+                  </Button>
+                </>
+              )}
             </div>
           ) : undefined
         }
@@ -158,7 +186,7 @@ export function LeadDocumentosCard({
                   )}
                 </span>
                 <span className={cn("shrink-0 text-xs", i.ok ? "text-success-fg" : "text-fg-tertiary")}>
-                  {i.ok ? "recebido" : "faltando"}
+                  {i.ok ? (i.dado ? "na ficha" : "recebido") : "faltando"}
                 </span>
               </li>
             ))}

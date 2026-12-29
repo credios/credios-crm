@@ -356,11 +356,14 @@ export async function alertarEquipe(
  */
 export async function avisarSeDocumentosCompletos(lead: Lead): Promise<boolean> {
   try {
-    const { itens, completo, algumRecebido, lendo } = await situacaoDocumentos(lead.id);
+    const { itens, completo, contatoFalta, algumRecebido, lendo } = await situacaoDocumentos(lead.id);
     // Com arquivo na fila de leitura ainda não dá para dizer que está completo:
     // quem terminar de ler confere de novo.
     if (!completo || !algumRecebido || lendo) return false;
     const obs = itens.filter((i) => i.observacao).map((i) => `${i.rotulo}: ${i.observacao}.`);
+    if (contatoFalta) {
+      obs.push(`${contatoFalta.rotulo}: ${contatoFalta.pendencia ?? "ainda não veio"}, e os bancos pedem no cadastro.`);
+    }
     const piloto = await noPiloto(lead);
     const heloisaAvisa =
       piloto && !(await consultorFezContato(lead.id)) && !(await contatoBloqueado(lead.whatsapp));

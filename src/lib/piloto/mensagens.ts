@@ -4,7 +4,7 @@
 // Os modelos `documentos_lembrete_*` e `andamento_pedido` estão cadastrados na
 // Meta com o MESMO texto: mudou aqui, cadastre um modelo novo lá.
 
-import type { StatusItem } from "@/lib/documentos/essenciais";
+import { avisoDoContato, type StatusItem } from "@/lib/documentos/essenciais";
 import type { Novidade } from "@/lib/piloto/andamento";
 import { doMaisFacil } from "@/lib/portal/ajuda";
 import type { PontoDaCredios } from "@/lib/whatsapp/base-credios";
@@ -31,8 +31,8 @@ const comArtigoDoDoc = (rotulo: string) =>
  * Os que faltam, numa linha só (a Meta não aceita quebra de linha na variável).
  * Lista cortada ainda cita a matrícula: é a que mais demora, e ele precisa saber.
  */
-export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): string {
-  const nomes = itens.map((i) => noMeio(i.rotulo));
+export function resumoFaltando(itens: Pick<StatusItem, "rotulo" | "dado">[], max = 3): string {
+  const nomes = itens.map((i) => `${noMeio(i.rotulo)}${i.dado ? " (só para o cadastro, ninguém entra em contato)" : ""}`);
   if (nomes.length <= max) return juntar(nomes);
   const mais = (n: number) => `mais ${n} ${n === 1 ? "item" : "itens"}`;
   const escondida = nomes.slice(max).find((n) => /^matr[ií]cula/i.test(n));
@@ -127,13 +127,14 @@ const SEM_LUGAR = {
  */
 export function msgConferencia(p: {
   nome: string;
-  itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia" | "dispensado">[];
+  itens: Pick<StatusItem, "key" | "rotulo" | "ok" | "pendencia" | "dispensado" | "dado" | "sossego">[];
   /** Ele já recebeu ou usou o link? Quem só mandou pela conversa não conhece link nenhum. */
   temLink: boolean;
   /** Mandados de uma vez pela página, e a leitura não achou o documento deles. */
   semLugar?: { nome: string; motivo: "senha" | "ilegivel" | "nao_reconhecido" }[];
 }): string {
-  const ok = p.itens.filter((i) => i.ok && !i.dispensado);
+  // O contato pode ter vindo da simulação: "recebi" é para o que ele mandou.
+  const ok = p.itens.filter((i) => i.ok && !i.dispensado && !i.dado);
   const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
   // Na mesma ordem da página: do mais fácil de achar ao mais demorado.
   const faltam = doMaisFacil(p.itens.filter((i) => !i.ok && !i.pendencia));
@@ -155,7 +156,17 @@ export function msgConferencia(p: {
     // Quem só mandou pela conversa não conhece link nenhum.
     partes.push(`Pode mandar ${p.temLink ? "pelo link ou por aqui" : "por aqui mesmo"}, quando der. Se algum for difícil de achar, me diz qual.`);
   }
+  const aviso = avisoDoContato(p.itens);
+  if (aviso) partes.push(aviso);
   return partes.join("\n\n");
+}
+
+/** "o telefone e o e-mail do cônjuge", ou só o que ainda não veio. */
+export function contatoEmPalavras(i: Pick<StatusItem, "rotulo" | "pendencia">): string {
+  const deQuem = i.rotulo.replace(/^Telefone e e-mail /, "").replace(/^do cônjuge$/, "do seu cônjuge");
+  if (i.pendencia === "falta o e-mail") return `o e-mail ${deQuem}`;
+  if (i.pendencia === "falta o telefone") return `o telefone ${deQuem}`;
+  return `o telefone e o e-mail ${deQuem}`;
 }
 
 /** Documentação completa: o que acontece agora e onde acompanhar. */
@@ -166,10 +177,21 @@ export function msgDocumentosCompletos(p: {
   dentroDoHorario: boolean;
   /** Ainda no meio das perguntas: dizer "é com o consultor" e perguntar de novo confundia. */
   faltaConversa?: boolean;
+  /** O telefone ou o e-mail do cônjuge ainda não veio. */
+  contatoFalta?: Pick<StatusItem, "rotulo" | "pendencia" | "sossego"> | null;
 }): string {
   const quem = p.quem ? p.quem.charAt(0).toUpperCase() + p.quem.slice(1) : "O consultor";
-  const chegou = `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! 🙂`;
+  const chegou = `${p.contatoFalta ? "Chegaram os seus documentos" : "Chegou tudo"}${p.nome ? `, ${p.nome}` : ""}! 🙂`;
   if (p.faltaConversa) return `${chegou} Para a sua solicitação ir aos bancos, falta só a gente terminar a conversa por aqui.`;
+  if (p.contatoFalta) {
+    return [
+      `${chegou} ${quem} confere${p.dentroDoHorario ? "" : " no próximo dia útil"} e leva a sua solicitação aos bancos.`,
+      `Para o cadastro lá, falta só ${contatoEmPalavras(p.contatoFalta)}. Pode escrever aqui mesmo. É só para isso: ${p.contatoFalta.sossego}.`,
+      p.url ? `Dá para acompanhar por este link:\n${p.url}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
   return [
     `${chegou} ${quem} confere${p.dentroDoHorario ? "" : " no próximo dia útil"} e leva a sua solicitação aos bancos. Te aviso aqui quando ela for enviada e quando chegar uma proposta.`,
     p.url ? `Dá para acompanhar por este link:\n${p.url}` : null,

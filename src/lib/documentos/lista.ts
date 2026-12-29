@@ -29,6 +29,10 @@ export type ItemLista = {
   /** Outras chaves que valem como este item (documento antigo ou parecido). */
   aceita?: string[];
   maxArquivos?: number;
+  /** Não é arquivo: o cliente escreve (telefone e e-mail do cônjuge). */
+  dado?: boolean;
+  /** Com que o contato NÃO será usado, dito sempre que ele é solicitado. */
+  sossego?: string;
 };
 
 export type PerfilDocs = {
@@ -44,6 +48,8 @@ export type PerfilDocs = {
   /** O que ele contou no WhatsApp (leads.qualif_titularidade): só o cônjuge como dono muda a lista. */
   titularidadeNaConversa?: string | null;
   conjugeOcupacao?: string | null;
+  conjugeWhatsapp?: string | null;
+  conjugeEmail?: string | null;
 };
 
 export type EstadoCivil = "solteiro" | "casado" | "uniao" | "divorciado" | "viuvo" | "desconhecido";
@@ -106,6 +112,41 @@ function pedeConjuge(p: Pick<PerfilDocs, "estadoCivil" | "conjugeCompoeRenda">):
   return civil === "casado" || civil === "uniao" || p.conjugeCompoeRenda === true;
 }
 
+/** Telefone e e-mail do cônjuge: guardados no cadastro (leads.conjuge_whatsapp e conjuge_email). */
+export const CHAVE_CONTATO = "conjuge_contato";
+
+/** "nem a Credios nem os bancos ligam ou escrevem para o seu cônjuge" */
+export const ninguemProcura = (quem: string) => `nem a Credios nem os bancos ligam ou escrevem para ${quem}`;
+
+/**
+ * Os bancos pedem telefone e e-mail de cada pessoa no cadastro (Inter e
+ * Creditas não deixam seguir sem os do cônjuge), por isso entram sempre na
+ * lista de quem tem cônjuge (owner, 29/12/2026). Não seguram a análise:
+ * "documentação completa" continua sendo só sobre os documentos. Todo lugar que
+ * solicita o contato diz junto o `sossego`: ninguém procura o cônjuge (owner,
+ * 29/12/2026).
+ */
+function contatoDoConjuge(p: PerfilDocs): ItemLista {
+  const civil = normEstadoCivil(p.estadoCivil);
+  // Solteiro que soma a renda de outra pessoa: ela não é cônjuge de ninguém.
+  const outraPessoa = civil === "solteiro" || civil === "divorciado" || civil === "viuvo";
+  const nome = ehPj(p)
+    ? { rotulo: "do cônjuge do sócio", pedido: "do cônjuge do sócio", para: "o cônjuge do sócio" }
+    : outraPessoa
+      ? { rotulo: "de quem soma a renda com você", pedido: "de quem soma a renda com você", para: "essa pessoa" }
+      : { rotulo: "do cônjuge", pedido: "do seu cônjuge", para: "o seu cônjuge" };
+  return {
+    key: CHAVE_CONTATO,
+    categoria: "conjuge",
+    fase: "inicial",
+    rotulo: `Telefone e e-mail ${nome.rotulo}`,
+    descricao: "Os bancos pedem um contato de cada pessoa no cadastro.",
+    sossego: ninguemProcura(nome.para),
+    pedido: `Telefone e e-mail ${nome.pedido}`,
+    dado: true,
+  };
+}
+
 /** O imóvel é do marido ou da esposa, e o documento dessa pessoa já está na lista. */
 export function conjugeEhODono(p: Pick<PerfilDocs, "estadoCivil" | "conjugeCompoeRenda" | "titularidadeNaConversa">): boolean {
   return p.titularidadeNaConversa === DONO_CONJUGE && pedeConjuge(p);
@@ -134,6 +175,7 @@ function identidade(p: PerfilDocs): ItemLista[] {
       // Já tinha mandado como "dono do imóvel" antes de contar que é o cônjuge.
       ...(conjugeEhODono(p) ? { aceita: ["proprietario_identidade"] } : {}),
     });
+    itens.push(contatoDoConjuge(p));
   }
   return itens;
 }
@@ -461,7 +503,7 @@ export function valePara(item: Pick<ItemLista, "key" | "aceita">, tipo: string):
  */
 export const CHAVE_OUTROS = "outros";
 
-/** Todas as chaves que a página pode gravar (validação do envio). */
+/** Todas as chaves de ARQUIVO que a página pode gravar (validação do envio). */
 export const CHAVES_CONHECIDAS: ReadonlySet<string> = new Set([
   "identidade",
   "conjuge_identidade",

@@ -2,6 +2,7 @@
 // (src/lib/documentos/lista.ts) em blocos prontos para a tela, com a situação
 // de cada item. Puro e testável: não toca em banco nem em rede.
 
+import { mascararCelular, mascararEmail } from "@/lib/documentos/contato";
 import type { StatusItem } from "@/lib/documentos/essenciais";
 import {
   CHAVE_OUTROS,
@@ -29,6 +30,8 @@ export type ItemPagina = {
   /** O cliente disse que não tem (hoje só "não declaro Imposto de Renda"). */
   dispensado: boolean;
   podeDispensar: boolean;
+  /** Não é arquivo: telefone e e-mail do cônjuge, já mascarados (null = falta). */
+  contato?: { telefone: string | null; email: string | null; sossego: string };
 };
 
 export type GrupoPagina = { titulo: string | null; itens: ItemPagina[] };
@@ -101,6 +104,9 @@ export function montarPagina(
       aviso: avisoAoCliente(s?.pendencia),
       dispensado: dispensados.has(i.key),
       podeDispensar: i.key === "irpf" || i.key === "conjuge_irpf",
+      ...(i.dado
+        ? { contato: { telefone: mascararCelular(perfil.conjugeWhatsapp), email: mascararEmail(perfil.conjugeEmail), sossego: i.sossego ?? "" } }
+        : {}),
     };
   };
   const lista = listaDocumentos(perfil);

@@ -117,7 +117,8 @@ it("toda chave usada é conhecida, sem repetição, e comprovante de residência
           );
           const ks = itens.map((i) => i.key);
           expect(new Set(ks).size).toBe(ks.length);
-          for (const i of itens) for (const k of [i.key, ...(i.aceita ?? [])]) expect(CHAVES_CONHECIDAS.has(k)).toBe(true);
+          // O telefone e o e-mail do cônjuge se escrevem: a chave não aceita arquivo.
+          for (const i of itens.filter((x) => !x.dado)) for (const k of [i.key, ...(i.aceita ?? [])]) expect(CHAVES_CONHECIDAS.has(k)).toBe(true);
           expect(ks).toContain("comprovante_residencia");
           expect(itens.at(-1)).toMatchObject({ key: "fotos_imovel", maxArquivos: 10 });
         }

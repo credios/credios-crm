@@ -41,6 +41,8 @@ import {
   horariosDisponiveis,
   type Slot,
 } from "@/lib/calendar/disponibilidade";
+import { contatoDitoPeloCliente } from "@/lib/documentos/contato";
+import { registrarContatoConjuge } from "@/lib/documentos/contato-conjuge";
 import { DONO_CONJUGE, normOcupacao } from "@/lib/documentos/lista";
 import {
   agendarReuniao,
@@ -1797,7 +1799,7 @@ async function conversaPosQualificacao(
   // Valor novo dito depois da qualificação também atualiza o lead (e a
   // simulação, que sai de novo com o valor atualizado). Status não muda.
   await persistirQualificacao(lead, turn, false);
-  await registrarExtrasDoTurno(lead, turn);
+  await registrarExtrasDoTurno(lead, turn, textoCliente);
   if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
 
   if (querPessoa(turn, textoCliente)) {
@@ -2009,6 +2011,11 @@ async function jaEnviouComTag(leadId: string, tag: string): Promise<boolean> {
     )
     .limit(1);
   return rows.length > 0;
+}
+
+async function temBancoNaFicha(leadId: string): Promise<boolean> {
+  const [banco] = await db.select({ id: leadBancos.id }).from(leadBancos).where(eq(leadBancos.leadId, leadId)).limit(1);
+  return !!banco;
 }
 
 /** Em que pé está o atendimento: documentos entregues e instituições na ficha. */
@@ -2241,8 +2248,13 @@ async function decidirResposta(
     documentos: {
       ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
       ...(estilo ? { linkEnviado: await jaMandouLink(lead.id) } : {}),
-      recebidos: docs.itens.filter((i) => i.ok && !i.dispensado).map((i) => i.rotulo),
-      faltando: docs.faltando.map((i) => (i.pendencia ? `${i.rotulo} (${i.pendencia})` : i.rotulo)),
+      recebidos: docs.itens.filter((i) => i.ok && !i.dispensado && !i.dado).map((i) => i.rotulo),
+      faltando: docs.faltando.filter((i) => !i.dado).map((i) => (i.pendencia ? `${i.rotulo} (${i.pendencia})` : i.rotulo)),
+      // Já nos bancos, o cadastro foi feito: não se solicita mais.
+      contatoFalta:
+        docs.contatoFalta && !(await temBancoNaFicha(lead.id))
+          ? `${docs.contatoFalta.rotulo}: ${docs.contatoFalta.pendencia ?? "falta"}. Ele escreve aqui mesmo. Ao solicitar, diga que é só para o cadastro: ${docs.contatoFalta.sossego}`
+          : null,
       chegaramAgora: lidos.map((l) => `${l.destino}${l.legivel ? "" : " — ILEGÍVEL"}: ${l.resumo}`),
     },
   };
@@ -2348,7 +2360,7 @@ async function decidirResposta(
   const turn = await conversarComHeloisa(lead, mensagens, opts);
   await checar();
   await persistirQualificacao(lead, turn, !sdrOn && !antesDaReuniao);
-  await registrarExtrasDoTurno(lead, turn);
+  await registrarExtrasDoTurno(lead, turn, textoCliente);
   if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
   console.log(
     "[whatsapp] heloisa:",
@@ -2509,7 +2521,7 @@ async function estadoCivilJaInformado(leadId: string): Promise<boolean> {
 }
 
 /** Fatos do turno que não são da qualificação: avaliação da simulação, IR, estado civil. */
-async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn): Promise<void> {
+async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn, textoCliente: string): Promise<void> {
   const q = turn.qualificacao;
   const ultimoDoTipo = async (kind: string) => {
     const [r] = await db
@@ -2570,6 +2582,7 @@ async function registrarExtrasDoTurno(lead: Lead, turn: HeloisaTurn): Promise<vo
     );
   }
   if (turn.naoDeclaraIr) await registrarNaoDeclaraIr(lead.id, turn.naoDeclaraIr);
+  await registrarContatoConjuge(lead.id, contatoDitoPeloCliente(turn.contatoConjuge, textoCliente, lead), "whatsapp");
 }
 
 /**

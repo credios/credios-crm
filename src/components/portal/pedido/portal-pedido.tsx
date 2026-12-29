@@ -10,6 +10,7 @@ import { doMaisFacil } from "@/lib/portal/ajuda";
 import type { BlocoPagina } from "@/lib/portal/checklist";
 import type { DadosDaPagina } from "@/lib/portal/pagina";
 
+import { ContatoConjuge } from "../contato-conjuge";
 import { BOTAO_TEXTO, FOCO } from "../estilos";
 import { PortalPerguntas } from "../portal-perguntas";
 import { PortalShell } from "../portal-shell";
@@ -39,9 +40,10 @@ export function PortalPedido({ token, dados, andamento }: Props) {
   const resto = dados.blocos.filter((b) => b.id !== "inicial");
   const recebidos = iniciais.filter((i) => portal.recemChegados.has(i.key) || portal.chegou(i)).length;
   const total = iniciais.length;
+  const contato = iniciais.find((i) => i.contato && !i.ok) ?? null;
   const juntando = !andamento.encerrado && andamento.etapas.find((e) => e.id === "documentos")?.estado !== "feita";
 
-  const momento = juntando ? momentoDocumentos(recebidos, total, portal.separando > 0) : andamento;
+  const momento = juntando ? momentoDocumentos(recebidos, total, portal.separando > 0, !!contato) : andamento;
   // Os documentos ficaram prontos e o centro da página mudou: começa do topo.
   const antes = useRef(juntando);
   useEffect(() => {
@@ -53,7 +55,7 @@ export function PortalPedido({ token, dados, andamento }: Props) {
   }, [juntando]);
 
   const passo = andamento.etapas.findIndex((e) => e.estado === "atual") + 1;
-  const comum = { dados, portal, andamento, iniciais, resto, recebidos, total };
+  const comum = { dados, portal, andamento, iniciais, resto, recebidos, total, contato };
 
   return (
     <PortalShell
@@ -81,6 +83,8 @@ type Comum = {
   resto: BlocoPagina[];
   recebidos: number;
   total: number;
+  /** Telefone ou e-mail do cônjuge que ainda falta. */
+  contato: BlocoPagina["grupos"][number]["itens"][number] | null;
 };
 
 /** "Ana, faltam 4 documentos…" (nome de banco no começo continua com maiúscula). */
@@ -145,15 +149,15 @@ const COLUNAS = "grid gap-x-16 gap-y-14 lg:grid-cols-[minmax(0,1fr)_20rem]";
 
 // ── Enquanto falta documento ─────────────────────────────────────────────────
 
-function Juntando({ token, dados, portal, andamento, iniciais, resto, recebidos, total }: Comum & { token: string }) {
+function Juntando({ token, dados, portal, andamento, iniciais, resto, recebidos, total, contato }: Comum & { token: string }) {
   const fila = useFila(iniciais, portal);
   const [verResto, setVerResto] = useState(false);
   const secao = useRef<HTMLElement>(null);
   const listaNaTela = useNaTela(secao);
   const { enviando, comErro, arquivos } = portal;
   const comecou = arquivos.length > 0 || enviando > 0 || comErro > 0;
-  // Com um só faltando, mandar tudo de uma vez é mandar aquele.
-  const mandarTudo = total - recebidos > 1 || portal.envios.some((e) => e.item === CHAVE_OUTROS) || arquivos.some((a) => a.separando || a.semLugar);
+  // Com um só faltando, mandar tudo de uma vez é mandar aquele. Contato não é arquivo.
+  const mandarTudo = total - recebidos - (contato ? 1 : 0) > 1 || portal.envios.some((e) => e.item === CHAVE_OUTROS) || arquivos.some((a) => a.separando || a.semLugar);
 
   // Terminou de separar: abre o que ainda falta.
   const separava = useRef(false);
@@ -342,10 +346,12 @@ function Recado({ portal, recebidos, total }: { portal: Portal; recebidos: numbe
 
 // ── Depois dos documentos ────────────────────────────────────────────────────
 
-function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, total }: Comum) {
+function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, total, contato }: Comum) {
   const [verDocs, setVerDocs] = useState(false);
   const outros = resto.find((b) => b.id === "outros")?.grupos[0]?.itens[0];
-  const complemento = andamento.vezDoCliente && outros;
+  // Depois que foi aos bancos, o contato já foi usado no cadastro: fica só na lista.
+  const pedeContato = !andamento.encerrado && !andamento.bancos.length && contato;
+  const complemento = andamento.vezDoCliente && !pedeContato && outros;
   const semOutros = complemento ? resto.filter((b) => b.id !== "outros") : resto;
   const depois = resto.find((b) => b.id === "depois")?.grupos.flatMap((g) => g.itens) ?? [];
   const faltaDepois = depois.filter((i) => !portal.chegou(i) && !portal.recemChegados.has(i.key));
@@ -415,6 +421,16 @@ function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, to
                   />
                 </div>
                 <Autorizacao />
+              </section>
+            )}
+            {pedeContato && (
+              <section aria-labelledby="contato-titulo">
+                <h2 id="contato-titulo" className="text-2xl font-bold tracking-tight">
+                  {pedeContato.rotulo}
+                </h2>
+                <div className="-mx-5 mt-4 border-y border-ivory-subtle bg-white px-5 py-6 sm:mx-0 sm:rounded-2xl sm:border sm:px-7">
+                  <ContatoConjuge item={pedeContato} onSalvar={portal.salvarContato} botao={BOTAO_CHEIO} />
+                </div>
               </section>
             )}
             <Bancos bancos={andamento.bancos} />

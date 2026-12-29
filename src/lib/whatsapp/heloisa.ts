@@ -102,7 +102,8 @@ ${CONDICOES_DA_OPERACAO}
 - horario_contato: quando o cliente disser o dia ou a hora em que prefere que FALEM com ele (ligação ou mensagem de uma pessoa), no formato AAAA-MM-DDTHH:MM, horário de Brasília. Use a data de AGORA do contexto. Só o período: de manhã = 10:00, à tarde = 15:00, fim da tarde = 17:00. "" se ele não disse. Não vale para horário de reunião por vídeo (isso é "agendar") nem para "agora" ou "o quanto antes".
 - estado_civil_informado: solteiro, casado, uniao_estavel, divorciado ou viuvo, se o cliente disser ("meu marido", "minha esposa" = casado); senão "nao_informado".
 - ocupacao_informada: se o cliente disser como trabalha, registre. Dono de empresa ou sócio = Empresário; por conta própria, sem empresa = Autônomo. Senão "nao_informado". A lista de documentos muda sozinha: holerite só entra para quem tem salário.
-- nao_declara_ir: "titular" se o cliente disser que ele não declara Imposto de Renda; "conjuge" se for quem compõe renda; senão "nao_informado".`;
+- nao_declara_ir: "titular" se o cliente disser que ele não declara Imposto de Renda; "conjuge" se for quem compõe renda; senão "nao_informado".
+- conjuge_telefone (com DDD) e conjuge_email: o contato do cônjuge ou de quem soma a renda, quando o cliente escrever. Ele escreve aqui mesmo, não é arquivo. O contato do próprio cliente não entra. "" se não disse.`;
 
 export const ESTADOS_CIVIS_INFORMADOS = ["solteiro", "casado", "uniao_estavel", "divorciado", "viuvo"] as const;
 export type EstadoCivilInformado = (typeof ESTADOS_CIVIS_INFORMADOS)[number];
@@ -161,6 +162,8 @@ export type HeloisaTurn = {
   /** Quando o cliente quer que falem com ele: "AAAA-MM-DDTHH:MM" ou "". */
   horarioContato: string;
   naoDeclaraIr: "titular" | "conjuge" | null;
+  /** Contato do cônjuge que ele escreveu nesta troca, como a IA leu ("" = nada). */
+  contatoConjuge: { telefone: string; email: string };
   /** Estado civil que o cliente disse nesta troca. */
   estadoCivilInformado: EstadoCivilInformado | null;
   ocupacaoInformada: OcupacaoInformada | null;
@@ -195,6 +198,8 @@ export const RESPOSTA_SCHEMA = {
     "ofereceu_documentos",
     "horario_contato",
     "nao_declara_ir",
+    "conjuge_telefone",
+    "conjuge_email",
     "estado_civil_informado",
     "ocupacao_informada",
   ],
@@ -269,6 +274,8 @@ export const RESPOSTA_SCHEMA = {
     ofereceu_documentos: { type: "boolean" },
     horario_contato: { type: "string" },
     nao_declara_ir: { type: "string", enum: ["nao_informado", "titular", "conjuge"] },
+    conjuge_telefone: { type: "string" },
+    conjuge_email: { type: "string" },
     estado_civil_informado: { type: "string", enum: ["nao_informado", ...ESTADOS_CIVIS_INFORMADOS] },
     ocupacao_informada: { type: "string", enum: ["nao_informado", ...OCUPACOES_INFORMADAS] },
   },
@@ -348,6 +355,8 @@ export type OpcoesTurno = {
     linkEnviado?: boolean;
     recebidos: string[];
     faltando: string[];
+    /** Telefone ou e-mail do cônjuge que falta, com o que dizer ao solicitar. */
+    contatoFalta?: string | null;
     /** Arquivos que chegaram nesta mensagem, já lidos. */
     chegaramAgora: string[];
   };
@@ -406,6 +415,7 @@ function blocoDocumentos(d: OpcoesTurno["documentos"]): string {
   if (!d) return "";
   const linhas = [
     `- Documentos para começar a análise: ${d.faltando.length === 0 ? "COMPLETOS" : `faltam ${d.faltando.join("; ")}`}${d.recebidos.length ? ` | já recebidos: ${d.recebidos.join("; ")}` : ""}`,
+    ...(d.contatoFalta ? [`- ${d.contatoFalta}.`] : []),
     `- Já oferecemos o link dos documentos? ${d.ofertada ? "sim" : "ainda não"}${
       d.linkEnviado === undefined ? "" : d.linkEnviado ? " | já ENVIAMOS o link" : " | o link ainda NÃO foi enviado"
     }`,
@@ -613,6 +623,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     ofereceuDocumentos: false,
     horarioContato: "",
     naoDeclaraIr: null,
+    contatoConjuge: { telefone: "", email: "" },
     estadoCivilInformado: null,
     ocupacaoInformada: null,
     audio: false,
@@ -677,6 +688,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
       obj.pedir_documentos === "link" || obj.pedir_documentos === "whatsapp" ? obj.pedir_documentos : null,
     ofereceuDocumentos: obj.ofereceu_documentos === true,
     horarioContato: typeof obj.horario_contato === "string" ? obj.horario_contato.trim() : "",
+    contatoConjuge: { telefone: str(obj.conjuge_telefone) ?? "", email: str(obj.conjuge_email) ?? "" },
     naoDeclaraIr:
       obj.nao_declara_ir === "titular" || obj.nao_declara_ir === "conjuge" ? obj.nao_declara_ir : null,
     ocupacaoInformada: (OCUPACOES_INFORMADAS as readonly string[]).includes(obj.ocupacao_informada as string)

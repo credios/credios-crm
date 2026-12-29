@@ -5,7 +5,7 @@ import type { DadosDaPagina } from "@/lib/portal/pagina";
 
 import { FOCO } from "./estilos";
 import { PortalPedido } from "./pedido/portal-pedido";
-import { PortalItem } from "./portal-item";
+import { PortalContato, PortalItem } from "./portal-item";
 import { PortalPerguntas } from "./portal-perguntas";
 import { PortalShell } from "./portal-shell";
 import { linkWhatsApp, numeroLegivel } from "./textos";
@@ -66,7 +66,9 @@ function PortalDocumentos({ token, dados }: { token: string; dados: DadosDaPagin
                   b.id === "inicial" && <PortalPerguntas token={token} perguntas={dados.perguntas} />
                 }
               >
-                {(item) => (
+                {(item) => item.contato ? (
+                  <PortalContato key={item.key} item={item} onSalvar={portal.salvarContato} />
+                ) : (
                   <PortalItem
                     key={item.key}
                     item={item}

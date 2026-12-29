@@ -108,6 +108,19 @@ export function usePortal(token: string, dados: DadosDaPagina, atualizarJa = fal
     return ok;
   }
 
+  /** Telefone e e-mail do cônjuge; campo vazio fica como está. */
+  async function salvarContato(contato: { telefone: string; email: string }): Promise<boolean> {
+    const ok = await fetch(`/api/portal/${token}/perfil`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ contatoConjuge: contato }),
+    })
+      .then((r) => r.ok)
+      .catch(() => false);
+    if (ok) router.refresh();
+    return ok;
+  }
+
   function terminar() {
     setTerminou(true);
     void fetch(`/api/portal/${token}/pronto`, { method: "POST" }).catch(() => {});
@@ -129,6 +142,7 @@ export function usePortal(token: string, dados: DadosDaPagina, atualizarJa = fal
     chegou,
     remover,
     dispensar,
+    salvarContato,
     terminou,
     terminar,
   };

@@ -29,7 +29,7 @@ describe("página de documentos", () => {
     const naPagina = montarPagina(casado, []).flatMap((b) => b.grupos.flatMap((g) => g.itens.map((i) => i.key)));
     expect(new Set(naPagina).size).toBe(naPagina.length);
     for (const i of listaDocumentos(casado)) expect(naPagina).toContain(i.key);
-    for (const k of naPagina) expect(CHAVES_CONHECIDAS.has(k), k).toBe(true);
+    for (const k of naPagina) expect(CHAVES_CONHECIDAS.has(k), k).toBe(k !== "conjuge_contato");
   });
 
   it("certidão e comprovante de residência ficam em 'pode ficar para depois'", () => {

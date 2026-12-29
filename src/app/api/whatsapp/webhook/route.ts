@@ -64,6 +64,12 @@ type MetaMessage = {
   video?: { id?: string; mime_type?: string; caption?: string };
   sticker?: { id?: string; mime_type?: string };
   location?: { name?: string; address?: string };
+  // Cartão de contato: é como muita gente manda o telefone do cônjuge.
+  contacts?: {
+    name?: { formatted_name?: string };
+    phones?: { phone?: string; wa_id?: string }[];
+    emails?: { email?: string }[];
+  }[];
 };
 type MetaStatus = {
   id?: string;
@@ -147,6 +153,14 @@ function lerConteudo(m: MetaMessage): Conteudo | null {
     return { text: "", midia: { id: m.sticker.id, tipo: "sticker", mime: m.sticker.mime_type } };
   if (m.type === "location")
     return { text: `📍 [o cliente enviou uma localização${m.location?.address ? `: ${m.location.address}` : ""}]` };
+  if (m.type === "contacts" && m.contacts?.length) {
+    const cartoes = m.contacts.slice(0, 5).map((c) =>
+      [c.name?.formatted_name, ...(c.phones ?? []).map((t) => t.phone ?? t.wa_id), ...(c.emails ?? []).map((e) => e.email)]
+        .filter(Boolean)
+        .join(", "),
+    );
+    return { text: `👤 [contato enviado: ${cartoes.filter(Boolean).join("; ")}]` };
+  }
   return null;
 }
 type MetaEntry = { changes?: MetaChange[] };

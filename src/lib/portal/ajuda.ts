@@ -9,6 +9,7 @@
 const DO_MAIS_FACIL = [
   "identidade",
   "conjuge_identidade",
+  "conjuge_contato",
   "iptu",
   "holerites",
   "conjuge_holerites",

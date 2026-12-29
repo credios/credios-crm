@@ -66,7 +66,10 @@ describe("statusEssenciais", () => {
   it("tudo recebido = nada faltando", () => {
     const docs = ["matricula", "iptu", "identidade", "irpf", "extratos_bancarios"].map((tipo) => ({ tipo, rotulo: tipo }));
     expect(statusEssenciais(solteiro, docs).filter((i) => !i.ok)).toEqual([]);
-    expect(statusEssenciais(casado, docs).filter((i) => !i.ok).map((i) => i.key)).toEqual(["conjuge_identidade"]);
+    expect(statusEssenciais(casado, docs).filter((i) => !i.ok).map((i) => i.key)).toEqual([
+      "conjuge_identidade",
+      "conjuge_contato",
+    ]);
   });
 });
 

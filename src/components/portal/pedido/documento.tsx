@@ -6,6 +6,7 @@ import type { ItemPagina } from "@/lib/portal/checklist";
 import type { ArquivoDaPagina } from "@/lib/portal/pagina";
 import { costumaSerPapel, ondeEncontrar, temVerso } from "@/lib/portal/ajuda";
 
+import { ContatoConjuge } from "../contato-conjuge";
 import type { Envio } from "../envio";
 import { BOTAO_TEXTO, FOCO } from "../estilos";
 import { ACEITOS, Barra, Fotos, oQueCabe, Remover } from "../portal-item";
@@ -90,9 +91,37 @@ export function Documento({
         </button>
       </h3>
       <div id={painel} hidden={!aberto} className="px-5 pb-7 sm:pr-7 sm:pl-17">
-        {aberto && <EnvioDoItem {...p} />}
+        {aberto && (item.contato ? <ContatoDoItem {...p} /> : <EnvioDoItem {...p} />)}
       </div>
     </li>
+  );
+}
+
+/** Telefone e e-mail do cônjuge: o cliente escreve, sem arquivo. */
+function ContatoDoItem({ item, portal, proximo, onProximo, onDepois, onMexeu }: Props) {
+  return (
+    <>
+      {!item.ok && <p className="mb-5 max-w-xl text-lg leading-relaxed text-pretty text-charcoal-500">{item.descricao}</p>}
+      <ContatoConjuge
+        item={item}
+        botao={BOTAO_CHEIO}
+        onSalvar={(contato) => {
+          // Fica aberto depois de salvar, com o botão do próximo à mão.
+          onMexeu?.();
+          return portal.salvarContato(contato);
+        }}
+      />
+      {item.ok && proximo && onProximo && (
+        <button type="button" onClick={onProximo} className={`mt-5 ${BOTAO_CHEIO}`}>
+          <span className="text-balance">Próximo: {proximo}</span>
+        </button>
+      )}
+      {!item.ok && onDepois && (
+        <button type="button" className={`mt-4 ${ACAO}`} onClick={onDepois}>
+          Mandar este depois
+        </button>
+      )}
+    </>
   );
 }
 

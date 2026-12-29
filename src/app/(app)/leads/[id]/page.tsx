@@ -69,6 +69,7 @@ import { STATUS_LEAD_LABEL } from "@/lib/constants";
 import { linkDoLead } from "@/lib/condominio/link";
 import { buscarCondominio } from "@/lib/condominio/persist";
 import { db } from "@/lib/db";
+import { textoListaParaCopiar } from "@/lib/documentos/essenciais";
 import { situacaoDocumentos } from "@/lib/documentos/leitura";
 import { formatBrlFromCents } from "@/lib/formatters/currency";
 import { minutosUteisEntre } from "@/lib/horario-comercial";
@@ -882,8 +883,8 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
     temCpf: Boolean(row.cpf),
     documentos: docsSit
       ? {
-          recebidos: docsSit.itens.filter((i) => i.ok).length,
-          essenciais: docsSit.itens.length,
+          recebidos: docsSit.itens.filter((i) => i.ok && !i.dado).length,
+          essenciais: docsSit.itens.filter((i) => !i.dado).length,
           algumRecebido: docsSit.algumRecebido,
         }
       : null,
@@ -1055,7 +1056,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
                     }
                   : null
               }
-              docsFaltando={docsSit ? docsSit.faltando.map((i) => i.rotulo) : []}
+              docsFaltando={docsSit ? docsSit.faltando.filter((i) => !i.dado).map((i) => i.rotulo) : []}
               temDocumentos={Boolean(docsSit?.algumRecebido)}
             />
           )}
@@ -1106,7 +1107,7 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
       rotulo: "Documentos",
       contador:
         docsSit && docsSit.algumRecebido
-          ? `${docsSit.itens.filter((i) => i.ok).length}/${docsSit.itens.length}`
+          ? `${docsSit.itens.filter((i) => i.ok && !i.dado).length}/${docsSit.itens.filter((i) => !i.dado).length}`
           : null,
       conteudo:
         docsRows === null ? (
@@ -1119,7 +1120,9 @@ async function CorpoBlock({ ctx }: { ctx: Contexto }) {
               rotulo: i.rotulo,
               ok: i.ok,
               pendencia: i.pendencia,
+              dado: i.dado,
             }))}
+            textoLista={docsSit && textoListaParaCopiar(docsSit.perfil, docsSit.itens, docsRows.map((d) => d.tipo))}
             canGerarLink={ctx.canEdit}
             leadTemEmail={Boolean(row.email)}
           />
