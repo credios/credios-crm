@@ -6,7 +6,6 @@
 // segue a régua do funil (5k titular / 8k somando com cônjuge, unificação
 // de 09/07/2026 — antes era 6k fixo).
 
-import { imovelForaDaPolitica } from "@/lib/capi/regras";
 import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
 import {
   FUNIL_MIN_IMOVEL_CENTAVOS,
@@ -14,8 +13,9 @@ import {
   rendaQualificaCentavos,
 } from "@/lib/politica-credito";
 
-// A partir de R$ 500k (ou Perfil A1) o dono é o Gabriel; abaixo, Rodrigo.
-const CREDITO_LIMITE_GABRIEL_CENTAVOS = 50_000_000;
+// Crédito a partir de R$ 500 mil é do Gabriel; abaixo, do Rodrigo. Mesmo corte
+// das regras de roteamento dos perfis AA, A e B.
+export const CREDITO_LIMITE_GABRIEL_CENTAVOS = 50_000_000;
 
 export const AGENDA_CONSULTOR_ALTO = "gabriel.meirelles@credios.com.br";
 export const AGENDA_CONSULTOR_PADRAO = "rodrigo@credios.com.br";
@@ -36,6 +36,7 @@ export type LeadPrequal = {
   valorImovelCentavos: number | null;
   rendaMensalCentavos: number | null;
   tipoImovel: string | null;
+  tipoImovelDetalhes?: string | null;
   // Composição de renda com cônjuge (regra 5k/8k do funil). Opcionais pra
   // não quebrar chamadas antigas — ausentes contam como "não compõe".
   conjugeCompoeRenda?: boolean | null;
@@ -46,26 +47,17 @@ export type LeadPrequal = {
 export function elegivelAgendaPublica(l: LeadPrequal): boolean {
   if ((l.valorCreditoCentavos ?? 0) < REUNIAO_MIN_CREDITO_CENTAVOS) return false;
   if ((l.valorImovelCentavos ?? 0) < FUNIL_MIN_IMOVEL_CENTAVOS) return false;
-  // Perfil A (imóvel ≥ R$ 1 mi) vê a agenda mesmo com imóvel comercial e sem a
-  // régua de renda (empresário declara pró-labore baixo). Fora: rural e
-  // terreno fora de condomínio. O corte de score segue no webhook.
-  if (ehPerfilA(calcularPerfil(l))) return !imovelForaDaPolitica(l.tipoImovel);
+  // Perfis A e AA veem a agenda sem a régua de renda (empresário declara
+  // pró-labore baixo). O corte de score segue no webhook.
+  if (ehPerfilA(calcularPerfil(l))) return true;
   const rendaConjuge = l.conjugeCompoeRenda === true ? (l.conjugeRendaCentavos ?? 0) : 0;
   if (!rendaQualificaCentavos(l.rendaMensalCentavos ?? 0, rendaConjuge)) return false;
   if (!l.tipoImovel || !TIPOS_ACEITOS.has(normalizar(l.tipoImovel))) return false;
   return true;
 }
 
-/**
- * E-mail do consultor dono da agenda. Perfil A segue o nível (A1 → sócio, A2 →
- * consultor); fora do Perfil A, pedido a partir de R$ 500 mil → sócio.
- */
-export function consultorAgendaEmail(
-  valorCreditoCentavos: number | null,
-  perfil: string | null = null,
-): string {
-  if (perfil === "A1") return AGENDA_CONSULTOR_ALTO;
-  if (perfil === "A2") return AGENDA_CONSULTOR_PADRAO;
+/** E-mail do consultor dono da agenda, pelo valor do crédito. */
+export function consultorAgendaEmail(valorCreditoCentavos: number | null): string {
   return (valorCreditoCentavos ?? 0) >= CREDITO_LIMITE_GABRIEL_CENTAVOS
     ? AGENDA_CONSULTOR_ALTO
     : AGENDA_CONSULTOR_PADRAO;

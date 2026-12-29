@@ -1,18 +1,18 @@
 // O que a tela de sucesso do site precisa saber sobre quem vai atender um
-// lead de Perfil A: o consultor (primeiro nome) e quando ele fala.
+// lead AA, A ou B: o consultor (primeiro nome) e quando ele fala. O perfil não
+// vai junto: a resposta chega ao navegador do cliente e ele traz o score.
 
 import { eq } from "drizzle-orm";
 
 import { users } from "../../../db/schema";
-import { AGENDA_CONSULTOR_ALTO, AGENDA_CONSULTOR_PADRAO } from "@/lib/agenda/prequal";
+import { consultorAgendaEmail } from "@/lib/agenda/prequal";
 import { db } from "@/lib/db";
 import { dentroHorarioComercial, obterHoraBrt } from "@/lib/horario-comercial";
 import { consultorDeCobertura } from "@/lib/routing/cobertura";
 
-import { ehPerfilA } from "./perfil";
+import { temDonoNaEntrada } from "./perfil";
 
 export type Atendimento = {
-  nivel: "A1" | "A2";
   consultor: string;
   quando: "hoje" | "proximo_dia_util";
 };
@@ -30,15 +30,15 @@ export function quandoFalaremos(agora: Date = new Date()): Atendimento["quando"]
 export async function atendimentoDoLead(lead: {
   perfilLead: string | null;
   consultorId: string | null;
+  valorCreditoCentavos: number | null;
 }): Promise<Atendimento | null> {
-  const nivel = lead.perfilLead;
-  if (!ehPerfilA(nivel)) return null;
+  if (!temDonoNaEntrada(lead.perfilLead)) return null;
   const filtro = lead.consultorId
     ? eq(users.id, lead.consultorId)
-    : eq(users.email, nivel === "A1" ? AGENDA_CONSULTOR_ALTO : AGENDA_CONSULTOR_PADRAO);
+    : eq(users.email, consultorAgendaEmail(lead.valorCreditoCentavos));
   const u =
     (await consultorDeCobertura()) ??
     (await db.select({ nome: users.nome }).from(users).where(filtro).limit(1))[0];
   if (!u) return null;
-  return { nivel, consultor: u.nome.split(/\s+/)[0] ?? u.nome, quando: quandoFalaremos() };
+  return { consultor: u.nome.split(/\s+/)[0] ?? u.nome, quando: quandoFalaremos() };
 }

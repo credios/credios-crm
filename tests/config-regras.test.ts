@@ -29,8 +29,8 @@ describe("textos das regras de roteamento", () => {
         }),
       ),
     ).toBe("crédito a partir de R$ 500.000 · UF: SC, PR · no horário comercial");
-    expect(resumirCondicoes({ produto_in: ["CONDOMINIO"], perfil_in: ["A1"] })).toBe(
-      "produto: Condomínio · perfil: A1",
+    expect(resumirCondicoes({ produto_in: ["CONDOMINIO"], perfil_in: ["AA", "padrao"] })).toBe(
+      "produto: Condomínio · perfil: AA, Padrão",
     );
     expect(resumirCondicoes({ valida_ate: "2026-12-31" })).toBe("vale até 31/12/2026");
     expect(resumirCondicoes({ horario_comercial: false })).toBe("fora do horário comercial");

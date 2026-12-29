@@ -81,11 +81,6 @@ describe("consultorAgendaEmail", () => {
     expect(consultorAgendaEmail(49_999_999)).toBe(AGENDA_CONSULTOR_PADRAO);
     expect(consultorAgendaEmail(10_000_000)).toBe(AGENDA_CONSULTOR_PADRAO);
   });
-
-  it("Perfil A segue o nível, não o valor", () => {
-    expect(consultorAgendaEmail(10_000_000, "A1")).toBe(AGENDA_CONSULTOR_ALTO);
-    expect(consultorAgendaEmail(90_000_000, "A2")).toBe(AGENDA_CONSULTOR_PADRAO);
-  });
 });
 
 describe("agenda token", () => {

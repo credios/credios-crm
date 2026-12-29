@@ -7,7 +7,12 @@ import { slaAlertas } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { conferirPromessa } from "@/lib/promessas/registrar";
 import { dentroHorarioComercial, minutosUteisEntre } from "@/lib/horario-comercial";
-import { ehPerfilA, SLA_PERFIL_A_MINUTOS_UTEIS } from "@/lib/leads/perfil";
+import {
+  ehPerfilA,
+  type PerfilA,
+  SLA_PERFIL_A_MINUTOS_UTEIS,
+  sqlEhPerfilA,
+} from "@/lib/leads/perfil";
 import { pilotoIaLigado, sqlNoPiloto } from "@/lib/piloto/sql";
 import { sqlPrazoDesde } from "@/lib/sla/prazo";
 
@@ -19,8 +24,8 @@ export type NewSlaAlert = {
   leadNome: string;
   consultorId: string;
   atribuidoEm: Date | null;
-  /** 'A1' | 'A2' quando o alerta é do prazo de 15 minutos úteis. */
-  perfil: "A1" | "A2" | null;
+  /** Perfil A ou AA quando o alerta é do prazo de 15 minutos úteis. */
+  perfil: PerfilA | null;
 };
 
 export type SlaCheckResult = {
@@ -84,7 +89,7 @@ export async function checkSlaPrimeiroContato(
       ${pilotoIaLigado() ? `AND NOT ${sqlNoPiloto("l.id")}` : ""}
       AND (
         (
-          COALESCE(l.perfil_lead, 'padrao') NOT IN ('A1', 'A2')
+          NOT (${sqlEhPerfilA("l.perfil_lead")})
           AND l.atribuido_em <= '${cutoffIso}'
           AND NOT EXISTS (
             SELECT 1 FROM public.interacoes i
@@ -94,7 +99,7 @@ export async function checkSlaPrimeiroContato(
           )
         )
         OR (
-          l.perfil_lead IN ('A1', 'A2')
+          ${sqlEhPerfilA("l.perfil_lead")}
           AND l.atribuido_em <= '${cutoffPerfilAIso}'
           AND l.atribuido_em > now() - interval '4 days'
           AND NOT EXISTS (

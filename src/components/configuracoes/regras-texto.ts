@@ -27,7 +27,7 @@ export function resumirCondicoes(c: RuleCondicoes): string {
       `produto: ${c.produto_in.map((p) => PRODUTO_LABEL_CURTO[p as Produto] ?? p).join(", ")}`,
     );
   }
-  if (c.perfil_in?.length) partes.push(`perfil: ${c.perfil_in.join(", ")}`);
+  if (c.perfil_in?.length) partes.push(`perfil: ${c.perfil_in.map((p) => (p === "padrao" ? "Padrão" : p)).join(", ")}`);
   if (c.valor_credito_min != null) partes.push(`crédito a partir de ${reais(c.valor_credito_min)}`);
   if (c.valor_credito_max != null) partes.push(`crédito até ${reais(c.valor_credito_max)}`);
   if (c.valor_imovel_min != null) partes.push(`imóvel a partir de ${reais(c.valor_imovel_min)}`);

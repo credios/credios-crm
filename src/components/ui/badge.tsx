@@ -18,9 +18,9 @@ const badgeVariants = cva(
         success: "bg-success-bg text-success-fg",
         warning: "bg-warning-bg text-warning-fg",
         danger: "bg-danger-bg text-danger-fg",
-        // Perfil A2, "operação concluída".
+        // Perfil A, "operação concluída".
         gold: "bg-gold-soft text-gold-soft-fg",
-        // Perfil A1.
+        // Perfil AA.
         "gold-solid": "bg-gold text-gold-foreground",
         // Contador: pílula.
         count: "h-[18px] rounded-full bg-muted px-1.5 tabular-nums text-fg-secondary",

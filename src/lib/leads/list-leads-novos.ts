@@ -20,7 +20,7 @@ export type LeadNovoCard = {
   rendaMensalCentavos: number | null;
   tipoImovel: string | null;
   origem: string | null;
-  /** "A1" | "A2" | null. */
+  /** `PerfilLead` ou null (só CGI tem perfil). */
   perfil: string | null;
   /** `qualif_whatsapp_status`: o que a Heloísa fez com o lead. */
   heloisa: string | null;

@@ -114,8 +114,10 @@ export async function capiEvento(
  * Eventos do cadastro no site — o par dos eventos do pixel.
  *
  *   parcial (sem objetivo de crédito) → só `PartialLead`
- *   completo e não recusado → `SimDone` sempre; `Lead` e `LeadPlus` conforme
- *   `decidirMidia` (a MESMA decisão devolvida ao navegador)
+ *   completo → `SimDone` sempre, inclusive para quem o site recusou: ele diz só
+ *   que a pessoa já se cadastrou (tira dos anúncios quem já veio)
+ *   completo e não recusado → `Lead` conforme `decidirMidia` (a MESMA decisão
+ *   devolvida ao navegador)
  *
  * `metaEventId` é o eventID gerado no navegador: pixel e servidor só
  * deduplicam com nome + id idênticos.
@@ -123,19 +125,15 @@ export async function capiEvento(
 export async function capiOnLeadCreated(
   lead: CapiLeadFields,
   metaEventId: string | null | undefined,
-  score: number | null,
 ): Promise<void> {
-  if (lead.status === "desqualificado") return; // recusado pela pré-qualificação
   const quando = new Date();
   if (!lead.objetivoCredito) {
     await capiEvento(lead, "PartialLead", { origem: "site", quando });
     return;
   }
 
-  const decisao = decidirMidia(lead, score);
   const eventos: EventoMeta[] = ["SimDone"];
-  if (decisao.lead) eventos.push("Lead");
-  if (decisao.leadPlus) eventos.push("LeadPlus");
+  if (decidirMidia(lead).lead) eventos.push("Lead");
   await Promise.all(
     eventos.map((evento) =>
       capiEvento(lead, evento, { origem: "site", eventId: metaEventId, quando }),

@@ -33,6 +33,7 @@ import { endOfDayBrt, startOfDayBrt, todayYmdBrt } from "@/lib/datetime/brt";
 import { cadenciaDoLead, listCadencias } from "@/lib/cadencia/config";
 import { prepararMensagem } from "@/lib/cadencia/render";
 import { chaveDaTarefa, type CadenciaStatus } from "@/lib/cadencia/tipos";
+import { PERFIS_A } from "@/lib/leads/perfil";
 import { condicoesAtalhoSaude } from "@/lib/leads/busca";
 import { NAO_CONTATO_TIPOS } from "@/lib/leads/interacao-tipos";
 import { levaLink } from "@/lib/leads/mensagem-pronta";
@@ -352,14 +353,14 @@ async function anexarMensagens(
   }
 }
 
-/** Selo A1/A2 (e a prioridade do Perfil A no "Agora"). */
+/** Selo AA, A ou B (e a prioridade do Perfil A no "Agora"). */
 async function anexarPerfil(itens: FilaItem[]): Promise<void> {
   const ids = Array.from(new Set(itens.map((i) => i.leadId)));
   if (ids.length === 0) return;
   const perfis = await db
     .select({ id: leadsTable.id, perfil: leadsTable.perfilLead })
     .from(leadsTable)
-    .where(and(inArray(leadsTable.id, ids), inArray(leadsTable.perfilLead, ["A1", "A2"])));
+    .where(and(inArray(leadsTable.id, ids), inArray(leadsTable.perfilLead, [...PERFIS_A, "B"])));
   const porId = new Map(perfis.map((p) => [p.id, p.perfil]));
   for (const item of itens) item.perfil = porId.get(item.leadId) ?? null;
 }

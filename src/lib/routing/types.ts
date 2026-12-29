@@ -21,7 +21,8 @@ export type RuleCondicoes = {
   tipo_imovel_in?: string[];
   /** Produtos (src/lib/produtos.ts). Ausente = vale pra qualquer produto. */
   produto_in?: string[];
-  /** Perfis do lead (src/lib/leads/perfil.ts): 'A1', 'A2', 'padrao'. */
+  /** Categorias do lead (src/lib/leads/perfil.ts): 'AA', 'A', 'B', 'padrao'. Sem o
+   *  número: na entrada do lead o score ainda não foi consultado. */
   perfil_in?: string[];
   /** true = só vale dentro do horário comercial; false = só fora; ausente = não importa. */
   horario_comercial?: boolean;
@@ -66,6 +67,7 @@ export type RoutingContext = {
   estado: string | null;
   origem: string | null;
   tipoImovel: string | null;
+  tipoImovelDetalhes?: string | null;
   /** Ausente = CGI (todo lead anterior ao multiproduto). */
   produto?: string | null;
   /**

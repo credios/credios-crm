@@ -75,7 +75,7 @@ export type LeadHeaderData = {
   nome: string;
   status: string;
   produto: string;
-  /** "A1" | "A2" | "padrao" | null (só CGI tem perfil). */
+  /** `PerfilLead` ou null (só CGI tem perfil). */
   perfil: string | null;
   whatsapp: string | null;
   email: string | null;

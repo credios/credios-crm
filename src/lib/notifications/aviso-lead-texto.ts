@@ -3,6 +3,8 @@
 //   "Olá, {{1}}! Um lead {{2}} entrou no funil e está com você.
 //    Nome: {{3}} / Crédito pedido: {{4}} / Imóvel: {{5}} ..."  + botão "Abrir no CRM".
 
+import { ehPerfilA, type PerfilA } from "@/lib/leads/perfil";
+
 /** Variável de modelo não aceita quebra de linha, tab nem espaços em sequência. */
 export function variavelLimpa(v: string, max = 60): string {
   const limpo = v.replace(/\s+/g, " ").trim().slice(0, max);
@@ -16,7 +18,7 @@ const reais = (centavos: number | null) =>
 
 export function variaveisDoAviso(input: {
   consultorNome: string;
-  perfil: "A1" | "A2";
+  perfil: PerfilA;
   leadNome: string;
   valorCreditoCentavos: number | null;
   valorImovelCentavos: number | null;
@@ -75,7 +77,7 @@ export function variaveisDaReuniao(input: {
   const marca =
     input.produto === "CONDOMINIO"
       ? " (condomínio)"
-      : input.perfil === "A1" || input.perfil === "A2"
+      : ehPerfilA(input.perfil)
         ? ` (lead ${input.perfil})`
         : "";
   const local = [input.cidade, input.estado].filter(Boolean).join("/");

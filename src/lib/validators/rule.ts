@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { FAMILIAS_PERFIL } from "@/lib/leads/perfil";
 import { PRODUTOS } from "@/lib/produtos";
 
 export const ruleCondicoesSchema = z
@@ -15,7 +16,7 @@ export const ruleCondicoesSchema = z
     origem_in: z.array(z.string().min(1)).min(1).optional(),
     tipo_imovel_in: z.array(z.string().min(1)).min(1).optional(),
     produto_in: z.array(z.enum(PRODUTOS)).min(1).optional(),
-    perfil_in: z.array(z.enum(["A1", "A2", "padrao"])).min(1).optional(),
+    perfil_in: z.array(z.enum(FAMILIAS_PERFIL)).min(1).optional(),
     horario_comercial: z.boolean().optional(),
     valida_ate: z.iso.date("Data inválida").optional(),
   })

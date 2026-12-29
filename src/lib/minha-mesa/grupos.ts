@@ -5,6 +5,7 @@
 
 import { toYmdInBrt } from "@/lib/datetime/brt";
 import { dentroHorarioComercial, DIAS_SEM_EXPEDIENTE, feriadosNacionais } from "@/lib/horario-comercial";
+import { ehPerfilA } from "@/lib/leads/perfil";
 import type { MensagemDaAcao } from "@/lib/mensagens/tipos";
 import { tituloPromessa } from "@/lib/promessas/hora";
 import { rotuloMotivo } from "@/lib/promessas/regras";
@@ -119,7 +120,7 @@ export type FilaItem = {
   cidade: string | null;
   estado: string | null;
   valorCreditoCentavos: number | null;
-  /** 'A1' | 'A2' para a etiqueta. */
+  /** Perfil do lead para a etiqueta (AA, A ou B). */
   perfil?: string | null;
   grupo: GrupoMesa;
   /** Texto de gente: "1º contato atrasado há 40 min". */
@@ -390,7 +391,7 @@ export function cadenciaParada(f: {
 }
 
 function prazoPrimeiroContato(perfil: string | null): number {
-  return perfil === "A1" || perfil === "A2"
+  return ehPerfilA(perfil)
     ? PRAZO_PRIMEIRO_CONTATO_PERFIL_A_MIN
     : PRAZO_PRIMEIRO_CONTATO_MIN;
 }
@@ -589,7 +590,7 @@ const PESO_GRUPO: Record<GrupoMesa, number> = { agora: 3, hoje: 2, decidir: 1 };
 
 /** Lead novo de Perfil A passa na frente de tudo no "Agora". */
 function perfilAEmNovo(i: FilaItem): number {
-  return i.perfil && i.status === "novo" ? 1 : 0;
+  return ehPerfilA(i.perfil) && i.status === "novo" ? 1 : 0;
 }
 
 function porPrioridade(a: FilaItem, b: FilaItem): number {

@@ -11,7 +11,7 @@ import { getAppUser } from "@/lib/auth/get-app-user";
 import { maskLeadForPerfil, maskMetadataInteracao } from "@/lib/auth/mascaramento";
 import { checkPermission } from "@/lib/auth/permissions";
 import { liberarLeadSegurado } from "@/lib/capi/liberar";
-import { imovelAConferir } from "@/lib/capi/regras";
+import { leadSegurado } from "@/lib/capi/regras";
 import {
   buscarCondominio,
   nomeDoParceiro,
@@ -255,8 +255,11 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     );
   }
 
-  // Corrigiu um imóvel que parecia digitado errado: solta o aviso à Meta.
-  if ("valorImovelCentavos" in updates && imovelAConferir(existing)) {
+  // Corrigiu um valor que parecia errado, ou confirmou o terreno em condomínio:
+  // solta o aviso à Meta.
+  const mexeuNoImovel =
+    "valorImovelCentavos" in updates || "tipoImovel" in updates || "tipoImovelDetalhes" in updates;
+  if (mexeuNoImovel && leadSegurado(existing)) {
     after(() => liberarLeadSegurado(id));
   }
 

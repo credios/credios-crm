@@ -1,29 +1,77 @@
 import { describe, expect, it } from "vitest";
 
 import { elegivelAgendaPublica } from "@/lib/agenda/prequal";
-import { marcaDividaLoteadora } from "@/lib/sdr/qualificacao";
+import { descreverPerfil } from "@/components/leads/perfil-badge";
+import { marcaClasseImovel, marcaDividaLoteadora } from "@/lib/sdr/qualificacao";
 import { decidirMidia, imovelForaDaPolitica, valorDoEvento, valorFaixaReais } from "@/lib/capi/regras";
 import { minutosUteisEntre, primeiroInicioComAntecedencia } from "@/lib/horario-comercial";
-import { calcularPerfil } from "@/lib/leads/perfil";
+import { calcularPerfil, ehPerfilA, type LeadParaPerfil, PERFIS_A } from "@/lib/leads/perfil";
 import { matchesConditions } from "@/lib/routing/conditions";
 
 const mi = 100_000_000;
 const mil = 100_000;
 
 describe("calcularPerfil", () => {
-  const p = (imovel: number, credito: number, produto = "CGI") =>
-    calcularPerfil({ produto, valorImovelCentavos: imovel, valorCreditoCentavos: credito });
+  const base = {
+    produto: "CGI",
+    valorImovelCentavos: 900 * mil,
+    valorCreditoCentavos: 300 * mil,
+    tipoImovel: "Apartamento",
+    scoreCredito: 700 as number | null,
+  };
+  const p = (extra: Partial<LeadParaPerfil> = {}) => calcularPerfil({ ...base, ...extra });
+  const aa = { valorImovelCentavos: 1500 * mil, valorCreditoCentavos: 700 * mil };
 
-  it("A1: pedido ≥ 500 mil com imóvel ≥ 1 mi, ou imóvel ≥ 2 mi", () => {
-    expect(p(mi, 500 * mil)).toBe("A1");
-    expect(p(2 * mi, 100 * mil)).toBe("A1");
+  it("A: imóvel de R$ 900 mil com crédito de R$ 300 mil; o número é o score", () => {
+    expect(p()).toBe("A1");
+    expect(p({ scoreCredito: 699 })).toBe("A2");
+    expect(p({ scoreCredito: 600 })).toBe("A2");
+    expect(p({ scoreCredito: 599 })).toBe("B");
+    expect(p({ scoreCredito: null })).toBe("A");
   });
-  it("A2: imóvel de 1 a 2 mi com pedido menor", () => {
-    expect(p(mi, 499 * mil)).toBe("A2");
+  it("AA: imóvel de R$ 1,5 mi com crédito de R$ 700 mil", () => {
+    expect(p(aa)).toBe("AA1");
+    expect(p({ ...aa, scoreCredito: 650 })).toBe("AA2");
+    expect(p({ ...aa, scoreCredito: 400 })).toBe("B");
+    expect(p({ ...aa, scoreCredito: null })).toBe("AA");
+    expect(p({ ...aa, valorCreditoCentavos: 699 * mil })).toBe("A1");
+    expect(p({ ...aa, valorImovelCentavos: 1499 * mil })).toBe("A1");
   });
-  it("padrão abaixo de 1 mi; sem perfil fora do CGI", () => {
-    expect(p(99 * 1_000_000, 600 * mil)).toBe("padrao");
-    expect(p(3 * mi, mi, "CONDOMINIO")).toBeNull();
+  it("abaixo de um dos dois valores não tem categoria, com qualquer score", () => {
+    expect(p({ valorImovelCentavos: 899 * mil })).toBe("padrao");
+    expect(p({ valorImovelCentavos: 5000 * mil, valorCreditoCentavos: 299 * mil })).toBe("padrao");
+    expect(p({ valorImovelCentavos: null })).toBe("padrao");
+  });
+  it("só imóvel residencial; o que o cliente confirmou vale mais que o cadastro", () => {
+    for (const t of ["Casa", "Casa de rua", "Casa de condomínio", "Apartamento", "Terreno em condomínio"]) {
+      expect(p({ tipoImovel: t })).toBe("A1");
+    }
+    for (const t of ["Sala comercial", "Galpão", "Loja", "Rural", "Outro", "Terreno", null]) {
+      expect(p({ tipoImovel: t })).toBe("B");
+    }
+    const det = marcaClasseImovel;
+    expect(p({ tipoImovel: "Terreno", tipoImovelDetalhes: det("terreno_em_condominio") })).toBe("A1");
+    expect(p({ tipoImovel: "Terreno", tipoImovelDetalhes: det("terreno_fora_condominio") })).toBe("B");
+    expect(p({ tipoImovel: "Casa de rua", tipoImovelDetalhes: det("comercial") })).toBe("B");
+    expect(p({ tipoImovel: "Outro", tipoImovelDetalhes: det("residencial") })).toBe("A1");
+    expect(
+      p({
+        tipoImovel: "Terreno",
+        tipoImovelDetalhes: `${det("terreno_em_condominio")}\n${marcaDividaLoteadora("sim")}`,
+      }),
+    ).toBe("B");
+  });
+  it("sem perfil fora do CGI", () => {
+    expect(p({ produto: "CONDOMINIO" })).toBeNull();
+  });
+  it("etiqueta: B e padrão não são Perfil A; o texto diz o critério", () => {
+    expect(PERFIS_A.every(ehPerfilA)).toBe(true);
+    expect([null, "B", "padrao"].some(ehPerfilA)).toBe(false);
+    expect(descreverPerfil("AA2")).toBe(
+      "Perfil AA2: imóvel residencial a partir de R$ 1,5 milhão e crédito a partir de R$ 700 mil; score de 600 a 699.",
+    );
+    expect(descreverPerfil("A")).toMatch(/score ainda não consultado/);
+    expect(descreverPerfil("padrao")).toBeNull();
   });
 });
 
@@ -31,48 +79,43 @@ describe("faixa de valor e decisão de mídia", () => {
   it("faixas do plano", () => {
     expect(valorFaixaReais(49_999_999)).toBeNull();
     expect(valorFaixaReais(50_000_000)).toBe(200);
-    expect(valorFaixaReais(mi)).toBe(500);
-    expect(valorFaixaReais(2 * mi)).toBe(1000);
+    expect(valorFaixaReais(900 * mil)).toBe(500);
+    expect(valorFaixaReais(1500 * mil)).toBe(1000);
     expect(valorFaixaReais(4 * mi)).toBe(1500);
     expect(valorDoEvento("SubmitApplication", mi)).toBe(4000);
     expect(valorDoEvento("SimDone", mi)).toBeNull();
   });
 
-  it("LeadPlus exige Perfil A, score ≥ 650 conhecido e imóvel na política", () => {
-    const lead = { produto: "CGI", valorImovelCentavos: mi, tipoImovel: "Casa de rua" };
-    expect(decidirMidia(lead, 650)).toEqual({ lead: true, leadPlus: true, valor: 500 });
-    expect(decidirMidia(lead, 649).leadPlus).toBe(false);
-    expect(decidirMidia(lead, null)).toMatchObject({ lead: true, leadPlus: false });
-    expect(decidirMidia({ ...lead, tipoImovel: "Rural" }, 800).leadPlus).toBe(false);
-    expect(decidirMidia({ ...lead, valorImovelCentavos: 80_000_000 }, 800).leadPlus).toBe(false);
+  it("Lead: imóvel residencial a partir de R$ 900 mil", () => {
+    const lead = { produto: "CGI", valorImovelCentavos: 900 * mil, tipoImovel: "Casa de rua" };
+    const nada = { lead: false, valor: null };
+    expect(decidirMidia(lead)).toEqual({ lead: true, valor: 500 });
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 899 * mil })).toEqual(nada);
+    expect(decidirMidia({ ...lead, tipoImovel: "Sala comercial" })).toEqual(nada);
+    expect(decidirMidia({ ...lead, tipoImovel: "Terreno" })).toEqual(nada);
+    expect(decidirMidia({ ...lead, status: "desqualificado" })).toEqual(nada);
+    expect(decidirMidia({ ...lead, produto: "CONDOMINIO" })).toEqual(nada);
   });
 
   it("imóvel que parece digitado errado espera confirmação", () => {
     // Caso real de 25/12/2026: R$ 420 mil declarados como R$ 40 milhões.
-    const lead = {
-      produto: "CGI",
-      valorImovelCentavos: 40 * mi,
-      valorCreditoCentavos: 250 * mil,
-      tipoImovel: "Apartamento",
-    };
-    const nada = { lead: false, leadPlus: false, valor: null };
-    expect(decidirMidia(lead, 668)).toEqual(nada);
-    expect(decidirMidia({ ...lead, valorImovelCentavos: 20 * mi }, 668)).toEqual(nada);
+    const lead = { produto: "CGI", valorImovelCentavos: 40 * mi, tipoImovel: "Apartamento" };
+    const nada = { lead: false, valor: null };
+    expect(decidirMidia(lead)).toEqual(nada);
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 20 * mi })).toEqual(nada);
     // Abaixo do corte segue como sempre.
-    expect(decidirMidia({ ...lead, valorImovelCentavos: 20 * mi - 1 }, 668).lead).toBe(true);
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 20 * mi - 1 }).lead).toBe(true);
     // Confirmado pelo cliente ou pela equipe: vale.
-    const vale = { lead: true, leadPlus: true, valor: 1500 };
-    expect(decidirMidia(lead, 668, { clienteConfirmou: true })).toEqual(vale);
-    expect(decidirMidia({ ...lead, valoresRevisadoEm: new Date() }, 668)).toEqual(vale);
+    const vale = { lead: true, valor: 1500 };
+    expect(decidirMidia(lead, { clienteConfirmou: true })).toEqual(vale);
+    expect(decidirMidia({ ...lead, valoresRevisadoEm: new Date() })).toEqual(vale);
     // Corrigido para R$ 420 mil: nunca foi Lead.
-    expect(decidirMidia({ ...lead, valorImovelCentavos: 420 * mil }, 668)).toEqual(nada);
+    expect(decidirMidia({ ...lead, valorImovelCentavos: 420 * mil })).toEqual(nada);
     // Corrigir só a renda não confirma o imóvel; dizer que está tudo certo, sim.
     const revisado = { ...lead, valoresRevisadoEm: new Date(), valoresSuspeitos: { campos: { renda: true } } };
-    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "dividido_por_1000" }, 668)).toEqual(nada);
-    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "corrigido" }, 668)).toEqual(nada);
-    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "mantido" }, 668)).toEqual(vale);
-    // Confirmar o valor não passa por cima do score.
-    expect(decidirMidia(lead, 540, { clienteConfirmou: true })).toEqual(nada);
+    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "dividido_por_1000" })).toEqual(nada);
+    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "corrigido" })).toEqual(nada);
+    expect(decidirMidia({ ...revisado, valoresRevisadoAcao: "mantido" })).toEqual(vale);
   });
 
   it("terreno só dentro de condomínio", () => {
@@ -86,29 +129,32 @@ describe("faixa de valor e decisão de mídia", () => {
 
 describe("agenda do Perfil A", () => {
   const base = {
-    valorCreditoCentavos: 600 * mil,
-    valorImovelCentavos: 2 * mi,
+    valorCreditoCentavos: 300 * mil,
+    valorImovelCentavos: 900 * mil,
     rendaMensalCentavos: 100_000,
-    tipoImovel: "Sala comercial",
+    tipoImovel: "Apartamento",
   };
-  it("vê a agenda mesmo com imóvel comercial e renda baixa; rural não", () => {
+  it("vê a agenda mesmo com renda baixa; B segue a régua comum", () => {
     expect(elegivelAgendaPublica(base)).toBe(true);
+    expect(elegivelAgendaPublica({ ...base, valorCreditoCentavos: 299 * mil })).toBe(false);
+    expect(elegivelAgendaPublica({ ...base, tipoImovel: "Sala comercial" })).toBe(false);
     expect(elegivelAgendaPublica({ ...base, tipoImovel: "Rural" })).toBe(false);
-    expect(elegivelAgendaPublica({ ...base, valorImovelCentavos: 80_000_000 })).toBe(false);
   });
 });
 
 describe("roteamento por perfil", () => {
   const ctx = {
-    valorCreditoCentavos: 100 * mil,
-    valorImovelCentavos: mi,
+    valorCreditoCentavos: 700 * mil,
+    valorImovelCentavos: 1500 * mil,
     estado: "SC",
     origem: null,
-    tipoImovel: null,
+    tipoImovel: "Casa de rua",
   };
-  it("perfil_in casa com o perfil calculado", () => {
-    expect(matchesConditions(ctx, { perfil_in: ["A2"] })).toBe(true);
-    expect(matchesConditions(ctx, { perfil_in: ["A1"] })).toBe(false);
+  it("perfil_in compara a categoria, sem o número do score", () => {
+    expect(matchesConditions(ctx, { perfil_in: ["AA"] })).toBe(true);
+    expect(matchesConditions(ctx, { perfil_in: ["A", "B"] })).toBe(false);
+    expect(matchesConditions({ ...ctx, tipoImovel: "Galpão" }, { perfil_in: ["B"] })).toBe(true);
+    expect(matchesConditions({ ...ctx, valorCreditoCentavos: 100 * mil }, { perfil_in: ["padrao"] })).toBe(true);
   });
 });
 

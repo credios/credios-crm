@@ -239,7 +239,7 @@ export function LeadList({ result, consultores, sources, perfil, userId }: Props
       {
         id: "perfil",
         header: "Perfil",
-        meta: meta({ col: "w-14", celula: "px-2" }),
+        meta: meta({ col: "w-16", celula: "px-2" }),
         cell: ({ row }) => <PerfilBadge perfil={row.original.perfilLead} compacto />,
       },
       {

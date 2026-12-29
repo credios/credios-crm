@@ -33,7 +33,7 @@ describe("regra temporária", () => {
   it("só a regra que tem apenas o prazo cobre a agenda e a Heloísa", () => {
     expect(regraDeCobertura([regra({ valida_ate: "2026-12-23" })], dia23)?.id).toBe("r");
     expect(regraDeCobertura([regra({ valida_ate: "2026-12-23" })], dia24)).toBeNull();
-    expect(regraDeCobertura([regra({ valida_ate: "2026-12-23", perfil_in: ["A1"] })], dia23)).toBeNull();
+    expect(regraDeCobertura([regra({ valida_ate: "2026-12-23", perfil_in: ["AA"] })], dia23)).toBeNull();
     expect(regraDeCobertura([regra({})], dia23)).toBeNull();
     expect(regraDeCobertura([regra({ valida_ate: "2026-12-23" }, { ativa: false })], dia23)).toBeNull();
   });

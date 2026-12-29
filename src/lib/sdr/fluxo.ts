@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 import { leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { ehPerfilA } from "@/lib/leads/perfil";
+import { temDonoNaEntrada } from "@/lib/leads/perfil";
+import { CREDITO_LIMITE_GABRIEL_CENTAVOS } from "@/lib/agenda/prequal";
 import { comArtigo, telefoneNaFrase, type QuemFala } from "@/lib/promessas/texto";
 import { consultorDeCobertura } from "@/lib/routing/cobertura";
 import type { Slot } from "@/lib/calendar/disponibilidade";
@@ -92,10 +93,10 @@ export async function escolherConsultor(
 }
 
 /**
- * Quem cuida deste lead. Perfil A tem dono desde a criação e não muda pela
+ * Quem cuida deste lead. AA, A e B têm dono desde a criação e ele não muda pela
  * régua de valor; dono escolhido À MÃO também não (a Heloísa continua
  * atendendo depois de uma troca manual e não pode desfazê-la). Nos dois casos
- * vale o consultor atribuído; sem ele, o do nível ou a régua de valor.
+ * vale o consultor atribuído; sem ele, a régua de valor.
  */
 export async function consultorParaLead(lead: {
   perfilLead: string | null;
@@ -105,12 +106,13 @@ export async function consultorParaLead(lead: {
 }): Promise<ConsultorSel | null> {
   const cobertura = await consultorDeCobertura();
   if (cobertura) return cobertura;
-  if (lead.consultorId && (ehPerfilA(lead.perfilLead) || lead.atribuidoPor)) {
+  if (lead.consultorId && (temDonoNaEntrada(lead.perfilLead) || lead.atribuidoPor)) {
     const atual = await consultorDoLead(lead.consultorId);
     if (atual) return atual;
   }
-  if (ehPerfilA(lead.perfilLead)) {
-    return escolherConsultor(lead.perfilLead === "A1" ? CREDITO_LIMITE_CENTAVOS : 0);
+  if (temDonoNaEntrada(lead.perfilLead)) {
+    const alto = (lead.valorCreditoCentavos ?? 0) >= CREDITO_LIMITE_GABRIEL_CENTAVOS;
+    return escolherConsultor(alto ? CREDITO_LIMITE_CENTAVOS : 0);
   }
   return escolherConsultor(lead.valorCreditoCentavos);
 }

@@ -10,7 +10,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { interacoes, leads, users } from "../../../db/schema";
 import { db } from "@/lib/db";
-import { ehPerfilA } from "@/lib/leads/perfil";
+import { ehPerfilA, sqlEhPerfilA } from "@/lib/leads/perfil";
 import { noPiloto, ofereceAtendimentoIa } from "@/lib/piloto/ia";
 import { ESPERA_CLIENTE_CHAMAR_MIN } from "@/lib/piloto/regras";
 import { sqlNoPiloto } from "@/lib/piloto/sql";
@@ -113,7 +113,7 @@ export async function varrerAvisosDeLeadA(): Promise<number> {
     select l.id
     from leads l
     join users u on u.id = l.consultor_id and u.ativo and coalesce(u.whatsapp, '') <> ''
-    where l.perfil_lead in ('A1', 'A2')
+    where ${sql.raw(sqlEhPerfilA("l.perfil_lead"))}
       and l.status not in ('fechado', 'perdido', 'desqualificado', 'sem_resposta')
       and greatest(l.atribuido_em, l.agenda_oferecida_em) >= greatest(${INICIO}::timestamptz, now() - interval '24 hours')
       and not exists (

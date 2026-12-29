@@ -21,6 +21,7 @@
 //      ela atende, mesmo sem nenhum passo pendente)
 //   8. nada pendente → `null` (o bloco não aparece)
 
+import { ehPerfilA } from "@/lib/leads/perfil";
 import { primeiroContatoEnvelheceu } from "@/lib/minha-mesa/grupos";
 import type { NivelPendencia } from "@/lib/reunioes/desfecho";
 import { tituloPromessa } from "@/lib/promessas/hora";
@@ -110,7 +111,7 @@ export type EntradaProximoPasso = {
     statusRotulo: string;
     encerrado: boolean;
     fechado: boolean;
-    /** "A1" | "A2" | "padrao" | null. */
+    /** `PerfilLead` (src/lib/leads/perfil.ts) ou null. */
     perfil: string | null;
     produto: string;
     temDono: boolean;
@@ -339,7 +340,7 @@ export function calcularProximoPasso(e: EntradaProximoPasso): ProximoPasso | nul
         cadencia: null,
       };
     }
-    const slaMin = lead.perfil === "A1" || lead.perfil === "A2" ? SLA_PERFIL_A_MIN : SLA_PADRAO_MIN;
+    const slaMin = ehPerfilA(lead.perfil) ? SLA_PERFIL_A_MIN : SLA_PADRAO_MIN;
     const uteis = e.minutosUteisDoPrazo;
     let prazo: string | null = null;
     let tom: TomPasso = "acao";

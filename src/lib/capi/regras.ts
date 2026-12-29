@@ -2,17 +2,26 @@
 // FONTE ÚNICA: navegador (via resposta do webhook) e Conversions API obedecem
 // ao que sai daqui. Puro — testável.
 //
-// Valor por faixa do imóvel declarado (nunca o valor real, renda ou score):
-//   < R$ 500 mil ........ sem Lead, sem valor (só SimDone)
-//   R$ 500 mil – 1 mi ... 200
-//   R$ 1 – 2 mi ......... 500
-//   R$ 2 – 4 mi ......... 1.000
-//   ≥ R$ 4 mi ........... 1.500 (teto)
+// O que decide um evento é o IMÓVEL (tipo e valor) e o que a pessoa fez. Score,
+// renda, valor do crédito e pré-qualificação não decidem nem viajam: a Meta
+// proíbe eventos baseados neles, mesmo sem mandar o número (owner, 29/12/2026;
+// facebook.com/business/help/361948878201809). Por isso esta régua não usa o
+// perfil do CRM, que tem score e crédito.
+//
+// Valor por faixa do imóvel declarado (nunca o valor real):
+//   < R$ 500 mil .......... sem valor
+//   R$ 500 – 900 mil ...... 200 (sem `Lead`)
+//   R$ 900 mil – 1,5 mi ... 500
+//   R$ 1,5 – 4 mi ......... 1.000
+//   ≥ R$ 4 mi ............. 1.500 (teto)
 
 import { IMOVEL_ATIPICO_CENTAVOS, type ValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
-import { SCORE_MINIMO_REUNIAO, scoreLiberaConversao } from "@/lib/politica-credito";
+import {
+  imovelResidencial,
+  PERFIL_A_IMOVEL_CENTAVOS,
+  PERFIL_AA_IMOVEL_CENTAVOS,
+} from "@/lib/leads/perfil";
 import { dividaLoteadoraConfirmada } from "@/lib/sdr/qualificacao";
-import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
 
 /** Nomes dos eventos enviados à Meta. Neutros de propósito: nada de indicador
  *  financeiro no nome (a Meta bloqueia desde set/2025). */
@@ -20,9 +29,7 @@ export type EventoMeta =
   | "PartialLead"
   | "SimDone"
   | "Lead"
-  | "LeadPlus"
   | "Schedule"
-  | "QualifiedLead"
   | "MeetingDone"
   | "SubmitApplication"
   | "InNegotiation"
@@ -33,9 +40,7 @@ export const MULTIPLICADOR_ETAPA: Record<EventoMeta, number | null> = {
   PartialLead: null,
   SimDone: null,
   Lead: 1,
-  LeadPlus: 1,
   Schedule: 2,
-  QualifiedLead: 3,
   MeetingDone: 6,
   SubmitApplication: 8,
   InNegotiation: 14,
@@ -47,8 +52,8 @@ const FAIXA_PISO_REAIS = 200;
 export function valorFaixaReais(valorImovelCentavos: number | null | undefined): number | null {
   const v = valorImovelCentavos ?? 0;
   if (v < 50_000_000) return null;
-  if (v < 100_000_000) return FAIXA_PISO_REAIS;
-  if (v < 200_000_000) return 500;
+  if (v < PERFIL_A_IMOVEL_CENTAVOS) return FAIXA_PISO_REAIS;
+  if (v < PERFIL_AA_IMOVEL_CENTAVOS) return 500;
   if (v < 400_000_000) return 1_000;
   return 1_500;
 }
@@ -107,42 +112,37 @@ export type LeadParaMidia = {
   valoresRevisadoEm?: Date | null;
   valoresRevisadoAcao?: string | null;
   valoresSuspeitos?: unknown;
-  valorCreditoCentavos?: number | null;
   tipoImovel?: string | null;
   tipoImovelDetalhes?: string | null;
 };
 
 export type DecisaoMidia = {
-  /** Dispara `Lead` (evento de otimização da Fase 1)? */
+  /** Dispara `Lead` (o evento que a campanha otimiza)? */
   lead: boolean;
-  /** Dispara `LeadPlus` (Perfil A com score comprovado)? */
-  leadPlus: boolean;
   /** Valor em reais da faixa, ou null. */
   valor: number | null;
 };
 
 /**
- * `Lead`: imóvel ≥ R$ 500 mil e score liberado (sem score = libera, como no
- * gate de sempre). `LeadPlus`: exige Perfil A, imóvel dentro da política e
- * score ≥ 650 CONHECIDO — é a única prova que a pessoa não digita.
- * Imóvel a conferir segura os dois; `clienteConfirmou` = confirmou pelo WhatsApp.
+ * `Lead`: imóvel residencial a partir de R$ 900 mil. Terreno só depois de
+ * confirmado dentro de condomínio; valor a conferir espera a confirmação
+ * (`clienteConfirmou` = confirmou pelo WhatsApp). Nos dois casos
+ * `liberarLeadSegurado` manda o que ficou parado.
  */
 export function decidirMidia(
   lead: LeadParaMidia,
-  score: number | null,
   { clienteConfirmou = false }: { clienteConfirmou?: boolean } = {},
 ): DecisaoMidia {
-  const elegivel =
+  const liberaLead =
     (lead.produto ?? "CGI") === "CGI" &&
     lead.status !== "desqualificado" &&
+    (lead.valorImovelCentavos ?? 0) >= PERFIL_A_IMOVEL_CENTAVOS &&
+    imovelResidencial(lead.tipoImovel, lead.tipoImovelDetalhes) &&
     (clienteConfirmou || !imovelAConferir(lead));
-  const valor = elegivel ? valorFaixaReais(lead.valorImovelCentavos) : null;
-  const liberaLead = valor != null && scoreLiberaConversao(score);
-  const leadPlus =
-    liberaLead &&
-    ehPerfilA(calcularPerfil(lead)) &&
-    !imovelForaDaPolitica(lead.tipoImovel, lead.tipoImovelDetalhes) &&
-    score != null &&
-    score >= SCORE_MINIMO_REUNIAO;
-  return { lead: liberaLead, leadPlus, valor: liberaLead ? valor : null };
+  return { lead: liberaLead, valor: liberaLead ? valorFaixaReais(lead.valorImovelCentavos) : null };
+}
+
+/** O `Lead` pode estar parado à espera de uma resposta sobre o imóvel? */
+export function leadSegurado(lead: LeadParaMidia): boolean {
+  return imovelAConferir(lead) || !imovelResidencial(lead.tipoImovel, lead.tipoImovelDetalhes);
 }

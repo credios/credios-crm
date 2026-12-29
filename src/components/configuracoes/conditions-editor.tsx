@@ -23,10 +23,12 @@ import { CANONICAL_SOURCES } from "@/lib/tracking/taxonomy";
 // canônica em vez do enum ORIGENS legado — alinha com tracking_sources.
 const ORIGENS_AVAILABLE = CANONICAL_SOURCES.map((s) => s.source);
 const PERFIL_LABEL: Record<string, string> = {
-  A1: "A1 — imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com crédito ≥ R$ 500 mil",
-  A2: "A2 — demais com imóvel ≥ R$ 1 mi",
-  padrao: "Padrão — imóvel abaixo de R$ 1 mi",
+  AA: "AA — residencial ≥ R$ 1,5 mi com crédito ≥ R$ 700 mil",
+  A: "A — residencial ≥ R$ 900 mil com crédito ≥ R$ 300 mil",
+  B: "B — valores de A ou AA, com score abaixo de 600 ou imóvel de outro tipo",
+  padrao: "Padrão — abaixo desses valores",
 };
+import { FAMILIAS_PERFIL } from "@/lib/leads/perfil";
 import type { RuleCondicoes } from "@/lib/routing/types";
 import { cn } from "@/lib/utils";
 
@@ -217,7 +219,7 @@ function renderEditor(
     case "perfil_in":
       return (
         <CheckboxList
-          options={["A1", "A2", "padrao"]}
+          options={[...FAMILIAS_PERFIL]}
           labels={PERFIL_LABEL}
           value={Array.isArray(value) ? (value as string[]) : []}
           onChange={onChange as (v: string[]) => void}

@@ -135,7 +135,7 @@ async function lerFila(tx: Tx, agora: Date): Promise<ClienteDaFila[]> {
     consultorId: l.consultor_id,
     status: l.status,
     valorCentavos: l.valor,
-    perfilA: l.perfil_lead === "A1" || l.perfil_lead === "A2",
+    perfilA: (l.perfil_lead ?? "").startsWith("A"),
     teveReuniaoOuDocumento: l.avancou,
     clienteFalouEm: l.cliente_em,
     nosFalamosEm: l.nosso_em,

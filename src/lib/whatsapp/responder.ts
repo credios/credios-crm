@@ -31,7 +31,7 @@ import { validarLead } from "@/lib/leads/validacao";
 import { revisaoPorCorrecao } from "@/lib/leads/valores-suspeitos";
 import { capiEvento } from "@/lib/capi/dispatch";
 import { liberarLeadSegurado } from "@/lib/capi/liberar";
-import { imovelAConferir } from "@/lib/capi/regras";
+import { leadSegurado } from "@/lib/capi/regras";
 import {
   sendReuniaoConfirmadaEmail,
   sendReuniaoConsultorEmail,
@@ -1823,7 +1823,7 @@ async function conversaPosQualificacao(
   // simulação, que sai de novo com o valor atualizado). Status não muda.
   await persistirQualificacao(lead, turn, false);
   await registrarExtrasDoTurno(lead, turn, textoCliente);
-  if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
+  if (leadSegurado(lead)) await liberarLeadSegurado(lead.id);
 
   if (querPessoa(turn, textoCliente)) {
     return atenderPedidoDePessoa(lead, turn, textoCliente, !!extra.noFluxo, !!extra.piloto);
@@ -2405,7 +2405,7 @@ async function decidirResposta(
   const turn = minimo.turn;
   await persistirQualificacao(lead, turn, !sdrOn && !antesDaReuniao);
   await registrarExtrasDoTurno(lead, turn, textoCliente);
-  if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
+  if (leadSegurado(lead)) await liberarLeadSegurado(lead.id);
   console.log(
     "[whatsapp] heloisa:",
     sdrOn ? "(sdr)" : turn.encerrar ? "ENCERROU" : "em andamento",

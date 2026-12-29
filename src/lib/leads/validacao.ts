@@ -1,14 +1,13 @@
 // "Lead validado" (métrica de decisão da campanha): Perfil A, score ≥ 650, nenhum
 // impeditivo e valores confirmados — pela Heloísa (qualificação aprovada) ou
 // pela reunião realizada. Sem botão nem selo na tela: é só um carimbo para
-// medir a campanha. Marca uma vez e avisa a Meta.
+// medir a campanha. Marca uma vez. A Meta não é avisada: o carimbo depende do
+// score (src/lib/capi/regras.ts).
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 
 import { interacoes, leads } from "../../../db/schema";
-import { capiEvento } from "@/lib/capi/dispatch";
-import { imovelForaDaPolitica } from "@/lib/capi/regras";
 import { db } from "@/lib/db";
 import { calcularPerfil, ehPerfilA } from "@/lib/leads/perfil";
 import { SCORE_MINIMO_REUNIAO } from "@/lib/politica-credito";
@@ -28,13 +27,10 @@ export async function validarLead(
   if (!ehCgi(lead)) return { ok: false, motivo: "A validação vale só para CGI." };
   if (lead.validadoEm) return { ok: true };
   if (!ehPerfilA(calcularPerfil(lead))) {
-    return { ok: false, motivo: "A validação vale só para o Perfil A (imóvel a partir de R$ 1 milhão)." };
+    return { ok: false, motivo: "A validação vale só para os perfis A e AA." };
   }
   if (lead.status === "desqualificado") {
     return { ok: false, motivo: "Lead desqualificado não pode ser validado." };
-  }
-  if (imovelForaDaPolitica(lead.tipoImovel, lead.tipoImovelDetalhes)) {
-    return { ok: false, motivo: "Tipo de imóvel fora da política." };
   }
   const score = (await ultimaConsultaScore(lead.id))?.score ?? null;
   if (score == null) {
@@ -60,8 +56,5 @@ export async function validarLead(
       : "Lead validado: a Heloísa confirmou os valores e o score passa da política.",
     metadata: { kind: "lead_validado", score } as never,
   });
-  await capiEvento(marcado, "QualifiedLead", { origem: "crm" }).catch((e) =>
-    console.error("[validacao] CAPI falhou:", e),
-  );
   return { ok: true };
 }

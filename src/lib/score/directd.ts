@@ -92,7 +92,11 @@ export async function consultarScoreLead(
       .where(and(eq(consultasScore.cpf, cpf), gte(consultasScore.criadoEm, corte)))
       .orderBy(desc(consultasScore.criadoEm))
       .limit(1);
-    if (recente) return { ok: true, consulta: recente, dedup: true };
+    if (recente) {
+      // Consulta de outro cadastro do mesmo CPF: o score também é deste lead.
+      await gravarScoreNoLead(lead.id, recente.score);
+      return { ok: true, consulta: recente, dedup: true };
+    }
   }
 
   let payload: DirectDataScoreResponse;
@@ -134,6 +138,8 @@ export async function consultarScoreLead(
       consultadoPor: consultasScore.consultadoPor,
     });
 
+  await gravarScoreNoLead(lead.id, score);
+
   await db.insert(interacoes).values({
     leadId: lead.id,
     autorId: opts.autorId,
@@ -149,6 +155,12 @@ export async function consultarScoreLead(
   });
 
   return { ok: true, consulta: consulta!, dedup: false };
+}
+
+/** O perfil do lead (`leads.perfil_lead`) é gerado a partir desta cópia. */
+async function gravarScoreNoLead(leadId: string, score: number | null): Promise<void> {
+  if (score == null) return;
+  await db.update(leadsTable).set({ scoreCredito: score }).where(eq(leadsTable.id, leadId));
 }
 
 type DirectDataScoreResponse = {

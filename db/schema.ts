@@ -293,15 +293,33 @@ export const leads = pgTable(
     metaAdId: text("meta_ad_id"),
     /** 'proprio' | 'empresa_holding' | 'familiar' — titularidade do imóvel. */
     imovelTitular: text("imovel_titular"),
-    /** 'A1' | 'A2' | 'padrao' (só CGI) — coluna gerada; régua espelhada em
-     *  src/lib/leads/perfil.ts. */
+    /** Último score QUOD do CPF (0069). Cópia de `consultas_score` gravada na
+     *  consulta (src/lib/score/directd.ts), porque a coluna gerada abaixo só
+     *  enxerga a própria linha. */
+    scoreCredito: integer("score_credito"),
+    /** 'AA1' | 'AA2' | 'AA' | 'A1' | 'A2' | 'A' | 'B' | 'padrao' (só CGI) — coluna
+     *  gerada; régua espelhada em src/lib/leads/perfil.ts. */
     perfilLead: text("perfil_lead").generatedAlwaysAs(
       sql`CASE
         WHEN produto <> 'CGI' THEN NULL
-        WHEN valor_imovel_centavos >= 200000000 THEN 'A1'
-        WHEN valor_imovel_centavos >= 100000000 AND valor_credito_centavos >= 50000000 THEN 'A1'
-        WHEN valor_imovel_centavos >= 100000000 THEN 'A2'
-        ELSE 'padrao'
+        WHEN COALESCE(valor_imovel_centavos, 0) < 90000000
+          OR COALESCE(valor_credito_centavos, 0) < 30000000 THEN 'padrao'
+        WHEN substring(tipo_imovel_detalhes from '.*\\[WhatsApp\\] Lote com dívida na loteadora: ([^\\n]*)') = 'sim' THEN 'B'
+        WHEN NOT COALESCE(
+          substring(tipo_imovel_detalhes from '.*\\[WhatsApp\\] Imóvel confirmado pelo cliente: ([^\\n]*)')
+            IN ('residencial (casa ou apartamento)', 'terreno dentro de condomínio'),
+          CASE
+            WHEN COALESCE(tipo_imovel, '') ~* 'terreno|lote' THEN
+              (tipo_imovel || ' ' || COALESCE(tipo_imovel_detalhes, '')) ~* 'condom[ií]nio'
+              AND (tipo_imovel || ' ' || COALESCE(tipo_imovel_detalhes, '')) !~* 'fora d[eo] condom[ií]nio'
+            ELSE COALESCE(tipo_imovel, '') ~* 'casa|apartamento'
+          END
+        ) THEN 'B'
+        WHEN score_credito < 600 THEN 'B'
+        ELSE
+          CASE WHEN valor_imovel_centavos >= 150000000 AND valor_credito_centavos >= 70000000
+            THEN 'AA' ELSE 'A' END
+          || CASE WHEN score_credito >= 700 THEN '1' WHEN score_credito >= 600 THEN '2' ELSE '' END
       END`,
     ),
     /** Score ≥ 650, sem impeditivo e valores confirmados (Heloísa ou consultor). */

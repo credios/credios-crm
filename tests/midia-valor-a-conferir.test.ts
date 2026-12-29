@@ -59,6 +59,7 @@ vi.mock("@/lib/capi/meta", () => ({
 
 import { capiEvento, capiOnLeadCreated, type CapiLeadFields } from "@/lib/capi/dispatch";
 import { liberarLeadSegurado } from "@/lib/capi/liberar";
+import { marcaClasseImovel } from "@/lib/sdr/qualificacao";
 
 const mi = 100_000_000;
 const lead = (extra: Partial<CapiLeadFields> = {}): CapiLeadFields => ({
@@ -85,7 +86,7 @@ beforeEach(() => {
 
 describe("imóvel a conferir", () => {
   it("cadastro: sai só SimDone; reunião marcada sai sem valor", async () => {
-    await capiOnLeadCreated(lead(), "evt", 668);
+    await capiOnLeadCreated(lead(), "evt");
     await capiEvento(lead(), "Schedule", { origem: "site" });
     expect(estado.enviados.map((e) => [e.event, e.value])).toEqual([
       ["SimDone", null],
@@ -94,11 +95,10 @@ describe("imóvel a conferir", () => {
   });
 
   it("valor normal continua como antes", async () => {
-    await capiOnLeadCreated(lead({ valorImovelCentavos: 2 * mi }), "evt", 668);
+    await capiOnLeadCreated(lead({ valorImovelCentavos: 2 * mi }), "evt");
     expect(estado.enviados.map((e) => [e.event, e.value])).toEqual([
       ["SimDone", null],
       ["Lead", 1000],
-      ["LeadPlus", 1000],
     ]);
   });
 
@@ -113,30 +113,38 @@ describe("imóvel a conferir", () => {
     await liberarLeadSegurado("lead-1");
     expect(estado.enviados).toEqual([
       { event: "Lead", value: 1500, eventTime: estado.cadastroEm, origem: "site" },
-      { event: "LeadPlus", value: 1500, eventTime: estado.cadastroEm, origem: "site" },
     ]);
   });
 
   it("equipe conferiu: solta", async () => {
     estado.lead = lead({ valoresRevisadoEm: new Date() });
     await liberarLeadSegurado("lead-1");
-    expect(nomes()).toEqual(["Lead", "LeadPlus"]);
+    expect(nomes()).toEqual(["Lead"]);
   });
 
-  it("corrigido para R$ 420 mil não vira Lead; para R$ 800 mil vira, com o valor certo", async () => {
+  it("corrigido para R$ 420 mil não vira Lead; para R$ 950 mil vira, com o valor certo", async () => {
     estado.lead = lead({ valorImovelCentavos: 42_000_000 });
     await liberarLeadSegurado("lead-1");
     expect(nomes()).toEqual([]);
-    estado.lead = lead({ valorImovelCentavos: 80_000_000 });
+    estado.lead = lead({ valorImovelCentavos: 95_000_000 });
     await liberarLeadSegurado("lead-1");
-    expect(estado.enviados.map((e) => [e.event, e.value])).toEqual([["Lead", 200]]);
+    expect(estado.enviados.map((e) => [e.event, e.value])).toEqual([["Lead", 500]]);
   });
 
-  it("não solta: score baixo, desqualificado, parceiro, sem cadastro no site ou com mais de 7 dias", async () => {
-    estado.confirmou = true;
-    estado.score = 540;
+  it("terreno: sai só depois de confirmado em condomínio", async () => {
+    const terreno = { tipoImovel: "Terreno", valorImovelCentavos: 95_000_000 };
+    await capiOnLeadCreated(lead(terreno), "evt");
+    expect(nomes()).toEqual(["SimDone"]);
+    estado.lead = lead({ ...terreno, tipoImovelDetalhes: marcaClasseImovel("terreno_fora_condominio") });
     await liberarLeadSegurado("lead-1");
-    estado.score = 668;
+    expect(nomes()).toEqual(["SimDone"]);
+    estado.lead = lead({ ...terreno, tipoImovelDetalhes: marcaClasseImovel("terreno_em_condominio") });
+    await liberarLeadSegurado("lead-1");
+    expect(nomes()).toEqual(["SimDone", "Lead"]);
+  });
+
+  it("não solta: desqualificado, parceiro, sem cadastro no site ou com mais de 7 dias", async () => {
+    estado.confirmou = true;
     estado.lead = lead({ status: "desqualificado" });
     await liberarLeadSegurado("lead-1");
     estado.lead = lead({ parceiroId: "p1" });

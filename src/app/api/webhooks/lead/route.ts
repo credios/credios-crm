@@ -16,7 +16,7 @@ import { extractRequestMeta, logAction } from "@/lib/audit";
 import { capiOnLeadCreated } from "@/lib/capi/dispatch";
 import { decidirMidia } from "@/lib/capi/regras";
 import { atendimentoDoLead } from "@/lib/leads/atendimento";
-import { ehPerfilA } from "@/lib/leads/perfil";
+import { calcularPerfil, ehPerfilA, temDonoNaEntrada } from "@/lib/leads/perfil";
 import { db } from "@/lib/db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { consultarCadastroPfLead } from "@/lib/score/cadastro-pf";
@@ -261,14 +261,19 @@ function tokenAgendaSeElegivel(
   }
 }
 
+/** O perfil já com o score desta requisição: `perfilLead` foi lido antes dele. */
+function perfilComScore(lead: typeof leads.$inferSelect, score: number | null) {
+  return calcularPerfil({ ...lead, scoreCredito: score ?? lead.scoreCredito });
+}
+
 /**
- * Nenhum Perfil A fica sem consultor. Só age quando o lead (já existente) não
+ * Nenhum lead A, AA ou B fica sem consultor. Só age quando o lead (já existente) não
  * tem dono — quem já foi atribuído não muda. Best-effort.
  */
-async function atribuirPerfilASemDono(leadId: string): Promise<void> {
+async function atribuirSemDono(leadId: string): Promise<void> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
-    if (!lead || lead.consultorId || !ehPerfilA(lead.perfilLead)) return;
+    if (!lead || lead.consultorId || !temDonoNaEntrada(lead.perfilLead)) return;
     const routing = await aplicarRoteamento(
       {
         valorCreditoCentavos: lead.valorCreditoCentavos,
@@ -276,6 +281,7 @@ async function atribuirPerfilASemDono(leadId: string): Promise<void> {
         estado: lead.estado,
         origem: lead.origem,
         tipoImovel: lead.tipoImovel,
+        tipoImovelDetalhes: lead.tipoImovelDetalhes,
         produto: lead.produto,
       },
       realRoutingDeps,
@@ -301,7 +307,7 @@ async function atribuirPerfilASemDono(leadId: string): Promise<void> {
       after(() => sendLeadAssignedEmail(lead, consultor.email, consultor.nome));
     }
   } catch (e) {
-    console.error("[webhook] atribuição de Perfil A falhou:", e);
+    console.error("[webhook] atribuição por perfil falhou:", e);
   }
 }
 
@@ -501,9 +507,9 @@ export async function POST(request: NextRequest) {
       });
       await registrarAceite(existing.id);
 
-      // Virou Perfil A só agora (valores mudaram na 2ª etapa) e está sem dono:
-      // roteia — nenhum Perfil A fica sem consultor.
-      await atribuirPerfilASemDono(existing.id);
+      // Virou A, AA ou B só agora (valores mudaram na 2ª etapa) e está sem dono:
+      // roteia.
+      await atribuirSemDono(existing.id);
 
       // ── Pré-qualificação automática do site ──────────────────────────
       // O /continuar-simulacao recusou o lead (renda/saldo devedor fora da
@@ -541,6 +547,8 @@ export async function POST(request: NextRequest) {
           if (desqualificado) {
             await notifyPartnerPortal(desqualificado, "desqualificado").catch(() => {});
             await onLeadStageChange(desqualificado, "desqualificado").catch(() => {});
+            // Também terminou o cadastro: sai do público dos anúncios.
+            if (ehCgi(desqualificado)) after(() => capiOnLeadCreated(desqualificado, metaEventId));
           }
           const prequalMeta = extractRequestMeta(request);
           after(() =>
@@ -651,9 +659,8 @@ export async function POST(request: NextRequest) {
       // saldo devedor, e é neste ponto que ele passou na pré-qualificação (a
       // recusa retornou antes, lá em cima).
       //
-      // DEPOIS do gate de score, de propósito: a CAPI dispara independente do
-      // browser, então mandá-la antes faria o servidor furar a supressão que
-      // o browser acabou de respeitar — o gate viraria decoração.
+      // O score não entra na decisão (src/lib/capi/regras.ts); o gate de score
+      // vale só para o Google Ads.
       //
       // `notify !== false` isola a chamada FINAL: as intermediárias (etapa
       // parcial e recusa) mandam notify:false e são as únicas sem
@@ -661,7 +668,7 @@ export async function POST(request: NextRequest) {
       // diferentes — a intermediária com o fallback, a final com o id do
       // browser — e o Meta contaria duas conversões.
       if (finalEnriched) {
-        after(() => capiOnLeadCreated(enrichedLead, metaEventId, scoreEnriched));
+        after(() => capiOnLeadCreated(enrichedLead, metaEventId));
       }
       if (agendaTokenEnriched) {
         // Marca a oferta da agenda — o cron do proativo espera 7 min a partir daqui.
@@ -685,12 +692,13 @@ export async function POST(request: NextRequest) {
         // Perfil A não espera a agenda: a abertura sai na hora. Exceção: a tela
         // que oferece a Heloísa convida o cliente a chamar primeiro.
         deferirParaCron:
-          !!agendaTokenEnriched && (atendimentoIaEnriched || !ehPerfilA(enrichedLead.perfilLead)),
+          !!agendaTokenEnriched &&
+          (atendimentoIaEnriched || !ehPerfilA(perfilComScore(enrichedLead, scoreEnriched))),
       });
 
       const midiaEnriched =
         finalEnriched && enrichedLead.objetivoCredito
-          ? decidirMidia(enrichedLead, scoreEnriched)
+          ? decidirMidia(enrichedLead)
           : null;
       const atendimentoEnriched = finalEnriched ? await atendimentoDoLead(enrichedLead) : null;
 
@@ -1153,8 +1161,7 @@ export async function POST(request: NextRequest) {
   // Este caminho é o do lead criado JÁ COMPLETO numa tacada (fluxo único do
   // /simulador). O fluxo em 2 etapas cria um parcial aqui e só vira conversão
   // no enriquecimento — o gate de `objetivoCredito` dentro de
-  // capiOnLeadCreated cuida dos dois casos. O disparo em si fica mais abaixo,
-  // depois do gate de score.
+  // capiOnLeadCreated cuida dos dois casos.
 
   // Lead novo já com e-mail (ex.: simulador Google Ads, fluxo único): convida
   // pro portal e devolve a URL pra página de sucesso do site.
@@ -1189,11 +1196,8 @@ export async function POST(request: NextRequest) {
     gateConversaoCriacao,
   );
 
-  // CAPI `Lead` — depois do gate de score pelo mesmo motivo do caminho de
-  // enriquecimento: a CAPI dispara independente do browser, então antes do
-  // gate ela furaria a supressão.
   if (cgi) {
-    after(() => capiOnLeadCreated(newLead, metaEventId, scoreCriacao));
+    after(() => capiOnLeadCreated(newLead, metaEventId));
   }
 
   if (agendaTokenCreated) {
@@ -1215,11 +1219,13 @@ export async function POST(request: NextRequest) {
     notify: payload.notify,
     completo: contato && !!newLead.objetivoCredito,
     qualifStatusAtual: newLead.qualifWhatsappStatus,
-    deferirParaCron: !!agendaTokenCreated && (atendimentoIaCriacao || !ehPerfilA(newLead.perfilLead)),
+    deferirParaCron:
+      !!agendaTokenCreated &&
+      (atendimentoIaCriacao || !ehPerfilA(perfilComScore(newLead, scoreCriacao))),
   });
 
   const completoCriacao = cgi && payload.notify !== false && !!newLead.objetivoCredito;
-  const midiaCriacao = completoCriacao ? decidirMidia(newLead, scoreCriacao) : null;
+  const midiaCriacao = completoCriacao ? decidirMidia(newLead) : null;
   const atendimentoCriacao = completoCriacao ? await atendimentoDoLead(newLead) : null;
 
   return NextResponse.json(

@@ -1,16 +1,16 @@
-// Solta o `Lead` que ficou parado porque o valor do imóvel parecia digitado
-// errado (`imovelAConferir`). Chamado quando o cliente confirma ou corrige pelo
-// WhatsApp e quando a equipe confere, corrige ou edita o valor no CRM.
+// Solta o `Lead` que ficou parado (`leadSegurado`): o valor do imóvel parecia
+// digitado errado, ou o terreno ainda não estava confirmado em condomínio.
+// Chamado quando o cliente responde pelo WhatsApp e quando a equipe confere,
+// corrige ou edita o imóvel no CRM.
 
 import { and, eq } from "drizzle-orm";
 
 import { capiEventos, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { clienteConfirmouValores } from "@/lib/leads/confirmacao-valores";
-import { ultimaConsultaScore } from "@/lib/score/directd";
 
 import { capiEvento } from "./dispatch";
-import { decidirMidia, type EventoMeta } from "./regras";
+import { decidirMidia } from "./regras";
 
 /** A Meta recusa evento com mais de 7 dias; a folga evita recusa na borda. */
 const LIMITE_MS = 6.5 * 24 * 3_600_000;
@@ -33,16 +33,9 @@ export async function liberarLeadSegurado(leadId: string): Promise<void> {
 
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
     if (!lead) return;
-    const [consulta, clienteConfirmou] = await Promise.all([
-      ultimaConsultaScore(leadId),
-      clienteConfirmouValores(leadId),
-    ]);
-    const decisao = decidirMidia(lead, consulta?.score ?? null, { clienteConfirmou });
-    const eventos: EventoMeta[] = [];
-    if (decisao.lead) eventos.push("Lead");
-    if (decisao.leadPlus) eventos.push("LeadPlus");
-    for (const evento of eventos) {
-      await capiEvento(lead, evento, { origem: "site", quando: cadastro.em });
+    const clienteConfirmou = await clienteConfirmouValores(leadId);
+    if (decidirMidia(lead, { clienteConfirmou }).lead) {
+      await capiEvento(lead, "Lead", { origem: "site", quando: cadastro.em });
     }
   } catch (e) {
     console.error(`[capi] liberar lead ${leadId} falhou:`, e);

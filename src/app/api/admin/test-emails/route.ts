@@ -201,6 +201,7 @@ async function buildSamples(adminNome: string): Promise<
     metaAdsetId: null,
     metaAdId: null,
     imovelTitular: null,
+    scoreCredito: null,
     perfilLead: "padrao",
     validadoEm: null,
     validadoPor: null,

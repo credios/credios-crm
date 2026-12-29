@@ -86,7 +86,7 @@ async function resolverConsultor(lead: LeadRow) {
       .limit(1);
     if (u) return u;
   }
-  return consultorPorEmail(consultorAgendaEmail(lead.valorCreditoCentavos, lead.perfilLead));
+  return consultorPorEmail(consultorAgendaEmail(lead.valorCreditoCentavos));
 }
 
 /** GET → grade de horários (2 dias) do consultor certo pro lead. */

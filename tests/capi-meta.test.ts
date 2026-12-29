@@ -156,51 +156,53 @@ const leadAlvo = {
 
 describe("capiOnLeadCreated — o que sai do cadastro", () => {
   it("parcial manda só PartialLead", async () => {
-    await capiOnLeadCreated({ ...leadAlvo, objetivoCredito: null }, null, null);
+    await capiOnLeadCreated({ ...leadAlvo, objetivoCredito: null }, null);
     expect(nomes()).toEqual(["PartialLead"]);
   });
 
-  it("recusado pela pré-qualificação não manda nada", async () => {
-    await capiOnLeadCreated({ ...leadAlvo, status: "desqualificado" }, null, null);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("Perfil A com score: SimDone, Lead e LeadPlus com o mesmo id do browser", async () => {
-    await capiOnLeadCreated(leadAlvo, "b9f1c0de", 700);
-    expect(nomes()).toEqual(["Lead", "LeadPlus", "SimDone"]);
-    expect(enviados().every((e) => e.event_id === "b9f1c0de")).toBe(true);
-    const lead = enviados().find((e) => e.event_name === "Lead")!;
-    expect(lead.custom_data).toEqual({ currency: "BRL", value: 500 });
-  });
-
-  it("sem score: Lead sai (fail-open), LeadPlus não", async () => {
-    await capiOnLeadCreated(leadAlvo, "x", null);
-    expect(nomes()).toEqual(["Lead", "SimDone"]);
-  });
-
-  it("score reprovado: só SimDone", async () => {
-    await capiOnLeadCreated(leadAlvo, "x", 500);
+  it("recusado pela pré-qualificação: só SimDone", async () => {
+    await capiOnLeadCreated({ ...leadAlvo, status: "desqualificado" }, null);
     expect(nomes()).toEqual(["SimDone"]);
   });
 
-  it("imóvel abaixo de R$ 500 mil: só SimDone, sem valor", async () => {
-    await capiOnLeadCreated({ ...leadAlvo, valorImovelCentavos: 45_000_000 }, "x", 800);
+  it("imóvel residencial a partir de R$ 900 mil: SimDone e Lead com o id do browser", async () => {
+    await capiOnLeadCreated(leadAlvo, "b9f1c0de");
+    expect(nomes()).toEqual(["Lead", "SimDone"]);
+    expect(enviados().every((e) => e.event_id === "b9f1c0de")).toBe(true);
+    const lead = enviados().find((e) => e.event_name === "Lead")!;
+    expect(lead.custom_data).toEqual({ currency: "BRL", value: 1000 });
+  });
+
+  it("score e valor do crédito não decidem nem viajam", async () => {
+    const comScore = { ...leadAlvo, scoreCredito: 400, valorCreditoCentavos: 5_000_000, rendaMensalCentavos: 100 };
+    await capiOnLeadCreated(comScore, "x");
+    expect(nomes()).toEqual(["Lead", "SimDone"]);
+    expect(JSON.stringify(enviados())).not.toMatch(/score|renda|credito/i);
+  });
+
+  it("imóvel comercial ou terreno sem confirmação: só SimDone", async () => {
+    await capiOnLeadCreated({ ...leadAlvo, tipoImovel: "Sala comercial" }, "x");
+    expect(nomes()).toEqual(["SimDone"]);
+  });
+
+  it("imóvel abaixo de R$ 900 mil: só SimDone, sem valor", async () => {
+    await capiOnLeadCreated({ ...leadAlvo, valorImovelCentavos: 89_000_000 }, "x");
     expect(nomes()).toEqual(["SimDone"]);
     expect(ultimo().custom_data).toBeUndefined();
   });
 
   it("sem meta_event_id usa id estável por lead e evento", async () => {
-    await capiOnLeadCreated({ ...leadAlvo, valorImovelCentavos: 45_000_000 }, null, null);
+    await capiOnLeadCreated({ ...leadAlvo, valorImovelCentavos: 45_000_000 }, null);
     expect(ultimo().event_id).toBe(`${leadAlvo.id}:SimDone`);
   });
 
   it("teste interno da equipe não alimenta a mídia", async () => {
-    await capiOnLeadCreated({ ...leadAlvo, origem: "Teste Interno" }, null, 800);
+    await capiOnLeadCreated({ ...leadAlvo, origem: "Teste Interno" }, null);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("indicação de parceiro não alimenta a mídia", async () => {
-    await capiOnLeadCreated({ ...leadAlvo, parceiroId: "p1" }, null, 800);
+    await capiOnLeadCreated({ ...leadAlvo, parceiroId: "p1" }, null);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -213,7 +215,7 @@ describe("capiOnStageChange — valor em faixa, nunca a comissão", () => {
 
   it("fechado: Purchase = faixa × 40", async () => {
     await capiOnStageChange({ ...leadAlvo, comissaoCentavos: 9_750_000 } as never, "fechado");
-    expect(ultimo().custom_data).toMatchObject({ value: 20_000 });
+    expect(ultimo().custom_data).toMatchObject({ value: 40_000 });
   });
 
   it("fechado abaixo da faixa ainda tem valor", async () => {
