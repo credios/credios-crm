@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Seus documentos · Credios",
-  description: "Envie os documentos do seu pedido de crédito.",
+  description: "Envie os documentos da sua solicitação de crédito.",
   robots: { index: false, follow: false },
   // O endereço traz o acesso do cliente: não vaza para outros sites.
   referrer: "no-referrer",

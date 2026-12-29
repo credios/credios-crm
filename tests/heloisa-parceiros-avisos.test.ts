@@ -31,7 +31,7 @@ describe("e-mails da conversa", () => {
 
   it.each([
     ["nao_saiu", "Resposta ao parceiro não saiu"],
-    ["parada", "Pedido de parada não gravado"],
+    ["parada", "Parada não gravada"],
   ] as const)("aviso %s chega à equipe com o caminho da conversa", async (tipo, titulo) => {
     const e = { id: "c", fone: "4799990000", telefone: "5547999990000", parceiroId: null, dados: {} } as unknown as EstadoConversa;
     await avisarEquipe(e, { tipo, motivo: "Motivo", trecho: "" });

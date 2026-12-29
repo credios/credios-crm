@@ -28,7 +28,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
   const parsed = z.object({ templateId: z.uuid() }).safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Pedido inválido. Atualize a página." }, { status: 400 });
+    return NextResponse.json({ error: "Solicitação inválida. Atualize a página." }, { status: 400 });
   }
   const final = await textoFinal(lead, user, { templateId: parsed.data.templateId, confirmar: true });
   return final.ok

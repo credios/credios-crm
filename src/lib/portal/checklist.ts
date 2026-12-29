@@ -111,7 +111,7 @@ export function montarPagina(
     {
       id: "inicial",
       titulo: "Para começar",
-      descricao: "Com estes documentos a análise do seu pedido já começa.",
+      descricao: "Com estes documentos a análise da sua solicitação já começa.",
       grupos: ASSUNTO.map((a) => ({
         titulo: a.titulo,
         itens: inicial.filter((i) => a.categorias.includes(i.categoria)).map(paraTela),
@@ -133,7 +133,7 @@ export function montarPagina(
     {
       id: "fotos",
       titulo: "Fotos do imóvel",
-      descricao: "São opcionais, mas complementam o pedido e ajudam na avaliação.",
+      descricao: "São opcionais, mas complementam a solicitação e ajudam na avaliação.",
       grupos: [
         {
           titulo: null,
@@ -277,8 +277,8 @@ export function perguntasDaLista(p: PerfilDocs): Pergunta[] {
     perguntas.push({
       campo: "conjugeCompoeRenda",
       texto: comConjuge
-        ? "A renda do seu cônjuge vai entrar no pedido?"
-        : "Outra pessoa vai somar a renda dela à sua no pedido?",
+        ? "A renda do seu cônjuge vai entrar na solicitação?"
+        : "Outra pessoa vai somar a renda dela à sua na solicitação?",
       ajuda: "Somar a renda dos dois pode aumentar o valor do crédito. É você quem decide.",
       opcoes: OPCOES.conjugeCompoeRenda,
       valor: p.conjugeCompoeRenda == null ? "" : p.conjugeCompoeRenda ? "sim" : "nao",

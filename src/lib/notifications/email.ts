@@ -354,7 +354,7 @@ export async function sendNaoSeguiremosEmail(params: {
   const html = renderClientEmail({
     preheader: "Uma atualização sobre a sua solicitação de crédito",
     title: `${p ? `${p}, o` : "O"}brigado pela confiança`,
-    intro: "Este é o retorno sobre o seu pedido de crédito com garantia de imóvel.",
+    intro: "Este é o retorno sobre a sua solicitação de crédito com garantia de imóvel.",
     bodyHtml,
     footer:
       "Credios · consultoria gratuita de crédito com garantia de imóvel. Este e-mail é uma cortesia — nenhuma ação é necessária.",

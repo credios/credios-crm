@@ -107,7 +107,8 @@ export function DialogoAssistente({
                 placeholder="Sai agora, pelo seu número. O assistente assume quando o cliente responder."
               />
               <p className="text-xs text-fg-secondary">
-                O WhatsApp só entrega se o cliente escreveu nas últimas 24 horas.
+                O WhatsApp só entrega se o cliente escreveu nas últimas 24 horas. Se não entregar, mande pelo celular:
+                o assistente continua ligado.
               </p>
             </div>
           ) : null}

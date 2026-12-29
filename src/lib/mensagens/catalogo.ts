@@ -77,7 +77,7 @@ export const CATALOGO: readonly ItemCatalogo[] = [
     produto: "CONDOMINIO",
     situacao: "primeiro_contato",
     etapas: ["novo"],
-    quandoUsar: "O pedido do condomínio acabou de chegar.",
+    quandoUsar: "A solicitação do condomínio acabou de chegar.",
   },
   /* ── Ligação e reunião ── */
   {
@@ -243,7 +243,7 @@ export const CATALOGO: readonly ItemCatalogo[] = [
     produto: "CGI",
     situacao: "proposta",
     etapas: ANALISE,
-    quandoUsar: "O banco aceita analisar um valor menor do que o pedido.",
+    quandoUsar: "O banco aceita analisar um valor menor do que o solicitado.",
     dica: "Leve a parcela e quanto sobra para o cliente depois da quitação.",
   },
   {

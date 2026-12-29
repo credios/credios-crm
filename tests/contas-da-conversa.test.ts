@@ -80,6 +80,9 @@ describe("condições que o owner confirmou", () => {
     expect(CONDICOES_DA_OPERACAO).toMatch(/1,5% ao mês.*1,7%/);
     expect(CONDICOES_DA_OPERACAO).toContain("até 90 dias");
     expect(CONDICOES_DA_OPERACAO).toMatch(/Nome negativado.*não impede/);
+    expect(CONDICOES_DA_OPERACAO).toMatch(/perguntar o valor: custa em média R\$ 5 mil/);
+    expect(CONDICOES_DA_OPERACAO).toMatch(/no CPF e no CNPJ, sem multa/);
+    expect(CONDICOES_DA_OPERACAO).toMatch(/o banco só dá a resposta com o RG ou a CNH dele/);
     expect(CONDICOES_DA_OPERACAO).not.toContain("—");
   });
 });

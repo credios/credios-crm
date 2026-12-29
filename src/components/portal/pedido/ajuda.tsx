@@ -14,7 +14,7 @@ export function Ajuda({
   semBotao?: boolean;
 }) {
   const comPessoa = !comHeloisa && consultor;
-  const mensagem = "Olá! Estou na página do meu pedido e fiquei com uma dúvida.";
+  const mensagem = "Olá! Estou na página da minha solicitação e fiquei com uma dúvida.";
   return (
     <div className="space-y-9 leading-relaxed text-pretty text-charcoal-500">
       <section aria-labelledby="ajuda-titulo" hidden={semBotao && !(comHeloisa && consultor)}>
@@ -25,7 +25,7 @@ export function Ajuda({
           <>
             <p className="mt-1.5">
               {comPessoa
-                ? `Quem cuida do seu pedido é ${consultor.nome}. O WhatsApp de trabalho é o ${numeroLegivel(consultor.numero)}.`
+                ? `Quem cuida da sua solicitação é ${consultor.nome}. O WhatsApp de trabalho é o ${numeroLegivel(consultor.numero)}.`
                 : `Pergunte para a Heloísa pelo WhatsApp, no ${numeroLegivel(NUMERO_HELOISA)}. Ela é a nossa assistente virtual.`}
             </p>
             <a
@@ -41,7 +41,7 @@ export function Ajuda({
         {comHeloisa && consultor && (
           <p className={semBotao ? "mt-1.5" : "mt-4"}>
             {!semBotao && "Prefere uma pessoa? "}
-            {consultor.nome} cuida do seu pedido e atende no{" "}
+            {consultor.nome} cuida da sua solicitação e atende no{" "}
             <a href={linkWhatsApp(consultor.numero, mensagem)} target="_blank" rel="noopener noreferrer" className={BOTAO_TEXTO}>
               {numeroLegivel(consultor.numero)}
             </a>
@@ -54,7 +54,7 @@ export function Ajuda({
           Quem vê os seus documentos
         </h2>
         <p className="mt-1.5">
-          Só a equipe da Credios e as instituições que analisam o seu pedido. Você pode remover por
+          Só a equipe da Credios e as instituições que analisam a sua solicitação. Você pode remover por
           aqui o que mandou.
         </p>
         <p className="mt-2">A Credios nunca pede senha, código nem pagamento.</p>

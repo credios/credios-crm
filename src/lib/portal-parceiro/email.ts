@@ -198,7 +198,7 @@ export async function sendResetSenhaParceiroEmail(input: {
     preheader: "Link para redefinir sua senha do portal de parceiros.",
     title: `${nome}, vamos redefinir sua senha`,
     bodyHtml:
-      p("Recebemos um pedido para redefinir a senha do seu acesso ao portal de parceiros.") +
+      p("Recebemos uma solicitação para redefinir a senha do seu acesso ao portal de parceiros.") +
       p("O link vale por 1 hora. Se não foi você, ignore este e-mail: a sua senha continua a mesma."),
     cta: { href: portalParceiroUrl(`/redefinir-senha/${input.token}`), label: "Redefinir senha" },
   });

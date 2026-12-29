@@ -246,7 +246,7 @@ function Parada({ portal, dados, tudo }: { portal: Portal; dados: DadosDaPagina;
       <p className="mt-8 max-w-2xl leading-relaxed text-charcoal-500">
         Nada à mão agora? Pode voltar depois, por este mesmo link. Se ficou com dúvida,{" "}
         <a
-          href={linkWhatsApp(ajuda.numero, "Olá! Estou na página do meu pedido e fiquei com uma dúvida.")}
+          href={linkWhatsApp(ajuda.numero, "Olá! Estou na página da minha solicitação e fiquei com uma dúvida.")}
           target="_blank"
           rel="noopener noreferrer"
           className={`${BOTAO_TEXTO} whitespace-nowrap`}
@@ -370,7 +370,7 @@ function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, to
           <div className="min-w-0 space-y-14">
             {andamento.encerrado && (
               <a
-                href={linkWhatsApp(numero, "Olá! Quero falar sobre o meu pedido de crédito.")}
+                href={linkWhatsApp(numero, "Olá! Quero falar sobre a minha solicitação de crédito.")}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={BOTAO_CHEIO}
@@ -381,7 +381,7 @@ function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, to
             {/* Chegou proposta: a conversa é com a pessoa, e é o próximo passo dele. */}
             {temProposta && !andamento.encerrado && (
               <a
-                href={linkWhatsApp(dados.consultor?.numero ?? NUMERO_HELOISA, "Olá! Vi que chegou proposta para o meu pedido e quero conversar sobre ela.")}
+                href={linkWhatsApp(dados.consultor?.numero ?? NUMERO_HELOISA, "Olá! Vi que chegou proposta para mim e quero conversar sobre ela.")}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={BOTAO_CHEIO}
@@ -397,7 +397,7 @@ function Acompanhando({ dados, portal, andamento, iniciais, resto, recebidos, to
                 <p className="mt-1.5 leading-relaxed text-charcoal-500">
                   Não sabe o que falta?{" "}
                   <a
-                    href={linkWhatsApp(dados.consultor?.numero ?? NUMERO_HELOISA, "Olá! Qual documento falta para o meu pedido?")}
+                    href={linkWhatsApp(dados.consultor?.numero ?? NUMERO_HELOISA, "Olá! Qual documento falta na minha solicitação?")}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={BOTAO_TEXTO}

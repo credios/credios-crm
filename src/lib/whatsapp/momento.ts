@@ -31,7 +31,7 @@ export function momentoDoAtendimento(p: {
 export function blocoMomento(momento: Momento, bancos: number): string {
   if (momento === "conhecendo") {
     return `# Em que pé está: CONHECENDO
-- Ele ainda decide se confia e se quer seguir. O seu trabalho: responder bem, entender o pedido e mostrar como a Credios ajuda no caso dele.`;
+- Ele ainda decide se confia e se quer seguir. O seu trabalho: responder bem, entender o que ele precisa e mostrar como a Credios ajuda no caso dele.`;
   }
   const comum = `- Ele já decidiu seguir. Não há mais o que descobrir sobre ele nem do que convencer: o que a instituição precisa saber do trabalho e da renda sai dos documentos.
 - Não pergunte nada sobre ele, o trabalho, o negócio ou o uso do dinheiro. Só cabe pergunta sobre um documento ou sobre o que este contexto mandar perguntar.`;
@@ -42,7 +42,7 @@ ${comum}
   }
   return `# Em que pé está: ${
     bancos > 0
-      ? `O PEDIDO JÁ FOI ENVIADO a ${bancos === 1 ? "uma instituição" : `${bancos} instituições`}`
+      ? `A SOLICITAÇÃO JÁ FOI ENVIADA a ${bancos === 1 ? "uma instituição" : `${bancos} instituições`}`
       : "OS DOCUMENTOS JÁ FORAM ENTREGUES e o consultor cuida do envio"
   }
 ${comum}
@@ -86,7 +86,7 @@ export function excessoNaResposta(resposta: string, doCliente: string, momento?:
     return "Você pediu detalhe do trabalho ou do negócio dele. Isso sai dos documentos. Reescreva sem essa pergunta e sem trocar por outra parecida; se não faltar nada para o próximo passo, termine sem pergunta. (Só mantenha se a orientação do consultor pedir exatamente essa pergunta.)";
   }
   if (momento && momento !== "conhecendo" && perguntas.some((f) => !RE_SOBRE_DOCUMENTO.test(normalizar(f)))) {
-    return "Nesta etapa não se pergunta mais nada sobre ele, o trabalho ou o pedido. Reescreva sem a pergunta: responda o que ele disse e, se faltar documento, diga qual.";
+    return "Nesta etapa não se pergunta mais nada sobre ele, o trabalho ou a solicitação. Reescreva sem a pergunta: responda o que ele disse e, se faltar documento, diga qual.";
   }
   if (RE_AVISO.test(normalizar(resposta)) && !RE_PERGUNTOU_DA_ANALISE.test(normalizar(doCliente))) {
     return "Você deu um aviso óbvio que ele não pediu (que está em análise, que não está garantido, para tomar cuidado). Reescreva sem o aviso.";

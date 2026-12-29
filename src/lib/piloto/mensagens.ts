@@ -78,7 +78,7 @@ export function msgExplicacao(p: {
     .join(" ");
   const caminho = `${
     p.envio === "completo" ? "Agora" : "O próximo passo são os documentos. Com eles aqui,"
-  } ${quem} confere tudo e leva o pedido às instituições${
+  } ${quem} confere tudo e leva a sua solicitação às instituições${
     ouviu.has("caminho") ? "" : ", e a aprovação sai em uns 7 dias corridos, em média"
   }.${p.envio === "completo" ? " Eu te aviso por aqui a cada passo." : ""}`;
   return [p.resposta || null, porQue || null, caminho, p.envio === "comecar" ? "Posso te mandar o link?" : null]
@@ -169,9 +169,9 @@ export function msgDocumentosCompletos(p: {
 }): string {
   const quem = p.quem ? p.quem.charAt(0).toUpperCase() + p.quem.slice(1) : "O consultor";
   const chegou = `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! 🙂`;
-  if (p.faltaConversa) return `${chegou} Para o seu pedido ir aos bancos, falta só a gente terminar a conversa por aqui.`;
+  if (p.faltaConversa) return `${chegou} Para a sua solicitação ir aos bancos, falta só a gente terminar a conversa por aqui.`;
   return [
-    `${chegou} ${quem} confere${p.dentroDoHorario ? "" : " no próximo dia útil"} e leva o seu pedido aos bancos. Te aviso aqui quando ele for enviado e quando chegar uma proposta.`,
+    `${chegou} ${quem} confere${p.dentroDoHorario ? "" : " no próximo dia útil"} e leva a sua solicitação aos bancos. Te aviso aqui quando ela for enviada e quando chegar uma proposta.`,
     p.url ? `Dá para acompanhar por este link:\n${p.url}` : null,
   ]
     .filter(Boolean)
@@ -210,7 +210,7 @@ export const MODELO_ANDAMENTO = "andamento_pedido";
 const NO_FEMININO = /^(creditas|cashme|galleria|pontte|caixa)\b/i;
 const comArtigoDoBanco = (prep: "d" | "n") => (banco: string) => `${prep}${NO_FEMININO.test(banco) ? "a" : "o"} ${banco}`;
 
-/** "o seu pedido foi enviado para análise no Inter e na Creditas" */
+/** "a sua solicitação foi enviada para análise no Inter e na Creditas" */
 export function fraseNovidade(novidades: Novidade[], quem: string | null): string {
   const dos = (fato: Novidade["fato"]) => [...new Set(novidades.filter((n) => n.fato === fato).map((n) => n.banco))];
   const enviados = dos("enviado");
@@ -221,7 +221,7 @@ export function fraseNovidade(novidades: Novidade[], quem: string | null): strin
       `${propostas.length === 1 ? "chegou uma proposta" : "chegaram propostas"} ${juntar(propostas.map(comArtigoDoBanco("d")))}, e ${quem ?? "o consultor"} vai te apresentar as condições`,
     );
   }
-  if (enviados.length) partes.push(`o seu pedido foi enviado para análise ${juntar(enviados.map(comArtigoDoBanco("n")))}`);
+  if (enviados.length) partes.push(`a sua solicitação foi enviada para análise ${juntar(enviados.map(comArtigoDoBanco("n")))}`);
   return partes.join(". Além disso, ");
 }
 

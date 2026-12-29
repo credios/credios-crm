@@ -25,8 +25,8 @@ describe("o que a IA lê em cada momento", () => {
   it("só pergunta sobre ele enquanto está conhecendo", () => {
     expect(blocoMomento("conhecendo", 0)).not.toMatch(/Não pergunte nada/);
     expect(blocoMomento("documentos", 0)).toMatch(/Não pergunte nada sobre ele, o trabalho/);
-    expect(blocoMomento("analise", 2)).toMatch(/ENVIADO a 2 instituições/);
-    expect(blocoMomento("analise", 1)).toMatch(/ENVIADO a uma instituição/);
+    expect(blocoMomento("analise", 2)).toMatch(/ENVIADA a 2 instituições/);
+    expect(blocoMomento("analise", 1)).toMatch(/ENVIADA a uma instituição/);
     expect(blocoMomento("analise", 0)).toMatch(/JÁ FORAM ENTREGUES/);
   });
 
@@ -34,9 +34,9 @@ describe("o que a IA lê em cada momento", () => {
     const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
     const momento = { qual: "analise" as const, bancos: 2 };
     expect(PROMPT_ASSISTENTE).toContain("Em que pé está");
-    expect(buildLeadContext(lead, { piloto: true, momento })).toContain("O PEDIDO JÁ FOI ENVIADO");
+    expect(buildLeadContext(lead, { piloto: true, momento })).toContain("A SOLICITAÇÃO JÁ FOI ENVIADA");
     expect(buildLeadContext(lead, { piloto: true, momento, porDizer: ["x"] })).not.toContain("ainda não ouviu sobre a Credios");
-    expect(buildLeadContext(lead, { momento })).not.toContain("O PEDIDO JÁ FOI ENVIADO");
+    expect(buildLeadContext(lead, { momento })).not.toContain("A SOLICITAÇÃO JÁ FOI ENVIADA");
   });
 });
 

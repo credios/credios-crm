@@ -14,6 +14,7 @@ import { elegivelSimulacaoIndicativa } from "@/lib/simulador/indicativa";
 import { LTV_MAX } from "@/lib/simulador/validator";
 import {
   ANTES_DE_ASSINAR,
+  AVALIACAO_MEDIA,
   pontosJaDitos,
   pontosPorDizer,
   prazoEmDatas,
@@ -290,7 +291,7 @@ export function tabelaDeParcelas(
     texto: [
       `Parcelas de ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com IOF e seguros, antes da correção pelo IPCA (na menor e na maior taxa):`,
       ...linhas.map((l) => `- ${l.prazo} meses: ${faixa(l.price)}`),
-      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, em valores de hoje: o IPCA também corrige o que falta, então ao dizer um destes conte que é em valores de hoje; o total soma as parcelas já pagas com essa quitação; no começo passa do valor pedido porque o IOF, ${reais(p.totalTomado - creditoReais)}, entra financiado):`,
+      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, em valores de hoje: o IPCA também corrige o que falta, então ao dizer um destes conte que é em valores de hoje; o total soma as parcelas já pagas com essa quitação; no começo passa do valor do crédito porque o IOF, ${reais(p.totalTomado - creditoReais)}, entra financiado: se o número que você disser passar, conte isso junto, senão parece erro):`,
       ...linhas
         .filter((l) => l.quitar.length)
         .map((l) => `- em ${l.prazo} meses: ${l.quitar.map((q) => `depois de ${anos(q.meses)}, ${faixa(q)} (total ${faixa(q.total)})`).join("; ")}`),
@@ -317,7 +318,7 @@ export function tabelaDeParcelas(
       ...fixas.map(
         (l) => `- ${l.prazo} meses: ${reais(l.price.min)} e ${reais(l.price.max)}; CET de ${pct(l.cetAm.min)} e ${pct(l.cetAm.max)} ao mês`,
       ),
-      `Renda para a parcela, só se ele perguntar (a referência é a parcela em até ${cfg.comprometimentoRendaPct}% da renda somada de quem entra no pedido; quem decide é a instituição):`,
+      `Renda para a parcela, só se ele perguntar (a referência é a parcela em até ${cfg.comprometimentoRendaPct}% da renda somada de quem participa; quem decide é a instituição):`,
       ...linhas.map((l) => {
         const fixa = fixas.find((f) => f.prazo === l.prazo)!.price;
         return `- ${l.prazo} meses: com IPCA, ${faixa({ min: renda(l.price.min), max: renda(l.price.max) })}; parcela fixa, ${faixa({ min: renda(fixa.min), max: renda(fixa.max) })}`;
@@ -430,14 +431,14 @@ export async function montarContexto(p: {
     "",
     blocoMomento(p.momento, p.bancos),
     "",
-    "# Cliente e pedido",
+    "# Cliente e solicitação",
     ...[
       dado("Nome", lead.nome),
       dado("Cidade", [lead.cidade, lead.estado].filter(Boolean).join("/")),
       dado("Estado civil", lead.estadoCivil),
       dado("Ocupação", lead.ocupacao),
       dado("Quem pede", lead.tipoPessoa),
-      dado("Crédito pedido", credito ? reais(credito) : null),
+      dado("Crédito desejado", credito ? reais(credito) : null),
       dado("Para quê", lead.qualifObjetivo || lead.objetivoCredito),
       dado("Imóvel em garantia", [lead.tipoImovel, lead.situacaoImovel?.toLowerCase()].filter(Boolean).join(", ")),
       dado("Valor do imóvel", imovel ? reais(imovel) : null),
@@ -461,7 +462,7 @@ export async function montarContexto(p: {
     blocoDocumentos(p.documentos, p.linkEnviado, p.chegaram),
     ...(p.completou
       ? [
-          "- A documentação ficou completa AGORA, com o que ele acabou de mandar. Diga que chegou tudo e agradeça, e conte em uma ou duas frases o que vem depois: você confere, leva o pedido às instituições que combinam com ele, a resposta costuma vir em uns 7 dias e você avisa por aqui. Se ele perguntou algo, responda também.",
+          "- A documentação ficou completa AGORA, com o que ele acabou de mandar. Diga que chegou tudo e agradeça, e conte em uma ou duas frases o que vem depois: você confere, leva a solicitação às instituições que combinam com ele, a resposta costuma vir em uns 7 dias e você avisa por aqui. Se ele perguntou algo, responda também.",
         ]
       : []),
     "",
@@ -493,6 +494,7 @@ export async function montarContexto(p: {
       reais: [
         ...[credito, imovel, saldo, maximo].filter((v) => v > 0),
         ...VALORES_DO_EXEMPLO,
+        AVALIACAO_MEDIA,
         VOLUME_CREDIOS, // "mais de R$ 150 milhões em crédito", dito a quem pergunta quem é a Credios
         ...(tabela?.numeros.reais ?? []),
         ...valoresEmReais(daConversa),

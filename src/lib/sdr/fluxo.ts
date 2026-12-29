@@ -164,7 +164,7 @@ export function msgMudarReuniaoComConsultor(quem: QuemFala | null): string {
   if (!quem?.numero) {
     return `Já avisei ${quem ? comArtigo(quem) : "o consultor"} que você quer mudar a reunião. A combinação do novo horário é direto entre vocês 🙂`;
   }
-  return `Para mudar a reunião, é só combinar direto com ${comArtigo(quem)}. Já deixei o seu pedido avisado:\n\n${contatoDoConsultor(quem)}`;
+  return `Para mudar a reunião, é só combinar direto com ${comArtigo(quem)}. Já deixei avisado que você quer mudar:\n\n${contatoDoConsultor(quem)}`;
 }
 
 /** Número escrito e link que abre a conversa. */
@@ -264,7 +264,7 @@ export function msgRecusaImovel(primeiroNome: string, recusa: RecusaImovel): str
       ? "Quando o lote estiver quitado, ou se você tiver outro imóvel"
       : "Se você tiver outro imóvel";
   return [
-    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente, ${motivo}. Por isso, neste momento não vamos conseguir seguir com o seu pedido.`,
+    `Obrigada por me contar${primeiroNome ? `, ${primeiroNome}` : ""}. Infelizmente, ${motivo}. Por isso, neste momento não vamos conseguir seguir com a sua solicitação.`,
     `${volta}, como casa, apartamento ou imóvel comercial, é só me escrever por aqui que uma pessoa da equipe avalia. Obrigada pela confiança!`,
   ].join("\n\n");
 }

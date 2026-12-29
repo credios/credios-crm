@@ -9,7 +9,7 @@ const CODIGOS_DA_API: Record<string, string> = {
   unauthorized: "Sua sessão expirou. Entre de novo.",
   forbidden: "Você não tem permissão para fazer isso.",
   "invalid JSON": "Os dados enviados não foram entendidos. Atualize a página e tente de novo.",
-  "invalid query": "O pedido não foi entendido. Atualize a página e tente de novo.",
+  "invalid query": "A solicitação não foi entendida. Atualize a página e tente de novo.",
   "not found": "Não encontramos este item. Atualize a página.",
   "validation failed": "Confira os dados informados e tente de novo.",
 };

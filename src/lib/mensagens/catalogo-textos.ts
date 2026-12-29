@@ -13,7 +13,7 @@ export const INATIVAS: readonly CodigoMensagem[] = ["R1", "R2"];
 export const TEXTOS: Record<CodigoMensagem, string> = {
   "1": MENSAGEM_JA_CONVERSOU,
 
-  "2": `{{saudacao}}, {{primeiro_nome}}! Tudo bem? Aqui é {{primeiro_nome_consultor}}, da Credios. Recebi o seu pedido de crédito com garantia de imóvel e sou eu quem vai te atender.
+  "2": `{{saudacao}}, {{primeiro_nome}}! Tudo bem? Aqui é {{primeiro_nome_consultor}}, da Credios. Recebi a sua solicitação de crédito com garantia de imóvel e sou eu quem vai te atender.
 
 Só para eu começar certo: o imóvel vale por volta de {{valor_imovel}} e a ideia é um crédito de {{valor_credito}}. É isso mesmo?`,
 
@@ -81,7 +81,7 @@ Te mando o PDF completo aqui. Quer que eu te ligue para explicar com calma ou pr
 
   "23": `Oi, {{primeiro_nome}}! Faz um mês que o seu crédito saiu e quis saber: está tudo certo com a parcela e o contrato? E se alguém próximo estiver pensando em usar o imóvel para conseguir crédito, pode passar o meu contato.`,
 
-  C1: `{{saudacao}}, {{sindico}}! Tudo bem? Aqui é {{primeiro_nome_consultor}}, da Credios. Recebi o pedido de crédito do {{nome}} e vou cuidar dele com você. Aqui a mesma equipe acompanha do começo ao fim: análise, proposta, assembleia e liberação.
+  C1: `{{saudacao}}, {{sindico}}! Tudo bem? Aqui é {{primeiro_nome_consultor}}, da Credios. Recebi a solicitação de crédito do {{nome}} e vou cuidar dela com você. Aqui a mesma equipe acompanha do começo ao fim: análise, proposta, assembleia e liberação.
 
 Para eu entender melhor: qual é a obra ou a necessidade do condomínio hoje?`,
 
@@ -125,9 +125,9 @@ Te mando o PDF completo. O próximo passo é a assembleia: preparo um resumo de 
 
 Você não paga nada à Credios. Os custos da operação em si aparecem todos na proposta, antes de você decidir. Quer que eu explique algum ponto?`,
 
-  R2: `Eles ficam nos sistemas da Credios, com acesso restrito à nossa equipe, e seguem apenas para as instituições que vão avaliar o seu pedido. Se preferir, te digo quais são antes de enviar. Quer que seja assim?`,
+  R2: `Eles ficam nos sistemas da Credios, com acesso restrito à nossa equipe, e seguem apenas para as instituições que vão avaliar a sua solicitação. Se preferir, te digo quais são antes de enviar. Quer que seja assim?`,
 
-  R3: `Agradeço por me contar, assim consigo te orientar melhor. Com restrição, algumas instituições ainda analisam, porque o imóvel entra como garantia, mas as opções diminuem e depende do tipo e do valor da pendência. Você sabe me dizer, mais ou menos, o que está em aberto?`,
+  R3: `Agradeço por me contar. Isso não impede: os bancos estão acostumados a atender pessoas e empresas com restrição, porque muita gente usa este crédito justamente para trocar dívidas caras por uma só, mais barata e com prazo maior. Quem dá a resposta final é a análise do banco. A restrição está no seu nome ou no da empresa?`,
 
   R4: `Dá para analisar, sim. Nesse caso, o crédito novo quita o que falta do financiamento e o restante vem para você. Os dois juntos podem chegar a até 60% do valor do imóvel. Quanto falta pagar hoje, mais ou menos?`,
 

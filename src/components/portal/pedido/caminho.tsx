@@ -8,7 +8,7 @@ export function Caminho({ etapas }: { etapas: EtapaAndamento[] }) {
   return (
     <section aria-labelledby="caminho-titulo" id="caminho" className="scroll-mt-6">
       <h2 id="caminho-titulo" className="text-2xl font-bold tracking-tight">
-        O caminho do seu pedido
+        O caminho da sua solicitação
       </h2>
       <ol className="mt-5">
         {etapas.map((e, i) => (
@@ -71,7 +71,7 @@ export function Bancos({ bancos }: { bancos: Andamento["bancos"] }) {
   return (
     <section aria-labelledby="bancos-titulo">
       <h2 id="bancos-titulo" className="text-2xl font-bold tracking-tight">
-        {bancos.length === 1 ? "O pedido no banco" : "O pedido em cada banco"}
+        {bancos.length === 1 ? "A solicitação no banco" : "A solicitação em cada banco"}
       </h2>
       <ul className="-mx-5 mt-4 divide-y divide-ivory-subtle border-y border-ivory-subtle bg-white sm:mx-0 sm:rounded-2xl sm:border">
         {[...bancos]

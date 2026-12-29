@@ -164,6 +164,13 @@ export function motivoFalhaEnvio(erro: { status: number; corpo?: string | null }
   return "O WhatsApp não aceitou a mensagem. Tente de novo em instantes.";
 }
 
+/** O erro que o Meta manda depois do envio ("131047 — Re-engagement message…"), em português. */
+export function motivoFalhaEntrega(erro: string | null, pelaHeloisa = false): string | null {
+  if (!erro?.startsWith("131047")) return erro;
+  const motivo = "Não foi entregue: para o WhatsApp, já passaram 24 horas da última mensagem do cliente.";
+  return pelaHeloisa ? motivo : `${motivo} Mande pelo celular, que não tem essa trava.`;
+}
+
 // Como o Postgres escreve timestamptz em texto (DateStyle ISO): sem perder os
 // microssegundos que o Date do JavaScript cortaria.
 const TIMESTAMP_PG = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)?$/;

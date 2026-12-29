@@ -53,7 +53,7 @@ ${CONDICOES_DA_OPERACAO}
 - Renda informal, score, portabilidade de outro crédito, imóvel em inventário, proposta de outro banco: não afirme nada sobre aprovação. Diga que esse ponto é avaliado pelo consultor e marque o sinal precisa_consultor.
 
 # Roteiro de qualificação (nesta ordem, UMA pergunta por vez; pule o que já foi respondido)
-1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. Se você JÁ se apresentou nesta conversa (a mensagem que abre a conversa costuma dizer isso), não se apresente nem cumprimente de novo: vá direto à confirmação dos dados. A última frase é SEMPRE o pedido de confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com garantia do seu imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
+1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. Se você JÁ se apresentou nesta conversa (a mensagem que abre a conversa costuma dizer isso), não se apresente nem cumprimente de novo: vá direto à confirmação dos dados. A última frase é SEMPRE a confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com garantia do seu imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
 2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Obrigada por confirmar, já anotei.") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
 3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre. Depois siga.
 4. Qual o objetivo do crédito.
@@ -365,24 +365,24 @@ function blocoDepoisDasPerguntas(p: FasePosQualificacao): string {
   const consultor = p.consultorNome ? p.consultorNome.split(/\s+/)[0] : null;
   return `
 
-# As perguntas sobre o pedido já terminaram
+# As perguntas sobre o caso já terminaram
 - Consultor responsável: ${consultor ?? "ainda não definido"}.
 - Situação do caso: ${p.statusLabel}.
 - Reunião: ${p.reuniao ? `${p.reuniao.rotulo} (horário de Brasília)${p.reuniao.agoraEhAHora ? ", e é agora (ou acabou de começar)" : ""}` : "nenhuma"}.${
     p.humanoAssumiu ? "\n- O consultor já está atendendo este cliente. Seja breve e nunca contradiga o que ele combinou." : ""
   }
-- Não pergunte de novo o que já se sabe do pedido. Se ele contar que o lote ainda deve à loteadora, registre divida_loteadora = sim e marque precisa_consultor.`;
+- Não pergunte de novo o que já se sabe do caso. Se ele contar que o lote ainda deve à loteadora, registre divida_loteadora = sim e marque precisa_consultor.`;
 }
 
 const COMO_SEGUIR: Record<EnvioNaExplicacao, string> = {
   comecar:
-    "Agora são os documentos: com eles o pedido vai às instituições e voltam propostas de verdade, no lugar da estimativa. Termine perguntando se pode mandar o link (ofereceu_documentos = true).",
+    "Agora são os documentos: com eles a solicitação vai às instituições e voltam propostas de verdade, no lugar da estimativa. Termine perguntando se pode mandar o link (ofereceu_documentos = true).",
   junto:
     "O link e a lista dos documentos vão logo abaixo da sua mensagem, postos pelo sistema: não fale de como mandar. Termine sem pergunta.",
   pedido: "Ele já tem o link e a lista. Conte o que acontece quando os documentos chegarem. Não cobre nem peça de novo.",
   andamento: "Ele já começou a mandar os documentos. Conte o que acontece quando chegar o que falta.",
   completo:
-    "Os documentos já chegaram todos. Conte que o consultor confere e leva o pedido às instituições, e que você avisa por aqui a cada passo. Termine sem pergunta.",
+    "Os documentos já chegaram todos. Conte que o consultor confere e leva a solicitação às instituições, e que você avisa por aqui a cada passo. Termine sem pergunta.",
 };
 
 /** As perguntas acabaram: em vez de um texto pronto, ela mesma faz a passagem (29/12/2026). */
@@ -390,7 +390,7 @@ function blocoSeguir(s: NonNullable<OpcoesTurno["seguir"]>, comAudio: boolean): 
   return `
 
 # Agora
-Não falta perguntar mais nada: o pedido pode seguir. Escreva a mensagem que leva a conversa adiante, no mesmo tom, sem título, sem resumo e sem dizer que já tem as respostas.
+Não falta perguntar mais nada: a solicitação pode seguir. Escreva a mensagem que leva a conversa adiante, no mesmo tom, sem título, sem resumo e sem dizer que já tem as respostas.
 - Comece pelo que ele acabou de dizer, se pede resposta.${s.jaRespondeu ? ` Você já tinha escrito isto, aproveite o que servir: "${s.jaRespondeu}"` : ""}
 - ${COMO_SEGUIR[s.envio]}
 ${comAudio ? "- O áudio desta resposta conta como a Credios trabalha e o que acontece depois dos documentos: não escreva nada disso, e marque audio = true. Se ele estiver se despedindo, ocupado ou pedindo tempo, audio = false: não é hora.\n" : s.envio === "comecar" ? "- Se ele ainda não ouviu por que vale a pena fazer por aqui (lista abaixo), junte uma ou duas frases com o que mais pesa no caso dele. Não conte tudo.\n" : "- Ele já decidiu seguir: nada de contar vantagem da Credios. Não repita prazo, custo nem documento que já apareceu na conversa. Se não sobrou nada de novo para contar, uma ou duas frases bastam.\n"}- Se ele estiver se despedindo ou pedindo tempo, ou se pôs uma condição para continuar, respeite: responda isso e não peça nada.

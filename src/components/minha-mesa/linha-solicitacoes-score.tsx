@@ -48,12 +48,12 @@ export function LinhaSolicitacoesScore({ items }: Props) {
       toast.error(
         acao === "aprovar"
           ? "Não foi possível consultar o score."
-          : "Não foi possível recusar o pedido.",
+          : "Não foi possível recusar a solicitação.",
         { description: json.error ?? "Tente de novo." },
       );
       return;
     }
-    toast.success(acao === "aprovar" ? "Aprovado — score consultado." : "Pedido recusado.");
+    toast.success(acao === "aprovar" ? "Aprovado — score consultado." : "Solicitação recusada.");
     setResolvidas((prev) => new Set(prev).add(id));
     startTransition(() => router.refresh());
   }
@@ -88,7 +88,7 @@ export function LinhaSolicitacoesScore({ items }: Props) {
                 <Money centavos={s.valorCreditoCentavos} className="shrink-0 text-xs text-fg-secondary" />
               </div>
               <p className="text-xs text-fg-tertiary">
-                Pedido de {s.solicitanteNome} · {FMT.format(s.criadoEm)} · consulta paga
+                Solicitação de {s.solicitanteNome} · {FMT.format(s.criadoEm)} · consulta paga
               </p>
               <div className="flex items-center gap-1">
                 <Button

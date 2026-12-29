@@ -11,7 +11,7 @@ import { motivoDeRecusa, voltaPermitida } from "@/lib/mcp/regras";
 import { createClient } from "@/lib/supabase/server";
 
 const PEDIDO_INVALIDO =
-  "Este pedido de conexão não vale mais. Volte ao Claude e clique em conectar de novo.";
+  "Esta solicitação de conexão não vale mais. Volte ao Claude e clique em conectar de novo.";
 
 export type Pedido =
   | { tipo: "recusado"; motivo: string }

@@ -38,7 +38,7 @@ export const ROTULO_MOTIVO: Record<MotivoPromessa, string> = {
   sem_heloisa: "Escreveu no número da Credios",
   falha_tecnica: "Ficou sem resposta por falha técnica",
   voltou_a_escrever: "Voltou a escrever depois do encerramento",
-  resposta_pendente: "Falta dar a resposta sobre o pedido",
+  resposta_pendente: "Falta dar a resposta sobre a solicitação",
   consultor_ausente: "Ficou sem a reunião porque você não conseguiu entrar",
   combinado_reuniao: "Você combinou na reunião que voltaria a falar",
 };

@@ -124,7 +124,7 @@ export async function aoEncerrarLead(
       }
       const c = await prometerContato(lead, {
         motivo: "resposta_pendente",
-        assunto: "Fez reunião ou mandou documentos e o pedido foi encerrado. Falta dar a resposta a ele",
+        assunto: "Fez reunião ou mandou documentos e a solicitação foi encerrada. Falta dar a resposta a ele",
         silenciosa: true,
       });
       await alertarEquipe(

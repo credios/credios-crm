@@ -14,6 +14,7 @@ import {
   janelaFechaEm,
   legendaSemMarcador,
   lerCursor,
+  motivoFalhaEntrega,
   motivoFalhaEnvio,
   normalizarTexto,
   podeResponderAutomatico,
@@ -366,5 +367,15 @@ describe("um agradecimento não pede resposta", () => {
   });
   it.each(["Fechado!", "ok, e a taxa?", "Pode ser amanhã", ""])("%s: pede resposta", (t) => {
     expect(ehSoCortesia(t)).toBe(false);
+  });
+});
+
+describe("motivoFalhaEntrega", () => {
+  const meta = "131047 — Re-engagement message (more than 24 hours have passed)";
+  it("a recusa das 24h sai em português; o celular só vale no número do consultor", () => {
+    expect(motivoFalhaEntrega(meta)).toMatch(/24 horas.*Mande pelo celular/);
+    expect(motivoFalhaEntrega(meta, true)).not.toMatch(/celular/);
+    expect(motivoFalhaEntrega("131026 — x")).toBe("131026 — x");
+    expect(motivoFalhaEntrega(null)).toBeNull();
   });
 });

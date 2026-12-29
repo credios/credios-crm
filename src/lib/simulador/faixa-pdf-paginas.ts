@@ -317,7 +317,7 @@ function contaDaParcela(f: Folha, sim: PropostaFaixaResult, y: number): number {
 const PASSOS = [
   ["Conversa", "Ajustamos o valor e o prazo com você."],
   ["Documentos", "Você envia os do imóvel, os pessoais e os de renda."],
-  ["Análise", "As instituições parceiras avaliam o seu pedido."],
+  ["Análise", "As instituições parceiras avaliam a sua solicitação."],
   ["Contrato", "Se aprovado, você assina e o cartório registra."],
   ["Liberação", "Depois do registro, o valor cai na sua conta."],
 ] as const;

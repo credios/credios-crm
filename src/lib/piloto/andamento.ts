@@ -6,7 +6,7 @@
 
 /** Aparece junto do envio, na página do cliente. */
 export const TEXTO_AUTORIZACAO =
-  "Ao enviar, você autoriza a Credios a compartilhar os documentos com as instituições que vão analisar o seu pedido.";
+  "Ao enviar, você autoriza a Credios a compartilhar os documentos com as instituições que vão analisar a sua solicitação.";
 
 export type SituacaoBanco =
   | "enviado"
@@ -134,7 +134,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
   if (d.status === "desqualificado" || d.status === "perdido") {
     return {
       encerrado: true,
-      titulo: "Este pedido não está em andamento agora",
+      titulo: "Esta solicitação não está em andamento agora",
       detalhe: "Se quiser retomar ou tirar uma dúvida, fale com a gente pelo WhatsApp.",
       vez: null,
       vezDoCliente: false,
@@ -163,7 +163,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
   const menor = (datas: Date[]) => (datas.length ? new Date(Math.min(...datas.map((x) => x.getTime()))) : null);
   const { recebidos, total } = d.documentos;
   const base: Omit<EtapaAndamento, "estado">[] = [
-    { id: "pedido", titulo: "Pedido recebido", detalhe: "Os dados da sua simulação chegaram.", em: iso(d.criadoEm) },
+    { id: "pedido", titulo: "Solicitação recebida", detalhe: "Os dados da sua simulação chegaram.", em: iso(d.criadoEm) },
     {
       id: "conversa",
       titulo: "Conversa com a Heloísa",
@@ -185,7 +185,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
     {
       id: "analise",
       titulo: "Análise dos bancos",
-      detalhe: "Cada banco avalia o pedido e responde.",
+      detalhe: "Cada banco avalia a solicitação e responde.",
       em: iso(menor(proposta.map((b) => b.atualizadoEm))),
     },
     {
@@ -238,7 +238,7 @@ export function montarAndamento(d: DadosAndamento): Andamento {
     if (d.bancos.length) {
       const emAnalise = d.bancos.filter((b) => b.status === "enviado" || b.status === "em_analise").length;
       return {
-        titulo: emAnalise === 1 ? "O seu pedido está em análise" : `O seu pedido está em análise em ${emAnalise} bancos`,
+        titulo: emAnalise === 1 ? "A sua solicitação está em análise" : `A sua solicitação está em análise em ${emAnalise} bancos`,
         detalhe: "Você não precisa fazer nada agora. Avisamos pelo WhatsApp quando houver novidade.",
         vez: emAnalise === 1 ? "Agora é com o banco" : "Agora é com os bancos",
         vezDoCliente: false,

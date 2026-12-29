@@ -23,7 +23,7 @@ import { CANONICAL_SOURCES } from "@/lib/tracking/taxonomy";
 // canônica em vez do enum ORIGENS legado — alinha com tracking_sources.
 const ORIGENS_AVAILABLE = CANONICAL_SOURCES.map((s) => s.source);
 const PERFIL_LABEL: Record<string, string> = {
-  A1: "A1 — imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com pedido ≥ R$ 500 mil",
+  A1: "A1 — imóvel ≥ R$ 2 mi, ou ≥ R$ 1 mi com crédito ≥ R$ 500 mil",
   A2: "A2 — demais com imóvel ≥ R$ 1 mi",
   padrao: "Padrão — imóvel abaixo de R$ 1 mi",
 };

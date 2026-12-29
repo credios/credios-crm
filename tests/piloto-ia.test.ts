@@ -118,7 +118,7 @@ describe("textos ao cliente", () => {
   });
   it("diz que quem confere e envia é uma pessoa", () => {
     expect(textos[0]).toMatch(/um consultor da nossa equipe confere/);
-    expect(textos[2]).toMatch(/O Gabriel confere no próximo dia útil e leva o seu pedido aos bancos/);
+    expect(textos[2]).toMatch(/O Gabriel confere no próximo dia útil e leva a sua solicitação aos bancos/);
   });
   it("a explicação só pergunta quando falta o ok para o link", () => {
     const com = (envio: "comecar" | "junto" | "pedido" | "andamento" | "completo") => msgExplicacao({ envio, quem: "o Gabriel" });
@@ -292,7 +292,7 @@ describe("andamento na página do cliente", () => {
   });
   it("conta só os bancos que ainda analisam e não repete o título na linha do banco", () => {
     const bancos = [banco("em_analise"), banco("enviado", "Creditas"), banco("recusado", "C6")];
-    expect(montarAndamento({ ...base, bancos }).titulo).toBe("O seu pedido está em análise em 2 bancos");
+    expect(montarAndamento({ ...base, bancos }).titulo).toBe("A sua solicitação está em análise em 2 bancos");
     const proposta = montarAndamento({ ...base, bancos: [banco("proposta_emitida"), banco("recusado", "C6")] });
     expect(proposta.bancos.map((b) => b.detalhe)).toEqual([null, "O consultor fala com você sobre o resultado."]);
   });
@@ -316,7 +316,7 @@ describe("andamento na página do cliente", () => {
       { banco: "Creditas", fato: "proposta" },
     ]);
     expect(fraseNovidade(novas, "o Gabriel")).toBe(
-      "chegou uma proposta da Creditas, e o Gabriel vai te apresentar as condições. Além disso, o seu pedido foi enviado para análise no Inter",
+      "chegou uma proposta da Creditas, e o Gabriel vai te apresentar as condições. Além disso, a sua solicitação foi enviada para análise no Inter",
     );
     expect(novidadesDosBancos(bancos, new Set(["Inter:enviado", "Creditas:proposta"]))).toEqual([]);
   });

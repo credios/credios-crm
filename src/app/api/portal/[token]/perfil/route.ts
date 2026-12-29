@@ -26,7 +26,7 @@ const corpo = z.union([
 const NOME: Record<CampoPerfil, string> = {
   estadoCivil: "estado civil",
   ocupacao: "ocupação",
-  conjugeCompoeRenda: "renda do cônjuge entra no pedido",
+  conjugeCompoeRenda: "renda do cônjuge entra na solicitação",
   conjugeOcupacao: "ocupação do cônjuge",
   imovelTitular: "imóvel no nome de quem",
 };

@@ -252,7 +252,7 @@ function Ajuda({ consultor }: { consultor: DadosDaPagina["consultor"] }) {
         <h2 className="text-lg font-bold text-blue-950">Ficou com dúvida?</h2>
         <p className="mt-1.5">
           {consultor
-            ? `Quem cuida do seu pedido é ${consultor.nome}. O WhatsApp de trabalho é o ${numeroLegivel(consultor.numero)}.`
+            ? `Quem cuida da sua solicitação é ${consultor.nome}. O WhatsApp de trabalho é o ${numeroLegivel(consultor.numero)}.`
             : "Fale com a gente pelo WhatsApp (47) 2017-1026."}
         </p>
         <a
@@ -278,7 +278,7 @@ function Ajuda({ consultor }: { consultor: DadosDaPagina["consultor"] }) {
       <section>
         <h2 className="text-lg font-bold text-blue-950">Quem vê os seus documentos</h2>
         <p className="mt-1.5">
-          Só a equipe da Credios e as instituições que analisam o seu pedido. O que você mandou por aqui, você também
+          Só a equipe da Credios e as instituições que analisam a sua solicitação. O que você mandou por aqui, você também
           pode remover por aqui.
         </p>
       </section>

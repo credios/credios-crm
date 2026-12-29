@@ -243,8 +243,8 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true });
     } else {
       const vars = { nome: nome || "tudo bem", novidade: faltaConversa
-          ? "a sua documentação está completa, e faltam só algumas respostas suas por aqui para o pedido seguir aos bancos"
-          : "a sua documentação está completa, e o consultor já pode conferir e enviar o pedido aos bancos",
+          ? "a sua documentação está completa, e faltam só algumas respostas suas por aqui para a solicitação seguir aos bancos"
+          : "a sua documentação está completa, e o consultor já pode conferir e enviar a solicitação aos bancos",
       };
       env = await enviarTemplateWhatsApp(fone, MODELO_ANDAMENTO, "pt_BR", [vars.nome, vars.novidade], {
         botaoUrlSufixo: link.token,

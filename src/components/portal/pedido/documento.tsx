@@ -288,7 +288,7 @@ export function EnvioDoItem({ item, portal, comHeloisa, proximo, onProximo, onDe
             {/* O receio é maior no primeiro envio; depois, a frase só ocuparia lugar. */}
             {!portal.arquivos.length && (
               <p className="mt-4 flex max-w-xl gap-2 leading-snug text-charcoal-500">
-                <Cadeado /> Só quem analisa o seu pedido vê. Você pode remover depois.
+                <Cadeado /> Só quem analisa a sua solicitação vê. Você pode remover depois.
               </p>
             )}
             {papel && !comoFotos && (

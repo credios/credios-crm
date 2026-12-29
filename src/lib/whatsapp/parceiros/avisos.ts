@@ -58,7 +58,7 @@ const TEXTO: Record<AvisoEquipe["tipo"], { titulo: string; intro: string }> = {
       "O WhatsApp recusou a resposta da Heloísa duas vezes, ou o prazo de 24 horas para responder passou. A pessoa está sem resposta. Fale com ela por telefone ou por e-mail.",
   },
   parada: {
-    titulo: "Pedido de parada não gravado",
+    titulo: "Parada não gravada",
     intro:
       "Esta pessoa pediu para não receber mais mensagens. A Heloísa parou nesta conversa, mas o número não entrou na lista de bloqueio. Confira antes de qualquer outro envio automático para ele.",
   },

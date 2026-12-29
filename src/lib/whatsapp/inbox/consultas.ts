@@ -17,6 +17,7 @@ import {
   estaEsperando,
   janelaAberta,
   janelaFechaEm,
+  motivoFalhaEntrega,
   legendaSemMarcador,
   lerCursor,
   previaMensagem,
@@ -655,7 +656,7 @@ export async function listarMensagens(
         entrega: travada ? "failed" : r.entrega,
         entregaErro: travada
           ? "Envio não confirmado. Confira com o cliente antes de mandar de novo."
-          : r.entrega_erro,
+          : motivoFalhaEntrega(r.entrega_erro, numero === NUMERO_PRINCIPAL),
         midia: temMidia ? { id: `${r.origem}:${r.id}`, mime: r.midia_mime!, nome: r.midia_nome } : null,
         audio: !r.entrada && ehAudioId(r.audio) ? r.audio : null,
         automatica: !r.entrada && !r.autor_id && !r.ecoada,

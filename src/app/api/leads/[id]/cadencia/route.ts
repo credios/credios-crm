@@ -238,7 +238,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
           !ehUuid(body.despedida) ||
           (body.texto != null && (typeof body.texto !== "string" || body.texto.length > TEXTO_MAX))
         ) {
-          return NextResponse.json({ error: "Pedido inválido. Atualize a página." }, { status: 400 });
+          return NextResponse.json({ error: "Solicitação inválida. Atualize a página." }, { status: 400 });
         }
         const final = await textoFinal(lead, user, {
           templateId: body.despedida,

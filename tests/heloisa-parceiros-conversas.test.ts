@@ -386,7 +386,7 @@ describe("crédito ou parceria", () => {
       const m = new Mundo();
       await pronto(m);
       const [r] = await m.diz(texto);
-      expect(r).toBe("Recebi o seu pedido para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.");
+      expect(r).toBe("Recebi a sua solicitação para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.");
       expect(m).toMatchObject({ bloqueado: false, conversa: { situacao: "humano", humanoMotivo: "Pediu a exclusão dos dados (LGPD)" } });
       expect(m.avisos).toHaveLength(1);
     }

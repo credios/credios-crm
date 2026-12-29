@@ -112,7 +112,7 @@ export function montarSituacao(d: DadosSituacao): LinhaSituacao[] {
     linhas.push({
       chave: "mensagens",
       rotulo: "Mensagens automáticas",
-      valor: "Paradas a pedido do cliente",
+      valor: "Paradas porque o cliente pediu",
       tom: "atencao",
     });
   }

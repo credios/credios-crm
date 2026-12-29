@@ -21,7 +21,7 @@ const aviso = (status: number, frase: string) =>
 
 export async function GET(request: NextRequest, ctx: Ctx) {
   if (!rateLimit(`condominio-pdf:${clientIp(request.headers)}`, 20, 60_000)) {
-    return aviso(429, "Muitos pedidos seguidos. Espere um minuto e tente de novo.");
+    return aviso(429, "Muitas solicitações seguidas. Espere um minuto e tente de novo.");
   }
   const { token } = await ctx.params;
   const pagina = await paginaDoLink(token);

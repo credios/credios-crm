@@ -31,7 +31,7 @@ export function motivoQuePodemosDizer(l: CasoRecusado): string | null {
 /** Corpo da recusa, igual no WhatsApp e no e-mail. */
 export function fraseRecusa(l: CasoRecusado): string {
   const motivo = motivoQuePodemosDizer(l);
-  return `A nossa equipe avaliou o seu pedido com atenção e, neste momento, não vamos conseguir seguir com ele${motivo ? `: ${motivo}` : ""}.`;
+  return `A nossa equipe avaliou a sua solicitação com atenção e, neste momento, não vamos conseguir seguir com ela${motivo ? `: ${motivo}` : ""}.`;
 }
 
 export const FRASE_VOLTA =
@@ -44,7 +44,7 @@ export function msgRecusa(
   opts: { tinhaReuniao?: boolean } = {},
 ): string {
   return [
-    `Oi${primeiroNome ? `, ${primeiroNome}` : ""}! Aqui é a Heloísa, assistente virtual da Credios. Obrigada por confiar o seu pedido à gente.`,
+    `Oi${primeiroNome ? `, ${primeiroNome}` : ""}! Aqui é a Heloísa, assistente virtual da Credios. Obrigada por confiar na gente.`,
     `${fraseRecusa(l)}${opts.tinhaReuniao ? " A conversa que estava marcada já foi cancelada, então você não precisa fazer nada." : ""}`,
     `${FRASE_VOLTA} Um abraço!`,
   ].join("\n\n");

@@ -151,7 +151,7 @@ export async function conduzirTurno(
   if (lote.some((m) => pediuParada(m.texto))) {
     e.situacao = "parou";
     c.parouAqui = true;
-    if (!(await deps.bloquear(e.telefone, texto))) avisar("parada", "O pedido de parada não ficou gravado");
+    if (!(await deps.bloquear(e.telefone, texto))) avisar("parada", "A parada não ficou gravada");
     return fim(T.PAROU);
   }
 

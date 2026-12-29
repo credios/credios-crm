@@ -94,7 +94,7 @@ export function NotaRapidaDialog({
             value={conteudo}
             onChange={(e) => setConteudo(e.currentTarget.value)}
             disabled={pending}
-            placeholder="O que aconteceu? Resposta do banco, pedido do cliente, próximo passo…"
+            placeholder="O que aconteceu? Resposta do banco, o que o cliente disse, próximo passo…"
             autoFocus
           />
         </div>

@@ -68,7 +68,7 @@ export async function pedirRemarcacao(reuniaoId: string, opcoes: string): Promis
       ),
     )
     .limit(1);
-  if (jaPediu) return { ok: false, motivo: "pedido já enviado para esta reunião" };
+  if (jaPediu) return { ok: false, motivo: "mensagem já enviada para esta reunião" };
 
   const vars = variaveisPedidoRemarcacao({
     leadNome: lead.nome,

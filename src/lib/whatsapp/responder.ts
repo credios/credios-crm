@@ -695,7 +695,7 @@ async function jaPediuDesculpas(leadId: string): Promise<boolean> {
 async function dizerContato(c: ContatoPrometido): Promise<{ frase: string; tag: Record<string, unknown> }> {
   if (c.situacao !== "atrasada") return { frase: c.frase, tag: TAG_CONTATO };
   const frase = (await jaPediuDesculpas(c.lead.id))
-    ? "Já reforcei o seu pedido por aqui. Obrigada pela paciência."
+    ? "Já reforcei por aqui que você está esperando. Obrigada pela paciência."
     : c.frase;
   return { frase, tag: { ...TAG_CONTATO, contato_atrasado: true } };
 }
@@ -2123,7 +2123,7 @@ async function decidirResposta(
         ? `Escreveu num cadastro encerrado como "${lead.motivoDesqualificacao}"`
         : recusaDita
           ? "Voltou a escrever depois da recusa"
-          : "Pedido encerrado e ele ainda não recebeu a resposta",
+          : "Solicitação encerrada e ele ainda não recebeu a resposta",
     });
     await alertarEquipe(
       c.lead,

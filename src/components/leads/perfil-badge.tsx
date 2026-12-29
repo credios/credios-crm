@@ -4,8 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 export const PERFIL_CRITERIO: Record<"A1" | "A2", string> = {
-  A1: "Imóvel de R$ 2 milhões ou mais, ou de R$ 1 milhão com pedido a partir de R$ 500 mil.",
-  A2: "Imóvel de R$ 1 milhão ou mais, com pedido abaixo de R$ 500 mil.",
+  A1: "Imóvel de R$ 2 milhões ou mais, ou de R$ 1 milhão com crédito a partir de R$ 500 mil.",
+  A2: "Imóvel de R$ 1 milhão ou mais, com crédito abaixo de R$ 500 mil.",
 };
 
 /**

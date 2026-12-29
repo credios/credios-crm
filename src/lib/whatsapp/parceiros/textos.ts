@@ -303,11 +303,11 @@ export function passarParaPessoa(m: MotivoPessoa, contato: ContatoRelacionamento
     reclamacao: `Sinto muito por isso. Passei a sua mensagem para a equipe. ${EM_UM_DIA}`,
     juridico: `Essa dúvida precisa de uma pessoa da equipe para ser respondida com segurança. Já passei a sua mensagem. ${EM_UM_DIA}`,
     entendimento: `Não estou conseguindo entender bem, então passei a conversa para a equipe. ${EM_UM_DIA}`,
-    alterar_cadastro: `Por segurança, só a equipe muda os dados de um cadastro já feito. Passei o seu pedido. ${EM_UM_DIA}`,
+    alterar_cadastro: `Por segurança, só a equipe muda os dados de um cadastro já feito. Já passei para ela. ${EM_UM_DIA}`,
     acesso: `Não consegui enviar o acesso por aqui, então passei para a equipe. ${EM_UM_DIA}`,
     cadastro: `Para seguir com o seu cadastro, preciso passar a conversa para a equipe. ${EM_UM_DIA}`,
     exclusao:
-      "Recebi o seu pedido para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.",
+      "Recebi a sua solicitação para apagar os seus dados. A equipe já foi avisada e confirma por aqui em até 1 dia útil.",
     credito_condominio: `O crédito para condomínio é da própria Credios, e quem atende o síndico é a nossa equipe. Já passei o seu contato. ${EM_UM_DIA}`,
     falha: `Tive um problema para concluir por aqui, mas os seus dados estão guardados. Passei para a equipe. ${EM_UM_DIA}`,
   };
