@@ -255,7 +255,7 @@ export function tabelaDeParcelas(
     texto: [
       `Parcelas de ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com IOF e seguros, antes da correção pelo IPCA (na menor e na maior taxa):`,
       ...linhas.map((l) => `- ${l.prazo} meses: ${faixa(l.price)}`),
-      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, antes da correção; o total soma as parcelas já pagas com essa quitação; no começo passa do valor pedido porque o IOF, ${reais(p.totalTomado - creditoReais)}, entra financiado):`,
+      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, em valores de hoje: o IPCA também corrige o que falta, então ao dizer um destes conte que é em valores de hoje; o total soma as parcelas já pagas com essa quitação; no começo passa do valor pedido porque o IOF, ${reais(p.totalTomado - creditoReais)}, entra financiado):`,
       ...linhas
         .filter((l) => l.quitar.length)
         .map((l) => `- em ${l.prazo} meses: ${l.quitar.map((q) => `depois de ${anos(q.meses)}, ${faixa(q)} (total ${faixa(q.total)})`).join("; ")}`),

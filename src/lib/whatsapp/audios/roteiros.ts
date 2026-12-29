@@ -35,6 +35,8 @@ export const AUDIO = {
 
 /** Como a Heloísa apresenta o áudio: ela é a assistente virtual, a voz é a do Gabriel. */
 export const APRESENTACAO = "Vou te mandar um áudio curto do Gabriel, da nossa equipe, que explica como a gente trabalha 👇";
+/** Junto do link dos documentos, o que ele quer saber é o que vem depois. */
+export const APRESENTACAO_COM_LINK = "E este áudio curto é do Gabriel, da nossa equipe: ele conta como fica daqui para a frente 👇";
 
 /** Os retirados em 28/12/2026 continuam gravados em conversas antigas: aí vale só o texto. */
 export function ehAudioId(v: unknown): v is AudioId {

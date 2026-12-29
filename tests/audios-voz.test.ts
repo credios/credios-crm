@@ -87,7 +87,7 @@ describe("quando o áudio cabe", () => {
     for (const t of ["o que eu mando pra começar hj? é pelo cnpj mesmo", "vou de cpf, se no cnpj pode ter multa. o q precisa mandar"]) {
       expect(decidir({ passagem: true, doCliente: t }), t).toBe("vai");
     }
-    for (const t of ["qual o CNPJ de vocês?", "me passa o cnpj", "vcs tem cnpj?", "e o CNPJ da Credios?"]) {
+    for (const t of ["que papel q precisa? to na estrada", "qual o CNPJ de vocês?", "me passa o cnpj", "vcs tem cnpj?", "e o CNPJ da Credios?"]) {
       expect(decidir({ passagem: true, doCliente: t }), t).toBe("nao");
     }
     expect(decidir({ passagem: true, doCliente: "prefiro texto" })).toBe("nao");
@@ -163,6 +163,13 @@ describe("o que vai escrito junto", () => {
     const p = partesComAudio(`${texto}\n\nhttps://crm.credios.com.br/portal/x`, { apresentar: false, comLink: true });
     expect(p.antes).toContain("/portal/x");
     expect(p.depois).toBe("");
+  });
+  it("a pergunta que fecha a lista fica por último, e o áudio é apresentado à parte", () => {
+    const lista = "https://crm.credios.com.br/portal/x\n\nA lista é esta:\n• Seu RG\n\nPode mandar aos poucos.";
+    const p = partesComAudio(`${lista}\n\nO imóvel tem alguma pendência?`, { apresentar: true, comLink: true });
+    expect(p.antes).toBe(lista);
+    expect(p.anuncio).toContain("áudio curto");
+    expect(p.depois).toBe("O imóvel tem alguma pendência?");
   });
   it("a Heloísa apresenta a voz do Gabriel; no número dele, não", () => {
     expect(partesComAudio(texto, { apresentar: true }).antes).toContain("áudio curto do Gabriel");

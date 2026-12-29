@@ -2789,7 +2789,7 @@ export async function processarConversa(
   const partes = mediaId
     ? partesComAudio(semAnuncioDoAudio(saida.texto ?? ""), {
         apresentar: true,
-        // Link ou lista de documentos: vai inteiro antes do áudio.
+        // Link ou lista de documentos: não esperam o áudio.
         comLink: /\/portal\/|\n\s*(?:[-•✅☐]|\d+[.)])\s/.test(saida.texto ?? ""),
       })
     : null;
@@ -2804,6 +2804,10 @@ export async function processarConversa(
   }
   if (partes) {
     await dormir(2_000);
+    if (partes.anuncio) {
+      await enviarTexto(partes.anuncio);
+      await dormir(1_000);
+    }
     await enviarAudioDaHeloisa(lead.id, phone, mediaId!);
     if (partes.depois) {
       await dormir(2_000);

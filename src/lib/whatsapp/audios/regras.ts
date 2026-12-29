@@ -3,7 +3,7 @@ import { separarPergunta } from "@/lib/documentos/essenciais";
 import { querConferirContato } from "@/lib/whatsapp/guardas";
 import type { Momento } from "@/lib/whatsapp/momento";
 
-import { APRESENTACAO, AUDIO } from "./roteiros";
+import { APRESENTACAO, APRESENTACAO_COM_LINK, AUDIO } from "./roteiros";
 
 // Quando o áudio "como a Credios funciona" sai, e o que vai escrito junto. Puro,
 // testado em tests/audios-voz.test.ts. Uma vez por cliente, no momento em que
@@ -77,7 +77,7 @@ const RE_OUTRO_ASSUNTO = [
   // Está com uma proposta na mão ou comparando números.
   /\bpropostas?\b|\d\s*%|\btaxa d[eo]s?\b|\bofereceram\b|\bme (passaram|passou)\b/,
   // Está se despedindo, ocupado, sem tempo ou adiando.
-  /\bdirigindo\b|\bno transito\b|\bem reuniao\b|\b(no|a caminho do) (trabalho|servico) agora\b|\b(de|a|anoite|noite|amanha|semana|depois) (eu )?(vejo|mando|falo|te chamo|envio)\b|\b(vejo|mando|falo|envio|te chamo) (isso |tudo |os documentos )?(de noite|a noite|anoite|amanha|depois|mais tarde|semana que vem)\b/,
+  /\bdirigindo\b|\bno (transito|volante)\b|\b(to|tou|estou|ainda) na (estrada|rua|rodovia)\b|\bem reuniao\b|\b(no|a caminho do) (trabalho|servico) agora\b|\b(de|a|anoite|noite|amanha|semana|depois) (eu )?(vejo|mando|falo|te chamo|envio)\b|\b(vejo|mando|falo|envio|te chamo) (isso |tudo |os documentos )?(de noite|a noite|anoite|amanha|depois|mais tarde|semana que vem)\b/,
   /\bvou (pensar|ver|conversar|falar com)\b|\bdepois (eu )?(vejo|falo|te)\b|\bagora nao\b|\bsem tempo\b|\bcorrid[oa]\b|\btchau\b|\bate (mais|logo|amanha)\b|\bnao (quero|tenho) (mais )?(interesse)?\b/,
 ];
 
@@ -134,15 +134,28 @@ export function semAnuncioDoAudio(texto: string): string {
     .join("\n\n");
 }
 
-export type PartesComAudio = { antes: string; depois: string };
+/** `anuncio`: a frase que apresenta o áudio, quando ela sai em mensagem própria. */
+export type PartesComAudio = { antes: string; anuncio?: string; depois: string };
+
+/** Com link e lista, só o último parágrafo pode ser a pergunta. */
+function perguntaNoFim(texto: string): { corpo: string; pergunta: string } {
+  const paragrafos = texto.trim().split(/\n{2,}/);
+  const ultimo = paragrafos.at(-1)!.trim();
+  return paragrafos.length > 1 && ultimo.endsWith("?") && !/\/portal\/|\n/.test(ultimo)
+    ? { corpo: paragrafos.slice(0, -1).join("\n\n"), pergunta: ultimo }
+    : { corpo: texto, pergunta: "" };
+}
 
 /**
  * A ordem em que tudo sai: o texto, o áudio e, por último, a pergunta (a última
- * coisa que ele vê é o que tem de responder). Com o link dos documentos, o texto
- * vai inteiro antes: o link não espera o áudio.
+ * coisa que ele vê é o que tem de responder). O link e a lista não esperam o áudio.
  */
 export function partesComAudio(texto: string, p: { apresentar: boolean; comLink?: boolean }): PartesComAudio {
-  const { corpo, pergunta } = p.comLink ? { corpo: texto.trim(), pergunta: "" } : separarPergunta(texto);
+  if (p.comLink) {
+    const { corpo, pergunta } = perguntaNoFim(texto);
+    return { antes: corpo.trim(), ...(p.apresentar ? { anuncio: APRESENTACAO_COM_LINK } : {}), depois: pergunta };
+  }
+  const { corpo, pergunta } = separarPergunta(texto);
   return {
     antes: [corpo.trim(), p.apresentar ? APRESENTACAO : ""].filter(Boolean).join("\n\n"),
     depois: pergunta,
