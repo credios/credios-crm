@@ -20,8 +20,7 @@ import {
   VALORES_DO_EXEMPLO,
   VOLUME_CREDIOS,
 } from "@/lib/whatsapp/base-credios";
-import { audioParaIA, blocoAudios } from "@/lib/whatsapp/audios/regras";
-import type { AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { audioParaIA, blocoAudio, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
 import { blocoMomento, type Momento } from "@/lib/whatsapp/momento";
 
 import { percentuais, valoresEmReais, type NumerosPermitidos } from "./regras";
@@ -50,6 +49,8 @@ export type MensagemDaConversa = {
   entrada: boolean;
   conteudo: string;
   ecoada: boolean;
+  /** Escrita pelo consultor, no celular ou na caixa de entrada. */
+  aMao: boolean;
   /** Caminho do arquivo guardado com a conversa. */
   arquivo: string | null;
   /** O id do envio (o do assistente vem da mensagem que ele respondeu). */
@@ -79,6 +80,7 @@ export async function mensagensDaConversa(numero: string, chave: string): Promis
       direcao: whatsappAvulsas.direcao,
       conteudo: whatsappAvulsas.conteudo,
       ecoada: whatsappAvulsas.ecoada,
+      autorId: whatsappAvulsas.autorId,
       entrega: whatsappAvulsas.entrega,
       midia: whatsappAvulsas.midia,
       clientId: whatsappAvulsas.clientId,
@@ -103,7 +105,7 @@ export async function mensagensDaConversa(numero: string, chave: string): Promis
         id: r.id,
         entrada: r.direcao === "recebida",
         conteudo: audio
-          ? audioParaIA(r.midia!.audio, r.conteudo?.trim() ?? "")
+          ? audioParaIA(r.conteudo?.trim() ?? "")
           : [
               r.midia ? `[arquivo enviado${r.midia.nome ? `: ${r.midia.nome}` : ""}]` : "",
               r.conteudo?.trim() ?? "",
@@ -111,6 +113,7 @@ export async function mensagensDaConversa(numero: string, chave: string): Promis
               .filter(Boolean)
               .join(" "),
         ecoada: r.ecoada,
+        aMao: r.direcao === "enviada" && (r.ecoada || !!r.autorId),
         arquivo: r.midia?.storagePath ?? null,
         clientId: r.clientId,
         naoSaiu,
@@ -175,6 +178,26 @@ async function reuniaoMarcada(leadId: string): Promise<string | null> {
   return r ? quando(r.inicio) : null;
 }
 
+/** Momentos em que alguém pensa em quitar, em meses. */
+const QUITAR_EM = [12, 18, 24, 36, 60, 120];
+/** Inflação do exemplo da correção. É ilustração, não previsão. */
+const IPCA_DO_EXEMPLO = 4;
+/** Anos do exemplo da correção: quem tem um teto por mês precisa ver além do primeiro. */
+const CORRIGIR_EM = [1, 5];
+/** Os percentuais do IOF escritos em base-credios.ts (adicional, diário e o total). */
+const IOF_CITAVEL = [0.38, 0.0082, 3.4, 3.38];
+
+const anos = (meses: number) => (meses === 12 ? "1 ano" : meses % 12 ? `${meses} meses` : `${meses / 12} anos`);
+
+/** O que falta pagar (sem juros futuros) depois de `pagas` parcelas pela Price. */
+export function saldoParaQuitar(principal: number, taxaAmPct: number, prazo: number, pagas: number): number {
+  const r = taxaAmPct / 100;
+  if (r === 0) return principal * (1 - pagas / prazo);
+  const c = Math.pow(1 + r, pagas);
+  const total = Math.pow(1 + r, prazo);
+  return (principal * (total - c)) / (total - 1);
+}
+
 /** Parcelas por prazo, na mesma conta da proposta em faixa. Null = não simula. */
 export function tabelaDeParcelas(
   creditoReais: number,
@@ -187,33 +210,92 @@ export function tabelaDeParcelas(
     cfg,
     { simulationId: "ASSISTENTE" },
   );
-  const soma = (taxaAmPct: number, prazo: number) =>
+  /** Soma das primeiras `ate` parcelas (todas, sem `ate`). */
+  const soma = (taxaAmPct: number, prazo: number, sistema: "price" | "sac" = "price", ate = prazo) =>
     parcelasComSeguros({
-      sistema: "price",
+      sistema,
       principal: p.totalTomado,
       taxaAmPct,
       prazo,
       valorImovel: imovelReais,
       seguros: cfg.seguros,
-    }).reduce((a, b) => a + b, 0);
+    })
+      .slice(0, ate)
+      .reduce((a, b) => a + b, 0);
+  /** Tudo o que sai do bolso de quem quita depois de `m` parcelas. */
+  const totalQuitando = (taxaAmPct: number, prazo: number, m: number, sistema: "price" | "sac" = "price") =>
+    soma(taxaAmPct, prazo, sistema, m) +
+    (sistema === "sac" ? p.totalTomado * (1 - m / prazo) : saldoParaQuitar(p.totalTomado, taxaAmPct, prazo, m));
   const linhas = [...p.linhas]
     .sort((a, b) => b.prazo - a.prazo)
-    .map((l) => ({ ...l, soma: { min: soma(p.taxaAm.min, l.prazo), max: soma(p.taxaAm.max, l.prazo) } }));
+    .map((l) => ({
+      ...l,
+      soma: { min: soma(p.taxaAm.min, l.prazo), max: soma(p.taxaAm.max, l.prazo) },
+      quitar: QUITAR_EM.filter((m) => m < l.prazo).map((m) => ({
+        meses: m,
+        min: saldoParaQuitar(p.totalTomado, p.taxaAm.min, l.prazo, m),
+        max: saldoParaQuitar(p.totalTomado, p.taxaAm.max, l.prazo, m),
+        total: { min: totalQuitando(p.taxaAm.min, l.prazo, m), max: totalQuitando(p.taxaAm.max, l.prazo, m) },
+      })),
+      sac: {
+        soma: { min: soma(p.taxaAm.min, l.prazo, "sac"), max: soma(p.taxaAm.max, l.prazo, "sac") },
+        em5: {
+          min: totalQuitando(p.taxaAm.min, l.prazo, Math.min(60, l.prazo), "sac"),
+          max: totalQuitando(p.taxaAm.max, l.prazo, Math.min(60, l.prazo), "sac"),
+        },
+      },
+      corrigida: CORRIGIR_EM.map((n) => ({
+        anos: n,
+        min: l.price.min * (1 + IPCA_DO_EXEMPLO / 100) ** n,
+        max: l.price.max * (1 + IPCA_DO_EXEMPLO / 100) ** n,
+      })),
+    }));
+  const faixa = (r: { min: number; max: number }) => `de ${reais(r.min)} a ${reais(r.max)}`;
   return {
     texto: [
-      `Parcelas estimadas para ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com os seguros, parcela fixa antes da correção pelo IPCA:`,
+      `Parcelas de ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com IOF e seguros, antes da correção pelo IPCA (na menor e na maior taxa):`,
+      ...linhas.map((l) => `- ${l.prazo} meses: ${faixa(l.price)}`),
+      `Para quitar tudo antes do fim, falta pagar cerca de (sem os juros dos meses seguintes, antes da correção; o total soma as parcelas já pagas com essa quitação; no começo passa do valor pedido porque o IOF, ${reais(p.totalTomado - creditoReais)}, entra financiado):`,
+      ...linhas
+        .filter((l) => l.quitar.length)
+        .map((l) => `- em ${l.prazo} meses: ${l.quitar.map((q) => `depois de ${anos(q.meses)}, ${faixa(q)} (total ${faixa(q.total)})`).join("; ")}`),
+      `O que a correção faz com a parcela, num exemplo com inflação de ${IPCA_DO_EXEMPLO}% ao ano (essa conta aparece uma vez só na conversa: já mostrou, não volte a ela; se ele tem um teto por mês, conte também os 5 anos):`,
+      ...linhas
+        .slice(0, 3)
+        .flatMap((l) =>
+          (["min", "max"] as const).map(
+            (ponta) =>
+              `- ${l.prazo} meses, na ${ponta === "min" ? "menor" : "maior"} taxa: começa em ${reais(l.price[ponta])}; ${l.corrigida
+                .map((c) => `depois de ${anos(c.anos * 12)}, ${reais(c[ponta])}`)
+                .join("; ")}`,
+          ),
+        ),
+      "  (escolha uma dessas linhas só; em 20 anos nesse ritmo o valor dobra, e os salários e preços também sobem)",
+      "Soma de todas as parcelas, antes da correção (só se ele falar do total ou dos juros; arredonde e ponha a unidade nos dois valores):",
+      ...linhas.map((l) => `- ${l.prazo} meses: ${faixa(l.soma)}`),
+      "Pela SAC, só se ele perguntar (a parcela começa maior e diminui; antes da correção):",
       ...linhas.map(
         (l) =>
-          `- ${l.prazo} meses: de ${reais(l.price.min)} a ${reais(l.price.max)}; CET de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA; soma de todas as parcelas, antes da correção, de ${reais(l.soma.min)} a ${reais(l.soma.max)}`,
+          `- ${l.prazo} meses: a primeira ${faixa(l.sacPrimeira)}; soma de todas ${faixa(l.sac.soma)}${l.prazo > 60 ? `; total de quem quita depois de 5 anos ${faixa(l.sac.em5)}` : ""}`,
       ),
-      "O CET, diga só se ele perguntar. A soma, só se ele falar do total, dos juros ou de quanto paga no fim, arredondada e com a unidade nos dois valores (\"de R$ 1,2 milhão a R$ 1,4 milhão\").",
-      `Taxas usadas: de ${pct(p.taxaAm.min)} a ${pct(p.taxaAm.max)} ao mês + IPCA. A taxa final sai depois da análise.`,
+      `CET, só se ele perguntar (soma juros, IOF e seguros; falta avaliação e cartório): ${linhas.map((l) => `${l.prazo} meses, de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA`).join("; ")}.`,
+      `Taxas usadas: de ${pct(p.taxaAm.min)} a ${pct(p.taxaAm.max)} ao mês + IPCA.`,
     ].join("\n"),
     numeros: {
-      reais: [creditoReais, imovelReais, ...linhas.flatMap((l) => [l.price.min, l.price.max, l.soma.min, l.soma.max])],
+      reais: [
+        creditoReais,
+        imovelReais,
+        p.totalTomado - creditoReais,
+        ...linhas.flatMap((l) =>
+          [l.price, l.soma, ...l.corrigida, ...l.quitar, ...l.quitar.map((q) => q.total), l.sacPrimeira, l.sac.soma, l.sac.em5].flatMap(
+            (r) => [r.min, r.max],
+          ),
+        ),
+      ],
       percentuais: [
         p.taxaAm.min,
         p.taxaAm.max,
+        IPCA_DO_EXEMPLO,
         ...linhas.flatMap((l) => [l.cetAm.min, l.cetAm.max].map((v) => Math.round(v * 100) / 100)),
       ],
     },
@@ -258,10 +340,12 @@ export async function montarContexto(p: {
   chegaram: string[];
   momento: Momento;
   bancos: number;
-  /** Áudios que cabem agora. */
-  audios: AudioId[];
-  /** Com os arquivos desta mensagem a documentação ficou completa e o áudio "chegou tudo" vai sair. */
-  avisaQueChegouTudo: boolean;
+  /** O áudio que explica a Credios entra nesta resposta? */
+  audio: DecisaoAudio;
+  /** Com o que chegou nesta mensagem, a documentação ficou completa. */
+  completou: boolean;
+  /** Perguntas que esperam o consultor. */
+  emAberto: string[];
 }): Promise<Contexto> {
   const { lead } = p;
   const [cfg, heloisa, reuniao] = await Promise.all([
@@ -318,19 +402,26 @@ export async function montarContexto(p: {
     tabela?.texto ?? "- Sem tabela de parcelas para os valores do cadastro. Não estime parcela.",
     "",
     conhecendo
-      ? "# O que ele ainda não ouviu de você sobre a Credios"
+      ? "# O que ele ainda não sabe (conte quando responder ao que ele disser; não é uma lista para cumprir)"
       : "# Ele ainda não ouviu isto. Conte só se o assunto aparecer",
-    ...(porDizer.length ? porDizer.map((x) => `- ${x}`) : ["- nada: já ouviu o essencial. Não repita."]),
+    ...(porDizer.length ? porDizer.map((x) => `- ${x}`) : ["- nada: já ouviu tudo. Não repita."]),
     "",
     blocoDocumentos(p.documentos, p.linkEnviado, p.chegaram),
-    ...(p.avisaQueChegouTudo
+    ...(p.completou
       ? [
-          "- A documentação ficou completa AGORA. Logo depois da sua resposta, o sistema manda um áudio com a sua voz dizendo que chegou tudo, agradecendo e contando os próximos passos. Não escreva nada disso: responda só o que ele perguntou. Se ele não perguntou nada, deixe a resposta vazia (silenciar = false).",
+          "- A documentação ficou completa AGORA, com o que ele acabou de mandar. Diga que chegou tudo e agradeça, e conte em uma ou duas frases o que vem depois: você confere, leva o pedido às instituições que combinam com ele, a resposta costuma vir em uns 7 dias e você avisa por aqui. Se ele perguntou algo, responda também.",
         ]
       : []),
     "",
-    blocoAudios(p.audios, "consultor"),
-    "",
+    ...(p.emAberto.length
+      ? [
+          "# Em aberto: você já disse que ia confirmar, e o consultor ainda não respondeu",
+          ...p.emAberto.map((x) => `- ${x}`),
+          "Não prometa de novo. Se ele cobrar, diga que ainda está vendo.",
+          "",
+        ]
+      : []),
+    ...(p.audio === "nao" ? [] : [blocoAudio(p.audio), ""]),
     "# Conversa anterior do cliente com a assistente virtual da Credios (outro número)",
     heloisa || "(não houve)",
   ].join("\n");
@@ -359,6 +450,7 @@ export async function montarContexto(p: {
         100,
         cfg.pos.taxaMinAm,
         cfg.pos.taxaMaxAm,
+        ...IOF_CITAVEL,
         ...(tabela?.numeros.percentuais ?? []),
         ...percentuais(nossa),
       ],

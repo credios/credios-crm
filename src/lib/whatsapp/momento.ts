@@ -10,6 +10,11 @@ export type Momento = "conhecendo" | "documentos" | "analise";
 
 const JA_FOI_AOS_BANCOS = new Set(["documentacao_enviada", "em_negociacao"]);
 
+/** O pedido já saiu daqui: o que falta não é mais documento. */
+export function jaFoiAosBancos(p: { status: string; bancos: number }): boolean {
+  return p.bancos > 0 || JA_FOI_AOS_BANCOS.has(p.status);
+}
+
 /** Sai do que está no CRM, nunca da leitura da IA. */
 export function momentoDoAtendimento(p: {
   status: string;
@@ -18,7 +23,7 @@ export function momentoDoAtendimento(p: {
   algumDocumento: boolean;
   documentosCompletos: boolean;
 }): Momento {
-  if (p.bancos > 0 || p.documentosCompletos || JA_FOI_AOS_BANCOS.has(p.status)) return "analise";
+  if (p.documentosCompletos || jaFoiAosBancos(p)) return "analise";
   return p.algumDocumento ? "documentos" : "conhecendo";
 }
 
@@ -26,7 +31,7 @@ export function momentoDoAtendimento(p: {
 export function blocoMomento(momento: Momento, bancos: number): string {
   if (momento === "conhecendo") {
     return `# Em que pé está: CONHECENDO
-- Ele ainda decide se confia e se quer seguir. O seu trabalho: entender o pedido com poucas perguntas, contar como a Credios ajuda e tirar as dúvidas dele.`;
+- Ele ainda decide se confia e se quer seguir. O seu trabalho: responder bem, entender o pedido e mostrar como a Credios ajuda no caso dele.`;
   }
   const comum = `- Ele já decidiu seguir. Não há mais o que descobrir sobre ele nem do que convencer: o que a instituição precisa saber do trabalho e da renda sai dos documentos.
 - Não pergunte nada sobre ele, o trabalho, o negócio ou o uso do dinheiro. Só cabe pergunta sobre um documento ou sobre o que este contexto mandar perguntar.`;
@@ -58,6 +63,11 @@ const RE_LEMBRA_GARANTIA =
 const RE_CONSELHO = /\bcom folga\b|\b(parcela|prestacao)\b[^.!?]{0,30}\b(cabe|caiba|caber)\b[^.!?]{0,25}\b(mes|orcamento|bolso|renda)\b/;
 const RE_PREAMBULO =
   /\b(um|outro) (ponto|detalhe) importante\b|\be (importante|bom) (lembrar|saber|destacar|ressaltar|frisar)\b|\bvale (lembrar|ressaltar|destacar|reforcar)\b|\bso (para|pra) (lembrar|reforcar)\b/;
+/** Narrar a conversa: "já anotei", "obrigada por confirmar", "fica registrado" (29/12/2026). */
+const RE_NARRA =
+  /\b(ja )?(anotei|registrei)\b|\b(esta|ta|fica|ficou|deixei) (tudo |isso |aqui )*(anotad|registrad)[oa]\b|(^|[.!,] )anotad[oa]\b|\bobrigad[oa] (por (confirmar|compartilhar|me contar|informar|responder|explicar)|pel[ao]s? (confirmac|informac|respost))/;
+/** Acima disto é textão no WhatsApp (a tabela de parcelas não conta). */
+const TEXTAO = 650;
 const RE_PERGUNTOU_DA_GARANTIA =
   /\bgarantia\b|\bperd(er|e|o|ia|em)\b|\batras|\bretom|\bleil|\brisco|\b(tomar?|tomam|ficar? com) (o |a |meu |minha )*(imovel|casa|ape|apartamento)\b|\bnao (conseguir|consigo|puder|pagar)\b|\bdeixar de pagar\b|\binadimpl|\bmedo\b|\balienac|\bhipotec|\bcomo (e que )?(funciona|isso funciona)\b/;
 /** Ele tocou no assunto: aí a resposta sobre a análise não é aviso. */
@@ -80,6 +90,12 @@ export function excessoNaResposta(resposta: string, doCliente: string, momento?:
   }
   if (RE_AVISO.test(normalizar(resposta)) && !RE_PERGUNTOU_DA_ANALISE.test(normalizar(doCliente))) {
     return "Você deu um aviso óbvio que ele não pediu (que está em análise, que não está garantido, para tomar cuidado). Reescreva sem o aviso.";
+  }
+  if (RE_NARRA.test(normalizar(resposta))) {
+    return "Você narrou a conversa (disse que anotou ou registrou, ou agradeceu a resposta dele). Ninguém fala assim. Reescreva indo direto ao que interessa.";
+  }
+  if (resposta.split("\n").filter((l) => !/^\d+ meses: /.test(l)).join("\n").length > TEXTAO) {
+    return "Ficou comprido demais para WhatsApp. Deixe só a resposta ao que ele perguntou, em até 450 letras.";
   }
   const afirma = normalizar(frases(resposta).filter((f) => !f.includes("?")).join(" "));
   if (

@@ -1,40 +1,44 @@
 import { pontosJaDitos } from "@/lib/whatsapp/base-credios";
 import { separarPergunta } from "@/lib/documentos/essenciais";
 import { querConferirContato } from "@/lib/whatsapp/guardas";
-import { soAchouCaro, type Momento } from "@/lib/whatsapp/momento";
+import type { Momento } from "@/lib/whatsapp/momento";
 
-import { APRESENTACAO, AUDIO_IDS, AUDIOS, ehAudioId, type AudioId, type VersaoAudio } from "./roteiros";
+import { APRESENTACAO, AUDIO } from "./roteiros";
 
-// Quando cada áudio pode sair, e o que vai escrito junto. Puro, testado em
-// tests/audios-voz.test.ts. A IA escolhe entre os que o código libera; o "como
-// funciona" sai em toda conversa que se desenvolve (owner, 28/12/2026).
+// Quando o áudio "como a Credios funciona" sai, e o que vai escrito junto. Puro,
+// testado em tests/audios-voz.test.ts. Uma vez por cliente, no momento em que
+// ele está conhecendo a Credios (owner, 28/12/2026). Fora disso, texto.
 
-/** Por cliente, fora o "chegou tudo". Mais que isto vira propaganda. */
-export const MAX_AUDIOS = 3;
 /** Horário de Brasília em que uma mensagem de voz não incomoda. */
 const DAS = 7;
 const ATE = 22;
-/** Endereço que o áudio "Medo de golpe" promete mandar por escrito. */
-const URL_CONFERIR = "https://credios.com.br/e-a-credios";
 
 export type SituacaoAudio = {
   momento: Momento;
-  /** Os que este cliente já recebeu, por qualquer número nosso. */
-  enviados: readonly AudioId[];
+  /** Este cliente já recebeu algum áudio nosso, por qualquer número. */
+  jaMandou: boolean;
   /** Vezes que ele falou nesta conversa, contando a de agora. */
   rodadas: number;
+  /** A partir de qual vez a conversa já engatou (quem atende é que sabe). */
+  aPartirDe: number;
   /** O que ele escreveu e está sem resposta. */
   doCliente: string;
   /** Tudo o que ele já escreveu nesta conversa. */
   tudoDele: string;
-  /** O que já escrevemos (e falamos) para ele. */
+  /** O que já escrevemos para ele. */
   nossas: string[];
-  /** A nossa última mensagem foi um áudio? */
-  acabouDeOuvir: boolean;
   /** Orientação do consultor para a conversa, quando houver. */
   orientacao?: string;
+  /** As perguntas acabaram e vem o "como funciona daqui para a frente": é o assunto do áudio. */
+  passagem?: boolean;
   agora: Date;
 };
+
+/**
+ * "vai": sai junto desta resposta. "pode": quem escreve decide (ele fez uma
+ * pergunta, e o áudio só cabe se não atrapalhar a resposta). "nao": texto.
+ */
+export type DecisaoAudio = "vai" | "pode" | "nao";
 
 const normalizar = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, " ");
 
@@ -61,119 +65,91 @@ function podeOuvir(s: Pick<SituacaoAudio, "tudoDele" | "orientacao" | "agora">):
   );
 }
 
+// "Como funciona?" sozinho. "Como funciona se o apartamento é financiado?" é outra pergunta.
 const RE_COMO_FUNCIONA =
-  /\bcomo (e que |que )?(isso |tudo |ai |a credios |esse credito |o credito |o processo )?(funciona|voces trabalham|vcs trabalham|e o processo)\b|\bme explica|\bpode explicar|\bquem (sao|e) (voces|vcs|a credios)\b|\bo que (e|faz) a credios\b/;
-const RE_CUSTO_OU_COMPARA =
-  /\b(cobra\w*|custa|custos?|taxa de (servico|assessoria)|comissao|gratis|gratuito|de graca|paga\w* (alg[ou]|voces|vcs|para voces)|ganha\w* (dinheiro|com isso|quanto)|bradesco|itau|santander|caixa|inter|c6|creditas|cashme|bari|daycoval|outr[oa]s? (banco|financeira|empresa|proposta|lugar)|meu banco|gerente|compar\w+|pesquisand\w+|pensar|vou ver|sem compromisso|contrato com voces|por ?que (a credios|voces|vcs))\b/;
-const RE_RECLAMA_DO_PRECO =
-  /\bcaros?\b|\bcarissim|\b(muito|mais|ta|esta|e|eh|bem|meio|achei|tao|ficou|sai|saindo) caras?\b|\bsalgad|\babusiv|\babsurd|\bexorbitant|\bpuxad|\bpesad|\bassust|\b(o )?(dobro|triplo)\b|\bmuitos? juros?\b|\bjuros?\b[^.!?]{0,20}\balt[oa]s?\b|\btaxas?\b[^.!?]{0,20}\balt[ao]s?\b|\balt[oa]s? demais\b|\bpagar (quase|mais de)\b|\btudo isso\b/;
-const RE_FALA_DE_DOCUMENTO =
-  /\b(document\w*|papelada|matricula|iptu|imposto de renda|irp?f?|extratos?|holerites?|contracheques?|cnh|rg|comprovantes?|meus dados)\b/;
-const RE_RECEIO_OU_TRABALHO =
-  /\bpor ?que\b|\bp(a)?ra que\b|\bnecessari|\bprecisa (disso|de tud|mesmo|tud)|\bmedo\b|\breceio\b|\bsegur[oa]\b|\bnao (quero|gosto|me sinto|vou|sei se|acho)\b|\bdificil|\bcomplicad|\btrabalh(o|oso|eira)\b|\bmuit[oa]s? (coisa|document|papel)|\btant[oa]s?\b|\bburocra|\bdemora|\bquem (ve|vai ver|tem acesso)\b|\bsigil/;
-const RE_DESCONFIA =
-  /\bconfi(o|ar|avel|aveis|anca)\b|\bdesconfi|\b(empresa|voces|vcs|isso) (e |sao |eh )?(seri[ao]s?|real|reais|de verdade|existe\w*)\b|\be (seguro|confiavel|verdade|serio)\b|\breclame aqui\b|\bcnpj\b/;
+  /\bcomo (e que |que )?(isso |tudo |ai |a credios |esse credito |o credito |o processo )?(funciona(?= ?([?.!,;]|$)| (isso|ai|tudo|aqui|o processo|o credito|esse credito|a credios|a empresa|com voces|com vcs|o trabalho)\b)|voces trabalham|vcs trabalham|e o processo)|\b(me explica|pode explicar) (como|melhor|isso|tudo|o processo)\b|\bquem (sao|e) (voces|vcs|a credios)\b|\bo que (e|faz) a credios\b|\b(e|eh|sao) (um |uma )?(banco|financeira)\b|\b(voces|vcs) (q |que )?(que )?emprestam\b/;
+/** Assuntos em que explicar a Credios atropela o que ele trouxe. */
+const RE_OUTRO_ASSUNTO = [
+  // Susto com o preço ou com a soma.
+  /\bcar[oa]s?\b|\bcarissim|\bsalgad|\babus|\babsurd|\bassust|\bpesad|\bpuxad|\b(o )?(dobro|triplo)\b|\bexorbitant|\bparcelas? alta|\bjuros? (muito |tao )?alt|\bpagar (quase|mais de)\b|\btudo isso\b/,
+  // Desconfiança.
+  /\bconfi(o|ar|avel|aveis|anca)\b|\bdesconfi|\bgolpe|\bfraude|\breclame aqui\b|\bcnpj\b|\b(e|eh|sao) (seri[ao]s?|segur[ao]s?|verdade)\b/,
+  // Está com uma proposta na mão ou comparando números.
+  /\bpropostas?\b|\d\s*%|\btaxa d[eo]s?\b|\bofereceram\b|\bme (passaram|passou)\b/,
+  // Está se despedindo, ocupado, sem tempo ou adiando.
+  /\bdirigindo\b|\bno transito\b|\bem reuniao\b|\b(no|a caminho do) (trabalho|servico) agora\b|\b(de|a|anoite|noite|amanha|semana|depois) (eu )?(vejo|mando|falo|te chamo|envio)\b|\b(vejo|mando|falo|envio|te chamo) (isso |tudo |os documentos )?(de noite|a noite|anoite|amanha|depois|mais tarde|semana que vem)\b/,
+  /\bvou (pensar|ver|conversar|falar com)\b|\bdepois (eu )?(vejo|falo|te)\b|\bagora nao\b|\bsem tempo\b|\bcorrid[oa]\b|\btchau\b|\bate (mais|logo|amanha)\b|\bnao (quero|tenho) (mais )?(interesse)?\b/,
+];
 
-/** Os que cabem agora, na ordem da biblioteca. A IA escolhe um, ou nenhum. */
-export function audiosDisponiveis(s: SituacaoAudio): AudioId[] {
-  if (!podeOuvir(s) || s.acabouDeOuvir) return [];
-  if (s.enviados.filter((a) => a !== "proximos_passos").length >= MAX_AUDIOS) return [];
+/** Já quer mandar os documentos: o áudio só cabe na passagem, junto com o link. */
+const RE_DOCUMENTOS = /\bdocument|\bpapelada\b|\blink\b|\bmatricula\b|\bo ?q(ue)? (eu |e que eu )?(mando|envio|preciso)\b/;
+/** Está no meio de uma conta: a resposta é o número, e o áudio mudaria de assunto. */
+const RE_CONTA = /\bparcelas?\b|\bjuros?\b|\btaxas?\b|\bipca\b|\binflacao\b|\bquitar\b|\bamortiz|\b\d+ ?(x|vezes|meses|anos|mil)\b|\b(quanto|qto|qnto) (fica|sai|da|sobra|pago|paga)\b/;
+
+/** Ele perguntou alguma coisa? Muita gente não usa ponto de interrogação. */
+const RE_PERGUNTA =
+  /\?|(^|[\n,.] ?)(e |mas |entao |so )?(qual|quais|quanto|quantos|qto|qnto|quando|qdo|como|onde|quem|por ?que|pq|o que|oq|posso|da (pra|para)|precisa|tem como|sera que|vcs|voces)\b/;
+
+/** O áudio cabe nesta resposta? */
+export function decidirAudio(s: SituacaoAudio): DecisaoAudio {
+  if (s.jaMandou || s.momento !== "conhecendo" || !podeOuvir(s)) return "nao";
   const t = normalizar(s.doCliente);
-  const conhecendo = s.momento === "conhecendo";
-  const cabe: Record<AudioId, boolean> = {
-    como_funciona: conhecendo && (s.rodadas >= 2 || RE_COMO_FUNCIONA.test(t)),
-    por_que_credios: conhecendo && (s.rodadas >= 3 || RE_CUSTO_OU_COMPARA.test(t)),
-    juros: s.momento !== "analise" && RE_RECLAMA_DO_PRECO.test(t) && soAchouCaro(s.doCliente),
-    documentos: s.momento !== "analise" && RE_FALA_DE_DOCUMENTO.test(t) && RE_RECEIO_OU_TRABALHO.test(t),
-    confianca: querConferirContato(s.doCliente) || RE_DESCONFIA.test(t),
-    proximos_passos: false,
-  };
-  return AUDIO_IDS.filter((a) => cabe[a] && !s.enviados.includes(a));
-}
-
-/**
- * O "como funciona" vai em toda conversa que se desenvolve: passada a hora de a
- * IA escolher o momento, o código cobra. Fica para depois se ele está
- * reclamando do preço ou desconfiado (tem áudio próprio), ou já ouviu tudo.
- */
-export function audioACobrar(s: SituacaoAudio, disponiveis: readonly AudioId[], aPartirDe: number): AudioId | null {
-  if (s.rodadas < aPartirDe || !disponiveis.includes("como_funciona")) return null;
-  if (disponiveis.includes("juros") || disponiveis.includes("confianca")) return null;
+  if (RE_OUTRO_ASSUNTO.some((re) => re.test(t)) || querConferirContato(s.doCliente)) return "nao";
+  // Já leu a mesma explicação: o áudio só repetiria.
   const jaSabe = pontosJaDitos(s.nossas);
-  return (["parceiros", "sem_compromisso", "caminho"] as const).every((p) => jaSabe.has(p)) ? null : "como_funciona";
+  if ((["parceiros", "sem_compromisso", "caminho"] as const).every((p) => jaSabe.has(p))) return "nao";
+  if (s.passagem) return "vai";
+  if (RE_DOCUMENTOS.test(t)) return "nao";
+  if (RE_COMO_FUNCIONA.test(t)) return "vai";
+  if (s.rodadas < s.aPartirDe || RE_CONTA.test(t)) return "nao";
+  return RE_PERGUNTA.test(t) ? "pode" : "vai";
 }
 
-/** A documentação ficou completa: cabe o "Chegou tudo, e agora?"? */
-export function cabeProximosPassos(s: Pick<SituacaoAudio, "tudoDele" | "orientacao" | "agora" | "enviados">): boolean {
-  return podeOuvir(s) && !s.enviados.includes("proximos_passos");
+/** O bloco do contexto sobre o áudio. Vazio quando ele não entra nesta resposta. */
+export function blocoAudio(decisao: DecisaoAudio): string {
+  if (decisao === "nao") return "";
+  const conta = `um áudio pronto de ${AUDIO.segundos} segundos, com a voz do Gabriel, da Credios, que conta o seguinte: ${AUDIO.resumo}`;
+  return decisao === "vai"
+    ? `# Áudio nesta resposta
+- Logo depois da sua mensagem, o sistema manda ${conta}. Escreva só a sua reação ao que ele acabou de dizer, em uma ou duas frases, sem explicar nada disso e sem falar do áudio. Se couber uma pergunta, ela sai depois do áudio. Se ele só pediu para explicar como funciona, deixe a resposta vazia: o áudio é a resposta. Se perguntou outra coisa junto, responda essa parte.`
+    : `# Áudio disponível
+- O sistema tem ${conta}. É a melhor forma de ele conhecer a Credios, e sai uma vez só na conversa. Marque audio = true: a sua resposta ao que ele perguntou sai primeiro, em poucas linhas, e o áudio logo depois. Não escreva o que o áudio conta nem fale dele. Marque false se ele estiver aflito ou irritado, ou se a pergunta dele pede uma explicação longa: o áudio fica para a próxima.`;
 }
 
-/** O bloco do contexto que diz à IA quais áudios ela pode escolher agora. */
-export function blocoAudios(disponiveis: readonly AudioId[], versao: VersaoAudio): string {
-  return [
-    "# Áudios disponíveis agora",
-    ...(disponiveis.length
-      ? disponiveis.map(
-          (a) =>
-            `- ${a} (${AUDIOS[a].segundos[versao]} segundos). Conta: ${AUDIOS[a].resumo}. Use quando: ${AUDIOS[a].quando}. ${
-              AUDIOS[a].jaPergunta ? "Ele já termina pedindo uma resposta: não escreva pergunta." : "Cabe uma pergunta sua no fim da resposta: ela sai depois do áudio."
-            }`,
-        )
-      : ['- nenhum: responda em texto, com audio = "nao".']),
-  ].join("\n");
+const RE_FALA_DO_AUDIO =
+  /\b(mando|mandar|manda|segue|seguir|envio|enviar|gravei|gravar|explico|explica|conta|conto|ouv[ea]|ouvir|escut[ae]|escutar)\b[^.!?]{0,40}\baudio\b|\baudio\b[^.!?]{0,40}\b(explic|cont|abaixo|embaixo|a seguir|que vem)/;
+
+/** Quem escreve não anuncia o áudio: ele aparece sozinho. */
+export function semAnuncioDoAudio(texto: string): string {
+  return texto
+    .split(/\n{2,}/)
+    .map((p) =>
+      p
+        .split(/(?<=[.!?…👇])\s+/u)
+        .filter((f) => !RE_FALA_DO_AUDIO.test(normalizar(f)))
+        .join(" ")
+        .trim(),
+    )
+    .filter((p) => /\p{L}/u.test(p))
+    .join("\n\n");
 }
 
-/** Como usar os áudios. Vale para o assistente do número e para a Heloísa do atendimento por IA. */
-export const REGRAS_DOS_AUDIOS = `- Alguns assuntos têm um áudio pronto, com a voz do Gabriel, da Credios. O contexto lista os que cabem agora em "Áudios disponíveis agora", com o que cada um conta e quando usar. Um áudio passa mais confiança do que um texto longo: se um deles responde ao que o cliente disse, escolha o áudio em vez de escrever a explicação.
-- Para escolher, preencha audio com o nome dele. O sistema manda o áudio logo depois da sua resposta. Só um por vez, e só os da lista.
-- Com áudio, a resposta fica curta: até duas frases sobre o que ele disse e o áudio não responde, e, se couber, uma pergunta no fim. Não conte o que o áudio já conta, nem com outras palavras, e não escreva que vai mandar um áudio.
-- O que está em um áudio já enviado o cliente já ouviu: não repita. Na conversa ele aparece como "[Áudio enviado: ...]". Nunca escreva isso na resposta.
-- Ele disse que não pode ouvir ou prefere ler: conte em texto, em até quatro frases curtas, o que importa do áudio.`;
-
-/** O texto que acompanha um áudio repete ou anuncia o que ele diz? Devolve a correção. */
-export function problemaComAudio(resposta: string, audio: AudioId, versao: VersaoAudio): string | null {
-  const { corpo } = separarPergunta(resposta);
-  const t = normalizar(corpo);
-  if (/\baudios?\b/.test(normalizar(resposta))) {
-    return `Não fale do áudio na resposta: o sistema manda. Reescreva sem isso e mantenha audio = "${audio}".`;
-  }
-  const noAudio = pontosJaDitos([AUDIOS[audio].texto[versao]]);
-  if ([...pontosJaDitos([corpo])].some((p) => noAudio.has(p)) || t.length > 320) {
-    return `O áudio ${audio} já conta isso, e o texto ficou longo ou repetido. Mantenha audio = "${audio}" e reescreva a resposta em até duas frases, só com o que ele disse e o áudio não responde${
-      AUDIOS[audio].jaPergunta ? ", sem pergunta" : ", e uma pergunta no fim se couber"
-    }. Se não sobrar nada, deixe a resposta vazia.`;
-  }
-  return null;
-}
-
-export type PartesComAudio = { antes: string; audio: AudioId; depois: string };
+export type PartesComAudio = { antes: string; depois: string };
 
 /**
  * A ordem em que tudo sai: o texto, o áudio e, por último, a pergunta (a última
  * coisa que ele vê é o que tem de responder). Com o link dos documentos, o texto
  * vai inteiro antes: o link não espera o áudio.
  */
-export function partesComAudio(
-  texto: string,
-  audio: AudioId,
-  p: { versao: VersaoAudio; comLink?: boolean },
-): PartesComAudio {
-  const a = AUDIOS[audio];
+export function partesComAudio(texto: string, p: { apresentar: boolean; comLink?: boolean }): PartesComAudio {
   const { corpo, pergunta } = p.comLink ? { corpo: texto.trim(), pergunta: "" } : separarPergunta(texto);
-  const apresenta = p.versao === "heloisa" && audio !== "proximos_passos" ? APRESENTACAO[audio] : "";
-  const endereco =
-    audio === "confianca" && !normalizar(texto).includes("credios.com.br/e-a-credios")
-      ? `O endereço para conferir é este: ${URL_CONFERIR}`
-      : "";
   return {
-    antes: [corpo.trim(), apresenta].filter(Boolean).join("\n\n"),
-    audio,
-    depois: endereco || (a.jaPergunta ? "" : pergunta),
+    antes: [corpo.trim(), p.apresentar ? APRESENTACAO : ""].filter(Boolean).join("\n\n"),
+    depois: pergunta,
   };
 }
 
 /** Como o áudio aparece na conversa que a IA lê. */
-export function audioParaIA(audio: unknown, conteudo: string): string {
-  const texto = ehAudioId(audio) ? conteudo.replace(/^🎤\s*/u, "").trim() : conteudo;
-  return `[Áudio enviado: "${texto}"]`;
+export function audioParaIA(conteudo: string): string {
+  return `[Áudio enviado: "${conteudo.replace(/^🎤\s*/u, "").trim()}"]`;
 }

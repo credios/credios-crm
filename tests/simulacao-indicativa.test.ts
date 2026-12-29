@@ -14,6 +14,7 @@ import {
 import { reais } from "@/lib/simulador/faixa-texto";
 import {
   elegivelSimulacaoIndicativa,
+  legendaComParcela,
   legendaSimulacao,
   resumoSimulacao,
   simulacaoEsperaCorrecao,
@@ -59,6 +60,38 @@ const sim = buildProposta(
   CONFIG,
   { simulationId: "HE-2026-0427", generatedAt: new Date("2026-11-26T12:00:00Z") },
 );
+
+describe("legenda com a parcela escrita (atendimento por IA)", () => {
+  const linha = (prazo: number, min: number, max: number) => ({ prazo, price: { min, max } });
+  const sim = {
+    creditAmount: 300_000,
+    linhas: [linha(60, 7216, 8206), linha(120, 4792, 5953), linha(180, 4087, 5384), linha(240, 3798, 5193)],
+  } as unknown as Parameters<typeof legendaComParcela>[0];
+
+  it("diz a parcela no prazo mais longo e na metade dele, e o porquê das duas pontas", () => {
+    const t = legendaComParcela(sim, { primeiroNome: "Gilson" });
+    expect(t).toMatch(/^Gilson, esta é a sua simulação\./);
+    expect(t).toMatch(/R\$\s?3\.798 e R\$\s?5\.193 em 240 meses.*R\$\s?4\.792 e R\$\s?5\.953 em 120 meses/);
+    expect(t).toMatch(/IPCA/);
+    expect(t).not.toMatch(/indicativ|\u2014/i);
+  });
+  it("não repete a explicação que já foi dada na conversa", () => {
+    const t = legendaComParcela(sim, {
+      primeiroNome: "Bruno",
+      jaDito: "São duas pontas porque a sua taxa só sai na análise. A parcela é corrigida pelo IPCA.",
+    });
+    expect(t).not.toMatch(/duas pontas|IPCA/);
+    expect(t).toMatch(/O que achou\?$/);
+  });
+  it("aposentado vê um prazo só, de até 120 meses; a versão nova não repete a explicação", () => {
+    const a = legendaComParcela(sim, { primeiroNome: "Marlene", aposentado: true });
+    expect(a).toMatch(/em 120 meses/);
+    expect(a).not.toMatch(/240|180|60 meses/);
+    const nova = legendaComParcela(sim, { primeiroNome: "Gilson", atualizada: true, comPergunta: false });
+    expect(nova).toMatch(/^Com R\$\s?300\.000, a primeira parcela fica/);
+    expect(nova).not.toMatch(/IPCA|\?/);
+  });
+});
 
 describe("elegivelSimulacaoIndicativa", () => {
   it("precisa de crédito e imóvel", () => {

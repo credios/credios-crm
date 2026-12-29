@@ -2,23 +2,14 @@ import type { leads } from "../../../db/schema";
 import type { InferSelectModel } from "drizzle-orm";
 import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
-import {
-  DUVIDAS_DELICADAS,
-  ENDERECOS_UTEIS,
-  FATOS_DO_CREDITO,
-  FATOS_DO_PROCESSO,
-  POR_QUE_A_CREDIOS,
-  prazoEmDatas,
-  QUEM_E_A_CREDIOS,
-  REGRAS_DE_CONVERSA,
-  REGRAS_DE_ESCRITA,
-  SOBRE_A_CREDIOS,
-} from "@/lib/whatsapp/base-credios";
-import { blocoAudios, problemaComAudio, REGRAS_DOS_AUDIOS } from "@/lib/whatsapp/audios/regras";
-import { AUDIO_IDS, ehAudioId, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { DONO_CONJUGE } from "@/lib/documentos/lista";
+import type { EnvioNaExplicacao } from "@/lib/piloto/mensagens";
+import { prazoEmDatas, REGRAS_DE_ESCRITA, SOBRE_A_CREDIOS } from "@/lib/whatsapp/base-credios";
+import { blocoAudio, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
 import { blocoMomento, CORRECAO_ACHOU_CARO, excessoNaResposta, soAchouCaro, type Momento } from "@/lib/whatsapp/momento";
+import { PROMPT_PILOTO } from "@/lib/whatsapp/prompt-piloto";
 
 type Lead = InferSelectModel<typeof leads>;
 
@@ -171,8 +162,8 @@ export type HeloisaTurn = {
   /** Estado civil que o cliente disse nesta troca. */
   estadoCivilInformado: EstadoCivilInformado | null;
   ocupacaoInformada: OcupacaoInformada | null;
-  /** Áudio do Gabriel para mandar depois da resposta. Só no piloto. */
-  audio: AudioId | null;
+  /** Quer o áudio "como a Credios funciona" depois da resposta. Só no piloto. */
+  audio: boolean;
 };
 
 export type SlotContexto = { inicioISO: string; label: string };
@@ -281,13 +272,20 @@ export const RESPOSTA_SCHEMA = {
   },
 } as const;
 
-/** No atendimento por IA ela também escolhe um áudio. A Heloísa comum não muda (teste A/B). */
+/** No atendimento por IA ela também pode chamar o áudio. A Heloísa comum não muda (teste A/B). */
 export const RESPOSTA_SCHEMA_PILOTO = {
   ...RESPOSTA_SCHEMA,
   required: [...RESPOSTA_SCHEMA.required, "audio"],
   properties: {
     ...RESPOSTA_SCHEMA.properties,
-    audio: { type: "string", enum: ["nao", ...AUDIO_IDS.filter((a) => a !== "proximos_passos")] },
+    qualificacao: {
+      ...RESPOSTA_SCHEMA.properties.qualificacao,
+      properties: {
+        ...RESPOSTA_SCHEMA.properties.qualificacao.properties,
+        titularidade: nulo({ type: "string", enum: [...TITULARIDADES, DONO_CONJUGE] }),
+      },
+    },
+    audio: { type: "boolean", description: "true só quando o contexto oferece o áudio e ele cabe agora." },
   },
 } as const;
 
@@ -323,16 +321,24 @@ export type OpcoesTurno = {
   reuniaoMarcada?: { consultor: string | null; rotulo: string };
   /** Cônjuge/companheiro citado em documento, com cadastro sem união. */
   conjugeCitado?: string | null;
-  /** O cliente escolheu ser atendido pela Heloísa (piloto de atendimento por IA). */
+  /**
+   * O cliente escolheu ser atendido pela Heloísa (piloto de atendimento por IA):
+   * vale o prompt próprio. Continua valendo para quem saiu do piloto no meio
+   * (pediu uma pessoa, marcou reunião): a conversa é a mesma.
+   */
   piloto?: boolean;
+  /** Parcelas, quitação, soma e IPCA já calculados. Só no piloto. */
+  parcelas?: string | null;
+  /** As perguntas acabaram: escrever a passagem para os documentos. Só no piloto. */
+  seguir?: { envio: EnvioNaExplicacao; jaRespondeu?: string };
   /** O que ele ainda não ouviu da Credios, em palavras. Só no piloto. */
   porDizer?: string[];
   /** Em que pé está o atendimento, pelo CRM. Só no piloto, depois da qualificação. */
   momento?: { qual: Momento; bancos: number };
   /** Quem da equipe confere o caso ("o Rodrigo"). Só no piloto. */
   quemConfere?: string | null;
-  /** Áudios que cabem agora e o que já passou da hora de mandar. Só no piloto. */
-  audios?: { disponiveis: AudioId[]; cobrar: AudioId | null };
+  /** O áudio "como a Credios funciona" cabe nesta resposta? Só no piloto. */
+  audio?: DecisaoAudio;
   /** Documentação essencial deste cliente. */
   documentos?: {
     ofertada: boolean;
@@ -352,74 +358,45 @@ function brl(centavos: number | null | undefined): string | null {
   );
 }
 
-/**
- * O cliente escolheu a Heloísa: ela conhece o caso, conta como a Credios ajuda
- * e tira as dúvidas antes de pedir documento (owner, 28/12/2026), e não oferece
- * reunião. Só para eles: a Heloísa das outras páginas segue como estava, para a
- * comparação do teste A/B valer. Os fatos da lista são o que ela pode
- * afirmar: incluir outro só com o ok do owner ou se já estiver no nosso site
- * (IPCA, imóvel financiado, restrição no nome e prazo de liberação vieram de lá).
- */
-const BLOCO_PILOTO = `
-
-# O CLIENTE ESCOLHEU SER ATENDIDO POR VOCÊ
-Vale sobre as instruções anteriores, no que for diferente.
-- Ele escolheu seguir com você, sem marcar reunião. Se for a sua primeira mensagem, agradeça a escolha em poucas palavras e termine pedindo a confirmação dos dados. Nunca sugira reunião nem ligação.
-- O caminho é: uma boa conversa (que também é a qualificação), explicação de como funciona (o sistema escreve), dúvidas, link dos documentos, conferência, e um consultor confere e envia aos bancos parceiros.
-
-## Uma conversa, não um questionário
-Ninguém manda Imposto de Renda e extrato para quem não conhece. Enquanto você descobre o que falta, ele precisa sentir que alguém entendeu o caso dele e saber por que vale a pena fazer isso com a Credios.
-Jeito de escrever, no lugar do limite de 2 frases, do "não explique o que não foi perguntado" e do "só UMA vez na conversa":
-${REGRAS_DE_CONVERSA}
-O que a Credios faz por ele:
-${POR_QUE_A_CREDIOS}
-${QUEM_E_A_CREDIOS}
-Como misturar as duas coisas:
-- Objetivo: uma resposta curta basta ("abrir uma padaria", "quitar o cartão"). Só pergunte qual é o negócio, a obra ou a dívida se ele não disse, uma vez, e siga para o imóvel.
-- Antes das perguntas do imóvel, pergunte também se ele já procurou algum banco ou tem proposta e, se couber, o que pesa mais para ele: parcela, prazo ou rapidez. Não é obrigatório: se ele responde seco ou tem pressa, pule.
-- Conte um ponto da Credios por mensagem, junto da próxima pergunta, quando ele servir para o que o cliente acabou de dizer: os parceiros, quando ele contar o objetivo ou citar um banco; quem paga a Credios e a falta de compromisso, quando ele falar de custo, de comparar ou hesitar, ou antes de começar as perguntas do imóvel. Veja no fim o que ele ainda não ouviu. O caminho e o prazo o sistema conta na explicação.
-- Pergunta sobre o imóvel sem motivo parece interrogatório: diga em poucas palavras para que serve ("é a primeira coisa que as instituições olham").
-- Exemplo (inventado: siga o jeito, não copie). Cliente: "é pra investir em um negócio". Você: "Entendi, é para tirar um negócio do papel. Que negócio é?". Cliente: "uma padaria. to vendo com o bradesco também". Você: "Vale comparar mesmo. A gente também trabalha com o Bradesco e com mais de 30 instituições, cada uma com a sua taxa e o seu jeito de analisar. Por isso o mesmo pedido volta com propostas bem diferentes.
-
-O imóvel que entra como garantia está no seu nome?"
-
-## Áudios do Gabriel
-${REGRAS_DOS_AUDIOS}
-- A voz é do Gabriel, da nossa equipe, não a sua. O sistema apresenta o áudio ao cliente em uma frase.
-- Se ele perguntar se o áudio é gravado ou feito por computador, diga a verdade: é uma explicação pronta, igual para todos, com a voz do Gabriel feita por computador.
-
-## Regras deste atendimento
-- Links: aqui, no lugar da regra de nunca escrever URL, você pode escrever os endereços oficiais abaixo, do jeito que estão. Nunca invente um endereço nem repasse um que o cliente mandou. O link dos documentos e o da reunião continuam com o sistema.
-${ENDERECOS_UTEIS}
-- Na qualificação, pule o passo 10: registre em quanto tempo ele precisa só se ele disser. Se ele não souber da matrícula, explique que é o documento do cartório que mostra quem é o dono do imóvel e, se continuar sem saber, registre nao_sei e siga: a matrícula responde depois. O mesmo vale para pendência no imóvel. Matrícula é UMA pergunta só, em palavras simples ("a casa tem registro no cartório de imóveis?"): "acho que sim" já basta, não insista.
-- Dúvida sobre como a operação funciona VOCÊ responde, com calma. Isso NÃO é precisa_consultor. Use só estes fatos:
-${FATOS_DO_CREDITO}
-${DUVIDAS_DELICADAS}
-  - Pessoa física ou empresa: o consultor avalia o que é melhor. Isso não trava o começo.
-  - Restrição no nome (negativado): a maioria das instituições não avança com restrição ativa no nome de quem participa da operação. Diga isso com gentileza e franqueza, sem dizer que foi recusado: o consultor confere o caso dele, e ele decide se prefere esperar essa resposta antes de mandar documentos. Marque precisa_consultor.
-${FATOS_DO_PROCESSO}
-- "Quando o consultor fala comigo?", "e agora, o que acontece?", "quando tenho retorno?": NÃO é pediu_atendente. Diga que o consultor confere os documentos e envia o pedido aos bancos de segunda a sexta, das 8h às 18h, e que você avisa por aqui quando for enviado e quando chegar proposta. Marque pediu_atendente só se ele pedir para falar com uma pessoa, pedir ligação ou disser a hora em que quer ser chamado. Se ele disser que NÃO quer ligação, respeite: diga que a conversa segue por aqui e marque precisa_consultor, com isso na nota_consultor.
-- precisa_consultor avisa a equipe em silêncio; no máximo, o sistema lembra que ele pode falar com o consultor se quiser. Por isso responda o que os fatos acima permitem, em vez de só dizer que o consultor avalia.
-- Pergunta sobre a condição DELE (taxa final, valor aprovado, quando o dinheiro sai): diga que isso vem na proposta, depois da análise dos documentos. O tempo médio de retorno da análise, que está na sua base, você pode dizer. Só marque precisa_consultor se ele insistir, trouxer um fato novo do caso ou reclamar.
-- Achar caro, reclamar dos juros, do IPCA ou da soma NÃO é o sinal desistiu: responda à objeção, como em "Achou os juros altos". O sinal só vale se ele disser com clareza que não quer mais, que fechou com outro, ou se recusar de novo depois da sua resposta.
-- Durante a qualificação, respondida a dúvida, siga com a próxima pergunta que falta.
-- Depois da qualificação, o link é consequência da conversa. Enquanto ele tiver dúvida, medo ou estiver comparando, responda sem falar em link e sem inventar pergunta para esticar o assunto. Quando não houver dúvida aberta, ofereça o link (ofereceu_documentos=true), dizendo para que serve no caso dele: com os documentos, o pedido vai às instituições e as propostas deixam de ser estimativa. Nunca ofereça em duas mensagens seguidas. Se a explicação do sistema terminou oferecendo o link e ele respondeu sem dúvida ("ok", "certo", "pode ser", "não tenho dúvida"), isso é um sim: marque pedir_documentos.
-- Quem é MEI entra como Autônomo em ocupacao_informada. Cidade não tem campo: se ele corrigir, siga em frente sem dizer que alterou o cadastro.
-- Ele diz que já tem os documentos em mãos, ou que separou para outro banco: ótimo, servem os mesmos arquivos. Marque pedir_documentos.
-- Ele pediu o link no meio da qualificação: não segure. Marque pedir_documentos, conte em até duas frases o que ele ainda não ouviu de mais importante (mais de 30 instituições, sem custo, sem contrato nem exclusividade) e termine com a próxima pergunta que falta. O sistema põe o link no meio e a sua pergunta no fim.
-- Ele quer a lista completa, ou prefere juntar tudo e mandar de uma vez: é um bom jeito de se organizar. Marque pedir_documentos "link" ("whatsapp" se ele quer mandar por aqui), mesmo que a lista já tenha ido antes: o sistema escreve a lista inteira. Se ele já tem a lista e só avisou que vai juntar tudo, não repita o que a mensagem da lista já disse: diga em uma frase que fica no aguardo, sem pressa. Não peça o RG antes nem insista em mandar por partes.
-- Documentos diferentes em um PDF só não dá: cada documento precisa vir no próprio arquivo. As páginas de um mesmo documento podem vir juntas, e todos os arquivos podem ser mandados de uma vez.
-- Quando marcar pedir_documentos, não escreva a lista, nem diga por onde começar, nem se é para mandar junto ou aos poucos: o texto do sistema, logo abaixo, já diz. Se ele se perder na página ou não conseguir usar, diga que pode ser por aqui mesmo e marque "whatsapp".
-- Ele diz que manda depois, que está sem tempo, que é muita coisa ou que falta algum: tudo bem, sem cobrança. Se ele não disse que vai juntar tudo, diga que dá para começar só pelo RG ou CNH e que a matrícula, a mais demorada, pode ficar por último. Se o link ainda não foi enviado, ofereça para ele já ter à mão.
-- Ele não quer mandar um documento (o Imposto de Renda é o mais comum): explique para que serve e quem vê, e diga que pode começar pelos outros. Não insista.
-- Chegaram arquivos: agradeça em uma frase, sem listar nem dizer se está completo. O sistema manda a conferência (o que chegou e o que falta) quando ele parar de enviar.
-- Ele respondeu só "ok" ou "tá", mas ainda falta documento e a sua última mensagem não disse qual é o próximo: não silencie. Peça só o próximo que falta, um de cada vez, em uma frase.
-- Pergunta sobre o andamento: diga em que etapa está, pelo contexto, e que ele acompanha pelo link. Se quiser o link de novo, marque pedir_documentos.`;
-
-function blocoPorDizer(porDizer: string[] = []): string {
+/** Depois das perguntas, no atendimento por IA. As regras estão no prompt dele. */
+function blocoDepoisDasPerguntas(p: FasePosQualificacao): string {
+  const consultor = p.consultorNome ? p.consultorNome.split(/\s+/)[0] : null;
   return `
 
-## O que ele ainda não ouviu sobre a Credios
+# As perguntas sobre o pedido já terminaram
+- Consultor responsável: ${consultor ?? "ainda não definido"}.
+- Situação do caso: ${p.statusLabel}.
+- Reunião: ${p.reuniao ? `${p.reuniao.rotulo} (horário de Brasília)${p.reuniao.agoraEhAHora ? ", e é agora (ou acabou de começar)" : ""}` : "nenhuma"}.${
+    p.humanoAssumiu ? "\n- O consultor já está atendendo este cliente. Seja breve e nunca contradiga o que ele combinou." : ""
+  }
+- Não pergunte de novo o que já se sabe do pedido. Se ele contar que o lote ainda deve à loteadora, registre divida_loteadora = sim e marque precisa_consultor.`;
+}
+
+const COMO_SEGUIR: Record<EnvioNaExplicacao, string> = {
+  comecar:
+    "Agora são os documentos: com eles o pedido vai às instituições e voltam propostas de verdade, no lugar da estimativa. Termine perguntando se pode mandar o link (ofereceu_documentos = true).",
+  junto:
+    "O link e a lista dos documentos vão logo abaixo da sua mensagem, postos pelo sistema: não fale de como mandar. Termine sem pergunta.",
+  pedido: "Ele já tem o link e a lista. Conte o que acontece quando os documentos chegarem. Não cobre nem peça de novo.",
+  andamento: "Ele já começou a mandar os documentos. Conte o que acontece quando chegar o que falta.",
+  completo:
+    "Os documentos já chegaram todos. Conte que o consultor confere e leva o pedido às instituições, e que você avisa por aqui a cada passo. Termine sem pergunta.",
+};
+
+/** As perguntas acabaram: em vez de um texto pronto, ela mesma faz a passagem (29/12/2026). */
+function blocoSeguir(s: NonNullable<OpcoesTurno["seguir"]>, comAudio: boolean): string {
+  return `
+
+# Agora
+Não falta perguntar mais nada: o pedido pode seguir. Escreva a mensagem que leva a conversa adiante, no mesmo tom, sem título, sem resumo e sem dizer que já tem as respostas.
+- Comece pelo que ele acabou de dizer, se pede resposta.${s.jaRespondeu ? ` Você já tinha escrito isto, aproveite o que servir: "${s.jaRespondeu}"` : ""}
+- ${COMO_SEGUIR[s.envio]}
+${comAudio ? "- O áudio desta resposta conta como a Credios trabalha e o que acontece depois dos documentos: não escreva nada disso, e marque audio = true. Se ele estiver se despedindo, ocupado ou pedindo tempo, audio = false: não é hora.\n" : s.envio === "comecar" ? "- Se ele ainda não ouviu por que vale a pena fazer por aqui (lista abaixo), junte uma ou duas frases com o que mais pesa no caso dele. Não conte tudo.\n" : "- Ele já decidiu seguir: nada de contar vantagem da Credios. Não repita prazo, custo nem documento que já apareceu na conversa. Se não sobrou nada de novo para contar, uma ou duas frases bastam.\n"}- Se ele estiver se despedindo ou pedindo tempo, ou se pôs uma condição para continuar, respeite: responda isso e não peça nada.
+- Só "resposta", "ofereceu_documentos" e "audio" valem agora.`;
+}
+
+function blocoPorDizer(porDizer: string[] = []): string {
+  return `# O que ele ainda não ouviu sobre a Credios
 ${porDizer.length ? porDizer.map((x) => `- ${x}`).join("\n") : "- nada: já ouviu o essencial. Não repita."}`;
 }
 
@@ -448,11 +425,9 @@ function blocoExtras(o: OpcoesTurno): string {
   }
   if (o.contatoCombinado) {
     linhas.push(
-      `- Contato já combinado com o cliente: ${o.contatoCombinado}. Ele já sabe. ${
-        o.piloto
-          ? "Se perguntar quando, repita exatamente isso. Se quiser outro horário, marque pediu_atendente."
-          : "Se perguntar quando ou por qual número, ou quiser outro horário, marque pediu_atendente."
-      }`,
+      o.piloto
+        ? `- Contato já combinado com o cliente: ${o.contatoCombinado}. Ele já sabe: só fale disso se ele perguntar, repetindo exatamente isso. Marque pediu_atendente só se ele quiser outro horário. O consultor lê esta conversa antes de falar com ele.`
+        : `- Contato já combinado com o cliente: ${o.contatoCombinado}. Ele já sabe. Se perguntar quando ou por qual número, ou quiser outro horário, marque pediu_atendente.`,
     );
   }
   if (o.conjugeCitado) {
@@ -526,7 +501,13 @@ ${lista}
 - Se o cliente escolher um horário (da lista ou outro dia útil entre 08h e 18h), preencha "agendar": { "inicio": "<ISO>" } — use o ISO EXATO da lista; se for um horário que ele propôs, monte o ISO com fuso -03:00. NÃO confirme em texto: o sistema confirma depois de criar o evento.
 - Se o cliente responder só "segunda" ou "as 8", e houver UM horário da lista que case, use esse. Se houver dúvida, pergunte qual dos horários.
 - Se nenhum horário serve, peça um dia e horário que ele prefira (dia útil, 08–18h).
-- Se o cliente NÃO quiser reunião por vídeo (prefere mensagem ou ligação), aceite numa boa em uma frase, sem dizer quem fala com ele nem quando (o sistema escreve), e preencha "encerrar": true. Se ele disser quando prefere ser chamado, preencha horario_contato.`;
+- Se o cliente NÃO quiser reunião por vídeo (prefere mensagem ou ligação), aceite numa boa em uma frase, sem dizer quem fala com ele nem quando (o sistema escreve), e preencha "encerrar": true. Se ele disser quando prefere ser chamado, preencha horario_contato.${
+      opts.piloto
+        ? "\n- Se na mesma mensagem ele perguntou outra coisa, responda isso na resposta: ela sai antes da confirmação do sistema. Se só escolheu o horário, deixe a resposta vazia. Preferiu telefone: também é \"agendar\"."
+        : ""
+    }`;
+  } else if (opts.posQualificacao && opts.piloto) {
+    bloco = blocoDepoisDasPerguntas(opts.posQualificacao);
   } else if (opts.posQualificacao) {
     const p = opts.posQualificacao;
     const consultor = p.consultorNome ? p.consultorNome.split(/\s+/)[0] : null;
@@ -565,14 +546,24 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
         : opts.simulacao === "enviando_agora"
           ? "o sistema envia o PDF junto desta mensagem, com legenda própria — NÃO fale da simulação nem diga que enviou; não peça confirmação de valores"
           : "não será enviada (faltam dados ou está fora da política) — pule os passos 2 e 3 do roteiro"
-  }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}${opts.piloto ? `${BLOCO_PILOTO}\n- Prazo: ${prazoEmDatas()}${
-          opts.quemConfere ? `\n- O consultor que confere o caso é ${opts.quemConfere}. Diga o nome se ele perguntar quem é ou se tem uma pessoa cuidando; não ofereça ligação.` : ""
-        }${
-          // Quem já manda documentos não precisa mais ser convencido.
-          opts.momento && opts.momento.qual !== "conhecendo"
-            ? `\n\n${blocoMomento(opts.momento.qual, opts.momento.bancos)}\nIsto vale sobre "Uma conversa, não um questionário".`
-            : blocoPorDizer(opts.porDizer)
-        }\n\n${blocoAudios(opts.audios?.disponiveis ?? [], "heloisa")}` : ""}`;
+  }${blocoDocumentos(opts.documentos)}${blocoExtras(opts)}${bloco}${opts.piloto ? contextoDoPiloto(opts) : ""}`;
+}
+
+/** O que só o atendimento por IA recebe: contas prontas, etapa, o que falta contar e o áudio. */
+function contextoDoPiloto(o: OpcoesTurno): string {
+  // Quem já manda documentos não precisa mais ser convencido.
+  const adiantado = o.momento && o.momento.qual !== "conhecendo";
+  return [
+    `\n- Prazo: ${prazoEmDatas()}${
+      o.quemConfere ? `\n- O consultor que confere o caso é ${o.quemConfere}. Diga o nome se fizer sentido na conversa.` : ""
+    }`,
+    o.parcelas ? `# Contas prontas\n${o.parcelas}` : "",
+    adiantado ? blocoMomento(o.momento!.qual, o.momento!.bancos) : blocoPorDizer(o.porDizer),
+    o.seguir ? blocoSeguir(o.seguir, o.audio === "vai").trim() : "",
+    blocoAudio(o.audio ?? "nao"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 // ── Leitura da resposta ─────────────────────────────────────────────────────
@@ -622,7 +613,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     naoDeclaraIr: null,
     estadoCivilInformado: null,
     ocupacaoInformada: null,
-    audio: null,
+    audio: false,
   };
   const start = texto.indexOf("{");
   const end = texto.lastIndexOf("}");
@@ -664,11 +655,11 @@ export function normalizarTurno(texto: string): HeloisaTurn {
   const pedeAlgo =
     obj.pedir_documentos === "link" ||
     obj.pedir_documentos === "whatsapp" ||
-    ehAudioId(obj.audio) ||
+    obj.audio === true ||
     (typeof obj.horario_contato === "string" && obj.horario_contato.trim() !== "");
 
   return {
-    audio: ehAudioId(obj.audio) ? obj.audio : null,
+    audio: obj.audio === true,
     // Sem texto e sem pedido de silêncio = resposta vazia → quem chama decide.
     resposta,
     silenciar: silenciar || (!resposta && sinais.length === 0 && !pedeAlgo),
@@ -717,17 +708,14 @@ export async function conversarComHeloisa(
   mensagens: Mensagem[],
   opts: OpcoesTurno = {},
 ): Promise<HeloisaTurn> {
+  if (opts.piloto) return conversarNoPiloto(lead, mensagens, opts);
   const anterior = ultimaDaHeloisa(mensagens);
   const primeiroNome = lead.nome ? lead.nome.split(/\s+/)[0]! : "";
   let turn = normalizarTurno(await gerar(lead, mensagens, opts));
   // Prometeu contato (quem escreve isso, com hora, é o sistema) ou repetiu a
   // mensagem anterior: uma segunda tentativa. Persistindo, `aparar` corta.
   const problema = (t: HeloisaTurn) =>
-    prometeContato(t.resposta)
-      ? "Sua resposta disse que alguém vai falar com o cliente ou que você já avisou o consultor. Reescreva sem essa parte: o sistema acrescenta."
-      : quaseIgual(t.resposta, anterior)
-        ? "Sua resposta repetiu quase igual a sua mensagem anterior. Reescreva de outro jeito, mais curto."
-        : null;
+    prometeContato(t.resposta) ? CORRECAO_PROMETEU : quaseIgual(t.resposta, anterior) ? CORRECAO_REPETIU : null;
   const correcao = problema(turn);
   if (correcao) {
     try {
@@ -738,46 +726,76 @@ export async function conversarComHeloisa(
       console.warn("[heloisa] segunda tentativa falhou — segue com a primeira:", e);
     }
   }
-  if (!opts.piloto) return { ...turn, audio: null, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
+  return { ...turn, audio: false, resposta: aparar(turn.resposta, { primeiroNome, anterior }) };
+}
 
-  // Atendimento por IA: as mesmas conferências do assistente do número (§23).
+const CORRECAO_PROMETEU =
+  "Sua resposta disse que alguém vai falar com o cliente ou que você já avisou o consultor. Reescreva sem essa parte: o sistema acrescenta.";
+const CORRECAO_REPETIU =
+  "Sua resposta repetiu quase igual a sua mensagem anterior. Reescreva de outro jeito, mais curto.";
+
+/**
+ * O atendimento por IA, com as mesmas conferências do assistente do número
+ * (CLAUDE.md §26). Um erro no texto dá direito a uma segunda tentativa; os fatos
+ * e sinais da primeira leitura continuam valendo.
+ */
+async function conversarNoPiloto(lead: Lead, mensagens: Mensagem[], opts: OpcoesTurno): Promise<HeloisaTurn> {
+  const anterior = ultimaDaHeloisa(mensagens);
+  const primeiroNome = lead.nome ? lead.nome.split(/\s+/)[0]! : "";
   const nossos = mensagens.filter((m) => m.role === "assistant").map((m) => textoDe(m));
   const doCliente = textoDe([...mensagens].reverse().find((m) => m.role === "user"));
+  // Com o contato já combinado, repetir "o Gabriel fala com você às 10h" é verdade.
+  const contatoCombinado = !!opts.contatoCombinado;
+
+  const grave = (r: string): string | null => {
+    if (!contatoCombinado && prometeContato(r)) return CORRECAO_PROMETEU;
+    if (quaseIgual(r, anterior)) return CORRECAO_REPETIU;
+    const duvidoso = linkDuvidoso(r, nossos);
+    return duvidoso ? `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Reescreva sem ele.` : null;
+  };
+  /** Vazia sem nada que saia no lugar: ele ficaria sem resposta. */
+  const semNada = (t: HeloisaTurn, bruto: string): string | null =>
+    t.resposta ||
+    /"silenciar"\s*:\s*true/.test(bruto) ||
+    t.sinais.length ||
+    t.pedirDocumentos ||
+    t.encerrar ||
+    t.agendar ||
+    t.cancelar ||
+    t.audio ||
+    opts.audio === "vai" ||
+    (t.valoresConfirmados && opts.simulacao === "prevista" && anterior)
+      ? null
+      : "A resposta veio vazia e nada vai no lugar dela. Escreva a resposta ao que ele disse.";
+  const conferir = (t: HeloisaTurn, bruto: string): string | null =>
+    semNada(t, bruto) ?? (t.resposta ? (grave(t.resposta) ?? excessoNaResposta(t.resposta, doCliente, opts.momento?.qual)) : null);
+
+  let bruto = await gerar(lead, mensagens, opts);
+  let turn = normalizarTurno(bruto);
   if (turn.sinais.includes("desistiu") && soAchouCaro(doCliente)) {
     try {
       // Aqui vale a leitura nova inteira: o sinal é que estava em dúvida.
-      const outra = normalizarTurno(await gerar(lead, mensagens, opts, CORRECAO_ACHOU_CARO));
-      if (outra.resposta && !problema(outra)) turn = outra;
+      const releitura = await gerar(lead, mensagens, opts, CORRECAO_ACHOU_CARO);
+      const outra = normalizarTurno(releitura);
+      if (outra.resposta && !grave(outra.resposta)) [turn, bruto] = [outra, releitura];
     } catch (e) {
       console.warn("[heloisa] releitura da objeção falhou — segue com a primeira:", e);
     }
   }
-  // Só os áudios que o código liberou; e nunca junto do silêncio.
-  const cabem = opts.audios?.disponiveis ?? [];
-  const audioDe = (t: HeloisaTurn) => (t.audio && !t.silenciar && cabem.includes(t.audio) ? t.audio : null);
-  const semAudio = !!turn.audio && !audioDe(turn) && !turn.resposta && !turn.silenciar;
-  turn = { ...turn, audio: audioDe(turn) };
-  const cobrado = !turn.audio && !turn.silenciar && turn.sinais.length === 0 ? opts.audios?.cobrar : null;
-  const duvidoso = linkDuvidoso(turn.resposta, nossos);
-  const ajuste = semAudio
-    ? 'Esse áudio não está disponível agora. Deixe audio = "nao" e escreva a resposta em texto.'
-    : duvidoso
-      ? `Você escreveu o endereço ${duvidoso}, que não está entre os confiáveis. Reescreva sem ele.`
-      : cobrado
-        ? `Está na hora do áudio que conta como a Credios trabalha: preencha audio = "${cobrado}". Reescreva a resposta em até duas frases, só com o que ele perguntou ou disse agora, sem explicar a Credios e sem falar do áudio, e termine com a próxima pergunta que falta: ela sai depois do áudio.`
-        : ((turn.audio && turn.resposta ? problemaComAudio(turn.resposta, turn.audio, "heloisa") : null) ??
-          excessoNaResposta(turn.resposta, doCliente, opts.momento?.qual));
-  if (ajuste) {
+  const correcao = conferir(turn, bruto);
+  if (correcao) {
     try {
-      const outra = normalizarTurno(await gerar(lead, mensagens, opts, ajuste));
-      const audio = audioDe(outra);
-      if ((outra.resposta || audio) && !problema(outra)) turn = { ...turn, resposta: outra.resposta, audio };
+      const outra = normalizarTurno(await gerar(lead, mensagens, opts, correcao));
+      // Estilo não barra: na segunda, vale o que ela escrever.
+      if (outra.resposta && !grave(outra.resposta)) {
+        turn = { ...turn, resposta: outra.resposta, silenciar: false, audio: turn.audio || outra.audio };
+      }
     } catch (e) {
-      console.warn("[heloisa] ajuste do texto falhou — segue com a primeira:", e);
+      console.warn("[heloisa] segunda tentativa falhou — segue com a primeira:", e);
     }
   }
   const limpa = tirarLinkDuvidoso(turn.resposta, nossos).replace(/\[\s*áudio[^\]]*\]/gi, "").trim();
-  return { ...turn, resposta: aparar(limpa, { primeiroNome, anterior }) };
+  return { ...turn, resposta: aparar(limpa, { primeiroNome, anterior, contatoCombinado }) };
 }
 
 /** Só o texto da mensagem (a do cliente pode trazer foto e PDF). */
@@ -806,7 +824,7 @@ function gerar(
 ): Promise<string> {
   return gerarJson({
     quem: "heloisa",
-    sistema: SYSTEM_PROMPT,
+    sistema: opts.piloto ? PROMPT_PILOTO : SYSTEM_PROMPT,
     contexto: [buildLeadContext(lead, opts), ...(correcao ? [`# Correção\n${correcao}`] : [])],
     mensagens: comecarPeloCliente(mensagens),
     schema: (opts.piloto ? RESPOSTA_SCHEMA_PILOTO : RESPOSTA_SCHEMA) as unknown as Record<string, unknown>,

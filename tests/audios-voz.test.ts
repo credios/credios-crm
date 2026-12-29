@@ -1,115 +1,111 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { idDaResposta, perguntaSeEhRobo, respostaNaoSaiu, semResposta } from "@/lib/whatsapp/assistente/regras";
 import {
-  audioACobrar,
-  audiosDisponiveis,
-  blocoAudios,
-  cabeProximosPassos,
-  MAX_AUDIOS,
+  audioParaIA,
+  blocoAudio,
+  decidirAudio,
   partesComAudio,
   prefereTexto,
-  problemaComAudio,
   rodadasDoCliente,
+  semAnuncioDoAudio,
   type SituacaoAudio,
 } from "@/lib/whatsapp/audios/regras";
-import { arquivoDoAudio, AUDIO_IDS, AUDIOS, conteudoDoAudio, vozDoDono, type VersaoAudio } from "@/lib/whatsapp/audios/roteiros";
+import { ARQUIVO_DO_AUDIO, AUDIO, CONTEUDO_DO_AUDIO, ehAudioId, vozDoDono } from "@/lib/whatsapp/audios/roteiros";
 import { pontosJaDitos } from "@/lib/whatsapp/base-credios";
 import { normalizarTurno } from "@/lib/whatsapp/heloisa";
 
 const TARDE = new Date("2026-12-28T17:00:00Z"); // 14h em Brasília
 const base: SituacaoAudio = {
   momento: "conhecendo",
-  enviados: [],
-  rodadas: 1,
+  jaMandou: false,
+  rodadas: 3,
+  aPartirDe: 3,
   doCliente: "",
   tudoDele: "",
   nossas: [],
-  acabouDeOuvir: false,
   agora: TARDE,
 };
-const s = (o: Partial<SituacaoAudio>): SituacaoAudio => ({ ...base, tudoDele: o.doCliente ?? "", ...o });
-const VERSOES: VersaoAudio[] = ["consultor", "heloisa"];
+const decidir = (o: Partial<SituacaoAudio>) => decidirAudio({ ...base, tudoDele: o.doCliente ?? "", ...o });
 
-describe("os arquivos", () => {
-  it.each(AUDIO_IDS.flatMap((id) => VERSOES.map((v) => [id, v] as const)))("%s (%s)", (id, v) => {
-    const p = path.join(process.cwd(), "assets/audios", arquivoDoAudio(id, v));
+describe("o arquivo", () => {
+  const pasta = path.join(process.cwd(), "assets/audios");
+  it("é um só (owner, 29/12/2026)", () => {
+    expect(readdirSync(pasta).filter((f) => f.endsWith(".ogg"))).toEqual([ARQUIVO_DO_AUDIO]);
+    expect(ehAudioId("como_funciona")).toBe(true);
+    expect(ehAudioId("juros")).toBe(false);
+  });
+  it("sai como mensagem de voz no WhatsApp", () => {
+    const p = path.join(pasta, ARQUIVO_DO_AUDIO);
     expect(existsSync(p)).toBe(true);
     // Acima de 512 KB o WhatsApp não mostra como mensagem de voz.
     expect(statSync(p).size).toBeLessThan(512 * 1024);
     const cabeca = readFileSync(p).subarray(0, 64).toString("latin1");
     expect(cabeca.startsWith("OggS")).toBe(true);
-    expect(cabeca).toContain("OpusHead");
     // Mono: o 10º byte depois de "OpusHead" é o número de canais.
     expect(readFileSync(p)[cabeca.indexOf("OpusHead") + 9]).toBe(1);
   });
-
   it("a voz é a do Gabriel: em outro número ela não sai", () => {
     expect(vozDoDono("Gabriel Marinho Meirelles")).toBe(true);
     expect(vozDoDono("Rodrigo")).toBe(false);
     expect(vozDoDono("Gabriela")).toBe(false);
   });
-
-  it("o que os áudios contam vale como já dito na conversa", () => {
-    for (const v of VERSOES) {
-      const como = pontosJaDitos([conteudoDoAudio("como_funciona", v)]);
-      expect(["parceiros", "sem_compromisso", "caminho"].every((p) => como.has(p as never))).toBe(true);
-      const porque = pontosJaDitos([conteudoDoAudio("por_que_credios", v)]);
-      expect(["sem_custo", "sem_compromisso", "custos"].every((p) => porque.has(p as never))).toBe(true);
-    }
+  it("o que o áudio conta vale como já dito na conversa", () => {
+    const ditos = pontosJaDitos([CONTEUDO_DO_AUDIO]);
+    expect((["parceiros", "sem_compromisso", "caminho"] as const).every((p) => ditos.has(p))).toBe(true);
+    expect(audioParaIA(CONTEUDO_DO_AUDIO)).toBe(`[Áudio enviado: "${AUDIO.texto}"]`);
   });
 });
 
-describe("quando cada áudio cabe", () => {
-  it("como funciona: a partir da segunda mensagem dele, ou se ele perguntar", () => {
-    expect(audiosDisponiveis(s({ doCliente: "Boa tarde" }))).toEqual([]);
-    expect(audiosDisponiveis(s({ doCliente: "Boa tarde, como funciona?" }))).toEqual(["como_funciona"]);
-    expect(audiosDisponiveis(s({ rodadas: 2, doCliente: "É para quitar dívidas" }))).toEqual(["como_funciona"]);
+describe("quando o áudio cabe", () => {
+  it("com a conversa engatada, ou se ele perguntar como funciona", () => {
+    expect(decidir({ rodadas: 1, doCliente: "Boa tarde" })).toBe("nao");
+    expect(decidir({ rodadas: 1, doCliente: "Boa tarde, como funciona?" })).toBe("vai");
+    expect(decidir({ doCliente: "É para reformar a casa" })).toBe("vai");
   });
-
-  it("quem paga a Credios: custo, outro banco, dúvida em seguir", () => {
-    for (const t of ["Quanto vocês cobram?", "Estou vendo com o Bradesco também", "Vou pensar", "Vocês ganham comissão?"]) {
-      expect(audiosDisponiveis(s({ doCliente: t })), t).toContain("por_que_credios");
+  it("ele perguntou outra coisa: quem escreve decide", () => {
+    expect(decidir({ doCliente: "e quanto tempo leva" })).toBe("pode");
+    expect(decidir({ doCliente: "Aceita apartamento?" })).toBe("pode");
+  });
+  it("quer saber quem é a Credios: sai na hora, mesmo que pergunte dos juros junto", () => {
+    expect(decidir({ rodadas: 1, doCliente: "é banco isso? vcs q emprestam? e qto cobra de juros" })).toBe("vai");
+    expect(decidir({ doCliente: "como funciona se o apto ainda tá financiado?" })).not.toBe("vai");
+  });
+  it("no meio de uma conta, não: a resposta é o número", () => {
+    for (const t of ["em 120 qto fica com 80 mil?", "e a parcela sobe com a inflação?", "se eu quitar em 5 anos?"]) {
+      expect(decidir({ doCliente: t }), t).toBe("nao");
     }
   });
-
-  it("juros: só quem reclamou; quem pergunta a taxa recebe a resposta em texto", () => {
-    expect(audiosDisponiveis(s({ doCliente: "Achei os juros muito altos" }))).toContain("juros");
-    expect(audiosDisponiveis(s({ doCliente: "Nossa, muito caro. Vou pagar o dobro" }))).toContain("juros");
-    expect(audiosDisponiveis(s({ doCliente: "Qual a taxa de juros?" }))).not.toContain("juros");
-    expect(audiosDisponiveis(s({ doCliente: "Minha casa vale 900 mil", rodadas: 2 }))).not.toContain("juros");
-  });
-
-  it("documentos: receio ou trabalho; quem pergunta quais são recebe a lista", () => {
-    expect(audiosDisponiveis(s({ doCliente: "Por que precisa do extrato?" }))).toContain("documentos");
-    expect(audiosDisponiveis(s({ doCliente: "Tenho receio de mandar meus documentos" }))).toContain("documentos");
-    expect(audiosDisponiveis(s({ doCliente: "Quais documentos eu mando?" }))).not.toContain("documentos");
-    expect(audiosDisponiveis(s({ doCliente: "Segue a matrícula" }))).not.toContain("documentos");
-  });
-
-  it("confiança: medo de golpe", () => {
-    for (const t of ["Isso é golpe?", "Como sei que é confiável?", "Vocês são sérios?", "A empresa existe mesmo?"]) {
-      expect(audiosDisponiveis(s({ doCliente: t })), t).toContain("confianca");
+  it("na passagem para os documentos ele conta como funciona daqui para a frente", () => {
+    expect(decidir({ passagem: true, doCliente: "o que eu preciso mandar?" })).toBe("vai");
+    // Já ouviu, está desconfiado ou prefere ler: texto.
+    expect(decidir({ passagem: true, jaMandou: true })).toBe("nao");
+    expect(decidir({ passagem: true, doCliente: "isso é golpe?" })).toBe("nao");
+    expect(decidir({ passagem: true, doCliente: "prefiro texto" })).toBe("nao");
+    for (const t of ["anoite vejo com ela e mando\nto dirigindo agora", "amanhã mando tudo", "mando os documentos semana que vem"]) {
+      expect(decidir({ passagem: true, doCliente: t }), t).toBe("nao");
     }
   });
-
-  it("chegou tudo: só o sistema manda", () => {
-    expect(audiosDisponiveis(s({ doCliente: "Mandei tudo", momento: "analise" }))).toEqual([]);
-    expect(cabeProximosPassos(s({}))).toBe(true);
-    expect(cabeProximosPassos(s({ enviados: ["proximos_passos"] }))).toBe(false);
+  it("preço, desconfiança, proposta na mão, documentos e despedida pedem texto", () => {
+    for (const t of [
+      "Achei muito caro",
+      "Isso é golpe?",
+      "O Bradesco me passou 1,2%",
+      "Pode mandar o link",
+      "Vou pensar",
+      "Agora estou sem tempo",
+    ]) {
+      expect(decidir({ doCliente: t }), t).toBe("nao");
+    }
   });
-
-  it("nunca repete, nunca dois seguidos, no máximo três", () => {
-    expect(audiosDisponiveis(s({ rodadas: 2, enviados: ["como_funciona"] }))).toEqual([]);
-    expect(audiosDisponiveis(s({ rodadas: 2, acabouDeOuvir: true }))).toEqual([]);
-    expect(MAX_AUDIOS).toBe(3);
-    expect(
-      audiosDisponiveis(s({ doCliente: "Isso é golpe?", enviados: ["como_funciona", "juros", "documentos"] })),
-    ).toEqual([]);
+  it("uma vez por cliente, e só enquanto ele conhece a Credios", () => {
+    const doCliente = "É para reformar a casa";
+    expect(decidir({ doCliente, jaMandou: true })).toBe("nao");
+    expect(decidir({ doCliente, momento: "documentos" })).toBe("nao");
+    expect(decidir({ doCliente, nossas: [AUDIO.texto] })).toBe("nao");
   });
-
   it("nada de madrugada", () => {
     for (const [iso, cabe] of [
       ["2026-12-29T03:30:00Z", false], // 0h30
@@ -118,10 +114,9 @@ describe("quando cada áudio cabe", () => {
       ["2026-12-29T00:59:00Z", true], // 21h59
       ["2026-12-29T01:00:00Z", false], // 22h
     ] as const) {
-      expect(audiosDisponiveis(s({ rodadas: 2, agora: new Date(iso) })).length > 0, iso).toBe(cabe);
+      expect(decidir({ doCliente: "É para reformar", agora: new Date(iso) }) !== "nao", iso).toBe(cabe);
     }
   });
-
   it("quem não pode ouvir recebe só texto, daí em diante", () => {
     for (const t of [
       "Não consigo ouvir agora",
@@ -136,81 +131,46 @@ describe("quando cada áudio cabe", () => {
     for (const t of ["Ouvi o áudio, obrigado", "Não ouvi falar da Credios", "Pode mandar", "Vou mandar um áudio"]) {
       expect(prefereTexto(t), t).toBe(false);
     }
-    expect(audiosDisponiveis(s({ rodadas: 3, doCliente: "Ok", tudoDele: "Não posso ouvir áudio\nOk" }))).toEqual([]);
+    expect(decidir({ doCliente: "Ok", tudoDele: "Não posso ouvir áudio\nOk" })).toBe("nao");
   });
-
   it("a orientação do consultor manda", () => {
-    expect(audiosDisponiveis(s({ rodadas: 2, orientacao: "Peça os documentos. Sem áudio." }))).toEqual([]);
-    expect(audiosDisponiveis(s({ rodadas: 2, orientacao: "não mande áudios para ele" }))).toEqual([]);
+    expect(decidir({ doCliente: "É para reformar", orientacao: "Peça os documentos. Sem áudio." })).toBe("nao");
+    expect(decidir({ doCliente: "É para reformar", orientacao: "não mande áudios para ele" })).toBe("nao");
   });
-
   it("mensagens seguidas dele contam uma vez", () => {
     expect(rodadasDoCliente([true, true, false, true, false, false, true])).toBe(3);
     expect(rodadasDoCliente([false, true])).toBe(1);
   });
 });
 
-describe("o áudio que vai em toda conversa que se desenvolve", () => {
-  const cobrar = (o: Partial<SituacaoAudio>, na = 3) => {
-    const x = s(o);
-    return audioACobrar(x, audiosDisponiveis(x), na);
-  };
-  it("passada a hora, o código cobra", () => {
-    expect(cobrar({ rodadas: 2 })).toBeNull();
-    expect(cobrar({ rodadas: 3, doCliente: "Sou autônomo" })).toBe("como_funciona");
-  });
-  it("espera se ele reclama do preço ou desconfia, e não volta ao que ele já sabe", () => {
-    expect(cobrar({ rodadas: 3, doCliente: "Achei muito caro" })).toBeNull();
-    expect(cobrar({ rodadas: 3, doCliente: "Isso é golpe?" })).toBeNull();
-    expect(cobrar({ rodadas: 4, enviados: ["como_funciona"] })).toBeNull();
-    expect(cobrar({ rodadas: 3, nossas: [AUDIOS.como_funciona.texto.consultor] })).toBeNull();
-    expect(cobrar({ rodadas: 5, momento: "documentos" })).toBeNull();
-  });
-});
-
 describe("o que vai escrito junto", () => {
-  const texto = "Entendi, quitar o cartão ajuda bastante. De quanto seria a parcela boa para você?";
+  const texto = "Quitar o cartão ajuda bastante. Quanto você paga hoje por mês?";
 
   it("a pergunta sai depois do áudio", () => {
-    const p = partesComAudio(texto, "como_funciona", { versao: "consultor" });
-    expect(p.antes).toBe("Entendi, quitar o cartão ajuda bastante.");
-    expect(p.depois).toBe("De quanto seria a parcela boa para você?");
+    expect(partesComAudio(texto, { apresentar: false })).toEqual({
+      antes: "Quitar o cartão ajuda bastante.",
+      depois: "Quanto você paga hoje por mês?",
+    });
   });
-
   it("com o link dos documentos, o texto vai inteiro antes", () => {
-    const p = partesComAudio(`${texto}\n\nhttps://crm.credios.com.br/portal/x`, "como_funciona", { versao: "consultor", comLink: true });
+    const p = partesComAudio(`${texto}\n\nhttps://crm.credios.com.br/portal/x`, { apresentar: false, comLink: true });
     expect(p.antes).toContain("/portal/x");
     expect(p.depois).toBe("");
   });
-
-  it("áudio que já pergunta não leva outra pergunta", () => {
-    expect(partesComAudio(texto, "juros", { versao: "consultor" }).depois).toBe("");
-  });
-
-  it("o endereço prometido no áudio vai por escrito, uma vez", () => {
-    expect(partesComAudio("", "confianca", { versao: "consultor" }).depois).toContain("https://credios.com.br/e-a-credios");
-    expect(partesComAudio("Está em credios.com.br/e-a-credios.", "confianca", { versao: "consultor" }).depois).toBe("");
-  });
-
   it("a Heloísa apresenta a voz do Gabriel; no número dele, não", () => {
-    expect(partesComAudio(texto, "como_funciona", { versao: "heloisa" }).antes).toContain("áudio curto do Gabriel");
-    expect(partesComAudio(texto, "como_funciona", { versao: "consultor" }).antes).not.toMatch(/áudio/);
+    expect(partesComAudio(texto, { apresentar: true }).antes).toContain("áudio curto do Gabriel");
+    expect(partesComAudio(texto, { apresentar: false }).antes).not.toMatch(/áudio/);
   });
-
-  it("não anuncia nem repete o áudio", () => {
-    expect(problemaComAudio("Vou te mandar um áudio.", "como_funciona", "consultor")).toMatch(/Não fale do áudio/);
-    expect(
-      problemaComAudio("A gente trabalha com mais de 30 instituições. Qual é o seu prazo?", "como_funciona", "consultor"),
-    ).toMatch(/já conta isso/);
-    expect(problemaComAudio(texto, "como_funciona", "consultor")).toBeNull();
-    expect(problemaComAudio("", "como_funciona", "consultor")).toBeNull();
+  it("quem escreve não anuncia o áudio", () => {
+    expect(semAnuncioDoAudio("Faz sentido. Vou te mandar um áudio explicando. Qual o prazo?")).toBe("Faz sentido. Qual o prazo?");
+    expect(semAnuncioDoAudio("Vou te mandar um áudio.")).toBe("");
+    expect(semAnuncioDoAudio(texto)).toBe(texto);
   });
-
-  it("a IA só vê os que cabem agora", () => {
-    const b = blocoAudios(["juros"], "consultor");
-    expect(b).toContain("- juros (45 segundos)");
-    expect(b).not.toContain("como_funciona");
-    expect(blocoAudios([], "heloisa")).toContain("nenhum");
+  it("a IA só fica sabendo do áudio quando ele cabe", () => {
+    expect(blocoAudio("nao")).toBe("");
+    expect(blocoAudio("vai")).toContain("49 segundos");
+    expect(blocoAudio("pode")).toContain("Marque audio = true");
+    expect(blocoAudio("pode")).toMatch(/false se ele estiver aflito ou irritado/);
   });
 });
 
@@ -218,18 +178,16 @@ describe("na conversa", () => {
   const m = (id: string, entrada: boolean, clientId: string | null = null, naoSaiu = false) => ({ id, entrada, clientId, naoSaiu });
 
   it("cada parte da resposta tem o seu id e todas respondem à mesma mensagem", () => {
-    const ids = [idDaResposta("a"), idDaResposta("a", "audio"), idDaResposta("a", "depois")];
-    expect(new Set(ids).size).toBe(3);
+    const ids = [idDaResposta("a"), idDaResposta("a", "link"), idDaResposta("a", "audio"), idDaResposta("a", "depois")];
+    expect(new Set(ids).size).toBe(4);
     for (const id of ids) expect(semResposta([m("a", true), m("1", false, id)])).toEqual([]);
-    // Ele escreveu enquanto o áudio "gravava": a mensagem nova continua esperando.
+    // Ele escreveu enquanto o resto saía: a mensagem nova continua esperando.
     expect(semResposta([m("a", true), m("b", true), m("1", false, ids[1]!)]).map((x) => x.id)).toEqual(["b"]);
   });
-
   it("um áudio que não chegou não sai de novo sozinho", () => {
     expect(respostaNaoSaiu([m("a", true), m("1", false, idDaResposta("a", "audio"), true)], "a")).toBe(true);
     expect(respostaNaoSaiu([m("a", true), m("1", false, idDaResposta("a", "audio"))], "a")).toBe(false);
   });
-
   it("perguntar se o áudio é gravado ou de robô devolve a conversa a ele", () => {
     for (const t of ["Esse áudio é gravado?", "essa voz é de IA?", "É a sua voz mesmo? essa voz é de verdade?"]) {
       expect(perguntaSeEhRobo(t, "Gabriel Meirelles"), t).toBe(true);
@@ -238,12 +196,10 @@ describe("na conversa", () => {
       expect(perguntaSeEhRobo(t, "Gabriel Meirelles"), t).toBe(false);
     }
   });
-
-  it("a Heloísa comum não recebe áudio; a do atendimento por IA pode responder só com ele", () => {
-    expect(normalizarTurno('{"resposta":"Oi"}').audio).toBeNull();
-    expect(normalizarTurno('{"resposta":"Oi","audio":"nao"}').audio).toBeNull();
-    const t = normalizarTurno('{"resposta":"","audio":"juros"}');
-    expect(t.audio).toBe("juros");
+  it("a do atendimento por IA pode responder só com o áudio", () => {
+    expect(normalizarTurno('{"resposta":"Oi"}').audio).toBe(false);
+    const t = normalizarTurno('{"resposta":"","audio":true}');
+    expect(t.audio).toBe(true);
     expect(t.silenciar).toBe(false);
   });
 });

@@ -213,10 +213,18 @@ export function quaseIgual(a: string, b: string | null): boolean {
 }
 
 /** Todas as aparas de estilo, na ordem. Nunca devolve vazio para texto com conteúdo. */
-export function aparar(texto: string, p: { primeiroNome: string; anterior: string | null }): string {
+export function aparar(
+  texto: string,
+  p: {
+    primeiroNome: string;
+    anterior: string | null;
+    /** O contato já foi combinado com hora: repetir não é prometer. */
+    contatoCombinado?: boolean;
+  },
+): string {
   let t = texto.trim();
   for (const f of [
-    (x: string) => semPromessaDeContato(x),
+    (x: string) => (p.contatoCombinado ? x : semPromessaDeContato(x)),
     (x: string) => semElogioInicial(x),
     (x: string) => semNomeRepetido(x, p.primeiroNome, p.anterior),
     (x: string) => umaPergunta(x),

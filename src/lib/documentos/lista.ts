@@ -41,6 +41,8 @@ export type PerfilDocs = {
   tipoImovel?: string | null;
   /** leads.imovel_titular: "proprio" | "empresa_holding" | "familiar". */
   imovelTitular?: string | null;
+  /** O que ele contou no WhatsApp (leads.qualif_titularidade): só o cônjuge como dono muda a lista. */
+  titularidadeNaConversa?: string | null;
   conjugeOcupacao?: string | null;
 };
 
@@ -96,6 +98,19 @@ const ehTerreno = (p: PerfilDocs) => /terreno|lote/i.test(p.tipoImovel ?? "");
 
 const EXTRATO_DESCRICAO = "Da conta que você mais usa. Dá para baixar em PDF no aplicativo do banco.";
 
+/** Como a conversa registra o imóvel que é do marido ou da esposa. */
+export const DONO_CONJUGE = "no nome do cônjuge";
+
+function pedeConjuge(p: Pick<PerfilDocs, "estadoCivil" | "conjugeCompoeRenda">): boolean {
+  const civil = normEstadoCivil(p.estadoCivil);
+  return civil === "casado" || civil === "uniao" || p.conjugeCompoeRenda === true;
+}
+
+/** O imóvel é do marido ou da esposa, e o documento dessa pessoa já está na lista. */
+export function conjugeEhODono(p: Pick<PerfilDocs, "estadoCivil" | "conjugeCompoeRenda" | "titularidadeNaConversa">): boolean {
+  return p.titularidadeNaConversa === DONO_CONJUGE && pedeConjuge(p);
+}
+
 function identidade(p: PerfilDocs): ItemLista[] {
   const pj = ehPj(p);
   const itens: ItemLista[] = [
@@ -108,8 +123,7 @@ function identidade(p: PerfilDocs): ItemLista[] {
       pedido: pj ? "RG ou CNH dos sócios" : "Seu RG ou CNH",
     },
   ];
-  const civil = normEstadoCivil(p.estadoCivil);
-  if (civil === "casado" || civil === "uniao" || p.conjugeCompoeRenda === true) {
+  if (pedeConjuge(p)) {
     itens.push({
       key: "conjuge_identidade",
       categoria: "conjuge",
@@ -117,6 +131,8 @@ function identidade(p: PerfilDocs): ItemLista[] {
       rotulo: pj ? "RG ou CNH do cônjuge do sócio" : "RG ou CNH do cônjuge",
       descricao: "O cônjuge participa da operação, por isso precisamos identificar os dois.",
       pedido: pj ? "RG ou CNH do cônjuge do sócio" : "RG ou CNH do seu cônjuge",
+      // Já tinha mandado como "dono do imóvel" antes de contar que é o cônjuge.
+      ...(conjugeEhODono(p) ? { aceita: ["proprietario_identidade"] } : {}),
     });
   }
   return itens;
@@ -331,7 +347,9 @@ function imovel(p: PerfilDocs): ItemLista[] {
       pedido: "Comprovante de quitação do lote com a loteadora",
     });
   }
-  if (p.imovelTitular === "familiar") {
+  // O dono é o cônjuge, e o RG dele já está na lista: pedir "o do dono" era pedir
+  // o mesmo papel duas vezes ("é 2 RG dela?", simulação de 29/12/2026).
+  if (p.imovelTitular === "familiar" && !conjugeEhODono(p)) {
     itens.push({
       key: "proprietario_identidade",
       categoria: "imovel",
@@ -346,7 +364,7 @@ function imovel(p: PerfilDocs): ItemLista[] {
       key: "proprietaria_contrato_social",
       categoria: "imovel",
       fase: "inicial",
-      rotulo: "Contrato social da empresa dona do imóvel",
+      rotulo: `Contrato social da empresa dona do imóvel${ehPj(p) || normOcupacao(p.ocupacao) === "empresario" ? " (se for outra)" : ""}`,
       descricao: "A última alteração consolidada. Se for a mesma empresa de antes, pode pular.",
       pedido: "Contrato social da empresa dona do imóvel",
       aceita: ["contrato_social"],

@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { urlDoAudio, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { URL_DO_AUDIO } from "@/lib/whatsapp/audios/roteiros";
 import { LIMITE_LEGENDA, tamanhoLegivel, TIPOS_DO_SELETOR } from "@/lib/whatsapp/inbox/anexos";
 import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
 import type {
@@ -57,7 +57,7 @@ import type {
   ParceiroDaConversa,
 } from "@/lib/whatsapp/inbox/tipos";
 
-import { DialogoAudios } from "./audios";
+import { DialogoAudio } from "./audios";
 import { DialogoAssistente, FaixaAssistente, type MudarAssistente } from "./assistente";
 import {
   andamentoDoParceiro,
@@ -182,7 +182,7 @@ function AudioNosso({ m }: { m: MensagemTela }) {
       <audio
         controls
         preload="none"
-        src={urlDoAudio(m.audio, m.autor === "heloisa" ? "heloisa" : "consultor")}
+        src={URL_DO_AUDIO}
         className="h-9 w-64 max-w-full"
       />
       <details className="mt-1 text-xs text-fg-secondary">
@@ -511,7 +511,7 @@ function Compositor({
   anexo: File | null;
   onAnexo: (arquivo: File | null) => void;
   onEnviar: (t: string) => void;
-  onEnviarAudio: ((audio: AudioId) => void) | null;
+  onEnviarAudio: (() => void) | null;
   agora: Date;
   assistenteLigado: boolean;
 }) {
@@ -588,19 +588,19 @@ function Compositor({
           <Paperclip />
         </Button>
         {onEnviarAudio ? (
-          <DialogoAudios assistenteLigado={assistenteLigado} onEnviar={onEnviarAudio}>
+          <DialogoAudio assistenteLigado={assistenteLigado} onEnviar={onEnviarAudio}>
             {(abrir) => (
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={abrir}
-                aria-label="Mandar um áudio com a sua voz"
-                title="Mandar um áudio com a sua voz"
+                aria-label="Mandar o áudio que explica a Credios"
+                title="Mandar o áudio que explica a Credios"
               >
                 <Mic />
               </Button>
             )}
-          </DialogoAudios>
+          </DialogoAudio>
         ) : null}
         <Textarea
           ref={ref}
@@ -688,8 +688,8 @@ export function PainelConversa({
   anexo: File | null;
   onAnexo: (arquivo: File | null) => void;
   onEnviar: (texto: string) => void;
-  /** Mandar um áudio da biblioteca. Null onde a voz não é a de quem responde. */
-  onEnviarAudio: ((audio: AudioId) => void) | null;
+  /** Mandar o áudio que explica a Credios. Null onde a voz não é a de quem responde. */
+  onEnviarAudio: (() => void) | null;
   onTentarDeNovo: (m: MensagemTela) => void;
   onDescartar: (m: MensagemTela) => void;
   /** true se chegaram mensagens (a rolagem então mantém o lugar). */

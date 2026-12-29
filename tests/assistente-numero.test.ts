@@ -22,9 +22,9 @@ import {
   POR_QUE_A_CREDIOS,
   prazoEmDatas,
   REGRAS_DE_CONVERSA,
-  SO_O_NECESSARIO,
 } from "@/lib/whatsapp/base-credios";
 import { buildLeadContext } from "@/lib/whatsapp/heloisa";
+import { PROMPT_PILOTO } from "@/lib/whatsapp/prompt-piloto";
 
 const LIVRE = { reais: [250_000, 420_000, 3_136, 4_298], percentuais: [1.09, 1.59, 60, 100] };
 
@@ -111,6 +111,7 @@ describe("problemaNoTexto: o que a revisão de 28/12/2026 achou passando", () =>
     "O banco aprovou o seu crédito",
     "Seu crédito está liberado",
     "Seu perfil passa na política",
+    "Não se preocupe, seu crédito está aprovado",
     "Vou enviar o seu pedido aos bancos hoje",
     "Te mando a proposta amanhã",
     "Confiro isso e volto aqui",
@@ -121,6 +122,9 @@ describe("problemaNoTexto: o que a revisão de 28/12/2026 achou passando", () =>
   it.each([
     "Vou te mandar o link dos documentos",
     "O valor é liberado depois do registro no cartório",
+    "Depois que o pedido for aprovado, vem a vistoria",
+    "Quando a proposta já estiver aprovada, você escolhe",
+    "Parte do crédito quita a Caixa, e o imóvel passa a ser a garantia do novo contrato",
     "O caso passa pelos bancos parceiros, e quem aprova é a instituição",
     "Com a documentação completa, a equipe envia o pedido aos bancos",
     "A certidão da matrícula 12.345 sai no cartório onde o imóvel está registrado",
@@ -213,23 +217,28 @@ describe("prompt", () => {
     expect(PROMPT_ASSISTENTE).toContain(POR_QUE_A_CREDIOS);
     expect(PROMPT_ASSISTENTE).toContain("alienação fiduciária");
     expect(PROMPT_ASSISTENTE).not.toMatch(/undefined|\$\{/);
-    for (const m of MOTIVOS_DA_IA) expect(PROMPT_ASSISTENTE).toContain(`- ${m}:`);
+    for (const m of MOTIVOS_DA_IA) expect(PROMPT_ASSISTENTE).toMatch(new RegExp(`^- .*\\b${m}\\b`, "m"));
     expect(SCHEMA_ASSISTENTE.properties.parar.enum).toEqual(["nao", ...MOTIVOS_DA_IA]);
   });
 });
 
-describe("só o necessário (owner, 28/12/2026)", () => {
+describe("o jeito de conversar (owner, 29/12/2026)", () => {
   const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
 
   it("vale para os dois: o assistente do número e a Heloísa do atendimento por IA", () => {
-    expect(SO_O_NECESSARIO).toMatch(/nota fiscal.*clientes fixos.*rede social/);
-    expect(SO_O_NECESSARIO).toMatch(/aviso óbvio/);
-    expect(PROMPT_ASSISTENTE).toContain(SO_O_NECESSARIO);
-    expect(buildLeadContext(lead, { piloto: true })).toContain(SO_O_NECESSARIO);
+    expect(REGRAS_DE_CONVERSA).toMatch(/NUNCA pergunte de nota fiscal, clientes fixos.*rede social/);
+    expect(REGRAS_DE_CONVERSA).toMatch(/Nenhum aviso que ele não pediu/);
+    expect(REGRAS_DE_CONVERSA).toMatch(/Não narre a conversa/);
+    expect(PROMPT_ASSISTENTE).toContain(REGRAS_DE_CONVERSA);
+    expect(PROMPT_PILOTO).toContain(REGRAS_DE_CONVERSA);
+    expect(PROMPT_PILOTO).toContain(POR_QUE_A_CREDIOS);
+    expect(PROMPT_PILOTO).not.toMatch(/undefined|\$\{/);
   });
 
   it("a Heloísa das outras páginas segue como estava (teste A/B)", () => {
-    expect(buildLeadContext(lead)).not.toContain(SO_O_NECESSARIO);
+    const comum = buildLeadContext(lead);
+    expect(comum).not.toMatch(/Contas prontas|Áudio nesta resposta|ainda não ouviu sobre a Credios/);
+    expect(buildLeadContext(lead, { piloto: true, porDizer: ["quem paga a Credios"] })).toContain("ainda não ouviu sobre a Credios");
   });
 });
 

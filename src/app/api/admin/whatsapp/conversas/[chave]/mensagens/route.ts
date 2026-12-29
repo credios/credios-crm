@@ -2,7 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { extractRequestMeta, logAction } from "@/lib/audit";
-import { AUDIO_IDS, vozDoDono } from "@/lib/whatsapp/audios/roteiros";
+import { AUDIO_ID, vozDoDono } from "@/lib/whatsapp/audios/roteiros";
 import { subirAudio } from "@/lib/whatsapp/audios/servidor";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
 import { ehAnexoDaConversa, LIMITE_LEGENDA } from "@/lib/whatsapp/inbox/anexos";
@@ -19,8 +19,8 @@ const corpo = z.object({
   numero: z.string().max(40).optional(),
   /** Foto ou PDF já no armazenamento (../anexo). O texto vira a legenda. */
   anexo: z.object({ caminho: z.string().max(200), nome: z.string().max(400) }).optional(),
-  /** Áudio da biblioteca (voz do Gabriel), no lugar do texto. Só pelo número dele. */
-  audio: z.enum(AUDIO_IDS).optional(),
+  /** O áudio pronto com a voz do Gabriel, no lugar do texto. Só pelo número dele. */
+  audio: z.literal(AUDIO_ID).optional(),
 });
 
 // Envio ao Meta + efeitos do contato no lead: folga para rede lenta e arquivo
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   }
 
   try {
-    const mediaId = audio ? await subirAudio(audio, "consultor", numero.id) : null;
+    const mediaId = audio ? await subirAudio(numero.id) : null;
     if (audio && !mediaId) {
       return NextResponse.json({ error: "O WhatsApp não aceitou o áudio agora. Tente de novo em instantes." }, { status: 502 });
     }
@@ -93,7 +93,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         : await responderPeloProprioNumero({
             ...pedido,
             numero: numero.id,
-            ...(audio && mediaId ? { voz: { audio, mediaId } } : {}),
+            ...(mediaId ? { voz: { mediaId } } : {}),
           });
     if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.status });
 

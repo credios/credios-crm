@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { assinarCanalCrm } from "@/lib/realtime/canal-crm";
 import { cn } from "@/lib/utils";
-import { conteudoDoAudio, vozDoDono, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { AUDIO_ID, CONTEUDO_DO_AUDIO, vozDoDono, type AudioId } from "@/lib/whatsapp/audios/roteiros";
 import { conferirAnexo } from "@/lib/whatsapp/inbox/anexos";
 import { NUMERO_PRINCIPAL } from "@/lib/whatsapp/inbox/numeros";
 import type { ConversaResumo, FiltroConversas, MensagemInbox, NumeroInbox } from "@/lib/whatsapp/inbox/tipos";
@@ -492,7 +492,7 @@ export function CaixaWhatsapp({
       entrada: false,
       autor: "equipe",
       autorNome: usuarioNome,
-      texto: audio ? conteudoDoAudio(audio, "consultor") : texto || null,
+      texto: audio ? CONTEUDO_DO_AUDIO : texto || null,
       criadoEm: new Date().toISOString(),
       entrega: null,
       entregaErro: null,
@@ -748,7 +748,7 @@ export function CaixaWhatsapp({
           }}
           onEnviarAudio={
             numero.id !== NUMERO_PRINCIPAL && !numero.somenteLeitura && vozDoDono(usuarioNome)
-              ? (audio) => void enviar("", null, undefined, audio)
+              ? () => void enviar("", null, undefined, AUDIO_ID)
               : null
           }
           onTentarDeNovo={(m) => {

@@ -10,6 +10,7 @@ const f = vi.hoisted(() => ({
   enviadas: [] as { tipo: "texto" | "audio"; conteudo: string; clientId: string }[],
   msgs: [] as Record<string, unknown>[],
   sobeMidia: true,
+  jaMandou: false,
   metaAceitaVoz: true,
   acao: "ligado",
   completo: false,
@@ -66,22 +67,22 @@ vi.mock("@/lib/whatsapp/assistente/estado", () => ({
 vi.mock("@/lib/whatsapp/assistente/contexto", async (original) => ({
   ...(await original<object>()),
   mensagensDaConversa: async () => [...f.msgs],
-  montarContexto: async () => ({ texto: "ctx", cfg: {}, permitidos: { reais: [], percentuais: [], links: [] } }),
+  montarContexto: async (p: { audio?: string }) => ({ texto: `ctx áudio=${p.audio}`, cfg: {}, permitidos: { reais: [], percentuais: [], links: [] } }),
 }));
 vi.mock("@/lib/whatsapp/audios/servidor", () => ({
-  audiosEnviados: async () => [],
+  jaMandouAudio: async () => f.jaMandou,
   vozLigada: () => true,
   subirAudio: async () => (f.sobeMidia ? "midia1" : null),
 }));
 vi.mock("@/lib/whatsapp/inbox/enviar", () => ({
   marcarResolvida: async () => {},
-  responderPeloProprioNumero: async (p: { texto: string; clientId: string; voz?: { audio: string; antes?: () => Promise<boolean> } }) => {
+  responderPeloProprioNumero: async (p: { texto: string; clientId: string; voz?: { mediaId: string; antes?: () => Promise<boolean> } }) => {
     if (p.voz) {
       f.aoGravar?.();
       if (!((await p.voz.antes?.()) ?? true)) return { ok: false, status: 409, erro: "mudou" };
       if (!f.metaAceitaVoz) return { ok: false, status: 502, erro: "recusou" };
     }
-    f.enviadas.push({ tipo: p.voz ? "audio" : "texto", conteudo: p.voz?.audio ?? p.texto, clientId: p.clientId });
+    f.enviadas.push({ tipo: p.voz ? "audio" : "texto", conteudo: p.voz ? "como_funciona" : p.texto, clientId: p.clientId });
     f.msgs.push(msg(`s${f.enviadas.length}`, false, p.texto, { clientId: p.clientId, audio: !!p.voz }));
     return { ok: true };
   },
@@ -96,7 +97,7 @@ const msg = (id: string, entrada: boolean, conteudo: string, o: Record<string, u
   id, entrada, conteudo, ecoada: false, arquivo: null, clientId: null, naoSaiu: false, audio: false, saindo: false, em: new Date(Date.now()), ...o,
 });
 const turno = (o: Record<string, unknown>) => ({
-  resposta: "", documentos: "nao", simular_credito_reais: null, nao_declara_ir: false, fora_da_lista: [], audio: "nao", silenciar: false, parar: "nao", nota: "", ...o,
+  resposta: "", documentos: "nao", simular_credito_reais: null, nao_declara_ir: false, fora_da_lista: [], em_aberto: "", audio: false, silenciar: false, parar: "nao", nota: "", ...o,
 });
 const conversa = (...ultimas: string[]) => {
   f.msgs = [
@@ -116,43 +117,49 @@ const saiu = () => f.enviadas.map((e) => `${e.tipo}: ${e.conteudo}`);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: AGORA });
-  Object.assign(f, { respostas: [], contextos: [], enviadas: [], msgs: [], sobeMidia: true, metaAceitaVoz: true, acao: "ligado", completo: false, pausas: [], aoGravar: null });
+  Object.assign(f, { respostas: [], contextos: [], enviadas: [], msgs: [], sobeMidia: true, jaMandou: false, metaAceitaVoz: true, acao: "ligado", completo: false, pausas: [], aoGravar: null });
 });
 afterEach(() => vi.useRealTimers());
 
 describe("no número do Gabriel", () => {
-  const BOA = turno({ resposta: "Certo, no nome dos dois ela assina junto. Já viu isso com algum banco?", audio: "como_funciona" });
+  const BOA = turno({ resposta: "Certo, no nome dos dois ela assina junto. Já viu isso com algum banco?" });
+  const DELE = "A casa é minha e da minha esposa";
 
-  it("sai o texto, o áudio e, por último, a pergunta", async () => {
-    conversa("A casa é minha e da minha esposa");
+  it("sai o texto, o áudio e, por último, a pergunta, mesmo sem a IA marcar", async () => {
+    conversa(DELE);
     f.respostas = [BOA];
     await responder();
+    expect(f.contextos[0]).toContain("áudio=vai");
     expect(saiu()).toEqual(["texto: Certo, no nome dos dois ela assina junto.", "audio: como_funciona", "texto: Já viu isso com algum banco?"]);
     expect(f.enviadas.map((e) => e.clientId)).toEqual([idDaResposta("u0"), idDaResposta("u0", "audio"), idDaResposta("u0", "depois")]);
   });
 
-  it("a IA esqueceu o áudio que vai em toda conversa: o código cobra, uma vez", async () => {
-    conversa("A casa é minha e da minha esposa");
-    f.respostas = [turno({ resposta: "Certo, ela assina junto. Já viu isso com algum banco?" }), BOA];
+  it("ele perguntou outra coisa: o áudio só sai se quem escreve quiser", async () => {
+    conversa("Aceita casa no nome dos dois?");
+    f.respostas = [BOA];
     await responder();
-    expect(f.contextos).toHaveLength(2);
-    expect(f.contextos[1]).toContain('audio = "como_funciona"');
+    expect(saiu()).toEqual([`texto: ${String(BOA.resposta)}`]);
+    Object.assign(f, { enviadas: [], respostas: [{ ...BOA, audio: true }] });
+    conversa("Aceita casa no nome dos dois?");
+    await responder();
     expect(saiu()[1]).toBe("audio: como_funciona");
   });
 
-  it("áudio que não cabe agora: reescreve e, se insistir, vai só o texto", async () => {
-    conversa("A casa é minha e da minha esposa");
-    f.respostas = [turno({ resposta: "Certo.", audio: "juros" }), turno({ resposta: "Certo, ela assina junto.", audio: "juros" })];
+  it("uma vez por cliente: depois, só texto", async () => {
+    conversa(DELE);
+    f.jaMandou = true;
+    f.respostas = [{ ...BOA, audio: true }];
     await responder();
-    expect(f.contextos[1]).toContain("não está entre os disponíveis");
-    expect(saiu()).toEqual(["texto: Certo, ela assina junto."]);
+    expect(f.contextos[0]).toContain("áudio=nao");
+    expect(saiu()).toEqual([`texto: ${String(BOA.resposta)}`]);
   });
 
-  it("o WhatsApp não aceitou o arquivo: o texto sai inteiro, sem falar de áudio", async () => {
-    conversa("A casa é minha e da minha esposa");
+  it("o WhatsApp não aceitou o arquivo: a resposta já nasce toda em texto", async () => {
+    conversa(DELE);
     f.sobeMidia = false;
     f.respostas = [BOA];
     await responder();
+    expect(f.contextos[0]).toContain("áudio=nao");
     expect(saiu()).toEqual([`texto: ${String(BOA.resposta)}`]);
     expect(f.pausas).toEqual([]);
   });
@@ -160,14 +167,14 @@ describe("no número do Gabriel", () => {
   it("resposta só com áudio que não saiu: para e a conversa volta para ele", async () => {
     conversa("Como funciona?");
     f.metaAceitaVoz = false;
-    f.respostas = [turno({ audio: "como_funciona" })];
+    f.respostas = [turno({})];
     await responder();
     expect(saiu()).toEqual([]);
     expect(f.pausas).toEqual(["envio_falhou"]);
   });
 
   it("ele escreveu enquanto o áudio gravava: o áudio não sai, nem a pergunta", async () => {
-    conversa("A casa é minha e da minha esposa");
+    conversa(DELE);
     f.aoGravar = () => { f.acao = "pausado"; };
     f.respostas = [BOA];
     await responder();
@@ -176,31 +183,33 @@ describe("no número do Gabriel", () => {
   });
 
   it("o cliente escreveu durante o áudio: a pergunta fica para a próxima resposta", async () => {
-    conversa("A casa é minha e da minha esposa");
+    conversa(DELE);
     f.aoGravar = () => { f.msgs.push(msg("nova", true, "E qual o prazo?")); };
     f.respostas = [BOA];
     await responder();
     expect(saiu()).toEqual(["texto: Certo, no nome dos dois ela assina junto.", "audio: como_funciona"]);
   });
 
-  it("documentação completa: o áudio fecha a etapa, e a conversa volta para ele", async () => {
+  it("documentação completa: ela conta o que vem agora, sem áudio, e segue na conversa", async () => {
     conversa("Segue o último");
     f.completo = true;
-    f.respostas = [turno({})];
+    f.respostas = [turno({ resposta: "Chegou tudo, obrigado! Com isso o pedido já pode ir aos bancos." })];
     const r = await responder();
-    expect(saiu()).toEqual(["audio: proximos_passos"]);
-    expect(f.pausas).toEqual(["documentos_completos"]);
+    expect(saiu()).toEqual(["texto: Chegou tudo, obrigado! Com isso o pedido já pode ir aos bancos."]);
+    expect(f.pausas).toEqual([]);
     expect(r).toEqual({ preAnalise: "l1" });
   });
 
-  it("documentação completa e o áudio não sobe: o mesmo recado vai por escrito", async () => {
-    conversa("Segue o último");
-    f.completo = true;
-    f.sobeMidia = false;
-    f.respostas = [turno({})];
+  it("o link sai em outra mensagem, depois da resposta", async () => {
+    conversa("Pode mandar o link. E o que acontece depois que eu mandar tudo?");
+    const resposta =
+      "Eu confiro o que chegou e levo o seu pedido às instituições que combinam com o caso. Com a documentação completa, a aprovação sai em uns 7 dias corridos, em média, e você compara o que vier.";
+    f.respostas = [turno({ resposta, documentos: "link" })];
     await responder();
-    expect(saiu()).toHaveLength(1);
-    expect(saiu()[0]).toMatch(/^texto: Chegou tudo, obrigado!/);
+    expect(f.enviadas).toHaveLength(2);
+    expect(f.enviadas[0]!.conteudo).toBe(resposta);
+    expect(f.enviadas[1]!.conteudo).toContain("https://crm.credios.com.br/portal/t");
+    expect(f.enviadas[1]!.clientId).toBe(idDaResposta("u0", "link"));
   });
 });
 
@@ -210,23 +219,30 @@ describe("com a Heloísa do atendimento por IA", () => {
     { role: "assistant", content: "Para que você vai usar o crédito?" },
     { role: "user", content: "quitar cartão" },
   ] as never;
-  const pedir = (audios: unknown) => conversarComHeloisa(LEAD as never, mensagens, { piloto: true, audios } as never);
+  const conversarCom = (o: object) => conversarComHeloisa(LEAD as never, mensagens, o as never);
 
-  it("cobra o áudio que faltou e devolve o texto novo com ele", async () => {
-    f.respostas = [{ resposta: "Entendi. O imóvel está no seu nome?", audio: "nao" }, { resposta: "Faz sentido. O imóvel está no seu nome?", audio: "como_funciona" }];
-    const t = await pedir({ disponiveis: ["como_funciona"], cobrar: "como_funciona" });
-    expect(t.audio).toBe("como_funciona");
-    expect(t.resposta).toBe("Faz sentido. O imóvel está no seu nome?");
+  it("fala com o prompt próprio e sabe do áudio quando ele cabe", async () => {
+    f.respostas = [{ resposta: "Entendi. O imóvel está no seu nome?", audio: true }];
+    const t = await conversarCom({ piloto: true, audio: "pode" });
+    expect(t.audio).toBe(true);
+    expect(f.contextos[0]).toContain("Áudio disponível");
   });
 
-  it("áudio fora da lista não sai", async () => {
-    f.respostas = [{ resposta: "Entendi. O imóvel está no seu nome?", audio: "juros" }];
-    expect((await pedir({ disponiveis: [], cobrar: null })).audio).toBeNull();
+  it("resposta vazia sem nada no lugar: escreve de novo", async () => {
+    f.respostas = [{ resposta: "" }, { resposta: "O imóvel está no seu nome?" }];
+    expect((await conversarCom({ piloto: true })).resposta).toBe("O imóvel está no seu nome?");
+  });
+
+  it("contato já combinado: repetir a hora não é promessa nova", async () => {
+    const resposta = "O Gabriel fala com você hoje às 10h30, por aqui mesmo.";
+    f.respostas = [{ resposta }];
+    expect((await conversarCom({ piloto: true, contatoCombinado: "hoje às 10h30" })).resposta).toBe(resposta);
+    expect(f.contextos).toHaveLength(1);
   });
 
   it("fora do atendimento por IA não há áudio nenhum", async () => {
-    f.respostas = [{ resposta: "Entendi. O imóvel está no seu nome?", audio: "como_funciona" }];
-    expect((await conversarComHeloisa(LEAD as never, mensagens, {} as never)).audio).toBeNull();
-    expect(f.contextos[0]).not.toContain("Áudios disponíveis");
+    f.respostas = [{ resposta: "Entendi. O imóvel está no seu nome?", audio: true }];
+    expect((await conversarCom({})).audio).toBe(false);
+    expect(f.contextos[0]).not.toContain("Áudio");
   });
 });

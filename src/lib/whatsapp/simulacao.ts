@@ -10,6 +10,7 @@ import { buildProposta } from "@/lib/simulador/faixa";
 import { nomeArquivoSimulacaoIndicativa, renderSimulacaoIndicativaPdf } from "@/lib/simulador/faixa-pdf";
 import {
   elegivelSimulacaoIndicativa,
+  legendaComParcela,
   legendaSimulacao,
   MAX_SIMULACOES_POR_LEAD,
   resumoSimulacao,
@@ -18,6 +19,15 @@ import {
 } from "@/lib/simulador/indicativa";
 import { generateSimulationId } from "@/lib/simulador/simulation-id";
 import { enviarArquivoWhatsApp } from "@/lib/whatsapp/meta";
+
+/** O que a Credios já escreveu para ele no WhatsApp: para não repetir, nem pular, o que ela faz por ele. */
+export async function textosEnviados(leadId: string): Promise<string[]> {
+  const rows = await db
+    .select({ conteudo: interacoes.conteudo })
+    .from(interacoes)
+    .where(and(eq(interacoes.leadId, leadId), eq(interacoes.tipo, "whatsapp_enviado")));
+  return rows.map((r) => r.conteudo ?? "");
+}
 
 /** Simulações já enviadas a este lead (valores de cada uma, da mais antiga à mais nova). */
 async function simulacoesEnviadas(leadId: string): Promise<{ credito: number; imovel: number }[]> {
@@ -148,7 +158,13 @@ export function estadoNoRoteiro(
 export async function talvezEnviarSimulacao(
   phone: string,
   leadId: string,
-  opts: { comPergunta?: boolean; semConfirmacao?: boolean; somenteAtualizacao?: boolean } = {},
+  opts: {
+    comPergunta?: boolean;
+    semConfirmacao?: boolean;
+    somenteAtualizacao?: boolean;
+    /** Atendimento por IA: a legenda já conta a parcela. */
+    piloto?: boolean;
+  } = {},
 ): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
@@ -193,7 +209,15 @@ export async function talvezEnviarSimulacao(
     const bytes = await renderSimulacaoIndicativaPdf(sim);
     const arquivo = nomeArquivoSimulacaoIndicativa(sim);
     const primeiro = lead.nome.trim().split(/\s+/)[0] ?? "";
-    const legenda = legendaSimulacao(primeiro, { comPergunta: opts.comPergunta, atualizada });
+    const legenda = opts.piloto
+      ? legendaComParcela(sim, {
+          primeiroNome: primeiro,
+          atualizada,
+          aposentado: lead.ocupacao === "Aposentado",
+          comPergunta: opts.comPergunta,
+          jaDito: (await textosEnviados(lead.id)).join("\n"),
+        })
+      : legendaSimulacao(primeiro, { comPergunta: opts.comPergunta, atualizada });
 
     const env = await enviarArquivoWhatsApp(phone, { bytes, mime: "application/pdf", nome: arquivo, legenda });
     if (!env.ok) {

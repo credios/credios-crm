@@ -9,7 +9,7 @@ import { erroSemDados } from "@/lib/parceiros/cadastro";
 import { envioRecente, mensagemReconhecida, tarefaDaMensagem } from "@/lib/mensagens/envio";
 import { resolveSlaAlertsForLead } from "@/lib/sla/check";
 import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
-import { conteudoDoAudio, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { AUDIO_ID, CONTEUDO_DO_AUDIO } from "@/lib/whatsapp/audios/roteiros";
 import { cederVezAoHumano } from "@/lib/whatsapp/handoff";
 import { enviarArquivoWhatsApp, enviarTextoWhatsApp, enviarVozWhatsApp } from "@/lib/whatsapp/meta";
 import { removerMidiaAvulsa, removerMidiasAvulsas } from "@/lib/whatsapp/midia";
@@ -259,9 +259,8 @@ export async function enviarRespostaManual(p: {
   return enviarAvulsa({ ...p, anexo, numero: NUMERO_PRINCIPAL, destino });
 }
 
-/** Mensagem de voz da biblioteca (src/lib/whatsapp/audios), já no Meta. */
+/** O áudio com a voz do Gabriel (src/lib/whatsapp/audios), já no Meta. */
 export type Voz = {
-  audio: AudioId;
   mediaId: string;
   /** Roda com o áudio já registrado e antes de ele sair. False = desiste e apaga o registro. */
   antes?: () => Promise<boolean>;
@@ -278,7 +277,7 @@ async function enviarAvulsa(p: {
   destino: string;
   texto: string;
   anexo: AnexoPronto | null;
-  /** Áudio da biblioteca, no lugar do texto. */
+  /** O áudio pronto, no lugar do texto. */
   voz?: Voz;
   clientId: string;
   /** Null: quem escreveu foi o assistente ligado pelo dono (assistente/responder.ts). */
@@ -291,8 +290,8 @@ async function enviarAvulsa(p: {
       chave: p.chave,
       telefone: p.destino,
       direcao: "enviada",
-      conteudo: p.voz ? conteudoDoAudio(p.voz.audio, "consultor") : p.texto || null,
-      midia: p.voz ? { audio: p.voz.audio } : p.anexo ? midiaDoAnexo(p.anexo) : null,
+      conteudo: p.voz ? CONTEUDO_DO_AUDIO : p.texto || null,
+      midia: p.voz ? { audio: AUDIO_ID } : p.anexo ? midiaDoAnexo(p.anexo) : null,
       autorId: p.usuario?.id ?? null,
       clientId: p.clientId,
       entrega: "enviando",

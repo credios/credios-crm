@@ -6,6 +6,7 @@ import {
   msgLinkDocumentos,
   msgListaWhatsApp,
   semAnuncioDaLista,
+  separarPedidoDeDocumentos,
   separarPergunta,
   statusEssenciais,
   type DocRecebido,
@@ -88,6 +89,19 @@ describe("destinoDocumento", () => {
   });
 });
 
+describe("RG da esposa que é dona do imóvel", () => {
+  it("entra como documento do cônjuge, que é o item da lista dele", () => {
+    const base = { estadoCivil: "Casado(a)", imovelTitular: "familiar" };
+    expect(destinoDocumento("identidade", "outra", { ...base, titularidadeNaConversa: "no nome do cônjuge" })?.tipo).toBe("conjuge_identidade");
+    expect(destinoDocumento("identidade", "outra", base)?.tipo).toBe("proprietario_identidade");
+  });
+  it("o que já tinha entrado como do dono também vale", () => {
+    const p = { ...solteiro, estadoCivil: "Casado(a)", imovelTitular: "familiar", titularidadeNaConversa: "no nome do cônjuge" };
+    const st = statusEssenciais(p, [{ tipo: "proprietario_identidade", legivel: true } as never]);
+    expect(st.find((i) => i.key === "conjuge_identidade")?.ok).toBe(true);
+  });
+});
+
 describe("pedido de documentos", () => {
   const url = "https://crm.credios.com.br/portal/abc";
 
@@ -103,25 +117,29 @@ describe("pedido de documentos", () => {
     for (const d of ["Seu RG ou CNH", "Capa do IPTU", "extratos bancários", "Imposto de Renda", "Matrícula do imóvel"]) {
       expect(nada).toMatch(new RegExp(`^• .*${d}`, "m"));
     }
-    expect(nada).toMatch(/juntar tudo e mandar de uma vez, em qualquer ordem/);
-    expect(nada).toMatch(/não junte documentos diferentes em um PDF só/);
-    expect(nada).toMatch(/Ou mandar aos poucos, começando só por uma foto do RG ou da CNH\./);
-    expect(nada).toMatch(/outro banco também serve/);
-    expect(nada).toMatch(/acompanha o andamento/);
+    expect(nada).toMatch(/Pode mandar tudo junto ou aos poucos, por lá ou aqui mesmo na conversa\./);
+    // Instrução demais no pedido foi o que deu cara de robô (owner, 29/12/2026).
+    expect(nada.split("\n\n").length).toBeLessThanOrEqual(3);
     expect(nada).not.toMatch(/um de cada vez/);
     const comRg = msgLinkDocumentos(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), url, true);
     expect(comRg).not.toMatch(/RG/);
     expect(comRg).toMatch(/ainda falta:/);
-    expect(comRg).toMatch(/Ou mandar um por vez\./);
+  });
+  it("resposta longa e pedido de documentos saem em duas mensagens; resposta curta, em uma", () => {
+    const pedido = msgLinkDocumentos(statusEssenciais(solteiro, []), url, true);
+    const longa = "O valor da casa é confirmado numa avaliação. ".repeat(5).trim();
+    expect(separarPedidoDeDocumentos(`${longa}\n\n${pedido}`)).toEqual([longa, pedido]);
+    expect(separarPedidoDeDocumentos(`Claro!\n\n${pedido}`)).toHaveLength(1);
+    expect(separarPedidoDeDocumentos(longa)).toEqual([longa]);
   });
   it("no atendimento por IA, com um só faltando não fala em mandar tudo junto", () => {
     const quase = statusEssenciais(solteiro, []).map((i) => (i.key === "matricula" ? i : { ...i, ok: true }));
-    expect(msgLinkDocumentos(quase, url, true)).not.toMatch(/de uma vez|aos poucos|um por vez/);
+    expect(msgLinkDocumentos(quase, url, true)).not.toMatch(/tudo junto|de uma vez|aos poucos|um por vez/);
     expect(msgListaWhatsApp(quase, true)).toMatch(/^Falta só este: matrícula/i);
   });
   it("no atendimento por IA, a lista na conversa vem inteira, do mais fácil ao mais demorado", () => {
     const m = msgListaWhatsApp(statusEssenciais(solteiro, []), true);
-    expect(m).toMatch(/mandar de uma vez aqui na conversa/);
+    expect(m).toMatch(/aqui mesmo na conversa, em foto ou PDF, tudo junto ou aos poucos/);
     expect(m.indexOf("Matrícula")).toBeGreaterThan(m.indexOf("extratos"));
     expect(m).toMatch(/declaração e recibo/);
     const comRg = msgListaWhatsApp(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), true);

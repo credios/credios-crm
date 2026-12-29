@@ -7,7 +7,12 @@
 const SITES_CONFIAVEIS = ["credios.com.br", "gov.br", "iti.br", "ridigital.org.br"];
 
 /** Páginas da Credios que ela pode citar. As outras (portal do cliente) têm código próprio. */
-const PAGINAS_CREDIOS = ["credios.com.br", "credios.com.br/e-a-credios", "credios.com.br/simulador"];
+const PAGINAS_CREDIOS = [
+  "credios.com.br",
+  "credios.com.br/e-a-credios",
+  "credios.com.br/simulador",
+  "credios.com.br/politica-privacidade",
+];
 
 const RE_LINK =
   /https?:\/\/\S+|(?<![\w@.-])(?:[a-z0-9-]+\.)+(?:com|br|net|org|gov|me|io|app|ly|link|info|site|online|co|gl)(?![\w@-])(?::\d+)?(?:[/?#]\S*)?/giu;

@@ -4,24 +4,24 @@ import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
 import { interacoes, leadBancos, leadDocumentos, leads, users, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
-import { msgDocumentosDoConsultor } from "@/lib/documentos/essenciais";
+import { msgDocumentosDoConsultor, separarPedidoDeDocumentos } from "@/lib/documentos/essenciais";
 import { faltaAntesDosDocumentos } from "@/lib/whatsapp/base-credios";
 import { leiturasDosArquivos, lerDocumentosPendentes, situacaoDocumentos } from "@/lib/documentos/leitura";
 import { sendAlertaHeloisaEmail } from "@/lib/notifications/email";
 import { generatePortalToken, portalUrl } from "@/lib/portal/token";
 import { ehCgi } from "@/lib/produtos";
 import { isSystemTerminal } from "@/lib/status/canonical";
-import { avisarSeDocumentosCompletos, registrarNaoDeclaraIr } from "@/lib/whatsapp/alertas";
-import { audioACobrar, audiosDisponiveis, cabeProximosPassos, partesComAudio, rodadasDoCliente } from "@/lib/whatsapp/audios/regras";
-import { AUDIOS, vozDoDono, type AudioId } from "@/lib/whatsapp/audios/roteiros";
-import { audiosEnviados, subirAudio, vozLigada } from "@/lib/whatsapp/audios/servidor";
+import { avisarSeDocumentosCompletos, registrarEvento, registrarNaoDeclaraIr } from "@/lib/whatsapp/alertas";
+import { decidirAudio, partesComAudio, rodadasDoCliente, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
+import { AUDIO, vozDoDono } from "@/lib/whatsapp/audios/roteiros";
+import { jaMandouAudio, subirAudio, vozLigada } from "@/lib/whatsapp/audios/servidor";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { ehPedidoDeParada } from "@/lib/whatsapp/guardas";
 import { marcarResolvida, responderPeloProprioNumero } from "@/lib/whatsapp/inbox/enviar";
 import { autorDoNumero } from "@/lib/whatsapp/inbox/ficha";
 import { numerosMonitorados } from "@/lib/whatsapp/inbox/numeros";
 import { janelaAberta } from "@/lib/whatsapp/inbox/regras";
-import { momentoDoAtendimento, type Momento } from "@/lib/whatsapp/momento";
+import { jaFoiAosBancos, momentoDoAtendimento, type Momento } from "@/lib/whatsapp/momento";
 
 import { caminhoNaFicha, levarArquivosParaFicha } from "./arquivos";
 import {
@@ -39,11 +39,12 @@ import {
   pausarAssistente,
   type EstadoAssistente,
 } from "./estado";
-import { gerarTurno, TextoRecusado, type Turno } from "./ia";
+import { gerarTurno, TextoRecusado, type PedidoDeTurno, type Turno } from "./ia";
 import {
   DESISTE_DEPOIS_MS,
   ESPERA_RESPOSTA_MS,
   idDaResposta,
+  KIND_PERGUNTA_ABERTA,
   MAX_MENSAGENS_24H,
   perguntaSeEhRobo,
   aceitouOLink,
@@ -59,8 +60,9 @@ import {
 
 // O assistente que responde em nome do consultor, pelo número dele, SÓ nas
 // conversas que ele ligou na caixa de entrada (owner, 28/12/2026). Nunca abre
-// conversa: só responde o que o cliente escreveu. Na dúvida, para, não manda
-// nada ao cliente e avisa o consultor por e-mail.
+// conversa: só responde o que o cliente escreveu. Pergunta que só o consultor
+// sabe fica em aberto: ele recebe um e-mail, o cliente ouve que ele vai confirmar
+// e a conversa segue (29/12/2026; antes ela parava e o cliente ficava no vazio).
 //
 // Roda no after() do webhook, com o cron sla-check de rede de segurança. A
 // mensagem nunca sai duas vezes: o id do envio vem da mensagem do cliente e é
@@ -72,14 +74,12 @@ type Dono = { id: string; nome: string; email: string };
 /** De 3 em 3 segundos, até um minuto e meio. */
 const ESPERAS_LEITURA = 30;
 
-/** A partir de qual mensagem dele o "como funciona" deixa de ser escolha da IA. */
-const COBRA_COMO_FUNCIONA_NA = 3;
-/** Ninguém manda 44 segundos de voz 2 segundos depois: espera o tempo de gravar (com teto). */
-const GRAVAR_MAX_MS = 45_000;
-
-/** O que o áudio "chegou tudo" diz, para quando ele não puder sair. */
-const CHEGOU_TUDO =
-  "Chegou tudo, obrigado! Agora eu confiro os documentos e levo o seu caso para as instituições que combinam com ele. A resposta costuma sair em cerca de 7 dias, e eu te aviso por aqui.";
+/** A partir de qual vez dele a conversa engatou e o áudio que explica a Credios já cabe. */
+const AUDIO_A_PARTIR_DE = 2;
+/** Ninguém manda 49 segundos de voz 2 segundos depois: espera o tempo de gravar (com teto). */
+const GRAVAR_MS = Math.min(AUDIO.segundos * 1000, 45_000);
+/** Pergunta em aberto há mais que isto não volta ao contexto. */
+const ABERTA_POR_DIAS = 7;
 
 const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -100,7 +100,7 @@ async function parar(
   numero: string,
   chave: string,
   motivo: MotivoPausa,
-  o: { nota?: string; mensagemCliente?: string; avisar?: boolean; respondeu?: boolean; respondeuParte?: boolean } = {},
+  o: { nota?: string; mensagemCliente?: string; avisar?: boolean; /** O que o cliente ouviu antes da parada. */ ouviu?: string } = {},
 ): Promise<void> {
   const estado = await pausarAssistente(numero, chave, motivo, o.nota);
   if (!estado || !(o.avisar ?? !SEM_EMAIL.includes(motivo))) return;
@@ -118,17 +118,13 @@ async function parar(
     intro: [
       `${rotulo.charAt(0).toUpperCase()}${rotulo.slice(1)}.`,
       o.nota,
-      o.respondeu
-        ? ""
-        : o.respondeuParte
-          ? "O assistente já respondeu o que sabia. Falta você responder o ponto acima."
-          : "O cliente ainda não recebeu resposta desta última mensagem.",
+      o.ouviu ? `O assistente respondeu: "${o.ouviu}"` : "O cliente ainda não recebeu resposta desta última mensagem.",
       "Responda pelo seu WhatsApp ou pela sua aba na caixa de entrada do CRM; lá você também religa o assistente.",
     ]
       .filter(Boolean)
       .join(" "),
     mensagemCliente: o.mensagemCliente ?? "",
-    urgente: !o.respondeu,
+    urgente: motivo !== "desistiu",
   }).catch((e) => console.error("[assistente] e-mail de pausa falhou:", e));
 }
 
@@ -193,43 +189,71 @@ async function lerArquivosNovos(leadId: string, abertas: MensagemDaConversa[]): 
 
 type Rodada = { numero: string; chave: string; dono: Dono; estado: EstadoAssistente; lead: Lead };
 
-/** O que a voz do consultor pode fazer nesta rodada. */
-async function audiosDaRodada(
+/** O áudio que explica a Credios entra nesta resposta? Só na voz de quem gravou. */
+async function audioDaRodada(
   r: Rodada,
   msgs: MensagemDaConversa[],
   abertas: MensagemDaConversa[],
   momento: Momento,
-  completa: boolean,
-): Promise<{ disponiveis: AudioId[]; cobrar: AudioId | null; proximosPassos: boolean }> {
-  if (!vozLigada(r.chave) || !vozDoDono(r.dono.nome)) return { disponiveis: [], cobrar: null, proximosPassos: false };
+): Promise<{ decisao: DecisaoAudio; mediaId: string | null }> {
+  const nao = { decisao: "nao" as const, mediaId: null };
+  if (!vozLigada(r.chave) || !vozDoDono(r.dono.nome)) return nao;
   const vistas = msgs.filter((m) => !m.naoSaiu);
-  const situacao = {
+  const decisao = decidirAudio({
     momento,
-    enviados: await audiosEnviados({ leadId: r.lead.id, telefone: r.chave }),
+    jaMandou: await jaMandouAudio({ leadId: r.lead.id, telefone: r.chave }),
     rodadas: rodadasDoCliente(vistas.map((m) => m.entrada)),
+    aPartirDe: AUDIO_A_PARTIR_DE,
     doCliente: abertas.map((m) => m.conteudo).join("\n"),
     tudoDele: vistas.filter((m) => m.entrada).map((m) => m.conteudo).join("\n"),
     nossas: vistas.filter((m) => !m.entrada).map((m) => m.conteudo),
-    acabouDeOuvir: acabouDeOuvir(vistas, abertas[0]),
     orientacao: r.estado.orientacao,
     agora: new Date(),
-  };
-  const disponiveis = audiosDisponiveis(situacao);
-  return {
-    disponiveis,
-    cobrar: audioACobrar(situacao, disponiveis, COBRA_COMO_FUNCIONA_NA),
-    proximosPassos:
-      completa && cabeProximosPassos(situacao) && !(await documentosJaAvisados(r.lead.id)),
-  };
+  });
+  if (decisao === "nao") return nao;
+  // Sobe antes de escrever: sem o arquivo, a resposta é toda em texto.
+  const mediaId = await subirAudio(r.numero);
+  return mediaId ? { decisao, mediaId } : nao;
 }
 
-/** A última coisa que mandamos antes desta mensagem dele levou um áudio? */
-function acabouDeOuvir(msgs: MensagemDaConversa[], primeiraAberta: MensagemDaConversa | undefined): boolean {
-  const ate = primeiraAberta ? msgs.findIndex((m) => m.id === primeiraAberta.id) : msgs.length;
-  for (let i = (ate < 0 ? msgs.length : ate) - 1; i >= 0 && !msgs[i]!.entrada; i--) {
-    if (msgs[i]!.audio) return true;
-  }
-  return false;
+/** O que ele já disse que ia confirmar e ainda espera o consultor (que não escreveu depois). */
+async function perguntasEmAberto(r: Rodada, msgs: MensagemDaConversa[]): Promise<string[]> {
+  const desde = new Date(
+    Math.max(Date.now() - ABERTA_POR_DIAS * 86_400_000, ...msgs.filter((m) => m.aMao).map((m) => m.em.getTime())),
+  );
+  const rows = await db
+    .select({ pergunta: sql<string | null>`${interacoes.metadata} ->> 'pergunta'` })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, r.lead.id),
+        eq(interacoes.tipo, "evento_sistema"),
+        sql`${interacoes.metadata} ->> 'kind' = ${KIND_PERGUNTA_ABERTA}`,
+        sql`${interacoes.metadata} ->> 'numero' = ${r.numero}`,
+        gte(interacoes.criadoEm, desde),
+      ),
+    )
+    .orderBy(interacoes.criadoEm);
+  return rows.map((x) => x.pergunta ?? "").filter(Boolean);
+}
+
+/** O cliente já ouviu que ele vai confirmar: registra na ficha e avisa por e-mail. A conversa segue. */
+async function deixarEmAberto(r: Rodada, pergunta: string, mensagemCliente: string): Promise<void> {
+  await registrarEvento(r.lead.id, `🤖 Falta você responder ao cliente: ${pergunta}`, {
+    kind: KIND_PERGUNTA_ABERTA,
+    numero: r.numero,
+    chave: r.chave,
+    pergunta,
+  });
+  await sendAlertaHeloisaEmail({
+    to: r.dono.email,
+    lead: r.lead,
+    assunto: `Falta você responder: ${r.lead.nome}`,
+    titulo: "O cliente perguntou algo que só você sabe",
+    intro: `${pergunta} O assistente disse que você vai confirmar esse ponto e continua na conversa com os outros assuntos. Responda pelo seu WhatsApp ou pela sua aba na caixa de entrada do CRM. Quando você escreve, ele sai da conversa; para ele continuar, é só religar.`,
+    mensagemCliente,
+    urgente: true,
+  }).catch((e) => console.error("[assistente] e-mail da pergunta em aberto falhou:", e));
 }
 
 async function documentosJaAvisados(leadId: string): Promise<boolean> {
@@ -249,7 +273,7 @@ async function documentosJaAvisados(leadId: string): Promise<boolean> {
 
 async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaConversa[]) {
   const chegaram = await lerArquivosNovos(r.lead.id, abertas);
-  const documentos = await situacaoDocumentos(r.lead.id);
+  let documentos = await situacaoDocumentos(r.lead.id);
   const linkEnviado = msgs.some((m) => !m.entrada && m.conteudo.includes("/portal/"));
   const nossas = msgs.filter((m) => !m.entrada && !m.naoSaiu).map((m) => m.conteudo);
   const dele = abertas.map((m) => m.conteudo).join("\n");
@@ -258,64 +282,83 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     .select({ bancos: sql<number>`count(*)::int` })
     .from(leadBancos)
     .where(eq(leadBancos.leadId, r.lead.id));
-  const momento = momentoDoAtendimento({
-    status: r.lead.status,
-    bancos,
-    algumDocumento: documentos.algumRecebido,
-    documentosCompletos: documentos.completo,
-  });
-  const audios = await audiosDaRodada(r, msgs, abertas, momento, documentos.completo && documentos.algumRecebido);
-  const ctx = await montarContexto({
-    lead: r.lead,
-    consultor: r.dono.nome,
-    orientacao: r.estado.orientacao,
-    msgs,
-    documentos,
-    linkEnviado,
-    chegaram,
-    momento,
-    bancos,
-    audios: audios.disponiveis,
-    avisaQueChegouTudo: audios.proximosPassos,
-  });
-  const pedido = {
-    momento,
-    audios,
-    podeCalar: audios.proximosPassos,
-    doCliente: dele,
-    contexto: ctx.texto,
-    mensagens: paraIA(msgs, abertas),
-    permitidos: ctx.permitidos,
-    primeiroNome: r.lead.nome.split(/\s+/)[0] ?? "",
-    anterior: [...msgs].reverse().find((m) => !m.entrada && !m.naoSaiu && !m.audio)?.conteudo ?? null,
-    pediuDocumentos: pediu,
-    // Quem pede para seguir recebe o link já, com o essencial na mesma mensagem.
-    // Quem já tem o link ou já mandou documento não espera mais nada.
-    faltaAntesDoLink: (resposta: string) =>
-      linkEnviado || documentos.algumRecebido ? [] : faltaAntesDosDocumentos([...nossas, ...(pediu ? [resposta] : [])]),
+  const nosBancos = jaFoiAosBancos({ status: r.lead.status, bancos });
+  const emAberto = await perguntasEmAberto(r, msgs);
+  // "Chegou tudo" é notícia uma vez, na hora em que o último documento chega.
+  const completouAgora = async (chegouAlgo: boolean) =>
+    chegouAlgo && !nosBancos && documentos.completo && documentos.algumRecebido && !(await documentosJaAvisados(r.lead.id));
+
+  const rodada = async (completou: boolean) => {
+    const momento = momentoDoAtendimento({
+      status: r.lead.status,
+      bancos,
+      algumDocumento: documentos.algumRecebido,
+      documentosCompletos: documentos.completo,
+    });
+    const audio = await audioDaRodada(r, msgs, abertas, momento);
+    const ctx = await montarContexto({
+      lead: r.lead,
+      consultor: r.dono.nome,
+      orientacao: r.estado.orientacao,
+      msgs,
+      documentos,
+      linkEnviado,
+      chegaram,
+      momento,
+      bancos,
+      audio: audio.decisao,
+      completou,
+      emAberto,
+    });
+    const pedido: PedidoDeTurno = {
+      momento,
+      completou,
+      comAudio: audio.decisao === "vai",
+      doCliente: dele,
+      contexto: ctx.texto,
+      mensagens: paraIA(msgs, abertas),
+      permitidos: ctx.permitidos,
+      primeiroNome: r.lead.nome.split(/\s+/)[0] ?? "",
+      anterior: [...msgs].reverse().find((m) => !m.entrada && !m.naoSaiu && !m.audio)?.conteudo ?? null,
+      pediuDocumentos: pediu,
+      // Quem já tem o link ou já mandou documento não espera mais nada.
+      faltaAntesDoLink: (resposta) =>
+        linkEnviado || documentos.algumRecebido ? [] : faltaAntesDosDocumentos([...nossas, resposta]),
+    };
+    return { audio, ctx, pedido, turno: await gerarTurno(pedido) };
   };
-  let turno = await gerarTurno(pedido);
+
+  let { audio, ctx, pedido, turno } = await rodada(await completouAgora(chegaram.length > 0));
+  if (turno.naoDeclaraIr) {
+    await registrarNaoDeclaraIr(r.lead.id, "titular");
+    documentos = await situacaoDocumentos(r.lead.id);
+    // Era o que faltava: a resposta certa é outra.
+    if (await completouAgora(true)) ({ audio, ctx, pedido, turno } = await rodada(true));
+  }
+  const pronto = (t: Turno) => ({ turno: t, documentos, linkEnviado, nosBancos, audio });
   if (turno.simularCreditoReais && !turno.parar) {
     const imovel = (r.lead.valorImovelCentavos ?? 0) / 100;
     if (valoresPorConferir(r.lead)) {
-      return { turno: { ...turno, parar: "fora_da_base" as const, nota: "Quer ver parcelas, mas os valores do cadastro estão marcados para você conferir." }, documentos, linkEnviado, audios };
+      return pronto({ ...turno, resposta: "", parar: "fora_da_base", nota: "Quer ver parcelas, mas os valores do cadastro estão marcados para você conferir." });
     }
     const tabela = tabelaDeParcelas(turno.simularCreditoReais, imovel, ctx.cfg);
-    if (!tabela) {
-      return { turno: { ...turno, parar: "condicao_especial" as const, nota: turno.nota || "Quer ver outro valor de crédito, fora do que dá para simular com este imóvel." }, documentos, linkEnviado, audios };
-    }
     turno = await gerarTurno({
       ...pedido,
-      contexto: `${ctx.texto}\n\n# Outro valor, que o cliente acabou de pedir\n${tabela.texto}\nUse esta tabela na resposta. simular_credito_reais agora é null.`,
-      permitidos: {
-        ...ctx.permitidos,
-        reais: [...ctx.permitidos.reais, ...tabela.numeros.reais],
-        percentuais: [...ctx.permitidos.percentuais, ...tabela.numeros.percentuais],
-      },
+      contexto: `${ctx.texto}\n\n# Outro valor, que o cliente acabou de pedir\n${
+        tabela?.texto ??
+        "Não dá para simular esse valor: passa de 60% do imóvel (o máximo está em \"Taxa e parcelas\") ou falta o valor do imóvel. Explique isso e diga até quanto dá."
+      }\nResponda com isto. simular_credito_reais agora é null.`,
+      permitidos: tabela
+        ? {
+            ...ctx.permitidos,
+            reais: [...ctx.permitidos.reais, ...tabela.numeros.reais],
+            percentuais: [...ctx.permitidos.percentuais, ...tabela.numeros.percentuais],
+          }
+        : ctx.permitidos,
     });
     if (turno.simularCreditoReais) throw new TextoRecusado("Pediu a mesma simulação duas vezes.");
   }
-  return { turno, documentos, linkEnviado, audios };
+  return pronto(turno);
 }
 
 /** O que o sistema acrescenta depois da resposta: o link com a lista, ou só a lista. */
@@ -405,7 +448,7 @@ export async function responderComoConsultor(p: {
     console.error("[assistente] resposta falhou:", e);
     return null;
   }
-  const { turno, linkEnviado } = r;
+  const { turno, documentos, linkEnviado } = r;
 
   // Enquanto gerava: ele respondeu, desligou, mudou a orientação, ou o cliente
   // escreveu mais (o webhook da mensagem nova responde as duas).
@@ -413,49 +456,43 @@ export async function responderComoConsultor(p: {
   if (agora?.acao !== "ligado" || agora.em.getTime() !== estado.em.getTime()) return null;
   if (semResposta(depois).at(-1)?.id !== ultima.id) return null;
 
-  let documentos = r.documentos;
-  if (turno.naoDeclaraIr) {
-    await registrarNaoDeclaraIr(lead.id, "titular");
-    documentos = await situacaoDocumentos(lead.id);
-  }
-  // Documentação que ficou completa agora: o e-mail é o dela, uma vez por lead.
+  // Documentação que ficou completa: o e-mail dela sai uma vez por lead, e a
+  // conversa segue (ele ainda tem dúvidas para tirar).
   const completou = async () =>
-    documentos.completo && documentos.algumRecebido && (await avisarSeDocumentosCompletos(lead));
+    !r.nosBancos && documentos.completo && documentos.algumRecebido && (await avisarSeDocumentosCompletos(lead))
+      ? { preAnalise: lead.id }
+      : null;
 
   if (turno.parar) {
-    // O que ela sabia responder vai agora; o resto é com o consultor.
     const parte = turno.resposta
       ? await responderPeloProprioNumero({ numero, chave, texto: turno.resposta, clientId: idDaResposta(ultima.id), usuario: null })
       : null;
     await parar(numero, chave, turno.parar, {
       nota: turno.nota,
       mensagemCliente: doCliente,
-      respondeuParte: parte?.ok === true,
+      ouviu: parte?.ok ? turno.resposta : "",
     });
-    return (await completou()) ? { preAnalise: lead.id } : null;
-  }
-  const docs = await textoDosDocumentos(lead.id, turno, documentos, linkEnviado);
-  // Sobe o áudio antes de escrever: sem ele, a resposta sai só em texto.
-  const audio = turno.audio ?? (r.audios.proximosPassos ? ("proximos_passos" as const) : null);
-  const mediaId = audio ? await subirAudio(audio, "consultor", numero) : null;
-  const inteiro = [turno.resposta, docs, audio === "proximos_passos" && !mediaId ? CHEGOU_TUDO : ""]
-    .filter(Boolean)
-    .join("\n\n");
-  const partes =
-    audio && mediaId ? partesComAudio(inteiro, audio, { versao: "consultor", comLink: !!docs }) : null;
-  const texto = partes ? partes.antes : inteiro;
-  if (!texto && !partes) {
-    // Só tinha o áudio, e ele não subiu: quem responde é o consultor.
-    if (turno.audio) return pausa("envio_falhou", "Era para sair um áudio seu, e o WhatsApp não aceitou o arquivo.");
-    await marcarResolvida(numero, chave, null, true, ultima.em);
-    return (await completou()) ? { preAnalise: lead.id } : null;
+    return completou();
   }
 
-  if (texto) {
+  const docs = await textoDosDocumentos(lead.id, turno, documentos, linkEnviado);
+  // Quem quer mandar os documentos não espera áudio nenhum.
+  const mediaId =
+    !turno.silenciar && !docs && (r.audio.decisao === "vai" || (r.audio.decisao === "pode" && turno.audio)) ? r.audio.mediaId : null;
+  const inteiro = [turno.resposta, docs].filter(Boolean).join("\n\n");
+  const partes = mediaId ? partesComAudio(inteiro, { apresentar: false }) : { antes: inteiro, depois: "" };
+  if (!partes.antes && !mediaId) {
+    await marcarResolvida(numero, chave, null, true, ultima.em);
+    return completou();
+  }
+
+  if (partes.antes) {
+    // A resposta e o link com a lista saem em duas mensagens, como uma pessoa faria.
+    const [primeira = "", link] = separarPedidoDeDocumentos(partes.antes);
     const env = await responderPeloProprioNumero({
       numero,
       chave,
-      texto,
+      texto: primeira,
       clientId: idDaResposta(ultima.id),
       usuario: null,
     });
@@ -463,8 +500,17 @@ export async function responderComoConsultor(p: {
       if (env.status !== 409) await pausa("envio_falhou", env.erro);
       return null;
     }
+    if (link) {
+      await dormir(2_000);
+      const l = await responderPeloProprioNumero({ numero, chave, texto: link, clientId: idDaResposta(ultima.id, "link"), usuario: null });
+      if (!l.ok) {
+        if (l.status !== 409) await pausa("envio_falhou", l.erro);
+        return null;
+      }
+    }
+    if (turno.emAberto) await deixarEmAberto({ numero, chave, dono, estado, lead }, turno.emAberto, doCliente);
   }
-  if (partes) {
+  if (mediaId) {
     // Enquanto "grava", ele pode ter respondido ou desligado o assistente.
     const segueLigado = async () => {
       const e = await estadoDaConversa(numero, chave);
@@ -475,10 +521,9 @@ export async function responderComoConsultor(p: {
       chave,
       texto: "",
       voz: {
-        audio: partes.audio,
-        mediaId: mediaId!,
+        mediaId,
         antes: async () => {
-          await dormir(Math.min(AUDIOS[partes.audio].segundos.consultor * 1000, GRAVAR_MAX_MS));
+          await dormir(GRAVAR_MS);
           return segueLigado();
         },
       },
@@ -486,35 +531,24 @@ export async function responderComoConsultor(p: {
       usuario: null,
     });
     if (!voz.ok) {
-      console.error("[assistente] áudio não saiu:", partes.audio, voz.status, voz.erro);
+      console.error("[assistente] áudio não saiu:", voz.status, voz.erro);
       if (!(await segueLigado())) return null;
-      if (partes.audio === "proximos_passos") partes.depois = CHEGOU_TUDO;
-      else if (!texto) return voz.status === 409 ? null : pausa("envio_falhou", voz.erro);
+      if (!partes.antes) return voz.status === 409 ? null : pausa("envio_falhou", voz.erro);
     }
     // A pergunta fecha a mensagem, a não ser que ele já tenha escrito de novo
-    // (quem responde é a rodada da mensagem nova). O endereço vai sempre.
-    if (partes.depois) {
-      const nova = semResposta(await mensagensDaConversa(numero, chave)).length > 0;
-      if (!nova || partes.audio === "confianca" || partes.audio === "proximos_passos") {
-        await dormir(3_000);
-        await responderPeloProprioNumero({
-          numero,
-          chave,
-          texto: partes.depois,
-          clientId: idDaResposta(ultima.id, "depois"),
-          usuario: null,
-        });
-      }
+    // (quem responde é a rodada da mensagem nova).
+    if (partes.depois && !semResposta(await mensagensDaConversa(numero, chave)).length) {
+      await dormir(3_000);
+      await responderPeloProprioNumero({
+        numero,
+        chave,
+        texto: partes.depois,
+        clientId: idDaResposta(ultima.id, "depois"),
+        usuario: null,
+      });
     }
   }
-
-  // Completou nesta rodada: daqui em diante é com ele, conferir e enviar aos
-  // bancos. Religado com tudo já entregue, o assistente segue tirando dúvidas.
-  if (await completou()) {
-    await parar(numero, chave, "documentos_completos", { mensagemCliente: doCliente, respondeu: true });
-    return { preAnalise: lead.id };
-  }
-  return null;
+  return completou();
 }
 
 /**

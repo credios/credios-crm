@@ -7,7 +7,6 @@ import { suspeitosPendentes, type ValoresSuspeitos } from "@/lib/leads/valores-s
 import type { PropostaFaixaResult } from "./faixa";
 import { taxaAPartirDe } from "./faixa-config";
 import {
-  entreReais,
   faixaPct,
   faixaReais,
   faixaTaxa,
@@ -76,6 +75,47 @@ export function legendaSimulacao(
   return opts.comPergunta
     ? `${abertura}. Os valores são indicativos, para você ter uma noção das parcelas e dos prazos: faz sentido para você?`
     : `${abertura}. Os valores são indicativos, para você ter uma noção das parcelas e dos prazos, e podem mudar depois da análise de crédito.`;
+}
+
+/**
+ * A legenda no atendimento por IA: a parcela vai escrita na mensagem, porque era
+ * isso que todos perguntavam e o PDF não respondia na conversa ("a parcela fica
+ * quanto?", simulações de 29/12/2026). Quem é aposentado vê prazos menores: a
+ * idade somada ao prazo tem limite.
+ */
+export function legendaComParcela(
+  sim: Pick<PropostaFaixaResult, "linhas" | "creditAmount">,
+  p: {
+    primeiroNome: string;
+    atualizada?: boolean;
+    aposentado?: boolean;
+    comPergunta?: boolean;
+    /** O que já escrevemos para ele: a explicação que já apareceu não se repete. */
+    jaDito?: string;
+  },
+): string {
+  const prazos = sim.linhas.map((l) => l.prazo).sort((a, b) => b - a);
+  const cabem = p.aposentado ? prazos.filter((n) => n <= 120) : prazos;
+  // Um prazo só para quem é aposentado: dois eram "muito número pra minha cabeça".
+  const [longo, curto] = [cabem[0], p.aposentado ? undefined : cabem.find((n) => n <= (cabem[0] ?? 0) / 2)];
+  const parcela = (prazo: number) => {
+    const l = sim.linhas.find((x) => x.prazo === prazo)!;
+    return `entre ${reais(l.price.min)} e ${reais(l.price.max)} em ${prazo} meses`;
+  };
+  const valores = [longo, curto].filter((n): n is number => !!n).map(parcela);
+  const abertura = p.atualizada
+    ? `Com ${reais(sim.creditAmount)}, a primeira parcela fica`
+    : `${p.primeiroNome ? `${p.primeiroNome}, esta` : "Esta"} é a sua simulação. A primeira parcela fica`;
+  return [
+    `${abertura} ${valores.join(", e ")}.`,
+    p.atualizada || /duas pontas|na menor taxa|taxa (exata )?(só )?(sai|vem) (com|na|da) /i.test(p.jaDito ?? "")
+      ? ""
+      : "São duas pontas porque a sua taxa só sai com a análise.",
+    p.atualizada || /IPCA|infla[çc][ãa]o/i.test(p.jaDito ?? "") ? "" : "E todo mês ela acompanha a inflação, o IPCA.",
+    p.comPergunta === false ? "" : p.atualizada ? "Ficou melhor assim?" : "O que achou?",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Mudou o bastante pra valer uma simulação nova? (> 2% no crédito ou no imóvel) */

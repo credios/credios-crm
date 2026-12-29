@@ -4,6 +4,7 @@
 // Puro (sem banco): testado em tests/documentos-essenciais.test.ts.
 
 import {
+  conjugeEhODono,
   listaInicial,
   normEstadoCivil,
   valePara,
@@ -192,18 +193,12 @@ const pedidoCurto = (i: StatusItem) =>
 /** A lista inteira, do mais fácil ao mais demorado, um por linha. */
 const listaEmLinhas = (faltam: StatusItem[]) => doMaisFacil(faltam).map((i) => `• ${pedidoCurto(i)}`).join("\n");
 
-/** "Ou mandar aos poucos, começando só pelo RG": só para quem ainda não mandou a identidade. */
-const ouAosPoucos = (faltam: StatusItem[]) =>
-  faltam.some((i) => i.key === "identidade" && !i.pendencia)
-    ? "Ou mandar aos poucos, começando só por uma foto do RG ou da CNH."
-    : "Ou mandar um por vez.";
-
 /**
  * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
- * dele. `comAndamento` = atendimento por IA: a mesma página mostra o andamento,
- * e a mensagem já traz a lista inteira, para ele separar tudo de uma vez se
- * quiser (owner, 27/12/2026). Quem prefere começa só pela identidade: nas
- * conversas de jul–dez/2026, ela foi o 1º envio de 25 em 30 clientes.
+ * dele. `comAndamento` = atendimento por IA: a mensagem já traz a lista inteira,
+ * para ele separar tudo de uma vez se quiser (owner, 27/12/2026), e só uma linha
+ * de como mandar. O parágrafo de instruções que vinha depois da lista era lido
+ * como manual ("nossa é bastante coisa", simulações de 29/12/2026).
  */
 export function msgLinkDocumentos(
   situacao: StatusItem[],
@@ -224,25 +219,32 @@ export function msgLinkDocumentos(
       `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
     ].join("\n\n");
   }
-  const varios = faltam.length > 1;
   return [
     abertura,
     faltam.length
       ? `${chegou ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`
       : null,
-    [
-      varios
-        ? `Você pode juntar tudo e mandar de uma vez, em qualquer ordem: a página separa cada arquivo. Só não junte documentos diferentes em um PDF só. ${ouAosPoucos(faltam)}`
+    faltam.length > 1
+      ? "Pode mandar tudo junto ou aos poucos, por lá ou aqui mesmo na conversa."
+      : faltam.length
+        ? "Pode mandar por lá ou aqui mesmo na conversa."
         : null,
-      chegou ? null : "O que você já separou para outro banco também serve.",
-    ]
-      .filter(Boolean)
-      .join(" ") || null,
-    `${faltam.length ? "Se for mais fácil, pode mandar por aqui mesmo, nesta conversa. " : ""}É pelo link que você acompanha o andamento do seu pedido.${pergunta ? "" : " Qualquer dúvida, me chame por aqui 🙂"}`,
     pergunta || null,
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/**
+ * A resposta e, em outra mensagem, o link com a lista. Juntas viravam um bloco
+ * longo, e a resposta sumia no meio (simulações de 29/12/2026). Resposta de uma
+ * frase continua junto.
+ */
+export function separarPedidoDeDocumentos(texto: string): string[] {
+  const i = texto.search(
+    /\n\n(Este é o (seu )?link para enviar os documentos:|Para o seu caso, (a lista é esta|ainda falta):)/,
+  );
+  return i < 160 ? [texto] : [texto.slice(0, i).trim(), texto.slice(i).trim()];
 }
 
 /** O cliente prefere o WhatsApp: aí sim a lista, numerada e curta. */
@@ -252,11 +254,7 @@ export function msgListaWhatsApp(situacao: StatusItem[], porPartes = false): str
     if (faltam.length === 1) {
       return `Falta só este: ${pedidoCurto(faltam[0]!)}.\n\nPode mandar aqui mesmo na conversa, em foto ou PDF 🙂`;
     }
-    return [
-      `${recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`,
-      `Você pode juntar tudo e mandar de uma vez aqui na conversa, em foto ou PDF e em qualquer ordem. Só não junte documentos diferentes em um PDF só. ${ouAosPoucos(faltam)}`,
-      "Eu separo e confiro cada um, e te digo se ficou faltando alguma coisa 🙂",
-    ].join("\n\n");
+    return `${recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}\n\nPode mandar aqui mesmo na conversa, em foto ou PDF, tudo junto ou aos poucos.`;
   }
   const lista = faltam
     .map((i, n) => `${n + 1}. ${i.pedido}${i.pendencia ? ` (${i.pendencia})` : ""}`)
@@ -481,7 +479,7 @@ const DESTINOS: Partial<Record<TipoLido, [Destino, Destino?]>> = {
 export function destinoDocumento(
   tipo: TipoLido,
   pessoa: PessoaLida,
-  perfil: Pick<PerfilDocs, "estadoCivil" | "imovelTitular"> & {
+  perfil: Pick<PerfilDocs, "estadoCivil" | "imovelTitular" | "titularidadeNaConversa"> & {
     conjugeNome?: string | null;
     conjugeCompoeRenda?: boolean | null;
   } = { estadoCivil: null },
@@ -494,7 +492,8 @@ export function destinoDocumento(
     return { tipo: chave, categoria: "estado_civil", rotulo: "Certidão de estado civil" };
   }
   // Imóvel de familiar: identidade de outra pessoa é a do dono.
-  if (tipo === "identidade" && pessoa === "outra" && perfil.imovelTitular === "familiar") {
+  const donoEhConjuge = conjugeEhODono({ ...perfil, conjugeCompoeRenda: perfil.conjugeCompoeRenda ?? null });
+  if (tipo === "identidade" && pessoa === "outra" && perfil.imovelTitular === "familiar" && !donoEhConjuge) {
     return { tipo: "proprietario_identidade", categoria: "imovel", rotulo: "Documento do dono do imóvel" };
   }
   const d = DESTINOS[tipo];
@@ -508,5 +507,6 @@ export function destinoDocumento(
     (civil === "casado" || civil === "uniao") &&
     PESSOAIS.includes(tipo) &&
     (tipo === "identidade" || perfil.conjugeCompoeRenda === true);
-  return ((pessoa === "conjuge" || deveSerOConjuge) && d[1]) || d[0];
+  const doDono = tipo === "identidade" && pessoa === "outra" && donoEhConjuge;
+  return ((pessoa === "conjuge" || deveSerOConjuge || doDono) && d[1]) || d[0];
 }

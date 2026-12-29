@@ -104,8 +104,8 @@ describe("lembretes de documentos", () => {
 
 describe("textos ao cliente", () => {
   const textos = [
-    msgExplicacao({ nome: "Ana", envio: "comecar" }),
-    msgExplicacao({ nome: "Ana", envio: "completo", quem: "o Gabriel" }),
+    msgExplicacao({ envio: "comecar" }),
+    msgExplicacao({ envio: "completo", quem: "o Gabriel" }),
     msgDocumentosCompletos({ nome: "Ana", quem: "o Gabriel", url: "https://x/portal/t", dentroDoHorario: false }),
     ...([1, 2, 3] as const).map((n) => textoLembreteDocumentos(n, { nome: "Ana", faltando: "matrícula" })),
     textoAndamento({ nome: "Ana", novidade: "chegou uma proposta de Inter" }),
@@ -117,49 +117,28 @@ describe("textos ao cliente", () => {
     }
   });
   it("diz que quem confere e envia é uma pessoa", () => {
-    expect(textos[0]).toMatch(/consultor confere/);
-    expect(textos[2]).toMatch(/O Gabriel confere o seu caso e envia/);
-    expect(textos[2]).toMatch(/segunda a sexta/);
+    expect(textos[0]).toMatch(/um consultor da nossa equipe confere/);
+    expect(textos[2]).toMatch(/O Gabriel confere no próximo dia útil e leva o seu pedido aos bancos/);
   });
-  it("a explicação faz uma pergunta só", () => {
-    expect(textos[0]!.match(/\?/g)).toHaveLength(1);
-    expect(textos[1]!.match(/\?/g)).toHaveLength(1);
+  it("a explicação só pergunta quando falta o ok para o link", () => {
+    const com = (envio: "comecar" | "junto" | "pedido" | "andamento" | "completo") => msgExplicacao({ envio, quem: "o Gabriel" });
+    expect(com("comecar").match(/\?/g)).toHaveLength(1);
+    for (const e of ["junto", "pedido", "andamento", "completo"] as const) expect(com(e), e).not.toMatch(/\?/);
+    expect(com("completo")).not.toMatch(/documentos/);
   });
-  it("a explicação não pede de novo o que o cliente já fez", () => {
-    const com = (envio: "junto" | "andamento" | "completo") =>
-      msgExplicacao({ nome: "Ana", envio, quem: "o Gabriel" });
-    expect(com("completo")).toMatch(/já chegaram/);
-    expect(com("completo")).not.toMatch(/você envia os documentos/);
-    expect(com("andamento")).toMatch(/termina de enviar/);
-    expect(com("andamento")).not.toMatch(/te mandar o seu link/);
-    expect(com("junto")).not.toMatch(/\?/);
-  });
-  it("a explicação conta da Credios só o que ele ainda não ouviu", () => {
-    const base = { nome: "Ana", envio: "comecar" as const };
-    const tudo = msgExplicacao(base);
-    expect(tudo).toMatch(/mais de 30 bancos, fundos e fintechs/);
+  it("a explicação conta da Credios só o que ele ainda não ouviu, sem título nem negrito", () => {
+    const tudo = msgExplicacao({ envio: "comecar" });
     expect(tudo).toMatch(/quem nos remunera é a instituição/);
     expect(faltaAntesDosDocumentos([tudo])).toEqual([]);
-    expect(tudo).toMatch(/corrigida todo mês pela inflação/);
-    expect(tudo.length).toBeLessThan(1100);
-    const curta = msgExplicacao({ ...base, jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso"]) });
-    expect(curta).not.toMatch(/A Credios:/);
-    expect(curta).toMatch(/\*Parcela e custos:\*/);
-    // Lembrar da garantia a quem pediu crédito com garantia soa como robô (owner, 28/12/2026).
-    expect(tudo).not.toMatch(/Garantia:|retom/);
-    expect(msgExplicacao({ ...base, jaOuviu: new Set(["parceiros"]) })).toMatch(/\*A Credios:\* você não paga nada à Credios/);
-    // Já ouviu tudo na conversa: sobra o próximo passo, em poucas linhas.
-    const minima = msgExplicacao({
-      ...base,
-      jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "correcao", "custos", "caminho"]),
-    });
-    expect(minima).not.toMatch(/\*/);
-    expect(minima.length).toBeLessThan(420);
+    expect(tudo).not.toMatch(/\*|Garantia|retom/);
+    expect(tudo.length).toBeLessThan(600);
+    const curta = msgExplicacao({ envio: "comecar", jaOuviu: new Set(["parceiros", "sem_custo", "sem_compromisso", "caminho"]) });
+    expect(curta).not.toMatch(/remunera|mais de 30|7 dias/);
+    expect(curta.length).toBeLessThan(220);
   });
-  it("a resposta da Heloísa sai antes da explicação, sem agradecer duas vezes", () => {
-    const t = msgExplicacao({ nome: "Ana", envio: "comecar", resposta: "A sua mãe manda o RG e a matrícula." });
+  it("a resposta da Heloísa sai antes da explicação", () => {
+    const t = msgExplicacao({ envio: "comecar", resposta: "A sua mãe manda o RG e a matrícula." });
     expect(t.startsWith("A sua mãe manda o RG e a matrícula.")).toBe(true);
-    expect(t).not.toMatch(/Obrigada/);
   });
   it("explica a troca de escritura por matrícula", () => {
     const t = problemaEmPalavras("parece ser outro documento: a escritura do imóvel");
@@ -202,17 +181,19 @@ describe("conferência que volta ao cliente", () => {
         { key: "irpf", rotulo: "Seu Imposto de Renda", ok: false, pendencia: null },
       ],
     });
-    expect(t).toMatch(/\*Recebido:\* seu RG ou CNH\./);
-    expect(t).toMatch(/• IPTU: não deu para ler/);
+    expect(t).toMatch(/^Recebi o seu RG ou CNH\. Obrigada, Ana!/);
+    expect(t).toMatch(/\nIPTU: não deu para ler/);
     // Do mais fácil ao mais demorado: a matrícula por último.
-    expect(t).toMatch(/\*Ainda falta:\*\n• Seu Imposto de Renda\n• Matrícula do imóvel/);
-    expect(t).toMatch(/pelo seu link ou por aqui mesmo/);
+    expect(t).toMatch(/Agora faltam só o seu Imposto de Renda e a matrícula do imóvel\.$/);
   });
   it("não cita o link para quem só mandou pela conversa", () => {
     const itens = [{ key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null }];
     const t = msgConferencia({ nome: "Ana", itens, temLink: false });
     expect(t).not.toMatch(/link/);
-    expect(t).toMatch(/tudo junto ou um de cada vez, por aqui mesmo/);
+    expect(t).toMatch(/Agora falta só a matrícula do imóvel\.$/);
+    const varios = ["Seu RG ou CNH", "Capa do IPTU", "Seus extratos"].map((rotulo) => ({ key: rotulo, rotulo, ok: false, pendencia: null }));
+    expect(msgConferencia({ nome: "Ana", itens: varios, temLink: false })).toMatch(/Pode mandar por aqui mesmo, quando der/);
+    expect(msgConferencia({ nome: "Ana", itens: varios, temLink: true })).toMatch(/pelo link ou por aqui/);
   });
   it("diz qual arquivo mandado de uma vez precisa vir de novo", () => {
     const itens = [{ key: "matricula", rotulo: "Matrícula do imóvel", ok: false, pendencia: null }];
@@ -225,7 +206,7 @@ describe("conferência que volta ao cliente", () => {
         { nome: "boleto.pdf", motivo: "nao_reconhecido" },
       ],
     });
-    expect(t).toMatch(/\*Alguns detalhes:\*/);
+    expect(t).toMatch(/Preciso de uma ajuda com estes:/);
     expect(t).toMatch(/• Arquivo “extrato\.pdf”: .*senha/);
     expect(t).toMatch(/• Arquivo “boleto\.pdf”: não reconheci/);
   });

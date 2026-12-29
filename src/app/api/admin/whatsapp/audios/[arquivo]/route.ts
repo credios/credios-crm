@@ -7,7 +7,7 @@ import { adminDaCaixa } from "@/lib/whatsapp/inbox/acesso";
 type Ctx = { params: Promise<{ arquivo: string }> };
 
 /**
- * GET /api/admin/whatsapp/audios/[versao]-[id]
+ * GET /api/admin/whatsapp/audios/como_funciona
  * Áudio pronto com a voz do Gabriel, para ouvir na caixa de entrada.
  */
 export async function GET(request: NextRequest, { params }: Ctx) {
@@ -15,10 +15,9 @@ export async function GET(request: NextRequest, { params }: Ctx) {
   if ("resposta" in acesso) return acesso.resposta;
 
   const { arquivo } = await params;
-  const m = /^(consultor|heloisa)-([a-z_]+)$/.exec(arquivo);
-  if (!m || !ehAudioId(m[2])) return NextResponse.json({ error: "Áudio não encontrado." }, { status: 404 });
+  if (!ehAudioId(arquivo)) return NextResponse.json({ error: "Áudio não encontrado." }, { status: 404 });
 
-  const bytes = await bytesDoAudio(m[2], m[1] as "consultor" | "heloisa");
+  const bytes = await bytesDoAudio();
   const comum = { "Content-Type": "audio/ogg", "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600" };
   // O Safari só toca se o servidor responder aos pedaços que ele pede.
   const r = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");

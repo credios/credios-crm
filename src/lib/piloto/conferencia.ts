@@ -20,8 +20,6 @@ import { comArtigo } from "@/lib/promessas/texto";
 import { consultorDoLead } from "@/lib/sdr/fluxo";
 import { isSystemTerminal } from "@/lib/status/canonical";
 import { alertarEquipe, registrarEvento } from "@/lib/whatsapp/alertas";
-import { cabeProximosPassos } from "@/lib/whatsapp/audios/regras";
-import { audiosEnviados, enviarAudioDaHeloisa, subirAudio, textosDoCliente, vozLigada } from "@/lib/whatsapp/audios/servidor";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { consultorFezContato } from "@/lib/whatsapp/handoff";
 import { janela24hAberta } from "@/lib/whatsapp/janela";
@@ -187,22 +185,6 @@ async function contarPrazoDoAviso(leadId: string, s: Awaited<ReturnType<typeof s
   }
 }
 
-/** O áudio do Gabriel que fecha a etapa dos documentos. Sem ele, o texto já disse tudo. */
-async function mandarChegouTudo(lead: Lead, fone: string): Promise<void> {
-  try {
-    if (!vozLigada(fone)) return;
-    const [enviados, tudoDele] = await Promise.all([
-      audiosEnviados({ leadId: lead.id, telefone: fone }),
-      textosDoCliente(lead.id),
-    ]);
-    if (!cabeProximosPassos({ enviados, tudoDele, agora: new Date() })) return;
-    const mediaId = await subirAudio("proximos_passos", "heloisa");
-    if (mediaId) await enviarAudioDaHeloisa(lead.id, fone, "proximos_passos", mediaId);
-  } catch (e) {
-    console.error("[piloto] áudio do fim dos documentos falhou:", e);
-  }
-}
-
 /**
  * Conta ao cliente o resultado da conferência. Dentro das 24 horas da última
  * mensagem dele vai o texto completo. Fora disso, só a notícia de que está tudo
@@ -259,7 +241,6 @@ export async function devolverConferencia(leadId: string): Promise<boolean> {
       });
       env = await enviarTextoWhatsApp(fone, texto);
       await gravarEnvio(leadId, texto, env, { piloto_conferencia: true });
-      if (env.ok && !faltaConversa) await mandarChegouTudo(lead, fone);
     } else {
       const vars = { nome: nome || "tudo bem", novidade: faltaConversa
           ? "a sua documentação está completa, e faltam só algumas respostas suas por aqui para o pedido seguir aos bancos"

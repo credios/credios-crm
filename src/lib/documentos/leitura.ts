@@ -310,6 +310,7 @@ export async function lerDocumentosPendentes(
       conjugeCompoeRenda: leads.conjugeCompoeRenda,
       estadoCivil: leads.estadoCivil,
       imovelTitular: leads.imovelTitular,
+      titularidadeNaConversa: leads.qualifTitularidade,
     })
     .from(leads)
     .where(eq(leads.id, leadId))
@@ -441,6 +442,7 @@ export const CAMPOS_PERFIL_DOCS = {
   saldoDevedorCentavos: leads.saldoDevedorCentavos,
   tipoImovel: leads.tipoImovel,
   imovelTitular: leads.imovelTitular,
+  titularidadeNaConversa: leads.qualifTitularidade,
   conjugeOcupacao: leads.conjugeOcupacao,
 };
 

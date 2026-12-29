@@ -1,13 +1,20 @@
 import "server-only";
 
 import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
-import { problemaComAudio } from "@/lib/whatsapp/audios/regras";
-import { AUDIOS, ehAudioId, type AudioId } from "@/lib/whatsapp/audios/roteiros";
+import { semAnuncioDoAudio } from "@/lib/whatsapp/audios/regras";
 import { aparar, quaseIgual } from "@/lib/whatsapp/guardas";
 import { CORRECAO_ACHOU_CARO, excessoNaResposta, soAchouCaro, type Momento } from "@/lib/whatsapp/momento";
 
 import { PROMPT_ASSISTENTE, SCHEMA_ASSISTENTE } from "./prompt";
-import { limparEscrita, MOTIVOS_DA_IA, problemaNoTexto, type MotivoDaIA, type NumerosPermitidos } from "./regras";
+import {
+  DESPEDE,
+  limparEscrita,
+  MOTIVOS_DA_IA,
+  problemaNoTexto,
+  type MotivoDaIA,
+  type NumerosPermitidos,
+  type Promessa,
+} from "./regras";
 
 export type Turno = {
   resposta: string;
@@ -16,12 +23,16 @@ export type Turno = {
   naoDeclaraIr: boolean;
   /** Documentos em falta que não entram na lista desta vez (nomes do contexto). */
   foraDaLista: string[];
-  /** Áudio com a voz do consultor, mandado depois da resposta. */
-  audio: AudioId | null;
+  /** A pergunta que só o consultor responde. A conversa segue. */
+  emAberto: string;
+  /** Mandar o áudio que explica a Credios depois da resposta. */
+  audio: boolean;
   silenciar: boolean;
   parar: MotivoDaIA | null;
   nota: string;
 };
+
+const umaLinha = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 300) : "");
 
 function lerTurno(json: string): Turno {
   const inicio = json.indexOf("{");
@@ -30,26 +41,24 @@ function lerTurno(json: string): Turno {
   const parar = MOTIVOS_DA_IA.find((m) => m === o.parar) ?? null;
   const credito = Number(o.simular_credito_reais);
   return {
-    resposta: typeof o.resposta === "string" ? limparEscrita(o.resposta) : "",
+    // O áudio aparece na conversa como "[Áudio enviado…]": ela não escreve isso.
+    resposta: typeof o.resposta === "string" ? limparEscrita(o.resposta.replace(/\[\s*áudio[^\]]*\]/gi, "")) : "",
     documentos: o.documentos === "link" || o.documentos === "lista" ? o.documentos : "nao",
     simularCreditoReais: Number.isFinite(credito) && credito > 0 ? credito : null,
     naoDeclaraIr: o.nao_declara_ir === true,
     foraDaLista: Array.isArray(o.fora_da_lista) ? o.fora_da_lista.filter((x) => typeof x === "string") : [],
-    audio: !parar && ehAudioId(o.audio) ? o.audio : null,
+    emAberto: parar ? "" : umaLinha(o.em_aberto),
+    audio: !parar && o.audio === true,
     silenciar: o.silenciar === true,
     parar,
-    nota: typeof o.nota === "string" ? o.nota.replace(/\s+/g, " ").trim().slice(0, 300) : "",
+    nota: umaLinha(o.nota),
   };
 }
 
 /** A resposta não passou na conferência nem na segunda tentativa. */
 export class TextoRecusado extends Error {}
 
-/**
- * Uma rodada: gera, confere e, se algo não puder sair em nome do consultor,
- * pede de novo uma vez. Persistindo, lança `TextoRecusado` (quem chama pausa).
- */
-export async function gerarTurno(p: {
+export type PedidoDeTurno = {
   contexto: string;
   mensagens: Mensagem[];
   permitidos: NumerosPermitidos;
@@ -60,15 +69,20 @@ export async function gerarTurno(p: {
   faltaAntesDoLink?: (resposta: string) => string[];
   /** O cliente pediu para seguir: o link não espera a conversa toda. */
   pediuDocumentos?: boolean;
+  /** A documentação ficou completa agora: ele conta o que acontece. */
+  completou?: boolean;
   momento: Momento;
   /** O que o cliente escreveu e está sem resposta. */
   doCliente: string;
-  /** Os áudios que cabem agora e o que já passou da hora de mandar. */
-  audios?: { disponiveis: AudioId[]; cobrar: AudioId | null };
-  /** A documentação acaba de ficar completa e o áudio do sistema diz tudo: a resposta pode vir vazia. */
-  podeCalar?: boolean;
-}): Promise<Turno> {
-  const cabem = p.audios?.disponiveis ?? [];
+  /** O áudio vai junto: a resposta pode vir vazia. */
+  comAudio?: boolean;
+};
+
+/**
+ * Uma rodada: gera, confere e, se algo não puder sair em nome do consultor,
+ * pede de novo uma vez. Persistindo, lança `TextoRecusado` (quem chama pausa).
+ */
+export async function gerarTurno(p: PedidoDeTurno): Promise<Turno> {
   const rodar = async (correcao?: string) =>
     lerTurno(
       await gerarJson({
@@ -79,42 +93,29 @@ export async function gerarTurno(p: {
         schema: SCHEMA_ASSISTENTE as unknown as Record<string, unknown>,
       }),
     );
+  const pode = (t: Turno): Promessa =>
+    p.completou ? "seguir" : t.emAberto || t.parar === "condicao_especial" ? "confirmar" : "nenhuma";
   const problema = (t: Turno): string | null => {
-    if (t.audio && !cabem.includes(t.audio)) {
-      return `O áudio ${t.audio} não está entre os disponíveis agora. Deixe audio = "nao" e responda em texto.`;
-    }
-    if (/\[\s*áudio/i.test(t.resposta)) return "Não escreva o áudio na resposta: para mandar, use o campo audio.";
-    if (t.parar || t.simularCreditoReais || !t.resposta) {
-      return !t.parar && !t.simularCreditoReais && !t.silenciar && !t.audio && !p.podeCalar && t.documentos === "nao"
+    if (t.parar || t.simularCreditoReais) return null;
+    if (!t.resposta) {
+      return !t.silenciar && !p.comAudio && t.documentos === "nao"
         ? "Sua resposta veio vazia. Escreva a mensagem, ou preencha silenciar ou parar."
         : null;
     }
     if (quaseIgual(t.resposta, p.anterior)) {
       return "Sua resposta repetiu quase igual a mensagem anterior. Reescreva de outro jeito, mais curto.";
     }
-    return problemaNoTexto(t.resposta, p.permitidos);
+    return problemaNoTexto(t.resposta, p.permitidos, pode(t));
   };
 
-  // Documentos sem ele saber o que a Credios faz por ele: uma segunda chance de
-  // escrever (owner, 28/12/2026). Se ela insistir, vale a leitura dela da conversa.
+  // Documentos sem ele ter pedido e sem saber o que a Credios faz por ele: uma
+  // segunda chance de escrever (owner, 28/12/2026). Se ela insistir, vale a leitura dela.
   const cedo = (t: Turno): string | null => {
-    if (t.documentos === "nao" || t.parar || t.simularCreditoReais) return null;
-    const falta = p.faltaAntesDoLink?.([t.resposta, t.audio ? AUDIOS[t.audio].texto.consultor : ""].join("\n")) ?? [];
-    if (!falta.length) return null;
-    return p.pediuDocumentos
-      ? `Ele pediu para seguir, então mantenha documentos = "${t.documentos}". Mas ele ainda não ouviu ${falta.join("; nem ")}. Reescreva a mensagem contando isso em até três frases curtas, sem pergunta.`
-      : `Ainda é cedo para os documentos: ele não ouviu ${falta.join("; nem ")}. Escreva outra mensagem, ligada ao que ele acabou de dizer, que conte UM desses pontos. Se couber pergunta, que seja sobre o pedido (parcela, prazo, outro banco), nunca sobre o trabalho dele. documentos = "nao".`;
-  };
-
-  // O "como funciona" vai em toda conversa que se desenvolve (owner, 28/12/2026).
-  const cobrar = (t: Turno): string | null => {
-    const a = p.audios?.cobrar;
-    if (!a || t.audio || t.parar || t.silenciar || t.simularCreditoReais) return null;
-    const segue = p.pediuDocumentos ? t.documentos : "nao";
-    const falta = segue === "nao" ? [] : (p.faltaAntesDoLink?.([t.resposta, AUDIOS[a].texto.consultor].join("\n")) ?? []);
-    return `Está na hora do áudio que conta como a Credios trabalha: preencha audio = "${a}" e documentos = "${segue}". Reescreva a resposta em até duas frases, só com o que ele perguntou ou disse agora${
-      falta.length ? ` e com isto, que o áudio não conta: ${falta.join("; ")}` : ""
-    }. Não explique a Credios nem fale do áudio. Se couber, termine com uma pergunta: ela sai depois do áudio.`;
+    if (t.documentos === "nao" || p.pediuDocumentos || t.simularCreditoReais) return null;
+    const falta = p.faltaAntesDoLink?.(t.resposta) ?? [];
+    return falta.length
+      ? `Ainda é cedo para os documentos: ele não pediu e não sabe ${falta.join("; nem ")}. Responda ao que ele acabou de dizer e, se um desses pontos ajudar nisso, conte. documentos = "nao".`
+      : null;
   };
 
   let turno = await rodar();
@@ -124,28 +125,28 @@ export async function gerarTurno(p: {
   const ajuste =
     barrado ??
     parouPorPreco ??
-    cobrar(turno) ??
-    cedo(turno) ??
-    (turno.parar || turno.simularCreditoReais
-      ? null
-      : ((turno.audio && turno.resposta ? problemaComAudio(turno.resposta, turno.audio, "consultor") : null) ??
-        excessoNaResposta(turno.resposta, p.doCliente, p.momento)));
+    (turno.parar ? null : cedo(turno)) ??
+    (turno.parar || turno.simularCreditoReais ? null : excessoNaResposta(turno.resposta, p.doCliente, p.momento));
   if (ajuste) {
-    const outra = await rodar(ajuste);
-    // Insistiu num áudio que não cabe, mas escreveu: vai só o texto.
-    if (outra.audio && outra.resposta && !cabem.includes(outra.audio)) outra.audio = null;
-    const segundo = problema(outra);
+    let outra = await rodar(ajuste);
+    let segundo = problema(outra);
+    // Parar deixa o cliente sem resposta: antes disso, mais uma tentativa.
+    if (barrado && segundo) {
+      outra = await rodar(`${barrado} ${segundo}`);
+      segundo = problema(outra);
+    }
     if (!segundo) turno = outra;
     // Só o que não pode sair em nome do consultor para a conversa. Num ajuste de
     // estilo em que a segunda saiu pior, vale a primeira: ela já tinha passado.
     else if (barrado) throw new TextoRecusado(segundo);
   }
-  // Parou, mas sabia responder parte: essa parte sai só se passar na mesma conferência.
-  if (turno.parar && (turno.parar !== "fora_da_base" || problemaNoTexto(turno.resposta, p.permitidos))) {
+  // Parou: o cliente só ouve algo nas paradas que pedem uma frase, e se ela passar na conferência.
+  if (turno.parar && (!DESPEDE.includes(turno.parar) || problemaNoTexto(turno.resposta, p.permitidos, pode(turno)))) {
     turno.resposta = "";
   }
   if (turno.resposta) {
     turno.resposta = aparar(turno.resposta, { primeiroNome: p.primeiroNome, anterior: p.anterior });
+    if (p.comAudio) turno.resposta = semAnuncioDoAudio(turno.resposta);
   }
   return turno;
 }

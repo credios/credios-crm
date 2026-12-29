@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CHAVES_CONHECIDAS, listaDocumentos, listaInicial, type PerfilDocs } from "@/lib/documentos/lista";
+import { CHAVES_CONHECIDAS, DONO_CONJUGE, listaDocumentos, listaInicial, type PerfilDocs } from "@/lib/documentos/lista";
 
 const pf = (o: Partial<PerfilDocs> = {}): PerfilDocs => ({
   estadoCivil: "Solteiro(a)",
@@ -59,6 +59,22 @@ describe("lista inicial por perfil (owner, 25/12/2026)", () => {
     expect(chaves(pf({ tipoImovel: "Terreno" }))).toContain("quitacao_loteadora");
     expect(chaves(pf({ imovelTitular: "familiar" }))).toContain("proprietario_identidade");
     expect(chaves(pf({ imovelTitular: "empresa_holding" }))).toContain("proprietaria_contrato_social");
+  });
+
+  it("imóvel do marido ou da esposa: o RG dessa pessoa é pedido uma vez só", () => {
+    const p = pf({ estadoCivil: "Casado(a)", imovelTitular: "familiar", titularidadeNaConversa: DONO_CONJUGE });
+    expect(chaves(p)).toContain("conjuge_identidade");
+    expect(chaves(p)).not.toContain("proprietario_identidade");
+    // Dono é outro familiar: continuam os dois. Sem cônjuge na lista: o do dono fica.
+    expect(chaves({ ...p, titularidadeNaConversa: "no nome de outra pessoa" })).toContain("proprietario_identidade");
+    expect(chaves({ ...p, estadoCivil: null })).toContain("proprietario_identidade");
+  });
+
+  it("empresário com imóvel em empresa: avisa que o segundo contrato social só vale se for outra empresa", () => {
+    const rotulo = (o: Partial<PerfilDocs>) =>
+      listaInicial(pf({ imovelTitular: "empresa_holding", ...o })).find((i) => i.key === "proprietaria_contrato_social")!.rotulo;
+    expect(rotulo({ ocupacao: "Empresário" })).toMatch(/\(se for outra\)$/);
+    expect(rotulo({ ocupacao: "Autônomo" })).not.toMatch(/se for outra/);
   });
 
   it("certidões, comprovante de residência e fotos nunca estão na lista inicial", () => {

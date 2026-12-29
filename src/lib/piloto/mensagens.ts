@@ -21,6 +21,12 @@ export function juntar(itens: string[]): string {
 const noMeio = (rotulo: string) =>
   /^(RG|CNH|IPTU|INSS)\b/.test(rotulo) ? rotulo : rotulo.charAt(0).toLowerCase() + rotulo.slice(1);
 
+/** "a matrícula do imóvel", "os seus extratos", "o seu RG ou CNH" */
+const comArtigoDoDoc = (rotulo: string) =>
+  `${
+    /^fotos/i.test(rotulo) ? "as" : /^(seus|extratos|\d)/i.test(rotulo) ? "os" : /^(matr|capa|declara|quita|certid|carteira)/i.test(rotulo) ? "a" : "o"
+  } ${noMeio(rotulo)}`;
+
 /**
  * Os que faltam, numa linha só (a Meta não aceita quebra de linha na variável).
  * Lista cortada ainda cita a matrícula: é a que mais demora, e ele precisa saber.
@@ -45,14 +51,15 @@ export function resumoFaltando(itens: Pick<StatusItem, "rotulo">[], max = 3): st
 export type EnvioNaExplicacao = "comecar" | "junto" | "pedido" | "andamento" | "completo";
 
 /**
- * Depois da qualificação: como funciona, antes de pedir qualquer documento. O
- * que a Heloísa já contou da Credios na conversa não volta; o que ela não
- * contou entra aqui, porque ninguém pode chegar ao link sem saber.
+ * Depois da qualificação: o que muda daqui para a frente. Quem escreve é a IA,
+ * com o que ele acabou de dizer (heloisa.ts, `seguir`); este texto é a reserva,
+ * para quando ela falhar. Era um resumo com títulos em negrito, igual para
+ * todos, e era a parte da conversa que mais parecia robô (simulações de
+ * 29/12/2026).
  */
 export function msgExplicacao(p: {
-  nome: string;
   envio: EnvioNaExplicacao;
-  /** Quem confere e envia ("o Rodrigo"): na primeira vez, com a apresentação. */
+  /** Quem confere e envia ("o Rodrigo"). */
   quem?: string | null;
   /** Resposta da Heloísa ao que ele perguntou por último: vem antes. */
   resposta?: string;
@@ -60,62 +67,36 @@ export function msgExplicacao(p: {
   jaOuviu?: Set<PontoDaCredios>;
 }): string {
   const ouviu = p.jaOuviu ?? new Set<PontoDaCredios>();
-  const quem = p.quem ? `${p.quem}, da nossa equipe,` : "um consultor";
-  const Quem = quem.charAt(0).toUpperCase() + quem.slice(1);
-  const envia = {
-    comecar: "você envia os documentos por um link só seu",
-    junto: "você envia os documentos por um link só seu",
-    pedido: "você envia os documentos no seu tempo",
-    andamento: "você termina de enviar os documentos, do jeito que já começou",
-    completo: "os seus documentos já chegaram, então essa parte está resolvida",
-  }[p.envio];
-  // Curto de propósito: o resumo em cinco blocos não era lido ("mta coisa pra
-  // ler", conversas simuladas de 28/12/2026). Só o que ele ainda não ouviu.
-  const juntas = (rotulo: string, frases: (string | null | false)[]) => {
-    const f = frases.filter(Boolean).join(" ");
-    return f ? `*${rotulo}:* ${f.charAt(0).toLowerCase()}${f.slice(1)}` : null;
-  };
-  const antes = [
-    juntas("A Credios", [
-      !ouviu.has("parceiros") &&
-        "Levamos o seu caso às instituições que combinam com ele, entre mais de 30 bancos, fundos e fintechs, e você escolhe entre as propostas.",
-      !ouviu.has("sem_custo") && "Você não paga nada à Credios, porque quem nos remunera é a instituição que fecha a operação.",
-      !ouviu.has("sem_compromisso") && "Você não assina contrato com a gente e pode continuar procurando por conta própria.",
-    ]),
-    juntas("Parcela e custos", [
-      !ouviu.has("correcao") && "A parcela é corrigida todo mês pela inflação (IPCA).",
-      !ouviu.has("custos") &&
-        "A avaliação do imóvel e o cartório ficam à parte e vêm por escrito na proposta, antes de você assinar.",
-    ]),
-  ].filter(Boolean);
-  const obrigada = p.resposta ? "" : `Obrigada${p.nome ? `, ${p.nome}` : ""}! `;
-  const caminho = `${envia}. ${Quem} confere e envia o seu caso aos bancos parceiros, em busca da melhor proposta para você.${
-    ouviu.has("caminho")
-      ? ""
-      : " Com tudo completo, a aprovação sai em cerca de 7 dias corridos, em média."
-  }${p.envio === "completo" ? " Eu te aviso por aqui a cada etapa." : ""}`;
-  return [
-    p.resposta || null,
-    ...(antes.length
-      ? [`${obrigada}Já tenho as respostas de que preciso 🙂 Antes de seguir, o que vale você saber:`, ...antes, `*Próximo passo:* ${caminho}`]
-      : [`${obrigada}Já tenho as respostas de que preciso 🙂 Daqui para a frente é assim: ${caminho}`]),
-    p.envio === "junto"
-      ? null
-      : p.envio === "comecar"
-        ? "Tem algum ponto que você quer entender melhor, ou prefere que eu já mande o link?"
-        : "Ficou alguma dúvida?",
+  const quem = p.quem ? `${p.quem}, da nossa equipe,` : "um consultor da nossa equipe";
+  const porQue = [
+    !ouviu.has("parceiros") &&
+      "A gente leva o seu caso às instituições que combinam com ele, entre mais de 30, e você escolhe entre as propostas.",
+    !ouviu.has("sem_custo") && "Você não paga nada à Credios: quem nos remunera é a instituição que fecha a operação.",
+    !ouviu.has("sem_compromisso") && "E pode continuar procurando por conta própria, sem contrato com a gente.",
   ]
+    .filter(Boolean)
+    .join(" ");
+  const caminho = `${
+    p.envio === "completo" ? "Agora" : "O próximo passo são os documentos. Com eles aqui,"
+  } ${quem} confere tudo e leva o pedido às instituições${
+    ouviu.has("caminho") ? "" : ", e a aprovação sai em uns 7 dias corridos, em média"
+  }.${p.envio === "completo" ? " Eu te aviso por aqui a cada passo." : ""}`;
+  return [p.resposta || null, porQue || null, caminho, p.envio === "comecar" ? "Posso te mandar o link?" : null]
     .filter(Boolean)
     .join("\n\n");
 }
 
 /** Pediu uma pessoa: horários para conversar com o consultor. */
-export function msgPessoaComHorarios(p: { nome: string; quem: string; horarios: string[] }): string {
+export function msgPessoaComHorarios(p: { nome: string; quem: string; horarios: string[]; hoje?: boolean; resposta?: string }): string {
+  const Quem = p.quem.charAt(0).toUpperCase() + p.quem.slice(1);
   return [
-    `Claro${p.nome ? `, ${p.nome}` : ""}! Você pode conversar com ${p.quem} por 15 minutos, por vídeo ou telefone. Tenho estes horários:`,
+    p.resposta || null,
+    `${p.resposta ? "" : `Claro${p.nome ? `, ${p.nome}` : ""}! `}${Quem} pode conversar com você por vídeo ou telefone, uns 15 minutos. ${p.hoje === false ? "Hoje ele não tem horário livre; os próximos são:" : "Tem estes horários:"}`,
     p.horarios.map((h) => `• ${h}`).join("\n"),
-    "Qual fica melhor para você? Se preferir que ele fale com você por mensagem, é só me dizer.",
-  ].join("\n\n");
+    "Qual fica melhor? Se preferir por mensagem, é só me dizer.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 // ── Conferência dos documentos ───────────────────────────────────────────────
@@ -156,17 +137,24 @@ export function msgConferencia(p: {
   const refazer = p.itens.filter((i) => !i.ok && i.pendencia);
   // Na mesma ordem da página: do mais fácil de achar ao mais demorado.
   const faltam = doMaisFacil(p.itens.filter((i) => !i.ok && !i.pendencia));
-  const partes = [`Já organizei o que você mandou${p.nome ? `, ${p.nome}` : ""}. Obrigada!`];
-  if (ok.length) partes.push(`*Recebido:* ${juntar(ok.map((i) => noMeio(i.rotulo)))}.`);
-  const detalhes = [
-    ...refazer.map((i) => `• ${i.rotulo}: ${problemaEmPalavras(i.pendencia!)}`),
-    ...(p.semLugar ?? []).slice(0, 5).map((a) => `• Arquivo “${a.nome.slice(0, 60)}”: ${SEM_LUGAR[a.motivo]}`),
+  const partes = [
+    ok.length
+      ? `Recebi ${juntar(ok.map((i) => comArtigoDoDoc(i.rotulo)))}. Obrigada${p.nome ? `, ${p.nome}` : ""}!`
+      : `Recebi o que você mandou${p.nome ? `, ${p.nome}` : ""}. Obrigada!`,
   ];
-  if (detalhes.length) {
-    partes.push([detalhes.length === 1 ? "*Um detalhe:*" : "*Alguns detalhes:*", ...detalhes].join("\n"));
+  const detalhes = [
+    ...refazer.map((i) => `${i.rotulo}: ${problemaEmPalavras(i.pendencia!)}`),
+    ...(p.semLugar ?? []).slice(0, 5).map((a) => `Arquivo “${a.nome.slice(0, 60)}”: ${SEM_LUGAR[a.motivo]}`),
+  ];
+  if (detalhes.length === 1) partes.push(detalhes[0]!);
+  else if (detalhes.length) partes.push(["Preciso de uma ajuda com estes:", ...detalhes.map((d) => `• ${d}`)].join("\n"));
+  if (faltam.length && faltam.length <= 2) {
+    partes.push(`Agora ${faltam.length === 1 ? "falta" : "faltam"} só ${juntar(faltam.map((i) => comArtigoDoDoc(i.rotulo)))}.`);
+  } else if (faltam.length) {
+    partes.push(["Ainda falta:", ...faltam.map((i) => `• ${i.rotulo}`)].join("\n"));
+    // Quem só mandou pela conversa não conhece link nenhum.
+    partes.push(`Pode mandar ${p.temLink ? "pelo link ou por aqui" : "por aqui mesmo"}, quando der. Se algum for difícil de achar, me diz qual.`);
   }
-  if (faltam.length) partes.push(["*Ainda falta:*", ...faltam.map((i) => `• ${i.rotulo}`)].join("\n"));
-  partes.push(`Pode mandar tudo junto ou um de cada vez, ${p.temLink ? "pelo seu link ou por aqui mesmo" : "por aqui mesmo"}. Se algum estiver difícil de encontrar, me diga qual que eu te explico 🙂`);
   return partes.join("\n\n");
 }
 
@@ -180,16 +168,11 @@ export function msgDocumentosCompletos(p: {
   faltaConversa?: boolean;
 }): string {
   const quem = p.quem ? p.quem.charAt(0).toUpperCase() + p.quem.slice(1) : "O consultor";
-  if (p.faltaConversa) {
-    return [
-      `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! Os documentos para começar a sua análise estão completos 🙂`,
-      "Para o seu caso seguir para os bancos parceiros, faltam só algumas respostas suas por aqui, na conversa.",
-    ].join("\n\n");
-  }
+  const chegou = `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! 🙂`;
+  if (p.faltaConversa) return `${chegou} Para o seu pedido ir aos bancos, falta só a gente terminar a conversa por aqui.`;
   return [
-    `Chegou tudo${p.nome ? `, ${p.nome}` : ""}! A documentação para começar a sua análise está completa 🙂`,
-    `${quem} confere o seu caso e envia para os bancos parceiros.${p.dentroDoHorario ? "" : " Essa parte acontece de segunda a sexta, das 8h às 18h."} Eu te aviso por aqui quando o pedido for enviado e quando chegar uma proposta.`,
-    p.url ? `Você também acompanha cada etapa pelo seu link:\n${p.url}` : null,
+    `${chegou} ${quem} confere${p.dentroDoHorario ? "" : " no próximo dia útil"} e leva o seu pedido aos bancos. Te aviso aqui quando ele for enviado e quando chegar uma proposta.`,
+    p.url ? `Dá para acompanhar por este link:\n${p.url}` : null,
   ]
     .filter(Boolean)
     .join("\n\n");

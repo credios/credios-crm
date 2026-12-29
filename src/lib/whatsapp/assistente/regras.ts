@@ -52,6 +52,12 @@ export const ROTULO_PAUSA: Record<MotivoPausa, string> = {
   lead_encerrado: "o lead está encerrado no CRM",
 };
 
+/** O consultor fica sabendo, e a conversa segue (kind do evento na ficha). */
+export const KIND_PERGUNTA_ABERTA = "assistente_pergunta_aberta";
+
+/** Paradas em que o cliente ainda ouve uma frase antes de o consultor assumir. */
+export const DESPEDE: readonly MotivoDaIA[] = ["pediu_ligacao", "condicao_especial", "desistiu"];
+
 /** Pausas que não viram e-mail: foi ele mesmo, ou outro aviso já sai. */
 export const SEM_EMAIL: readonly MotivoPausa[] = ["voce_respondeu", "documentos_completos"];
 
@@ -105,8 +111,8 @@ export function perguntaSeEhRobo(texto: string, nomeDoConsultor = ""): boolean {
 }
 
 /** A resposta pode sair em até três mensagens: o texto, o áudio e a pergunta. */
-export type ParteDaResposta = "texto" | "audio" | "depois";
-const PARTES: readonly ParteDaResposta[] = ["texto", "audio", "depois"];
+export type ParteDaResposta = "texto" | "link" | "audio" | "depois";
+const PARTES: readonly ParteDaResposta[] = ["texto", "link", "audio", "depois"];
 
 /** Mesmo pedido, mesmo id: a mensagem nunca sai duas vezes (índice único no banco). */
 export function idDaResposta(mensagemDoClienteId: string, parte: ParteDaResposta = "texto"): string {
@@ -181,17 +187,51 @@ const RE_PROMETE_ENVIO =
 const RE_PROMESSA =
   /\b(vou|irei) (te |lhe |ja )*(analisar|simular|cadastrar|providenciar|pedir|resolver|ver)\b|\bvolto (aqui|com|a falar|logo|ja)\b|\b(confiro|verifico|analiso|consulto) (isso|aqui|e|com|para)\b|\b(te|lhe|ja te) (ligo|retorno|chamo|aviso|respondo|confirmo|falo|passo)\b|\b(vou|irei|posso|consigo) (te |lhe )?(ligar|retornar|verificar|conferir|checar|consultar|avisar|confirmar com|falar com|ver com|negociar)\b|\b(ja|logo|em breve) (te )?retorno\b|\bassim que (eu )?(tiver|souber|conseguir)\b/;
 const RE_APROVADO =
-  /\b(aprovou|aprovaram|aprovamos|liberou|liberaram|libero|liberamos|(esta|estao|foi|ja) liberad[oa]s?|(consigo|vou) liberar|(passa|passou|se enquadra|enquadra) na politica|(perfil|renda|imovel|caso|pedido) (ja )?((passa|passou)(?! (por|pel))|foi aceito|esta aceito)|pre ?-?aprovad[oa]s?|(esta|foi|ja|sera|vai ser|fica|ficou) (pre-? ?)?aprovad[oa]|aprovacao (garantida|certa)|credito (garantido|certo))\b/;
+  /\b(aprovou|aprovaram|aprovamos|liberou|liberaram|libero|liberamos|(esta|estao|foi|ja) liberad[oa]s?|(consigo|vou) liberar|(passa|passou|se enquadra|enquadra) na politica|(perfil|renda|imovel|caso|pedido) (ja )?((passa|passou)(?! (por|pel|a |para|pra|de |d[oa] ))|foi aceito|esta aceito)|pre ?-?aprovad[oa]s?|(esta|foi|ja|sera|vai ser|fica|ficou) (pre-? ?)?aprovad[oa]|aprovacao (garantida|certa)|credito (garantido|certo))\b/;
+/** "Quando for aprovado", "se a proposta já aprovada", "não está aprovado": explica o caminho, não promete. */
+const RE_HIPOTESE = /\b(se|quando|caso|depois|apos|assim que|so|somente|ate|antes|nao|nunca|sem)\b/;
+const RE_COMECA_HIPOTESE = /^\W*(e |mas |ai )?(se|quando|caso|depois|apos|assim que|so)\b/;
+const deuPorAprovado = (t: string) =>
+  t.split(/(?<=[.!?:;])\s+|\n+/).some((frase) => {
+    const m = RE_APROVADO.exec(frase);
+    if (!m) return false;
+    // Vale a condição da mesma oração, ou a que abre a frase.
+    const oracao = frase.slice(0, m.index).split(",").pop()!;
+    return !RE_HIPOTESE.test(oracao) && !RE_COMECA_HIPOTESE.test(frase);
+  });
 const RE_DE_OUTRO_LUGAR =
   /\b(dele|deles|dela|delas|ele|eles|gerente|la|bradesco|itau|santander|caixa|inter|c6|creditas|cashme|outr[ao] (banco|financeira|proposta)|te (passou|passaram|falou|falaram|disse|disseram|ofereceu|ofereceram))\b/;
 const RE_SOU_HUMANO =
   /\b(nao sou (um |uma )?(robo|bot|ia|maquina|assistente)|sou (humano|(uma )?pessoa|gente)|sou eu\b|eu mesmo|(aqui e|aqui sou|sou) (eu|o [a-z]+) mesmo|nao (e|eh) (um )?(robo|bot|automatico))\b/;
 
 /**
+ * O que ele pode dizer que vai fazer: "confirmar" quando a pergunta foi para o
+ * consultor (que recebe o e-mail); "seguir" quando os documentos ficaram
+ * completos e o passo seguinte é mesmo conferir e levar às instituições.
+ */
+export type Promessa = "nenhuma" | "confirmar" | "seguir";
+
+const PODE_CONFIRMAR = [
+  /\b(vou|irei|posso|consigo) (te |lhe |ja |so )*(ver|verificar|conferir|checar|consultar|confirmar)\b/g,
+  /\b(confiro|verifico|consulto) (isso|aqui|e|com|para)\b/g,
+  /\b(te|lhe|ja te) (aviso|respondo|confirmo|falo|retorno|passo)\b/g,
+  /\bvolto (aqui|com|a falar|logo|ja)\b/g,
+  /\bassim que (eu )?(tiver|souber|conseguir)\b/g,
+  /\b(vou|irei|posso) (te |lhe )?(avisar|confirmar com|ver com|verificar|conferir|checar|consultar)\b/g,
+];
+const PODE_SEGUIR = [/\b(vou|irei) (ja )?(enviar|mandar|encaminhar|analisar)\b/g, /\b(confiro|analiso) (tudo|os|a|cada)\b/g];
+
+function prometeu(t: string, pode: Promessa): boolean {
+  const livres = pode === "nenhuma" ? [] : pode === "confirmar" ? PODE_CONFIRMAR : [...PODE_CONFIRMAR, ...PODE_SEGUIR];
+  const resto = livres.reduce((x, re) => x.replace(re, " "), t);
+  return RE_PROMESSA.test(resto) || RE_PROMETE_ENVIO.test(resto);
+}
+
+/**
  * Confere o que a IA escreveu antes de sair no nome do consultor. Devolve o
  * problema em uma frase (vira correção para a segunda tentativa) ou null.
  */
-export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): string | null {
+export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos, pode: Promessa = "nenhuma"): string | null {
   const t = normalizar(texto);
   const duvidoso = linkDuvidoso(texto, permitidos.nossos);
   if (duvidoso) {
@@ -206,9 +246,11 @@ export function problemaNoTexto(texto: string, permitidos: NumerosPermitidos): s
   if (RE_SOU_HUMANO.test(t)) {
     return "Você afirmou ser uma pessoa ou negou ser um robô. Nunca faça isso: preencha parar com pergunta_robo.";
   }
-  if (RE_APROVADO.test(t)) return "Você deu o crédito como aprovado ou garantido. Reescreva sem isso.";
-  if (RE_PROMESSA.test(t) || RE_PROMETE_ENVIO.test(t) || prometeContato(texto)) {
-    return "Você prometeu fazer algo depois (ligar, conferir, enviar, retornar, avisar). Reescreva sem a promessa; se só o consultor resolve, preencha parar com fora_da_base.";
+  if (deuPorAprovado(t)) return "Você deu o crédito como aprovado ou garantido. Reescreva sem isso.";
+  if (prometeu(t, pode) || prometeContato(texto)) {
+    return pode === "nenhuma"
+      ? "Você prometeu fazer algo depois (ligar, conferir, enviar, retornar, avisar). Se é uma pergunta que só o consultor responde, preencha em_aberto com ela e diga que confirma e fala com ele aqui. Se não é, reescreva sem a promessa."
+      : "Você prometeu mais do que pode. Reescreva dizendo só que confirma esse ponto e fala com ele por aqui, sem ligar, enviar, simular, negociar nem dizer quando.";
   }
   const estranho = valoresEmReais(semEndereco).find((v) => !permitidos.reais.some((p) => perto(v, p)));
   if (estranho != null) {
@@ -244,7 +286,7 @@ export function querMandarDocumentos(texto: string): boolean {
   const t = normalizar(texto);
   return (
     /\b(documento|documentos|documentacao|papelada|link)\b/.test(t) ||
-    /\bo que (e que )?(voce|vc|voces|vcs|eu)? ?(precisa|precisam|preciso|falta|tenho que)\b/.test(t) ||
+    /\b(o que|oq|oque|quais|q) (e que )?(voce|vc|voces|vcs|eu)? ?(precisa|precisam|preciso|falta|tenho que|mando|envio|mandar|enviar|separo)\b/.test(t) ||
     /\b(quero|podemos|pode|vamos|bora|queria|gostaria de) (ja )?(seguir|continuar|comecar|avancar|dar (inicio|entrada|sequencia)|em frente|prosseguir)\b(?! \w+ndo\b)/.test(t) ||
     /\b(vamos|bora) (la|nessa|fazer)\b/.test(t) ||
     /^(bora|vamos|partiu)\W*$/.test(t)
