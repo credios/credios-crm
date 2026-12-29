@@ -208,7 +208,7 @@ export function tabelaDeParcelas(
   imovelReais: number,
   cfg: SimulacaoFaixaConfig,
 ): { texto: string; numeros: NumerosPermitidos } | null {
-  if (creditoReais <= 0 || imovelReais <= 0 || creditoReais / imovelReais > LTV_MAX) return null;
+  if (creditoReais <= 0 || imovelReais <= 0 || creditoReais / imovelReais > LTV_MAX || !cfg.prazos.length) return null;
   const p = buildProposta(
     { clientName: "", clientCPF: "", creditAmount: creditoReais, propertyValue: imovelReais, indexation: "pos" },
     cfg,
@@ -423,7 +423,7 @@ export async function montarContexto(p: {
 }): Promise<Contexto> {
   const { lead } = p;
   const [cfg, heloisa, reuniao] = await Promise.all([
-    configDaConversa(lead.id),
+    configDaConversa(lead),
     conversaComHeloisa(lead.id),
     reuniaoMarcada(lead.id),
   ]);

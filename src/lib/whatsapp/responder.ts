@@ -102,6 +102,15 @@ import {
   textosDoCliente,
   vozLigada,
 } from "@/lib/whatsapp/audios/servidor";
+import {
+  contaOMinimo,
+  CREDITO_MINIMO_REAIS,
+  decidirMinimo,
+  msgAbaixoDoMinimo,
+  MOTIVO_ABAIXO_DO_MINIMO,
+  type PassoDoMinimo,
+  textoDoMinimo,
+} from "@/lib/whatsapp/credito-minimo";
 import { bloquearContato, contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { heloisaCedeVez } from "@/lib/whatsapp/chaves";
 import {
@@ -874,12 +883,21 @@ async function entregarAoConsultor(
  * mesmos efeitos colaterais da mudança de status (SLA, cadência, Google Ads, portal de parceiros). A mensagem ao cliente é a
  * própria resposta da Heloísa (marcada como aviso, o que silencia o bot depois).
  */
-async function desqualificarPorImovel(lead: Lead, motivoInterno: string): Promise<void> {
+function desqualificarPorImovel(lead: Lead, motivoInterno: string): Promise<void> {
+  return desqualificar(lead, "Imóvel não atende critérios", motivoInterno);
+}
+
+async function desqualificar(
+  lead: Lead,
+  motivo: string,
+  motivoInterno: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
   const [updated] = await db
     .update(leads)
     .set({
       status: "desqualificado",
-      motivoDesqualificacao: "Imóvel não atende critérios",
+      motivoDesqualificacao: motivo,
       qualifWhatsappStatus: "concluida",
       qualifWhatsappEm: new Date(),
     })
@@ -893,9 +911,10 @@ async function desqualificarPorImovel(lead: Lead, motivoInterno: string): Promis
     metadata: {
       de: lead.status,
       para: "desqualificado",
-      motivo: "Imóvel não atende critérios",
+      motivo,
       canal: "whatsapp_ia",
       automatico: true,
+      ...metadata,
     } as never,
   });
   await resolveSlaAlertsForLead(lead.id).catch(() => {});
@@ -1108,6 +1127,8 @@ type ContextoExtra = Pick<
   | "contatoCombinado"
   | "piloto"
   | "parcelas"
+  | "minimoEmAberto"
+  | "prazosPelaIdade"
   | "audio"
 > & {
   /** Está no piloto agora (`piloto` vale também para quem saiu dele no meio da conversa). */
@@ -1794,8 +1815,10 @@ async function conversaPosQualificacao(
     humanoAssumiu,
     statusLabel: SYSTEM_STATUS_LABEL[lead.status] ?? lead.status,
   };
-  const turn = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase, ...extra });
+  const lido = await conversarComHeloisa(lead, mensagens, { posQualificacao: fase, ...extra });
   await checar();
+  const minimo = await conferirMinimo(lead, lido, mensagens, extra.minimoEmAberto ?? null);
+  let turn = minimo.turn;
   // Valor novo dito depois da qualificação também atualiza o lead (e a
   // simulação, que sai de novo com o valor atualizado). Status não muda.
   await persistirQualificacao(lead, turn, false);
@@ -1804,6 +1827,22 @@ async function conversaPosQualificacao(
 
   if (querPessoa(turn, textoCliente)) {
     return atenderPedidoDePessoa(lead, turn, textoCliente, !!extra.noFluxo, !!extra.piloto);
+  }
+  if (minimo.passo === "encerrar") {
+    // Reunião, contato combinado ou documento na mão: quem encerra é o consultor.
+    const comConsultor =
+      !!reuniao ||
+      humanoAssumiu ||
+      !!extra.contatoCombinado ||
+      !!extra.documentos?.recebidos.length ||
+      !desfechoReuniaoMoveLead(lead.status);
+    if (!comConsultor) return encerrarPeloMinimo(lead, minimo.falouEm);
+    turn = {
+      ...turn,
+      silenciar: false,
+      sinais: [...turn.sinais.filter((s) => s !== "precisa_consultor"), "precisa_consultor"],
+      notaConsultor: `Quer menos que o mínimo de R$ 100 mil${minimo.falouEm ? ` (falou em ${fmtBrl(minimo.falouEm * 100)})` : ""} e não aceitou o mínimo.`,
+    };
   }
   const dito = await tratarSinais(lead, turn, textoCliente, true, reuniao, !!extra.noFluxo, !!extra.piloto);
   if (turn.sinais.includes("consultor_ausente") && reuniao) {
@@ -1845,7 +1884,7 @@ async function conversaPosQualificacao(
   return {
     texto: (await anexarPedidoDocumentos(lead, turn, texto)) || null,
     audio,
-    simulacao: "antes",
+    simulacao: minimo.passo === "segue" ? "antes" : "nao",
     simulacaoSemConfirmacao: momentoDaSimulacao,
     simulacaoSoAtualizacao: !momentoDaSimulacao,
     tag: ofereceu || dito ? { ...(ofereceu ? { oferta_documentos: true } : {}), ...(dito?.tag ?? {}) } : undefined,
@@ -2210,8 +2249,10 @@ async function decidirResposta(
     !(await estadoCivilJaInformado(lead.id))
       ? docs.conjugeCitado
       : null;
-  const daSimulacao = await configDaConversa(lead.id)
+  const minimoAberto = await minimoEmAberto(lead.id);
+  const daSimulacao = await configDaConversa(lead)
     .then((c) => ({
+      ...(c.limitadoPelaIdade ? { prazosPelaIdade: c.prazos } : {}),
       ...(estilo && elegivelSimulacaoIndicativa(lead)
         ? {
             parcelas: tabelaDeParcelas((lead.valorCreditoCentavos ?? 0) / 100, (lead.valorImovelCentavos ?? 0) / 100, c)?.texto,
@@ -2233,7 +2274,7 @@ async function decidirResposta(
           // Na qualificação ela ainda precisa perguntar do imóvel.
           ...(posQualificacao ? { momento } : {}),
           // Com o PDF da simulação a caminho, uma coisa de cada vez.
-          ...(piloto && simEstado !== "prevista"
+          ...(piloto && simEstado !== "prevista" && !minimoAberto
             ? await audioDaRodada({ lead, phone, mensagens, textoCliente, momento: momento?.qual ?? "conhecendo" })
             : {}),
           porDizer: pontosPorDizer(pontosJaDitos(await textosEnviados(lead.id))),
@@ -2241,6 +2282,7 @@ async function decidirResposta(
         }
       : {}),
     conjugeCitado,
+    minimoEmAberto: minimoAberto,
     ...daSimulacao,
     contatoCombinado: await contatoCombinado(lead.id),
     simulacao: loteAConferir ? "espera_lote" : simRoteiro,
@@ -2262,7 +2304,7 @@ async function decidirResposta(
   // direto, antes da mensagem — a Heloísa não deve pedir confirmação de valores.
   const extraForaDoRoteiro: ContextoExtra = {
     ...extra,
-    simulacao: simEstado === "prevista" ? "enviando_agora" : simEstado,
+    simulacao: simEstado !== "prevista" ? simEstado : minimoAberto ? "nao_prevista" : "enviando_agora",
   };
 
   const qualificadoOuAgenda = status === "concluida" || status === "agenda";
@@ -2357,8 +2399,10 @@ async function decidirResposta(
     ];
   }
 
-  const turn = await conversarComHeloisa(lead, mensagens, opts);
+  const lido = await conversarComHeloisa(lead, mensagens, opts);
   await checar();
+  const minimo = await conferirMinimo(lead, lido, mensagens, minimoAberto);
+  const turn = minimo.turn;
   await persistirQualificacao(lead, turn, !sdrOn && !antesDaReuniao);
   await registrarExtrasDoTurno(lead, turn, textoCliente);
   if (imovelAConferir(lead)) await liberarLeadSegurado(lead.id);
@@ -2374,6 +2418,7 @@ async function decidirResposta(
   if (querPessoa(turn, textoCliente)) {
     return atenderPedidoDePessoa(lead, turn, textoCliente, piloto, estilo);
   }
+  if (minimo.passo === "encerrar") return encerrarPeloMinimo(lead, minimo.falouEm);
   // No meio do roteiro o caso ainda é da Heloísa: só promete contato se ela não
   // tem mais nada a perguntar (senão a conversa terminaria no ar).
   const semProximoPasso =
@@ -2395,6 +2440,14 @@ async function decidirResposta(
       );
     }
     return { texto: turn.resposta || null };
+  }
+  // Abaixo do mínimo e sem resposta dele: nem simulação, nem documentos, nem
+  // consultor até ele dizer se o mínimo serve.
+  if (minimo.passo !== "segue") {
+    const link =
+      turn.anexarLinkReuniao && antesDaReuniao?.meetLink ? `Link da videochamada: ${antesDaReuniao.meetLink}` : "";
+    const texto = turn.silenciar ? "" : [comFrase(turn.resposta, dito) || textoDoMinimo(""), link].filter(Boolean).join("\n\n");
+    return { texto: texto || null, tag: dito?.tag, simulacao: "nao" };
   }
 
   // Passo 2 do atendimento: o cliente confirmou os valores e a simulação
@@ -2493,6 +2546,93 @@ async function decidirResposta(
     // Junto de uma mensagem que já termina em pergunta: uma pergunta só.
     simulacaoComPergunta: simulacao !== "antes" || !saida.texto?.includes("?"),
     seSimulacaoFalhar,
+  };
+}
+
+// ── Crédito abaixo do mínimo (credito-minimo.ts) ─────────────────────────────
+
+const KIND_MINIMO = "credito_abaixo_minimo";
+const KIND_MINIMO_RESPONDIDO = "credito_minimo_respondido";
+
+/** Falou em menos que o mínimo e ainda não disse se ele serve: o valor que falou, em reais. */
+async function minimoEmAberto(leadId: string): Promise<number | null> {
+  const [r] = await db
+    .select({ metadata: interacoes.metadata })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        sql`${interacoes.metadata} ->> 'kind' in (${KIND_MINIMO}, ${KIND_MINIMO_RESPONDIDO})`,
+      ),
+    )
+    .orderBy(desc(interacoes.criadoEm))
+    .limit(1);
+  const m = (r?.metadata ?? null) as { kind?: string; valor?: number } | null;
+  return m?.kind === KIND_MINIMO ? Number(m.valor) || null : null;
+}
+
+/**
+ * O que ele disse sobre o valor, antes de qualquer gravação: menos que o mínimo
+ * não vai para o cadastro, e a resposta dela conta o mínimo e pergunta.
+ */
+async function conferirMinimo(
+  lead: Lead,
+  turn: HeloisaTurn,
+  mensagens: Mensagem[],
+  aberto: number | null,
+): Promise<{ turn: HeloisaTurn; passo: PassoDoMinimo; falouEm: number | null }> {
+  const dito = turn.qualificacao.valor_credito_reais;
+  const { passo, valor } = decidirMinimo({
+    dito,
+    resposta: turn.respostaAoMinimo,
+    emAberto: aberto != null,
+    jaOuviu: mensagens.some((m) => m.role === "assistant" && typeof m.content === "string" && contaOMinimo(m.content)),
+    imovelCentavos: Math.round((turn.qualificacao.valor_imovel_reais ?? 0) * 100) || lead.valorImovelCentavos,
+  });
+  const ajustado: HeloisaTurn = { ...turn, qualificacao: { ...turn.qualificacao, valor_credito_reais: valor } };
+  const falouEm = dito != null && dito < CREDITO_MINIMO_REAIS ? dito : aberto;
+
+  if (passo === "segue") {
+    if (aberto != null && valor != null) {
+      await registrarEvento(lead.id, `O cliente quer seguir com ${fmtBrl(valor * 100)}.`, { kind: KIND_MINIMO_RESPONDIDO });
+      // Era a confirmação que faltava para a simulação sair.
+      ajustado.valoresConfirmados = true;
+    }
+    return { turn: ajustado, passo, falouEm };
+  }
+  if (passo === "explicar") {
+    if (aberto !== dito) {
+      await registrarEvento(
+        lead.id,
+        `O cliente falou em ${fmtBrl(dito! * 100)} de crédito. A Heloísa explicou que o mínimo é ${fmtBrl(CREDITO_MINIMO_REAIS * 100)} e perguntou se esse valor interessa.`,
+        { kind: KIND_MINIMO, valor: dito },
+      );
+    }
+    ajustado.resposta = textoDoMinimo(turn.resposta);
+    ajustado.silenciar = false;
+    ajustado.pedirDocumentos = null;
+    ajustado.ofereceuDocumentos = false;
+    // O valor quem resolve é ela: o consultor não entra por isso.
+    ajustado.sinais = turn.sinais.filter((s) => s !== "precisa_consultor");
+  }
+  return { turn: { ...ajustado, encerrar: false, valoresConfirmados: false }, passo, falouEm };
+}
+
+/** Já sabe do mínimo e não quer: agradece e encerra, sem passar ao consultor. */
+async function encerrarPeloMinimo(lead: Lead, falouEm: number | null): Promise<Saida> {
+  await desqualificar(
+    lead,
+    MOTIVO_ABAIXO_DO_MINIMO,
+    `${falouEm ? `queria ${fmtBrl(falouEm * 100)}` : "queria menos"} e não aceitou o mínimo de ${fmtBrl(CREDITO_MINIMO_REAIS * 100)}`,
+    { kind: KIND_MINIMO_RESPONDIDO },
+  );
+  await sairDoPiloto(lead, "desistiu");
+  const cancelou = await cancelarReuniaoDoLead(lead);
+  const texto = msgAbaixoDoMinimo(primeiroNome(lead));
+  return {
+    texto: cancelou ? `${texto}\n\nPor isso, cancelei a reunião que estava marcada.` : texto,
+    tag: { desqualificado_aviso: true },
+    simulacao: "nao",
   };
 }
 

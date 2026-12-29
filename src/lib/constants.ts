@@ -69,6 +69,7 @@ export const MOTIVOS_DESQUALIFICACAO = [
   "Renda insuficiente",
   "Localização fora da política",
   "LTV muito alto",
+  "Crédito abaixo do mínimo",
   "Restrições no nome",
   "Documentação irregular",
   "Lead duplicado",

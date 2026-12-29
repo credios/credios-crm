@@ -350,6 +350,9 @@ async function gerar(r: Rodada, msgs: MensagemDaConversa[], abertas: MensagemDaC
     if (valoresPorConferir(r.lead)) {
       return pronto({ ...turno, resposta: "", parar: "fora_da_base", nota: "Quer ver parcelas, mas os valores do cadastro estão marcados para você conferir." });
     }
+    if (!ctx.cfg.prazos.length) {
+      return pronto({ ...turno, resposta: "", parar: "fora_da_base", nota: "Quer ver parcelas, mas nenhum prazo termina até os 80 anos." });
+    }
     const tabela = tabelaDeParcelas(turno.simularCreditoReais, imovel, ctx.cfg);
     turno = await gerarTurno({
       ...pedido,

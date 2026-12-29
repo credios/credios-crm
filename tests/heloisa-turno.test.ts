@@ -84,6 +84,21 @@ describe("normalizarTurno", () => {
   });
 });
 
+describe("crédito mínimo na resposta da IA", () => {
+  const ler = (o: Record<string, unknown>) => normalizarTurno(JSON.stringify({ resposta: "ok", ...o }));
+
+  it("lê aceita e recusa; o resto é nada", () => {
+    expect(ler({ minimo_credito: "aceita" }).respostaAoMinimo).toBe("aceita");
+    expect(ler({ minimo_credito: "nao_se_aplica" }).respostaAoMinimo).toBeNull();
+    expect(ler({}).respostaAoMinimo).toBeNull();
+  });
+
+  it("recusa com texto vazio não é silêncio: o sistema se despede", () => {
+    const t = ler({ minimo_credito: "recusa", resposta: "" });
+    expect(t).toMatchObject({ respostaAoMinimo: "recusa", silenciar: false });
+  });
+});
+
 describe("RESPOSTA_SCHEMA", () => {
   it("todo campo é obrigatório e nada extra é aceito (exigência da saída estruturada)", () => {
     expect([...RESPOSTA_SCHEMA.required].sort()).toEqual(Object.keys(RESPOSTA_SCHEMA.properties).sort());
@@ -111,6 +126,14 @@ describe("buildLeadContext", () => {
     const c = buildLeadContext(lead(), { faltando: ["se o terreno fica dentro de um condomínio"] });
     expect(c).toContain("Ainda falta confirmar: se o terreno fica dentro de um condomínio");
     expect(c).toMatch(/Valor do imóvel informado: R\$\s800\.000,00/);
+  });
+
+  it("mínimo em aberto e prazos pela idade só aparecem quando existem", () => {
+    expect(buildLeadContext(lead(), {})).not.toMatch(/já ouviu que o mínimo|80 anos/);
+    const c = buildLeadContext(lead(), { minimoEmAberto: 50_000, prazosPelaIdade: [60] });
+    expect(c).toMatch(/Ele falou em R\$\s50\.000,00 de crédito e já ouviu que o mínimo é R\$ 100 mil/);
+    expect(c).toContain("Prazos possíveis para ele: 60 meses");
+    expect(buildLeadContext(lead(), { prazosPelaIdade: [] })).toContain("nenhum dos nossos prazos de simulação cabe");
   });
 
   it("pós-qualificação: sem contato do consultor, avisa quando a reunião é agora", () => {

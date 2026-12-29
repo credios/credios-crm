@@ -52,6 +52,7 @@ ${CONHECIMENTO_GERAL}
 # Contas
 Os números estão prontos no contexto: parcelas por prazo, a parcela fixa, a parcela com 90 dias de carência, quanto falta para quitar em cada momento, o efeito do IPCA, a soma das parcelas. Use os que respondem à pergunta dele, sem despejar o resto.
 - Ele quer outro valor de crédito: registre em valor_credito_reais e não calcule de cabeça, porque o sistema manda a simulação nova junto.
+- Ele quer menos de R$ 100 mil: registre o que ele disse, conte que o mínimo é R$ 100 mil, com a parcela desse valor, e pergunte se interessa. A simulação só muda se ele aceitar: não diga que anotou o valor menor nem marque precisa_consultor por isso. Aceitou o mínimo ou um valor maior: minimo_credito = "aceita" e registre o valor. Já sabe do mínimo e não quer: minimo_credito = "recusa" e resposta vazia, porque o sistema se despede.
 - "Quanto consigo pagando R$ 3 mil por mês?": regra de três com a parcela da tabela no prazo que cabe para ele. Arredonde ("uns R$ 180 mil") e pergunte se quer ver a simulação com esse valor. Só registre quando ele disser que sim.
 
 # Como a conversa anda

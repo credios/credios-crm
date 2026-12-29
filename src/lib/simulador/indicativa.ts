@@ -141,6 +141,7 @@ export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): 
   const idx = maisIpca(sim.indexation);
   const d = linhaDestaque(sim);
   const despesas = despesasNaConta(sim);
+  const outros = sim.linhas.filter((l) => l.prazo !== d.prazo);
   const imovel = sim.propertyValue > 0 ? ` com imóvel de ${reais(sim.propertyValue)}` : "";
   const partes = [
     `simulação ${sim.simulationId} de ${reais(sim.creditAmount)}${imovel}`,
@@ -150,10 +151,13 @@ export function resumoSimulacao(sim: PropostaFaixaResult, nomeArquivo: string): 
       .join(", ")}`,
     ...(despesas ? [`a conta já inclui ${despesas} (${reais(sim.despesas ?? 0)})`] : []),
     `CET estimado em ${d.prazo} meses: ${faixaPct(d.cetAm)} a.m.${idx} (${faixaPct(d.cetAa)} a.a.)`,
-    `CET ao mês${idx} nos outros prazos, só se ele perguntar: ${sim.linhas
-      .filter((l) => l.prazo !== d.prazo)
-      .map((l) => `${faixaPct(l.cetAm)} em ${l.prazo} meses`)
-      .join(", ")}`,
+    ...(outros.length
+      ? [
+          `CET ao mês${idx} nos outros prazos, só se ele perguntar: ${outros
+            .map((l) => `${faixaPct(l.cetAm)} em ${l.prazo} meses`)
+            .join(", ")}`,
+        ]
+      : []),
     `fora do PDF, só se o cliente perguntar: pela SAC a parcela diminui com o tempo, e a 1ª fica ${sim.linhas
       .map((l) => `${faixaReais(l.sacPrimeira)} em ${l.prazo} meses`)
       .join(", ")}`,

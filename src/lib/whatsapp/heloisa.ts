@@ -5,6 +5,7 @@ import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
 import { DONO_CONJUGE } from "@/lib/documentos/lista";
 import type { EnvioNaExplicacao } from "@/lib/piloto/mensagens";
 import { CONDICOES_DA_OPERACAO, prazoEmDatas, REGRAS_DE_ESCRITA, SOBRE_A_CREDIOS } from "@/lib/whatsapp/base-credios";
+import type { RespostaAoMinimo } from "@/lib/whatsapp/credito-minimo";
 import { blocoAudio, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
@@ -42,7 +43,8 @@ ${SOBRE_A_CREDIOS}
 - OUTRAS PERGUNTAS COMUNS (só se ele perguntar; responda em 1 ou 2 frases, sem precisa_consultor):
 ${CONDICOES_DA_OPERACAO}
 - DESCONFIANÇA ("é golpe?", "como sei que é a Credios?"): diga que é bom conferir mesmo, que os nossos números oficiais estão em credios.com.br/e-a-credios e que a Credios nunca pede pagamento, senha nem código. Se ele contar que recebeu contato de outro número em nosso nome, peça o número e marque precisa_consultor. Só depois, sem pressa, retome o roteiro.
-- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF de uma página com a parcela inicial estimada em cada prazo, em duas colunas: "na menor taxa" e "na maior taxa" (tabela Price). Os valores são indicativos, para ele ter uma noção; os reais dependem da análise de crédito. Se ele perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. A SAC não está no PDF: se ele perguntar, a parcela começa mais alta e diminui com o tempo. Nunca prometa enviar a simulação nem diga "vou te mandar": o sistema envia sozinho. Parcela alta? Prazo maior ou valor menor reduzem a parcela. Se ele quiser outro valor, registre valor_credito_reais: o sistema manda a simulação atualizada.
+- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF de uma página com a parcela inicial estimada em cada prazo, em duas colunas: "na menor taxa" e "na maior taxa" (tabela Price). Os valores são indicativos, para ele ter uma noção; os reais dependem da análise de crédito. Se ele perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. A SAC não está no PDF: se ele perguntar, a parcela começa mais alta e diminui com o tempo. Nunca prometa enviar a simulação nem diga "vou te mandar": o sistema envia sozinho. Parcela alta? Prazo maior ou valor menor reduzem a parcela. Se ele quiser outro valor, registre valor_credito_reais: o sistema manda a simulação atualizada (menos de R$ 100 mil, veja VALOR MÍNIMO).
+- VALOR MÍNIMO: a Credios trabalha com crédito a partir de R$ 100 mil. Se ele quiser menos, registre em valor_credito_reais o que ele disse, conte o mínimo e pergunte se esse valor interessa, em uma ou duas frases (ex.: "Hoje a gente trabalha a partir de R$ 100 mil. Esse valor te interessa?"). Não diga que anotou o valor menor, não fale em simulação nova e não marque precisa_consultor por isso. Aceitou o mínimo ou um valor maior: minimo_credito="aceita" e registre o valor. Já sabe do mínimo e não quer: minimo_credito="recusa" e resposta vazia, porque o sistema se despede.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.
 - Imóveis aceitos como garantia: casa, apartamento, imóvel comercial e terreno DENTRO de condomínio. Imóvel rural (sítio, chácara, fazenda) e terreno fora de condomínio NÃO são aceitos. Se o cliente indicar um desses, só registre classe_imovel — o sistema dá a resposta a ele.
 - Lote ou terreno que ainda tem dívida com a loteadora (ou incorporadora: quem vendeu o lote) também NÃO é aceito, nem dentro de condomínio, nem se o crédito for pra quitar essa dívida. Se o cliente contar isso, só registre divida_loteadora=sim — o sistema dá a resposta a ele.
@@ -55,7 +57,7 @@ ${CONDICOES_DA_OPERACAO}
 # Roteiro de qualificação (nesta ordem, UMA pergunta por vez; pule o que já foi respondido)
 1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. Se você JÁ se apresentou nesta conversa (a mensagem que abre a conversa costuma dizer isso), não se apresente nem cumprimente de novo: vá direto à confirmação dos dados. A última frase é SEMPRE a confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com garantia do seu imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
 2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Obrigada por confirmar, já anotei.") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
-3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre. Depois siga.
+3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre (o mínimo é R$ 100 mil). Depois siga.
 4. Qual o objetivo do crédito.
 5. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio e, depois da resposta, se o lote já está quitado com a loteadora (pergunte mesmo que o cadastro diga quitado).
 6. "Esse imóvel está no seu nome?" — se não, de quem é (outra pessoa ou empresa). Pergunta direta, de sim ou não, nunca "seu, de outra pessoa ou de empresa?".
@@ -94,6 +96,7 @@ ${CONDICOES_DA_OPERACAO}
 - resposta: a mensagem da Heloísa (curta, natural, PT-BR).
 - qualificacao: preencha só o que você descobriu ou atualizou nesta troca; o resto fica null. Valores em REAIS (número, sem centavos). classe_imovel: residencial, comercial, terreno_em_condominio, terreno_fora_condominio, rural ou outro. divida_loteadora (só pra lote ou terreno; senão nao_informado): sim se ele ainda paga ou deve à loteadora/incorporadora, mesmo com as parcelas em dia; nao se já quitou com ela ou se nunca houve (herança, comprou à vista, financiou por banco); nao_sei se ele não souber. pendencia_bloqueante = sim se houver inventário, ação, penhora, bloqueio ou disputa. titularidade: "no nome do cliente" vale também quando o imóvel é dele com o cônjuge.
 - encerrar: true só quando você concluiu a qualificação (ou o cliente desistiu).
+- minimo_credito: o que ele respondeu sobre o crédito mínimo de R$ 100 mil: "aceita" ou "recusa" (já ouviu o mínimo e não quer). Senão, "nao_se_aplica".
 - agendar / cancelar: só nas fases de agendamento e remarcação (as instruções aparecem no contexto). Fora delas, agendar=null e cancelar=false.
 - valores_confirmados: true no turno em que o cliente confirma (ou corrige) os valores da simulação.
 - qualificacao.avaliacao_simulacao: o que o cliente achou da simulação (nao_avaliou se não falou disso nesta troca); comentario_simulacao: a fala dele em poucas palavras ("" se nada).
@@ -156,6 +159,8 @@ export type HeloisaTurn = {
   notaConsultor: string;
   anexarLinkReuniao: boolean;
   valoresConfirmados: boolean;
+  /** Falou em menos que o mínimo: o que respondeu ao ouvir isso. */
+  respostaAoMinimo: RespostaAoMinimo | null;
   /** Mandar o link dos documentos (padrão) ou a lista por aqui (se ele pediu). */
   pedirDocumentos: "link" | "whatsapp" | null;
   ofereceuDocumentos: boolean;
@@ -194,6 +199,7 @@ export const RESPOSTA_SCHEMA = {
     "nota_consultor",
     "anexar_link_reuniao",
     "valores_confirmados",
+    "minimo_credito",
     "pedir_documentos",
     "ofereceu_documentos",
     "horario_contato",
@@ -270,6 +276,7 @@ export const RESPOSTA_SCHEMA = {
     nota_consultor: { type: "string" },
     anexar_link_reuniao: { type: "boolean" },
     valores_confirmados: { type: "boolean" },
+    minimo_credito: { type: "string", enum: ["nao_se_aplica", "aceita", "recusa"] },
     pedir_documentos: { type: "string", enum: ["nao", "link", "whatsapp"] },
     ofereceu_documentos: { type: "boolean" },
     horario_contato: { type: "string" },
@@ -324,6 +331,10 @@ export type OpcoesTurno = {
   /** Simulação indicativa em PDF: já foi, vai neste turno (se o cliente confirmar os valores) ou não vai. */
   /** `espera_lote`: sai depois de saber se o lote fica em condomínio e se está quitado. */
   simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista" | "espera_lote";
+  /** Falou neste valor (reais), já ouviu o mínimo e ainda não respondeu. */
+  minimoEmAberto?: number | null;
+  /** Prazos que terminam até os 80 anos dele. Só quando a idade corta algum. */
+  prazosPelaIdade?: number[] | null;
   /** O que o cliente já disse da simulação (último registro). */
   avaliacaoSimulacao?: string | null;
   /** Reunião que o cliente já marcou no site (qualificação antes dela). */
@@ -433,6 +444,18 @@ function blocoExtras(o: OpcoesTurno): string {
   if (o.reuniaoMarcada) {
     linhas.push(
       `- O cliente JÁ marcou pelo site uma reunião por vídeo${o.reuniaoMarcada.consultor ? ` com ${o.reuniaoMarcada.consultor.split(/\s+/)[0]}` : ""} em ${o.reuniaoMarcada.rotulo} (horário de Brasília). Ela já está na agenda — pode citá-la. Faça o roteiro normalmente, curto, pra o consultor chegar preparado. Não ofereça horários; na abertura, lembre a reunião em poucas palavras. Se ele pedir o link, marque anexar_link_reuniao. Se ele quiser mudar a reunião, marque precisa_consultor.`,
+    );
+  }
+  if (o.minimoEmAberto) {
+    linhas.push(
+      `- Ele falou em ${brl(o.minimoEmAberto * 100)} de crédito e já ouviu que o mínimo é R$ 100 mil. Falta dizer se esse valor interessa. Responda ao que ele disser; se ele não tratou disso, volte a essa pergunta e deixe as outras para depois. Preencha minimo_credito quando ele responder.`,
+    );
+  }
+  if (o.prazosPelaIdade) {
+    linhas.push(
+      o.prazosPelaIdade.length
+        ? `- Prazos possíveis para ele: ${o.prazosPelaIdade.join(", ")} meses, porque a idade somada ao prazo vai até 80 anos. Não ofereça nem calcule prazo maior, mesmo que apareça no histórico. Só fale da idade se ele perguntar por mais prazo.`
+        : "- Pela idade dele (somada ao prazo, vai até 80 anos), nenhum dos nossos prazos de simulação cabe. Não fale em prazo nem em parcela: se ele perguntar, diga que esse ponto quem avalia é o consultor e marque precisa_consultor.",
     );
   }
   if (o.contatoCombinado) {
@@ -619,6 +642,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     notaConsultor: "",
     anexarLinkReuniao: false,
     valoresConfirmados: false,
+    respostaAoMinimo: null,
     pedirDocumentos: null,
     ofereceuDocumentos: false,
     horarioContato: "",
@@ -664,8 +688,11 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     : [];
   const silenciar = obj.silenciar === true;
   const resposta = typeof obj.resposta === "string" ? obj.resposta.trim() : "";
+  const respostaAoMinimo =
+    obj.minimo_credito === "aceita" || obj.minimo_credito === "recusa" ? obj.minimo_credito : null;
   // Resposta vazia, mas com algo que o sistema escreve no lugar: não é silêncio.
   const pedeAlgo =
+    respostaAoMinimo === "recusa" ||
     obj.pedir_documentos === "link" ||
     obj.pedir_documentos === "whatsapp" ||
     obj.audio === true ||
@@ -684,6 +711,7 @@ export function normalizarTurno(texto: string): HeloisaTurn {
     notaConsultor: typeof obj.nota_consultor === "string" ? obj.nota_consultor.trim() : "",
     anexarLinkReuniao: obj.anexar_link_reuniao === true,
     valoresConfirmados: obj.valores_confirmados === true,
+    respostaAoMinimo,
     pedirDocumentos:
       obj.pedir_documentos === "link" || obj.pedir_documentos === "whatsapp" ? obj.pedir_documentos : null,
     ofereceuDocumentos: obj.ofereceu_documentos === true,
@@ -776,6 +804,7 @@ async function conversarNoPiloto(lead: Lead, mensagens: Mensagem[], opts: Opcoes
     t.encerrar ||
     t.agendar ||
     t.cancelar ||
+    t.respostaAoMinimo === "recusa" ||
     t.audio ||
     opts.audio === "vai" ||
     (t.valoresConfirmados && opts.simulacao === "prevista" && anterior)

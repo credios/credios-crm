@@ -6,8 +6,8 @@ import { interacoes, leads } from "../../../db/schema";
 import { db } from "@/lib/db";
 import { aceitaContatoAutomatizado, ehCgi } from "@/lib/produtos";
 import { getSimulacaoConfig } from "@/lib/simulador/config";
+import type { CadastroPf } from "@/lib/score/cadastro-pf";
 import { buildProposta } from "@/lib/simulador/faixa";
-import type { SimulacaoFaixaConfig } from "@/lib/simulador/faixa-config";
 import { nomeArquivoSimulacaoIndicativa, renderSimulacaoIndicativaPdf } from "@/lib/simulador/faixa-pdf";
 import {
   elegivelSimulacaoIndicativa,
@@ -18,7 +18,9 @@ import {
   simulacaoEsperaCorrecao,
   valoresMudaram,
 } from "@/lib/simulador/indicativa";
+import { configPelaIdade, type ConfigDoCliente } from "@/lib/simulador/prazo-idade";
 import { generateSimulationId } from "@/lib/simulador/simulation-id";
+import { abaixoDoMinimo } from "@/lib/whatsapp/credito-minimo";
 import { enviarArquivoWhatsApp } from "@/lib/whatsapp/meta";
 
 /** O que a Credios já escreveu para ele no WhatsApp: para não repetir, nem pular, o que ela faz por ele. */
@@ -72,19 +74,25 @@ export async function simulacaoJaEnviada(leadId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** As taxas do admin, só com os prazos que cabem na idade dele (pela consulta do CPF). */
+async function configDoLead(lead: Pick<LeadRow, "cadastroPf">): Promise<ConfigDoCliente> {
+  const cadastro = (lead.cadastroPf ?? null) as CadastroPf | null;
+  return configPelaIdade(await getSimulacaoConfig(), cadastro?.dataNascimento);
+}
+
 /**
  * A configuração das contas da conversa. Quem já tem uma simulação feita sem
  * avaliação e cartório continua vendo as mesmas parcelas dela.
  */
-export async function configDaConversa(leadId: string): Promise<SimulacaoFaixaConfig> {
+export async function configDaConversa(lead: Pick<LeadRow, "id" | "cadastroPf">): Promise<ConfigDoCliente> {
   const [config, [ultima]] = await Promise.all([
-    getSimulacaoConfig(),
+    configDoLead(lead),
     db
       .select({ metadata: interacoes.metadata })
       .from(interacoes)
       .where(
         and(
-          eq(interacoes.leadId, leadId),
+          eq(interacoes.leadId, lead.id),
           eq(interacoes.tipo, "evento_sistema"),
           sql`${interacoes.metadata} ->> 'kind' = 'proposta_faixa_gerada'`,
         ),
@@ -144,8 +152,14 @@ function recebeSimulacao(lead: LeadRow): boolean {
   return ehCgi(lead) && aceitaContatoAutomatizado(lead) && lead.status !== "desqualificado";
 }
 
-function podeTerSimulacao(lead: LeadRow): boolean {
-  return recebeSimulacao(lead) && elegivelSimulacaoIndicativa(lead);
+/** Valores na política, nunca abaixo do crédito mínimo, e ao menos um prazo que caiba na idade. */
+async function podeTerSimulacao(lead: LeadRow): Promise<boolean> {
+  return (
+    recebeSimulacao(lead) &&
+    elegivelSimulacaoIndicativa(lead) &&
+    !abaixoDoMinimo(lead.valorCreditoCentavos) &&
+    (await configDoLead(lead)).prazos.length > 0
+  );
 }
 
 /**
@@ -154,7 +168,7 @@ function podeTerSimulacao(lead: LeadRow): boolean {
  */
 export async function estadoSimulacao(lead: LeadRow): Promise<"enviada" | "prevista" | "nao_prevista"> {
   if (await simulacaoJaEnviada(lead.id)) return "enviada";
-  return podeTerSimulacao(lead) ? "prevista" : "nao_prevista";
+  return (await podeTerSimulacao(lead)) ? "prevista" : "nao_prevista";
 }
 
 /**
@@ -189,7 +203,7 @@ function cabeOutraVersao(
 /** Há PDF para sair agora? (A primeira simulação, ou uma com o valor novo.) */
 export async function temSimulacaoParaMandar(leadId: string): Promise<boolean> {
   const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
-  if (!lead || !podeTerSimulacao(lead)) return false;
+  if (!lead || !(await podeTerSimulacao(lead))) return false;
   return cabeOutraVersao(await simulacoesEnviadas(lead.id), valoresDoLead(lead));
 }
 
@@ -214,7 +228,7 @@ export async function talvezEnviarSimulacao(
 ): Promise<boolean> {
   try {
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
-    if (!lead || !podeTerSimulacao(lead)) return false;
+    if (!lead || !(await podeTerSimulacao(lead))) return false;
     const anteriores = await simulacoesEnviadas(lead.id);
     const atual = valoresDoLead(lead);
     const ultima = anteriores[anteriores.length - 1];
@@ -233,7 +247,7 @@ export async function talvezEnviarSimulacao(
       return false;
     }
 
-    const config = await getSimulacaoConfig();
+    const config = await configDoLead(lead);
     const sim = buildProposta(
       {
         clientName: lead.nome,
