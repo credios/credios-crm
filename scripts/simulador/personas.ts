@@ -102,6 +102,17 @@ export const PERSONAS: Persona[] = [
   },
   // ── Heloísa, no atendimento por IA ───────────────────────────────────────
   {
+    id: "heitor",
+    com: "consultor",
+    orientacao: "Marcamos uma conversa e ele não apareceu nem respondeu. Está sem tempo: atenda tudo por aqui e não ofereça reunião nem ligação. Ele quer entender taxa e prazo por causa do fluxo de caixa e está comparando com outras empresas. Disse que só manda documento depois de entender a operação: tire as dúvidas antes de falar em documentos.",
+    lead: { nome: "Heitor Sampaio", ocupacao: "Empresário", estadoCivil: "União Estável", cidade: "Belém", estado: "PA", tipoImovel: "Sala comercial", valorCreditoCentavos: mil(700), valorImovelCentavos: mil(1300), objetivoCredito: "Outro" },
+    historico: [
+      ["n", "Opa Heitor, acredito que tenha ficado enrolado. Podemos falar durante a tarde, no horário que quiser. É só me sinalizar. Obrigado"],
+      ["n", "Oi Heitor, tudo bem? Imagino que a semana esteja corrida, então podemos resolver tudo por aqui mesmo, sem precisar de reunião. Você não perde nada com isso: tiro as suas dúvidas pelo WhatsApp e já dou andamento no seu pedido.\n\nVocê tinha comentado que quer ver taxa e prazo por causa do fluxo de caixa. Posso começar te passando como ficam as parcelas dos R$ 700 mil em cada prazo?"],
+    ],
+    quem: "Heitor, 52, dono de uma empresa de manutenção industrial. Ocupado, manda mensagem curta entre um compromisso e outro. Pensa em fluxo de caixa: quer parcela fixa, sem susto de inflação, e pergunta por que não ofereceram isso. Pergunta quantos meses de carência consegue, quem vai avaliar a sala dele e quanto paga por isso, e o que acontece se desistir no meio. Está cotando com mais dois lugares. Só fala em documento depois que a conta fechar na cabeça dele.",
+  },
+  {
     id: "marlene",
     com: "heloisa",
     lead: { nome: "Marlene Costa", ocupacao: "Aposentado", cidade: "Joinville", estado: "SC", valorCreditoCentavos: mil(100), valorImovelCentavos: mil(450), objetivoCredito: "Reforma" },
@@ -130,6 +141,12 @@ export const PERSONAS: Persona[] = [
     com: "heloisa",
     lead: { nome: "Lívia Nogueira", ocupacao: "Servidor Público", cidade: "Recife", estado: "PE", tipoImovel: "Apartamento", valorCreditoCentavos: mil(150), valorImovelCentavos: mil(500), objetivoCredito: "Investimento" },
     quem: "Lívia, 38, analista do tribunal. Detalhista: lê tudo, aponta contradição, pergunta o porquê das coisas ('por que vocês precisam do meu extrato?', 'mas antes você disse 7 dias'). Está comparando com a Creditas e com o banco dela. Gosta de resposta precisa e honesta, inclusive 'isso eu não sei'. Apartamento quitado, no nome dela.",
+  },
+  {
+    id: "raquel",
+    com: "heloisa",
+    lead: { nome: "Raquel Antunes", ocupacao: "Autônomo", cidade: "Campinas", estado: "SP", tipoImovel: "Apartamento", valorCreditoCentavos: mil(220), valorImovelCentavos: mil(700), objetivoCredito: "Investimento" },
+    quem: "Raquel, 34, fisioterapeuta, vai abrir uma clínica com uma sócia que não é da família. Acha que a renda dela sozinha não basta e pergunta se pode somar a da sócia, e o que a sócia teria de mandar. Pergunta se alguém vai entrar no apartamento dela para avaliar, quem paga isso, e se dá para começar a pagar só depois que a clínica abrir, daqui a uns três meses. Animada, manda duas perguntas por vez.",
   },
   {
     id: "edson",

@@ -208,8 +208,11 @@ function fecho(f: Folha, y: number, chamada: Chamada, condicoes: string, numero:
   return y + 22 + 24;
 }
 
-/** O que o cliente paga por fora, contando o seguro que o admin tirou da conta. */
-function pagosAParte(sim: PropostaFaixaResult, documento: Documento): string {
+/**
+ * O que esta conta não soma, contando o seguro que o admin tirou dela. Não é "pago
+ * à parte": a avaliação o banco paga e inclui no contrato (owner, 29/12/2026).
+ */
+function foraDaConta(sim: PropostaFaixaResult, documento: Documento): string {
   const seguro = segurosAParte(sim)?.replace(/ \(.*\)$/, "").toLowerCase();
   const itens = [
     ...(seguro ? [seguro] : []),
@@ -217,7 +220,7 @@ function pagosAParte(sim: PropostaFaixaResult, documento: Documento): string {
     "cartório",
     ...(documento === "Proposta" ? ["tarifa mensal, quando houver"] : []),
   ];
-  return `São pagos à parte: ${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}.`;
+  return `Não estão nesta conta: ${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}.`;
 }
 
 export function primeiraPagina(
@@ -244,7 +247,7 @@ export function primeiraPagina(
   const condicoes = [
     "Valores estimados: a aprovação e a taxa final dependem da análise de crédito e da avaliação do imóvel.",
     ...(sim.indexation === "pos" ? ["As parcelas são corrigidas pelo IPCA, a inflação oficial."] : []),
-    pagosAParte(sim, o.documento),
+    foraDaConta(sim, o.documento),
   ].join(" ");
   return fecho(f, y + 28, o.chamada, condicoes, `${o.documento} ${sim.simulationId}, de ${dataBr(sim.generatedAt)}`);
 }

@@ -323,7 +323,7 @@ function Parcelas({ sim }: { sim: PropostaFaixaResult }) {
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          São pagos à parte: {seguro ? `${seguro}, ` : ""}avaliação do imóvel e cartório.
+          Não estão nesta conta: {seguro ? `${seguro}, ` : ""}avaliação do imóvel e cartório.
         </p>
       </CardContent>
     </Card>

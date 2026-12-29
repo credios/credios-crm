@@ -95,6 +95,8 @@ export function decidirAudio(s: SituacaoAudio): DecisaoAudio {
   if (s.jaMandou || s.momento !== "conhecendo" || !podeOuvir(s)) return "nao";
   const t = normalizar(s.doCliente);
   if (RE_OUTRO_ASSUNTO.some((re) => re.test(t)) || querConferirContato(s.doCliente)) return "nao";
+  // O áudio fala em vistoria: contradiz quem acabou de ler que em apartamento não vai ninguém.
+  if (s.nossas.some((n) => RE_AVALIA_A_DISTANCIA.test(normalizar(n)))) return "nao";
   // Já leu a mesma explicação: o áudio só repetiria.
   const jaSabe = pontosJaDitos(s.nossas);
   if ((["parceiros", "sem_compromisso", "caminho"] as const).every((p) => jaSabe.has(p))) return "nao";
@@ -104,6 +106,9 @@ export function decidirAudio(s: SituacaoAudio): DecisaoAudio {
   if (s.rodadas < s.aPartirDe || RE_CONTA.test(t)) return "nao";
   return RE_PERGUNTA.test(t) ? "pode" : "vai";
 }
+
+const RE_AVALIA_A_DISTANCIA =
+  /\baval[^.!?]{0,40}\b(a distancia|remot[ao])\b|\b(ninguem|nao vai ninguem|nao precisa ir ninguem)\b[^.!?]{0,25}\b(ir|vai|ai|visitar)\b/;
 
 /** O bloco do contexto sobre o áudio. Vazio quando ele não entra nesta resposta. */
 export function blocoAudio(decisao: DecisaoAudio): string {

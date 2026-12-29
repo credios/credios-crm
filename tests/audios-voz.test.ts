@@ -113,6 +113,16 @@ describe("quando o áudio cabe", () => {
     expect(decidir({ doCliente, momento: "documentos" })).toBe("nao");
     expect(decidir({ doCliente, nossas: [AUDIO.texto] })).toBe("nao");
   });
+  it("não fala em vistoria com quem já leu que o apartamento é avaliado a distância", () => {
+    for (const n of [
+      "Ninguém precisa ir aí: apartamento é avaliado a distância, comparando com imóveis da região.",
+      "A avaliação é feita a distância.",
+      "Não vai ninguém aí, pode ficar tranquila.",
+    ]) {
+      expect(decidir({ passagem: true, nossas: [n] })).toBe("nao");
+    }
+    expect(decidir({ passagem: true, nossas: ["Um avaliador vai até a casa e faz o laudo."] })).toBe("vai");
+  });
   it("nada de madrugada", () => {
     for (const [iso, cabe] of [
       ["2026-12-29T03:30:00Z", false], // 0h30

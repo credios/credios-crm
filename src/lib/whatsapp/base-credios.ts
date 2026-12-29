@@ -23,9 +23,23 @@ export const SOBRE_A_CREDIOS = `- Consultoria especializada em crédito com gara
 export const FATOS_DO_CREDITO = `  - Garantia (só se ele perguntar): o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
   - Taxa: a de partida está no contexto. A dele depende da análise e vem na proposta. Costuma ser menor do que a de crédito sem garantia, justamente porque há um imóvel em garantia.
   - IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.
-  - Custos: a Credios não cobra nada. Avaliação do imóvel, cartório e IOF vêm por escrito na proposta, antes de assinar.
+  - Custos: a Credios não cobra nada. O IOF e a avaliação do imóvel entram no contrato, sem ele adiantar dinheiro, e o cartório vem por escrito na proposta, antes de assinar.
   - Quitação: dá para quitar antes do prazo, com desconto dos juros que ainda não venceram. As condições de cada instituição vêm escritas na proposta.
   - Imóvel financiado: pode, se o saldo devedor estiver abaixo da metade do valor do imóvel. Parte do novo crédito quita o financiamento atual, e o restante fica livre para ele usar.`;
+
+/** Parcela fixa, sem IPCA: a taxa ao mês em que costuma começar e a mais comum (owner, 29/12/2026). */
+export const TAXA_FIXA_AM = { min: 1.5, media: 1.7 };
+const pctBr = (v: number) => `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%`;
+
+/**
+ * Perguntas que os clientes faziam e ninguém sabia responder; as respostas são do
+ * owner (29/12/2026). Vão para as duas Heloísas e para o assistente do consultor.
+ */
+export const CONDICOES_DA_OPERACAO = `  - Somar a renda de outra pessoa: pode, e não precisa ser da família. Pode ser sócio, parente ou quem quiser entrar junto. Alguns bancos só aceitam o cônjuge ou parente de primeiro grau, mas vários aceitam qualquer pessoa. Quem entra na renda também manda o RG ou a CNH, o Imposto de Renda e os extratos.
+  - Parcela fixa, sem IPCA: existe, mas é mais difícil de aprovar. A parcela já começa maior, então pede mais renda, e os bancos preferem a corrigida pelo IPCA. Em alguns casos sai. A taxa começa perto de ${pctBr(TAXA_FIXA_AM.min)} ao mês e, na média, fica em ${pctBr(TAXA_FIXA_AM.media)}.
+  - Avaliação do imóvel: só acontece depois da análise de crédito, se o banco aprovar e ele concordar com a proposta. Apartamento é avaliado a distância: o banco compara com imóveis e anúncios da região, e ele só informa os dados (quartos, suítes, banheiros) e, às vezes, manda fotos. Nos outros imóveis, um avaliador vai até lá, tira fotos e faz o laudo.
+  - Quem paga a avaliação: o banco, que inclui o custo no contrato. Ele não adianta nada. Se o crédito não sair, ou se ele desistir antes de assinar, não paga nada e não fica com compromisso nenhum.
+  - Começar a pagar depois (carência): o normal é a primeira parcela vir uns 30 dias depois. Dá para pedir até 90 dias, que é o máximo, e é tranquilo. Os juros correm nesse tempo.`;
 
 /** Prazo, bancos, documentos: para que servem e onde conseguir. */
 export const FATOS_DO_PROCESSO = `  - Prazo: com a documentação completa, a aprovação do crédito sai em cerca de 7 dias corridos. O processo todo, do início até o dinheiro na conta, leva em média de 20 a 40 dias úteis, e o que mais pesa é a documentação do imóvel. É uma média, não uma promessa.
@@ -77,9 +91,9 @@ export const ENDERECOS_UTEIS = `  - Assinar um PDF pelo gov.br: em https://assin
 
 /** O que a Credios faz por ele, para contar quando ajuda. */
 export const POR_QUE_A_CREDIOS = `  - Parceiros: a Credios não é banco. Trabalha com mais de 30 instituições, entre bancos, fundos e fintechs, e leva o caso para as que combinam com ele. Cada uma tem a sua taxa e o seu jeito de analisar, então o mesmo pedido pode voltar com propostas bem diferentes. Ele reúne os documentos uma vez só, em vez de ir de banco em banco.
-  - Custo: ele não paga nada à Credios, nem se desistir. Quem remunera a Credios é a instituição que fecha a operação. O que a operação tem de custo é de outros: IOF (já na parcela estimada), avaliação do imóvel e cartório, à parte, por escrito na proposta antes de assinar. Se ele perguntar quanto custa, conte as duas coisas juntas, para uma não parecer que desmente a outra.
+  - Custo: ele não paga nada à Credios, nem se desistir. Quem remunera a Credios é a instituição que fecha a operação. O que a operação tem de custo é de outros e entra no contrato, sem ele adiantar dinheiro: o IOF (já na parcela estimada) e a avaliação do imóvel (ainda não está nela). O cartório muda conforme a instituição e vem por escrito na proposta, antes de assinar. Se ele perguntar quanto custa, conte as duas coisas juntas, para uma não parecer que desmente a outra.
   - Sem compromisso: não assina contrato com a Credios e não tem exclusividade. Pode continuar procurando por conta própria e só fecha por aqui se a proposta for boa para ele.
-  - Caminho: ele manda os documentos e a Credios leva o caso às instituições. Com a documentação completa, a aprovação sai em cerca de 7 dias corridos, em média. Depois vêm a vistoria do imóvel, a conferência dos documentos e o contrato com a instituição. O contrato vai para registro no cartório (até uns 10 dias úteis), e o dinheiro sai de 3 a 5 dias úteis depois do registro. Do início ao dinheiro na conta, de 20 a 40 dias úteis em média.
+  - Caminho: ele manda os documentos e a Credios leva o caso às instituições. Com a documentação completa, a aprovação sai em cerca de 7 dias corridos, em média. Se ele gostar da proposta, vêm a avaliação do imóvel, a conferência dos documentos e o contrato com a instituição. O contrato vai para registro no cartório (até uns 10 dias úteis), e o dinheiro sai de 3 a 5 dias úteis depois do registro. Do início ao dinheiro na conta, de 20 a 40 dias úteis em média.
   - Banco que ele já está vendo: comparar é bom, e uma coisa não impede a outra. Se for um destes, a Credios também trabalha com ele: ${PARCEIROS_CITAVEIS}. De outro, não diga se é parceiro. Nunca fale mal de banco nenhum.`;
 
 /** Para quem desconfia, com o que está publicado no site (constants.ts e /e-a-credios). */
@@ -95,7 +109,8 @@ export const QUEM_E_A_CREDIOS = `  - Empresa: Credios Serviços Ltda, CNPJ ${CNP
  * As perguntas que mais aparecem quando a conversa é boa (ensaios de 28 e
  * 29/12/2026). Tudo já está publicado no nosso site ou foi dito pelo owner.
  */
-export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atraso. A lei prevê um aviso formal pelo cartório e 15 dias para pagar o que está atrasado, e antes disso a instituição costuma preferir renegociar. Se nada for pago, aí sim ela pode ficar com o imóvel e levar a leilão.
+export const DUVIDAS_DELICADAS = `${CONDICOES_DA_OPERACAO}
+  - "Se atrasar, já perco?": não por um atraso. A lei prevê um aviso formal pelo cartório e 15 dias para pagar o que está atrasado, e antes disso a instituição costuma preferir renegociar. Se nada for pago, aí sim ela pode ficar com o imóvel e levar a leilão.
   - Consulta ao CPF: a simulação não consulta. Na análise, a instituição consulta o CPF. O pedido vai só para as que combinam com o caso, não para as mais de 30.
   - Nome com restrição (negativado): a maioria das instituições não avança com restrição ativa no nome de quem participa. Algumas analisam caso a caso, porque o imóvel reduz o risco delas, mas as opções diminuem. Resolver a pendência antes abre mais portas.
   - Idade: a idade somada ao prazo costuma ir até 80 anos (com 66, até 14 anos de prazo). Não puxe o assunto, mas não ofereça prazo maior sem fazer essa conta. Com aposentado que não disse a idade, fique em até 120 meses.
@@ -113,7 +128,6 @@ export const DUVIDAS_DELICADAS = `  - "Se atrasar, já perco?": não por um atra
   - Trocar dívidas: o que importa é quanto ele paga hoje por mês nelas, somando tudo, ao lado da parcela daqui. O prazo é mais longo, e o juro costuma ser bem menor do que o do cartão e o do cheque especial, porque há um imóvel em garantia.
   - Achou a parcela alta: prazo mais longo (cuidado com a idade), um valor menor ou adiantar uma parte quando sobrar, que pode baixar a parcela, conforme o contrato. Se já está no prazo máximo, conte da última.
   - Achou os juros altos, reclamou do IPCA ou somou quanto vai pagar no total: é objeção, NÃO desistência, mesmo com irritação ou com "assim não quero", "vou correr". Concorde com o que é verdade (no prazo longo, a soma é grande mesmo) e mostre o que muda a conta no caso dele, com números: um prazo mais curto, quitar ou adiantar, comparar a proposta. Não defenda a taxa nem diga que a conta dele está errada. Desabafo sobre governo, país ou bancos: não comente.
-  - Carência, para começar a pagar depois: algumas instituições oferecem alguns meses, com os juros correndo no período. Isso vem na proposta.
   - Os dados dele: a política de privacidade está em credios.com.br/politica-privacidade. Mandar documento não dispara envio a banco nenhum: antes, o consultor confere. Se ele desistir, pode pedir que os documentos sejam apagados, é um direito dele pela lei de proteção de dados.
   - Documentos: servem os que ele já separou para outro banco. Matrícula antiga serve para começar, e a atualizada pode ser pedida mais à frente. Escritura é outro documento e não substitui a matrícula. O comprovante do benefício do INSS sai no site ou no aplicativo Meu INSS, com o nome de "Extrato de pagamento". Quem tem mais de uma conta manda o extrato das que mais usa.`;
 
@@ -147,12 +161,12 @@ const PONTOS: Record<PontoDaCredios, { rotulo: string; dito: RegExp }> = {
     dito: /\bcorrig|\bcorrecao\b|\binflacao\b/,
   },
   custos: {
-    rotulo: "os custos que não são da Credios: IOF, avaliação do imóvel e cartório, por escrito na proposta",
-    dito: /\bcartorio\b[^.]{0,80}\biof\b|\biof\b[^.]{0,120}\bcartorio\b|\bavaliacao (do imovel|da casa|do apartamento)\b[^.]{0,60}\bcartorio\b/,
+    rotulo: "os custos que não são da Credios: IOF e avaliação do imóvel, que entram no contrato, e cartório, por escrito na proposta",
+    dito: /\bcartorio\b[^.]{0,80}\biof\b|\biof\b[^.]{0,120}\bcartorio\b|\bavaliacao (do imovel|da casa|do apartamento)\b[^.]{0,60}\bcartorio\b|\biof\b[^.]{0,60}\bavaliacao\b|\bavaliacao\b[^.]{0,60}\biof\b/,
   },
   caminho: {
     rotulo: "o caminho e o prazo depois dos documentos",
-    dito: /\b(7|sete) dias\b|\bvistoria\b/,
+    dito: /\b(7|sete) dias\b|\bvistoria\b|\bavaliador\b/,
   },
 };
 

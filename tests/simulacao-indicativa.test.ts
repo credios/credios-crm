@@ -270,7 +270,7 @@ describe("PDF da simulação indicativa", () => {
       "22,44% ao ano + IPCA",
       "Valores estimados: a aprovação e a taxa final dependem da análise de crédito e da avaliação do imóvel.",
       "corrigidas pelo IPCA",
-      "São pagos à parte: avaliação do imóvel e cartório.",
+      "Não estão nesta conta: avaliação do imóvel e cartório.",
       "Válida até 26/12/2026",
       "Simulação HE-2026-0427, de 26/11/2026",
     ]) {
@@ -381,7 +381,7 @@ describe("PDF da proposta do consultor", () => {
     const sem = buildProposta(VARIANTES[6]![1], VARIANTES[6]![2], { simulationId: "HE-2026-0427" });
     const tudo = await textoDe(() => renderPropostaPdf(sem, CONTATO));
     expect(tudo).not.toMatch(/já com|Crédito com juros|IOF e seguro/);
-    expect(tudo).toContain("São pagos à parte: seguros obrigatórios, avaliação do imóvel, cartório");
+    expect(tudo).toContain("Não estão nesta conta: seguros obrigatórios, avaliação do imóvel, cartório");
   });
 
   it("contato: o que existir, tocável e dentro da página", async () => {

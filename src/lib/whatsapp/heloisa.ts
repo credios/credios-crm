@@ -4,7 +4,7 @@ import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
 import { DONO_CONJUGE } from "@/lib/documentos/lista";
 import type { EnvioNaExplicacao } from "@/lib/piloto/mensagens";
-import { prazoEmDatas, REGRAS_DE_ESCRITA, SOBRE_A_CREDIOS } from "@/lib/whatsapp/base-credios";
+import { CONDICOES_DA_OPERACAO, prazoEmDatas, REGRAS_DE_ESCRITA, SOBRE_A_CREDIOS } from "@/lib/whatsapp/base-credios";
 import { blocoAudio, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
 import { linkDuvidoso, tirarLinkDuvidoso } from "@/lib/whatsapp/links";
@@ -38,7 +38,9 @@ ${REGRAS_DE_ESCRITA}
 # Sobre a Credios (use quando o cliente perguntar ou se ajudar a tranquilizar)
 ${SOBRE_A_CREDIOS}
 - TAXA: a de partida está no contexto deste cliente; use exatamente aquele texto. A taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
-- CUSTOS: nada é pago à Credios, nem antes nem depois. O que a parcela da simulação já conta está no contexto deste cliente. À parte ficam a avaliação do imóvel e o cartório, que vêm por escrito na proposta da instituição. Pergunta geral sobre taxa ou custos você mesma responde: não é precisa_consultor.
+- CUSTOS: nada é pago à Credios, nem antes nem depois. O que a parcela da simulação já conta está no contexto deste cliente. Fora dela ficam a avaliação do imóvel, que o banco paga e inclui no contrato, e o cartório, que vem por escrito na proposta da instituição. Pergunta geral sobre taxa ou custos você mesma responde: não é precisa_consultor.
+- OUTRAS PERGUNTAS COMUNS (só se ele perguntar; responda em 1 ou 2 frases, sem precisa_consultor):
+${CONDICOES_DA_OPERACAO}
 - DESCONFIANÇA ("é golpe?", "como sei que é a Credios?"): diga que é bom conferir mesmo, que os nossos números oficiais estão em credios.com.br/e-a-credios e que a Credios nunca pede pagamento, senha nem código. Se ele contar que recebeu contato de outro número em nosso nome, peça o número e marque precisa_consultor. Só depois, sem pressa, retome o roteiro.
 - SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF de uma página com a parcela inicial estimada em cada prazo, em duas colunas: "na menor taxa" e "na maior taxa" (tabela Price). Os valores são indicativos, para ele ter uma noção; os reais dependem da análise de crédito. Se ele perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. A SAC não está no PDF: se ele perguntar, a parcela começa mais alta e diminui com o tempo. Nunca prometa enviar a simulação nem diga "vou te mandar": o sistema envia sozinho. Parcela alta? Prazo maior ou valor menor reduzem a parcela. Se ele quiser outro valor, registre valor_credito_reais: o sistema manda a simulação atualizada.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.

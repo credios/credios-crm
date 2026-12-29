@@ -17,6 +17,7 @@ import {
   pontosJaDitos,
   pontosPorDizer,
   prazoEmDatas,
+  TAXA_FIXA_AM,
   VALORES_DO_EXEMPLO,
   VOLUME_CREDIOS,
 } from "@/lib/whatsapp/base-credios";
@@ -210,6 +211,40 @@ export function tabelaDeParcelas(
     cfg,
     { simulationId: "ASSISTENTE" },
   );
+  const fixas = buildProposta(
+    { clientName: "", clientCPF: "", creditAmount: creditoReais, propertyValue: imovelReais, indexation: "pre" },
+    { ...cfg, pre: { taxaMinAm: TAXA_FIXA_AM.min, taxaMaxAm: TAXA_FIXA_AM.media } },
+    { simulationId: "ASSISTENTE" },
+  ).linhas.sort((a, b) => b.prazo - a.prazo);
+  /** Renda em que a parcela cabe na régua da proposta (hoje, 30%). */
+  const renda = (parcela: number) => parcela / (cfg.comprometimentoRendaPct / 100);
+  const primeira = (taxaAmPct: number, prazo: number, principal: number) =>
+    parcelasComSeguros({
+      sistema: "price",
+      principal,
+      taxaAmPct,
+      prazo,
+      valorImovel: imovelReais,
+      seguros: cfg.seguros,
+    })[0]!;
+  const noPrazo = (prazo: number, taxas: { min: number; max: number }, conta: (taxa: number, prazo: number) => number) => ({
+    min: conta(taxas.min, prazo),
+    max: conta(taxas.max, prazo),
+  });
+  /** Primeira parcela em 90 dias, e não em 30: dois meses de juros a mais na dívida. */
+  const comCarencia = (taxa: number, prazo: number) => primeira(taxa, prazo, p.totalTomado * (1 + taxa / 100) ** 2);
+  /** Quanto a parcela sobe a cada R$ 1.000 que entram no contrato (a avaliação, por exemplo). */
+  const porMil = (taxa: number, prazo: number) =>
+    primeira(taxa, prazo, p.totalTomado + 1000) - primeira(taxa, prazo, p.totalTomado);
+  const taxasFixas = { min: TAXA_FIXA_AM.min, max: TAXA_FIXA_AM.media };
+  const extras = p.linhas
+    .map((l) => ({
+      prazo: l.prazo,
+      carencia: noPrazo(l.prazo, p.taxaAm, comCarencia),
+      carenciaFixa: noPrazo(l.prazo, taxasFixas, comCarencia),
+      mil: { min: porMil(p.taxaAm.min, l.prazo), max: porMil(taxasFixas.max, l.prazo) },
+    }))
+    .sort((a, b) => b.prazo - a.prazo);
   /** Soma das primeiras `ate` parcelas (todas, sem `ate`). */
   const soma = (taxaAmPct: number, prazo: number, sistema: "price" | "sac" = "price", ate = prazo) =>
     parcelasComSeguros({
@@ -278,6 +313,18 @@ export function tabelaDeParcelas(
         (l) =>
           `- ${l.prazo} meses: a primeira ${faixa(l.sacPrimeira)}; soma de todas ${faixa(l.sac.soma)}${l.prazo > 60 ? `; total de quem quita depois de 5 anos ${faixa(l.sac.em5)}` : ""}`,
       ),
+      `Parcela fixa, sem IPCA, só se ele perguntar ou se o incômodo for a correção (já com IOF e seguros; o primeiro valor é a ${pct(TAXA_FIXA_AM.min)} ao mês, o segundo a ${pct(TAXA_FIXA_AM.media)}; o CET, só se ele perguntar):`,
+      ...fixas.map(
+        (l) => `- ${l.prazo} meses: ${reais(l.price.min)} e ${reais(l.price.max)}; CET de ${pct(l.cetAm.min)} e ${pct(l.cetAm.max)} ao mês`,
+      ),
+      `Renda para a parcela, só se ele perguntar (a referência é a parcela em até ${cfg.comprometimentoRendaPct}% da renda somada de quem entra no pedido; quem decide é a instituição):`,
+      ...linhas.map((l) => {
+        const fixa = fixas.find((f) => f.prazo === l.prazo)!.price;
+        return `- ${l.prazo} meses: com IPCA, ${faixa({ min: renda(l.price.min), max: renda(l.price.max) })}; parcela fixa, ${faixa({ min: renda(fixa.min), max: renda(fixa.max) })}`;
+      }),
+      "Com 90 dias para começar a pagar, só se ele perguntar (dois meses de juros a mais entram na dívida):",
+      ...extras.map((e) => `- ${e.prazo} meses: com IPCA, ${faixa(e.carencia)}; parcela fixa, ${faixa(e.carenciaFixa)}`),
+      `Cada R$ 1.000 a mais no contrato (a avaliação, por exemplo) aumenta a parcela em cerca de: ${extras.map((e) => `${faixa(e.mil).replace(/^de /, "")} em ${e.prazo} meses`).join("; ")}.`,
       `CET, só se ele perguntar (soma juros, IOF e seguros; falta avaliação e cartório): ${linhas.map((l) => `${l.prazo} meses, de ${pct(l.cetAm.min)} a ${pct(l.cetAm.max)} ao mês + IPCA`).join("; ")}.`,
       `Taxas usadas: de ${pct(p.taxaAm.min)} a ${pct(p.taxaAm.max)} ao mês + IPCA.`,
     ].join("\n"),
@@ -286,6 +333,10 @@ export function tabelaDeParcelas(
         creditoReais,
         imovelReais,
         p.totalTomado - creditoReais,
+        ...fixas.flatMap((l) => [l.price.min, l.price.max, renda(l.price.min), renda(l.price.max)]),
+        ...linhas.flatMap((l) => [renda(l.price.min), renda(l.price.max)]),
+        1000,
+        ...extras.flatMap((e) => [e.carencia, e.carenciaFixa, e.mil].flatMap((r) => [r.min, r.max])),
         ...linhas.flatMap((l) =>
           [l.price, l.soma, ...l.corrigida, ...l.quitar, ...l.quitar.map((q) => q.total), l.sacPrimeira, l.sac.soma, l.sac.em5].flatMap(
             (r) => [r.min, r.max],
@@ -296,7 +347,8 @@ export function tabelaDeParcelas(
         p.taxaAm.min,
         p.taxaAm.max,
         IPCA_DO_EXEMPLO,
-        ...linhas.flatMap((l) => [l.cetAm.min, l.cetAm.max].map((v) => Math.round(v * 100) / 100)),
+        cfg.comprometimentoRendaPct,
+        ...[...linhas, ...fixas].flatMap((l) => [l.cetAm.min, l.cetAm.max].map((v) => Math.round(v * 100) / 100)),
       ],
     },
   };
@@ -451,6 +503,8 @@ export async function montarContexto(p: {
         cfg.pos.taxaMinAm,
         cfg.pos.taxaMaxAm,
         ...IOF_CITAVEL,
+        TAXA_FIXA_AM.min,
+        TAXA_FIXA_AM.media,
         ...(tabela?.numeros.percentuais ?? []),
         ...percentuais(nossa),
       ],
