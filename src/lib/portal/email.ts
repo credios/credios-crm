@@ -6,16 +6,13 @@ import {
   CLIENT_EMAIL_FROM,
   renderClientEmail,
 } from "@/lib/notifications/client-email";
+import { comSaudacao, nomeNaSaudacao } from "@/lib/notifications/nome-na-saudacao";
 
 const apiKey = process.env.RESEND_API_KEY;
 const replyTo = process.env.EMAIL_REPLY_TO;
 const resend = apiKey ? new Resend(apiKey) : null;
 
 const FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
-
-function primeiroNome(nome: string): string {
-  return nome.trim().split(/\s+/)[0] || nome;
-}
 
 /**
  * E-mail personalizado que convida o cliente a enviar a documentação pelo
@@ -31,7 +28,7 @@ export async function sendPortalEmail(input: {
 }): Promise<{ ok: boolean; reason?: string }> {
   if (!resend) return { ok: false, reason: "RESEND_API_KEY ausente" };
 
-  const nome = primeiroNome(input.nome);
+  const nome = nomeNaSaudacao(input.nome);
 
   if (input.comHeloisa) return enviar(input.email, assuntoDoEmail(nome), htmlComHeloisa(nome, input.url));
 
@@ -71,7 +68,7 @@ export async function sendPortalEmail(input: {
 
   const html = renderClientEmail({
     preheader: "Recebemos sua simulação — adiante sua proposta enviando seus documentos com segurança.",
-    title: `${nome}, vamos adiantar sua proposta`,
+    title: comSaudacao(nome, "vamos adiantar sua proposta"),
     intro: "Recebemos a sua simulação — e já estamos cuidando dela.",
     bodyHtml,
     cta: { href: input.url, label: "Enviar meus documentos" },
@@ -82,16 +79,16 @@ export async function sendPortalEmail(input: {
   return enviar(input.email, assuntoDoEmail(nome), html);
 }
 
-const assuntoDoEmail = (nome: string) => `${nome}, vamos adiantar sua proposta de crédito`;
+const assuntoDoEmail = (nome: string) => comSaudacao(nome, "vamos adiantar sua proposta de crédito");
 
 /** Piloto de atendimento por IA: quem conduz é quem o cliente escolheu na tela. */
-export function htmlComHeloisa(nome: string, url: string): string {
+function htmlComHeloisa(nome: string, url: string): string {
   const p = (texto: string) =>
     `<p style="margin:0 0 16px;color:#475467;font-size:16px;line-height:1.65;font-family:${FONT}">${texto}</p>`;
   const forte = (texto: string) => `<strong style="color:#0f1b3d">${texto}</strong>`;
   return renderClientEmail({
     preheader: "Recebemos a sua simulação. Este é o seu link para enviar os documentos.",
-    title: `${nome}, recebemos a sua simulação`,
+    title: comSaudacao(nome, "recebemos a sua simulação"),
     bodyHtml: [
       p(
         `Você pode seguir do jeito que preferir: com a ${forte("Heloísa")}, a nossa assistente virtual, que responde na hora pelo WhatsApp ${forte("(47)&nbsp;2017&#8209;1026")}, ou com um consultor da equipe.`,
