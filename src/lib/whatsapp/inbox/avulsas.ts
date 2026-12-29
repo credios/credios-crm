@@ -4,7 +4,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 
 import { whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
-import { pausarAssistente } from "@/lib/whatsapp/assistente/estado";
+import { pausarSeDonoAssumiu } from "@/lib/whatsapp/assistente/estado";
 import { enviarTextoWhatsApp } from "@/lib/whatsapp/meta";
 import { midiaGuardavel, removerMidiaAvulsa, salvarMidiaAvulsa } from "@/lib/whatsapp/midia";
 import type { MidiaRecebida } from "@/lib/whatsapp/responder";
@@ -162,7 +162,7 @@ export async function registrarAcompanhada(
   );
   // Reentrega do Meta (mesmo wamid) não soma de novo.
   if (m.direcao === "enviada" && r?.nova) {
-    await pausarAssistente(m.numero, r.chave, "voce_respondeu").catch((e) =>
+    await pausarSeDonoAssumiu(m.numero, r.chave).catch((e) =>
       console.error("[assistente] pausa pelo celular falhou:", e),
     );
     // Áudio transcrito e legenda de arquivo não são mensagem pronta.

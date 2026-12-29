@@ -338,7 +338,12 @@ function Cabecalho({
       <div className="flex shrink-0 items-center gap-1">
         {/* No celular os botões viram só ícone, para o nome caber. */}
         {lead && d.assistente?.acao === "desligado" ? (
-          <DialogoAssistente atual={d.assistente} esperando={esperandoNaJanela(c)} onMudar={onAssistente}>
+          <DialogoAssistente
+            atual={d.assistente}
+            esperando={esperandoNaJanela(c)}
+            podeAbrir={!c.ultimaEntradaEm || (!!c.janelaFechaEm && !c.esperando)}
+            onMudar={onAssistente}
+          >
             {(abrir) => (
               <Button
                 variant="ghost"

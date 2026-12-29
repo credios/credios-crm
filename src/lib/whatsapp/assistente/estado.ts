@@ -1,12 +1,12 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
-import { interacoes, whatsappConversas } from "../../../../db/schema";
+import { interacoes, whatsappAvulsas, whatsappConversas } from "../../../../db/schema";
 import { db } from "@/lib/db";
 import type { AssistenteDaTela } from "@/lib/whatsapp/inbox/tipos";
 
-import { KIND_ASSISTENTE, ROTULO_PAUSA, type AcaoAssistente, type MotivoPausa } from "./regras";
+import { abrindoConversa, KIND_ASSISTENTE, ROTULO_PAUSA, type AcaoAssistente, type MotivoPausa } from "./regras";
 
 // Liga/desliga do assistente por conversa. Fica como evento na ficha do lead
 // (sem tabela nova): o mais recente do número + conversa é o que vale, e a
@@ -167,6 +167,33 @@ export async function desligarAssistente(p: {
     await avisarTela(tx, p.numero, p.chave);
     return true;
   });
+}
+
+/**
+ * O dono escreveu pelo celular: o assistente sai, a não ser que seja a primeira
+ * mensagem de uma conversa que ele acabou de ligar.
+ */
+export async function pausarSeDonoAssumiu(numero: string, chave: string): Promise<void> {
+  const estado = await estadoDaConversa(numero, chave);
+  if (estado?.acao !== "ligado") return;
+  const msgs = await db
+    .select({
+      em: whatsappAvulsas.criadoEm,
+      direcao: whatsappAvulsas.direcao,
+      ecoada: whatsappAvulsas.ecoada,
+      autorId: whatsappAvulsas.autorId,
+    })
+    .from(whatsappAvulsas)
+    .where(and(eq(whatsappAvulsas.numero, numero), eq(whatsappAvulsas.chave, chave)))
+    .orderBy(desc(whatsappAvulsas.criadoEm))
+    .limit(30);
+  const conversa = msgs.reverse().map((m) => ({
+    em: m.em,
+    entrada: m.direcao === "recebida",
+    doAssistente: m.direcao === "enviada" && !m.ecoada && !m.autorId,
+  }));
+  if (abrindoConversa(conversa, estado.em)) return;
+  await pausarAssistente(numero, chave, "voce_respondeu");
 }
 
 /** O assistente parou sozinho. Null = já não estava ligado (outro processo pausou antes). */

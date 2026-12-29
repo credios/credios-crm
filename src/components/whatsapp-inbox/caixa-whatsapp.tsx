@@ -10,6 +10,7 @@ import { conferirAnexo } from "@/lib/whatsapp/inbox/anexos";
 import { NUMERO_PRINCIPAL } from "@/lib/whatsapp/inbox/numeros";
 import type { ConversaResumo, FiltroConversas, MensagemInbox, NumeroInbox } from "@/lib/whatsapp/inbox/tipos";
 
+import type { MudarAssistente } from "./assistente";
 import { PainelConversa, type DetalheConversa, type MensagemTela } from "./conversa";
 import type { RotulosParceiro } from "./formatos";
 import { ListaConversas } from "./lista-conversas";
@@ -624,7 +625,7 @@ export function CaixaWhatsapp({
     }
   }
 
-  async function mudarAssistente(chave: string, numeroId: string, p: { ligado: boolean; orientacao?: string }) {
+  async function mudarAssistente(chave: string, numeroId: string, p: Parameters<MudarAssistente>[0]) {
     // Lança em caso de erro: o diálogo fica aberto com a orientação escrita.
     try {
       await lerJson(

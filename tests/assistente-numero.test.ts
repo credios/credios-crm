@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { msgDocumentosDoConsultor, statusEssenciais } from "@/lib/documentos/essenciais";
 import { PROMPT_ASSISTENTE, SCHEMA_ASSISTENTE } from "@/lib/whatsapp/assistente/prompt";
 import {
+  abrindoConversa,
   idDaResposta,
   limparEscrita,
   MOTIVOS_DA_IA,
@@ -340,5 +341,24 @@ describe("taxa que o cliente trouxe de outro lugar", () => {
 describe("mais de 30 instituições", () => {
   it("conta também quando a frase inverte a ordem", () => {
     expect([...pontosJaDitos(["levo às instituições que combinam com ele, entre mais de 30."])]).toContain("parceiros");
+  });
+});
+
+describe("abrir a conversa com o assistente ligado", () => {
+  const ligado = new Date("2026-12-29T12:00:00Z");
+  const m = (min: number, entrada: boolean, doAssistente = false) => ({
+    em: new Date(ligado.getTime() + min * 60_000),
+    entrada,
+    doAssistente,
+  });
+  it("a primeira mensagem do dono pelo celular não tira o assistente", () => {
+    expect(abrindoConversa([m(1, false)], ligado)).toBe(true);
+    expect(abrindoConversa([m(-60, false), m(1, false)], ligado)).toBe(true);
+  });
+  it("depois de o cliente ou o assistente falar, o dono assumiu", () => {
+    expect(abrindoConversa([m(-1, true), m(1, false)], ligado)).toBe(false);
+    expect(abrindoConversa([m(1, false), m(2, true), m(3, false)], ligado)).toBe(false);
+    expect(abrindoConversa([m(-1, false, true), m(1, false)], ligado)).toBe(false);
+    expect(abrindoConversa([m(1, false, true), m(2, false)], ligado)).toBe(false);
   });
 });

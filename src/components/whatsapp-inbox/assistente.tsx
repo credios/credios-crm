@@ -16,33 +16,49 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { LIMITE_ORIENTACAO } from "@/lib/whatsapp/assistente/limites";
+import { LIMITE_TEXTO } from "@/lib/whatsapp/inbox/regras";
 import type { AssistenteDaTela } from "@/lib/whatsapp/inbox/tipos";
 
 /** Lança em caso de erro: o diálogo fica aberto com o texto. */
-export type MudarAssistente = (p: { ligado: boolean; orientacao?: string }) => Promise<void>;
+export type MudarAssistente = (p: {
+  ligado: boolean;
+  orientacao?: string;
+  mensagem?: { texto: string; clientId: string };
+}) => Promise<void>;
 
 /** Liga o assistente (ou troca a orientação) nesta conversa. */
 export function DialogoAssistente({
   atual,
   esperando,
+  podeAbrir = false,
   onMudar,
   children,
 }: {
   atual: AssistenteDaTela;
   /** O cliente está sem resposta: ao ligar, ela já sai. */
   esperando: boolean;
+  /** Dá para mandar a primeira mensagem ao ligar (o assistente só responde). */
+  podeAbrir?: boolean;
   onMudar: MudarAssistente;
   children: (abrir: () => void) => ReactNode;
 }) {
   const [aberto, setAberto] = useState(false);
   const [orientacao, setOrientacao] = useState("");
+  const [mensagem, setMensagem] = useState("");
+  // O mesmo id até dar certo: clicar de novo depois de um erro não manda duas vezes.
+  const [clientId, setClientId] = useState("");
   const [salvando, setSalvando] = useState(false);
   const ligado = atual.acao === "ligado";
+  const abre = podeAbrir && !ligado;
 
   async function salvar() {
     setSalvando(true);
     try {
-      await onMudar({ ligado: true, orientacao: orientacao.trim() });
+      await onMudar({
+        ligado: true,
+        orientacao: orientacao.trim(),
+        ...(abre && mensagem.trim() ? { mensagem: { texto: mensagem.trim(), clientId } } : {}),
+      });
       setAberto(false);
     } catch {
       // Quem chama já mostrou o erro.
@@ -55,6 +71,8 @@ export function DialogoAssistente({
     <>
       {children(() => {
         setOrientacao(atual.orientacao);
+        setMensagem("");
+        setClientId(crypto.randomUUID());
         setAberto(true);
       })}
       <Dialog open={aberto} onOpenChange={(o) => !salvando && setAberto(o)}>
@@ -77,6 +95,22 @@ export function DialogoAssistente({
               placeholder="Ex.: confirme de quem é o imóvel e mande o link dos documentos. Não fale de renda."
             />
           </div>
+          {abre ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="abertura-assistente">Primeira mensagem (opcional)</Label>
+              <Textarea
+                id="abertura-assistente"
+                value={mensagem}
+                onChange={(e) => setMensagem(e.target.value)}
+                maxLength={LIMITE_TEXTO}
+                rows={5}
+                placeholder="Sai agora, pelo seu número. O assistente assume quando o cliente responder."
+              />
+              <p className="text-xs text-fg-secondary">
+                O WhatsApp só entrega se o cliente escreveu nas últimas 24 horas.
+              </p>
+            </div>
+          ) : null}
           <p className="text-xs text-fg-secondary">
             Ele para e avisa você por e-mail se o cliente pedir ligação ou condição especial, perguntar se fala com um
             robô ou trouxer algo que só você responde. Se você escrever na conversa, ele também sai.

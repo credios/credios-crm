@@ -123,6 +123,17 @@ const JANELA_FECHADA: ResultadoEnvio = {
   erro: "Já passaram 24h da última mensagem do cliente: o WhatsApp só deixa responder quando ele escrever de novo.",
 };
 
+/** O último número exato desta conversa no número acompanhado, de qualquer lado. */
+async function ultimoTelefone(chave: string, numero: string): Promise<string | null> {
+  const [r] = await db
+    .select({ telefone: whatsappAvulsas.telefone })
+    .from(whatsappAvulsas)
+    .where(and(eq(whatsappAvulsas.numero, numero), eq(whatsappAvulsas.chave, chave)))
+    .orderBy(desc(whatsappAvulsas.criadoEm))
+    .limit(1);
+  return r?.telefone || null;
+}
+
 /** Texto, ou o arquivo com o texto de legenda. Sem o número, sai pelo da Heloísa. */
 function mandar(destino: string, texto: string, anexo: AnexoPronto | null, de?: string) {
   return anexo
@@ -345,6 +356,12 @@ export async function responderPeloProprioNumero(p: {
   voz?: Voz;
   clientId: string;
   usuario: { id: string } | null;
+  /**
+   * Primeira mensagem, ao ligar o assistente. Sem nenhuma mensagem do cliente
+   * no CRM (ele respondeu antes de o número ser conectado, ou nunca), não
+   * sabemos se a janela está aberta: quem decide é o Meta.
+   */
+  abertura?: { whatsappDoLead: string | null };
 }): Promise<ResultadoEnvio> {
   if (!ehChaveValida(p.chave)) return { ok: false, status: 404, erro: "Conversa não encontrada." };
   const estado = await estadoDoPedido([], p.clientId);
@@ -352,20 +369,23 @@ export async function responderPeloProprioNumero(p: {
   if (estado === "enviada") return { ok: true, mensagem: null, leadId: null };
 
   const entrada = await ultimaEntrada(p.chave, [], p.numero);
-  if (!entrada || !janelaAberta(entrada.em)) return recusarComAnexo(JANELA_FECHADA, p.anexo);
-  if (!entrada.waId) return recusarComAnexo({ ok: false, status: 404, erro: "Conversa não encontrada." }, p.anexo);
+  if (entrada ? !janelaAberta(entrada.em) : !p.abertura) return recusarComAnexo(JANELA_FECHADA, p.anexo);
+  const destino =
+    entrada?.waId ||
+    (p.abertura ? (await ultimoTelefone(p.chave, p.numero)) || destinoMeta(p.abertura.whatsappDoLead) : null);
+  if (!destino) return recusarComAnexo({ ok: false, status: 404, erro: "Conversa não encontrada." }, p.anexo);
   const preparo = p.anexo ? await prepararAnexo(p.anexo) : null;
   if (preparo && "erro" in preparo) return { ok: false, ...preparo };
   const anexo = preparo?.anexo ?? null;
 
   // Ele mesmo respondeu: o assistente sai ANTES do envio, para uma resposta em
   // preparo desistir.
-  if (p.usuario) {
+  if (p.usuario && !p.abertura) {
     await pausarAssistente(p.numero, p.chave, "voce_respondeu").catch((e) =>
       console.error("[assistente] pausa pela tela falhou:", e),
     );
   }
-  const r = await enviarAvulsa({ ...p, anexo, destino: entrada.waId });
+  const r = await enviarAvulsa({ ...p, anexo, destino });
   // Legenda de arquivo não é mensagem pronta (igual ao que ele manda pelo celular).
   if (r.ok) await registrarEnvioNaFicha(p.numero, p.chave, anexo || p.voz ? null : p.texto);
   return r;

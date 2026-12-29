@@ -10,9 +10,10 @@ import { LIMITE_ORIENTACAO } from "@/lib/whatsapp/assistente/limites";
 import { comecarAssistente } from "@/lib/whatsapp/assistente/responder";
 import { contatoBloqueado } from "@/lib/whatsapp/bloqueio";
 import { adminDaCaixa, SEM_CACHE } from "@/lib/whatsapp/inbox/acesso";
+import { responderPeloProprioNumero } from "@/lib/whatsapp/inbox/enviar";
 import { leadDaConversa } from "@/lib/whatsapp/inbox/ficha";
 import { NUMERO_PRINCIPAL, numeroParaEnviar } from "@/lib/whatsapp/inbox/numeros";
-import { ehChaveValida } from "@/lib/whatsapp/inbox/regras";
+import { ehChaveValida, LIMITE_TEXTO, normalizarTexto } from "@/lib/whatsapp/inbox/regras";
 
 type Ctx = { params: Promise<{ chave: string }> };
 
@@ -20,6 +21,8 @@ const corpo = z.object({
   numero: z.string().max(40),
   ligado: z.boolean(),
   orientacao: z.string().max(LIMITE_ORIENTACAO).optional(),
+  /** Sai agora, pelo número dele, antes de o assistente assumir. */
+  mensagem: z.object({ texto: z.string().max(LIMITE_TEXTO), clientId: z.uuid() }).optional(),
 });
 
 // Ligou com mensagem do cliente esperando: a resposta sai logo depois (lê
@@ -27,7 +30,7 @@ const corpo = z.object({
 export const maxDuration = 300;
 
 /**
- * POST /api/admin/whatsapp/conversas/[chave]/assistente  { numero, ligado, orientacao? }
+ * POST /api/admin/whatsapp/conversas/[chave]/assistente  { numero, ligado, orientacao?, mensagem? }
  * Liga ou desliga o assistente que responde em nome de quem está usando, pelo
  * número DELE, só nesta conversa. Nunca no número da Heloísa nem no de outra pessoa.
  */
@@ -63,6 +66,19 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       if (isSystemTerminal(lead.status)) return recusar("Este lead está encerrado. Reabra antes de ligar o assistente.");
       if (await contatoBloqueado(lead.whatsapp)) return recusar("Este cliente pediu para não receber mensagens.");
       leadId = lead.id;
+      const abertura = parsed.data.mensagem && normalizarTexto(parsed.data.mensagem.texto);
+      if (parsed.data.mensagem && abertura) {
+        const r = await responderPeloProprioNumero({
+          numero: numero.id,
+          chave,
+          texto: abertura,
+          clientId: parsed.data.mensagem.clientId,
+          usuario: { id: user.id },
+          abertura: { whatsappDoLead: lead.whatsapp },
+        });
+        // Não saiu: nada foi ligado, e a tela mostra o motivo.
+        if (!r.ok) return NextResponse.json({ error: r.erro }, { status: r.status });
+      }
       await ligarAssistente({
         numero: numero.id,
         chave,

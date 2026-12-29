@@ -143,6 +143,19 @@ export function semResposta<M extends { id: string; entrada: boolean; clientId: 
 }
 
 /** Uma parte da resposta a esta mensagem foi tentada e não chegou? */
+/**
+ * O dono escreveu depois de ligar e antes de qualquer resposta (do cliente ou
+ * do assistente): é a mensagem que abre a conversa, e o assistente continua.
+ */
+export function abrindoConversa(
+  msgs: { em: Date; entrada: boolean; doAssistente: boolean }[],
+  ligadoEm: Date,
+): boolean {
+  const antes = msgs.filter((m) => m.em < ligadoEm).at(-1);
+  if (antes && (antes.entrada || antes.doAssistente)) return false;
+  return !msgs.some((m) => m.em >= ligadoEm && (m.entrada || m.doAssistente));
+}
+
 export function respostaNaoSaiu(
   msgs: { clientId: string | null; naoSaiu: boolean }[],
   mensagemDoClienteId: string,
