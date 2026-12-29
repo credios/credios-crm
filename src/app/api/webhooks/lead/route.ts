@@ -30,6 +30,7 @@ import {
 } from "@/lib/score/gate";
 import { formatProperName } from "@/lib/formatters/proper-name";
 import { aceitaContatoAutomatizado, ehCgi } from "@/lib/produtos";
+import { registrarAutorizacaoCredito } from "@/lib/leads/autorizacao-credito";
 import { registrarDuplicidadeCpf } from "@/lib/leads/duplicidade-cpf";
 import { detectarValoresSuspeitos } from "@/lib/leads/valores-suspeitos";
 import { sendPortalEmail } from "@/lib/portal/email";
@@ -344,6 +345,18 @@ export async function POST(request: NextRequest) {
   // Só chega no envio final do cadastro — ausente no parcial e na recusa.
   const metaEventId = emptyToNull(payload.meta_event_id ?? null);
 
+  // Só o envio final do simulador traz o aceite do SCR.
+  const registrarAceite = async (leadId: string) => {
+    if (!payload.autorizacao_credito) return;
+    await registrarAutorizacaoCredito(leadId, {
+      autorizacao: payload.autorizacao_credito,
+      cpf: normalizarCpf(emptyToNull(payload.cpf ?? null)),
+      ip: emptyToNull(payload.client_ip ?? null),
+      userAgent: emptyToNull(payload.client_user_agent ?? null),
+      envioId: payload.envio_id ?? null,
+    });
+  };
+
   // 3b. Enriquecimento de lead parcial (fluxo simulador 2-etapas do site).
   //
   // O site captura nome+telefone+valores numa 1ª etapa (mini-form inline da
@@ -486,6 +499,7 @@ export async function POST(request: NextRequest) {
         }`,
         metadata: (duplicidadeCpf ? { duplicidade_lead_existente_id: duplicidadeCpf } : {}) as never,
       });
+      await registrarAceite(existing.id);
 
       // Virou Perfil A só agora (valores mudaram na 2ª etapa) e está sem dono:
       // roteia — nenhum Perfil A fica sem consultor.
@@ -1074,6 +1088,8 @@ export async function POST(request: NextRequest) {
       { status: 500 },
     );
   }
+
+  await registrarAceite(newLead.id);
 
   // 12. Audit + email — TODOS via after() pra não bloquear resposta nem
   // serem cortados pelo serverless.

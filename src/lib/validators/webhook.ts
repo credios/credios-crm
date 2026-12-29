@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { produtoSchema } from "@/lib/produtos";
+import { autorizacaoCreditoSchema } from "@/lib/validators/autorizacao-credito";
 import { condominioWebhookSchema } from "@/lib/validators/condominio";
 
 const estadoCivilEnum = z.enum([
@@ -168,6 +169,9 @@ export const webhookLeadPayloadSchema = z
     // da Conversions API.
     client_ip: z.string().trim().max(64).optional().or(z.literal("")),
     client_user_agent: z.string().trim().max(1000).optional().or(z.literal("")),
+    // Aceite da consulta ao SCR, também montado pelo servidor do site. Bloco
+    // fora do formato é ignorado: não vale perder o lead por causa dele.
+    autorizacao_credito: autorizacaoCreditoSchema.optional().catch(undefined),
     // IDs do anúncio, dos parâmetros de URL.
     meta_campaign_id: z.string().trim().max(64).optional().or(z.literal("")),
     meta_adset_id: z.string().trim().max(64).optional().or(z.literal("")),

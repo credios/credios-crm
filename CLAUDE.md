@@ -1126,3 +1126,13 @@ Plano em `docs/plano-parceiros-heloisa.md`, conversas de exemplo em `docs/conver
 
 **Simulador de clientes** (`scripts/simulador/`): 16 clientes inventados conversam com o código de verdade (banco local em memória, WhatsApp e e-mail interceptados, nada sai para a internet além da IA), e um revisor dá nota de naturalidade e utilidade e aponta frase por frase o que soou robótico. **Rode antes de mudar prompt de conversa**, compare com a rodada anterior e leia as conversas, não só a nota.
 - `cd scripts/simulador && npm i` (1ª vez) e `ANTHROPIC_PROFILE=credios-agentes node rodar.mjs <rodada> [ids|consultor|heloisa]` (cerca de 4 min e US$ 6 nos 16); `node rodar.mjs comparar <antes> <depois>`; `node ler.mjs <rodada> <ids>`; `node problemas.mjs <rodada>`. As rodadas ficam só na máquina (`rodadas/`, fora do git). Nunca usar cliente de verdade.
+
+---
+
+## 27. Autorização de consulta de crédito (SCR) no simulador (decisões do owner, 29/12/2026)
+
+- A última tela do simulador do site traz, em letra miúda logo **acima** do botão, a autorização de consulta ao SCR; concluir é aceitar. **O texto nunca cita uma instituição específica**: fala em "instituições de crédito parceiras", com link para `/instituicoes-parceiras`.
+- **O aceite fica registrado** na ficha como `evento_sistema` (`kind: autorizacao_credito`, `src/lib/leads/autorizacao-credito.ts`): texto lido, versão, hora do servidor, IP, navegador, CPF e a lista de parceiras publicada naquele dia. Texto, hora e lista são montados pelo servidor do site; o navegador só informa a versão. Bloco fora do formato é ignorado, nunca derruba o lead. Não sai pelo conector do Claude.
+- Mudou o texto: versão nova em `src/lib/autorizacao-credito.ts` do site, mantendo as antigas.
+- **Só conclui com o texto na tela** (revisão de UX, 29/12/2026): o Enter e a tecla do teclado do celular não enviam se a frase estiver fora da tela; a página rola até ela e o foco vai ao botão. O link guarda as respostas (sem CPF e e-mail), porque no navegador do Instagram e do Facebook ele pode abrir na mesma aba.
+- Só cobre quem conclui o simulador. Lead criado à mão, cônjuge que compõe renda e clientes anteriores a esta data **não** têm o aceite.
