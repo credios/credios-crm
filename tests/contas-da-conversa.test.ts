@@ -79,6 +79,7 @@ describe("condições que o owner confirmou", () => {
     expect(readFileSync("src/lib/whatsapp/heloisa.ts", "utf8")).toContain("${CONDICOES_DA_OPERACAO}");
     expect(CONDICOES_DA_OPERACAO).toMatch(/1,5% ao mês.*1,7%/);
     expect(CONDICOES_DA_OPERACAO).toContain("até 90 dias");
+    expect(CONDICOES_DA_OPERACAO).toMatch(/Nome negativado.*não impede/);
     expect(CONDICOES_DA_OPERACAO).not.toContain("—");
   });
 });

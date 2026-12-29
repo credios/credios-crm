@@ -113,6 +113,13 @@ export const PERSONAS: Persona[] = [
     quem: "Heitor, 52, dono de uma empresa de manutenção industrial. Ocupado, manda mensagem curta entre um compromisso e outro. Pensa em fluxo de caixa: quer parcela fixa, sem susto de inflação, e pergunta por que não ofereceram isso. Pergunta quantos meses de carência consegue, quem vai avaliar a sala dele e quanto paga por isso, e o que acontece se desistir no meio. Está cotando com mais dois lugares. Só fala em documento depois que a conta fechar na cabeça dele.",
   },
   {
+    id: "sergio",
+    com: "consultor",
+    lead: { nome: "Sérgio Prado", ocupacao: "Empresário", estadoCivil: "Casado(a)", cidade: "Ribeirão Preto", estado: "SP", valorCreditoCentavos: mil(500), valorImovelCentavos: mil(1200), objetivoCredito: "Quitar Dívidas" },
+    historico: [["n", "Oi Sérgio, aqui é o Gabriel, da Credios. Vi a sua simulação de R$ 500 mil para quitar dívidas. Me conta, o que você quer resolver primeiro?"]],
+    quem: "Sérgio, 49, dono de uma transportadora pequena com um sócio. Está sufocado: dois empréstimos de capital de giro caros, cheque especial e fornecedor atrasado. A empresa está negativada e o CPF do sócio também; o dele ainda não. Tem vergonha, conta aos poucos e já levou não de dois bancos. Quer saber se isso já elimina, se vai adiantar mandar documento ou se é perda de tempo, e se dá para juntar tudo numa parcela só. Se sentir julgamento ou promessa fácil, desconfia. Mais para o fim pergunta de um parcelamento de imposto atrasado com a Receita.",
+  },
+  {
     id: "marlene",
     com: "heloisa",
     lead: { nome: "Marlene Costa", ocupacao: "Aposentado", cidade: "Joinville", estado: "SC", valorCreditoCentavos: mil(100), valorImovelCentavos: mil(450), objetivoCredito: "Reforma" },
