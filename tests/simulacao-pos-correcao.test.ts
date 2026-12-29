@@ -7,6 +7,7 @@ const estado = vi.hoisted(() => ({
   consultas: 0,
   enviados: [] as string[],
   gravados: [] as string[],
+  anteriores: [] as { metadata: Record<string, unknown> }[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -23,7 +24,7 @@ vi.mock("@/lib/db", async () => {
               estado.consultas += 1;
               return estado.consultas === 1 ? [] : [{ id: "i1" }];
             },
-            orderBy: async () => [],
+            orderBy: async () => estado.anteriores,
           }),
         }),
       }),
@@ -47,7 +48,7 @@ vi.mock("@/lib/whatsapp/meta", () => ({
 }));
 
 import { detectarValoresSuspeitos, revisaoPorCorrecao } from "@/lib/leads/valores-suspeitos";
-import { estadoNoRoteiro, talvezEnviarSimulacao } from "@/lib/whatsapp/simulacao";
+import { estadoNoRoteiro, talvezEnviarSimulacao, temSimulacaoParaMandar } from "@/lib/whatsapp/simulacao";
 
 type Lead = Parameters<typeof estadoNoRoteiro>[0];
 const base = {
@@ -79,6 +80,7 @@ beforeEach(() => {
   estado.consultas = 0;
   estado.enviados = [];
   estado.gravados = [];
+  estado.anteriores = [];
 });
 
 describe("simulação depois da correção", () => {
@@ -106,5 +108,14 @@ describe("simulação depois da correção", () => {
   it("corrigido, mas o pedido passa de 60% do imóvel: não manda", async () => {
     expect(await enviar(corrigido(400_000))).toBe(false);
     expect(estado.enviados).toEqual([]);
+  });
+
+  it("só há PDF para sair quando é o primeiro ou o valor mudou (o áudio espera por ele)", async () => {
+    estado.lead = corrigido(420_000) as unknown as Record<string, unknown>;
+    expect(await temSimulacaoParaMandar("l1")).toBe(true);
+    estado.anteriores = [{ metadata: { credit_amount: 250_000, property_value: 420_000 } }];
+    expect(await temSimulacaoParaMandar("l1")).toBe(false);
+    estado.anteriores = [{ metadata: { credit_amount: 200_000, property_value: 420_000 } }];
+    expect(await temSimulacaoParaMandar("l1")).toBe(true);
   });
 });

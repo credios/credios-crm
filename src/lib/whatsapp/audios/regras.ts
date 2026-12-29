@@ -72,8 +72,8 @@ const RE_COMO_FUNCIONA =
 const RE_OUTRO_ASSUNTO = [
   // Susto com o preço ou com a soma.
   /\bcar[oa]s?\b|\bcarissim|\bsalgad|\babus|\babsurd|\bassust|\bpesad|\bpuxad|\b(o )?(dobro|triplo)\b|\bexorbitant|\bparcelas? alta|\bjuros? (muito |tao )?alt|\bpagar (quase|mais de)\b|\btudo isso\b/,
-  // Desconfiança.
-  /\bconfi(o|ar|avel|aveis|anca)\b|\bdesconfi|\bgolpe|\bfraude|\breclame aqui\b|\bcnpj\b|\b(e|eh|sao) (seri[ao]s?|segur[ao]s?|verdade)\b/,
+  // Desconfiança. (O CNPJ só conta quando ele pede o nosso: "vai pelo CNPJ" é do pedido dele.)
+  /\bconfi(o|ar|avel|aveis|anca)\b|\bdesconfi|\bgolpe|\bfraude|\breclame aqui\b|\b(qual|passa|manda|me da|informa) (e |eh )?(o |seu |o seu |me o )?cnpj\b|\b(seu|teu) cnpj\b|\bcnpj (de |da |dos )?(voces|vcs|vc|credios)\b|\b(voces|vcs|vc) (tem|possuem) cnpj\b|\b(e|eh|sao) (seri[ao]s?|segur[ao]s?|verdade)\b/,
   // Está com uma proposta na mão ou comparando números.
   /\bpropostas?\b|\d\s*%|\btaxa d[eo]s?\b|\bofereceram\b|\bme (passaram|passou)\b/,
   // Está se despedindo, ocupado, sem tempo ou adiando.

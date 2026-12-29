@@ -143,6 +143,7 @@ import {
   estadoSimulacao,
   heloisaJaFalou,
   talvezEnviarSimulacao,
+  temSimulacaoParaMandar,
   textosEnviados,
 } from "@/lib/whatsapp/simulacao";
 import {
@@ -1035,6 +1036,8 @@ async function audioDaRodada(p: {
   textoCliente: string;
   momento: Momento;
   passagem?: boolean;
+  /** O que vai escrito agora: se já conta o mesmo, o áudio não sai. */
+  comTexto?: string;
 }): Promise<{ audio: NonNullable<OpcoesTurno["audio"]>; mediaDoAudio: string | null }> {
   const nao = { audio: "nao" as const, mediaDoAudio: null };
   if (!vozLigada(p.phone)) return nao;
@@ -1050,7 +1053,7 @@ async function audioDaRodada(p: {
     aPartirDe: AUDIO_A_PARTIR_DE,
     doCliente: p.textoCliente,
     tudoDele,
-    nossas,
+    nossas: [...nossas, p.comTexto ?? ""],
     passagem: p.passagem,
     agora: new Date(),
   });
@@ -2758,8 +2761,31 @@ export async function processarConversa(
         piloto: await noPiloto(lead),
       })) || enviouAlgo;
   }
+  // Primeiro link dos documentos: logo depois da lista, o áudio do Gabriel conta
+  // o que acontece quando eles chegarem (owner, 29/12/2026).
+  if (
+    podeSimulacao &&
+    !saida.audio &&
+    saida.texto?.includes("/portal/") &&
+    !saida.tag?.contato_prometido &&
+    (await noPiloto(lead)) &&
+    !(await jaMandouLink(lead.id)) &&
+    !(await jaMandouArquivo(lead.id))
+  ) {
+    const { mediaDoAudio } = await audioDaRodada({
+      lead,
+      phone,
+      mensagens: [],
+      textoCliente: pendentes.map((p) => p.conteudo).join("\n"),
+      momento: "conhecendo",
+      passagem: true,
+      comTexto: saida.texto,
+    });
+    saida = { ...saida, audio: mediaDoAudio };
+  }
   // Com o PDF da simulação nesta rodada, o áudio fica para depois: uma coisa de cada vez.
-  const mediaId = podeSimulacao && !enviouAlgo && saida.simulacao !== "depois" ? (saida.audio ?? null) : null;
+  const pdfDepois = saida.simulacao === "depois" && !!saida.audio && (await temSimulacaoParaMandar(lead.id));
+  const mediaId = podeSimulacao && !enviouAlgo && !pdfDepois ? (saida.audio ?? null) : null;
   const partes = mediaId
     ? partesComAudio(semAnuncioDoAudio(saida.texto ?? ""), {
         apresentar: true,

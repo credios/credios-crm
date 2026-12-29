@@ -147,6 +147,27 @@ export function estadoNoRoteiro(
     : estado;
 }
 
+const valoresDoLead = (lead: LeadRow) => ({
+  credito: Math.round(lead.valorCreditoCentavos! / 100),
+  imovel: Math.round(lead.valorImovelCentavos! / 100),
+});
+
+/** Sem PDF ainda, ou o valor mudou e não chegamos ao limite de versões. */
+function cabeOutraVersao(
+  anteriores: Awaited<ReturnType<typeof simulacoesEnviadas>>,
+  atual: ReturnType<typeof valoresDoLead>,
+): boolean {
+  const ultima = anteriores[anteriores.length - 1];
+  return !ultima || (valoresMudaram(ultima, atual) && anteriores.length < MAX_SIMULACOES_POR_LEAD);
+}
+
+/** Há PDF para sair agora? (A primeira simulação, ou uma com o valor novo.) */
+export async function temSimulacaoParaMandar(leadId: string): Promise<boolean> {
+  const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+  if (!lead || !podeTerSimulacao(lead)) return false;
+  return cabeOutraVersao(await simulacoesEnviadas(lead.id), valoresDoLead(lead));
+}
+
 /**
  * Envia a SIMULAÇÃO INDICATIVA em PDF a quem respondeu a Heloísa (decisão do
  * owner, 26/11/2026). Uma vez por lead — e de novo (até 3 no total) se o
@@ -170,15 +191,10 @@ export async function talvezEnviarSimulacao(
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
     if (!lead || !podeTerSimulacao(lead)) return false;
     const anteriores = await simulacoesEnviadas(lead.id);
-    const atual = {
-      credito: Math.round(lead.valorCreditoCentavos! / 100),
-      imovel: Math.round(lead.valorImovelCentavos! / 100),
-    };
+    const atual = valoresDoLead(lead);
     const ultima = anteriores[anteriores.length - 1];
     const atualizada = !!ultima;
-    if (ultima && (!valoresMudaram(ultima, atual) || anteriores.length >= MAX_SIMULACOES_POR_LEAD)) {
-      return false;
-    }
+    if (!cabeOutraVersao(anteriores, atual)) return false;
     // Momento errado pra 1ª simulação (consultor atendendo, reunião na hora,
     // pedido de ajuda, caso já adiantado): só sai a versão atualizada.
     if (!ultima && opts.somenteAtualizacao) return false;

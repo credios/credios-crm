@@ -195,6 +195,8 @@ async function audioDaRodada(
   msgs: MensagemDaConversa[],
   abertas: MensagemDaConversa[],
   momento: Momento,
+  /** O link dos documentos vai agora, com este texto: o áudio conta o que acontece depois. */
+  comLink?: string,
 ): Promise<{ decisao: DecisaoAudio; mediaId: string | null }> {
   const nao = { decisao: "nao" as const, mediaId: null };
   if (!vozLigada(r.chave) || !vozDoDono(r.dono.nome)) return nao;
@@ -206,8 +208,9 @@ async function audioDaRodada(
     aPartirDe: AUDIO_A_PARTIR_DE,
     doCliente: abertas.map((m) => m.conteudo).join("\n"),
     tudoDele: vistas.filter((m) => m.entrada).map((m) => m.conteudo).join("\n"),
-    nossas: vistas.filter((m) => !m.entrada).map((m) => m.conteudo),
+    nossas: [...vistas.filter((m) => !m.entrada).map((m) => m.conteudo), comLink ?? ""],
     orientacao: r.estado.orientacao,
+    passagem: comLink != null,
     agora: new Date(),
   });
   if (decisao === "nao") return nao;
@@ -476,11 +479,18 @@ export async function responderComoConsultor(p: {
   }
 
   const docs = await textoDosDocumentos(lead.id, turno, documentos, linkEnviado);
-  // Quem quer mandar os documentos não espera áudio nenhum.
-  const mediaId =
-    !turno.silenciar && !docs && (r.audio.decisao === "vai" || (r.audio.decisao === "pode" && turno.audio)) ? r.audio.mediaId : null;
   const inteiro = [turno.resposta, docs].filter(Boolean).join("\n\n");
-  const partes = mediaId ? partesComAudio(inteiro, { apresentar: false }) : { antes: inteiro, depois: "" };
+  // Com o primeiro link: ele recebe a lista na hora e, depois, o áudio que conta
+  // o que acontece quando os documentos chegarem.
+  const primeiroLink = !!docs && !linkEnviado && !documentos.algumRecebido && !r.nosBancos;
+  const audio = docs
+    ? primeiroLink
+      ? await audioDaRodada({ numero, chave, dono, estado, lead }, msgs, abertas, "conhecendo", inteiro)
+      : null
+    : r.audio;
+  const mediaId =
+    !turno.silenciar && audio && (audio.decisao === "vai" || (audio.decisao === "pode" && turno.audio)) ? audio.mediaId : null;
+  const partes = mediaId ? partesComAudio(inteiro, { apresentar: false, comLink: !!docs }) : { antes: inteiro, depois: "" };
   if (!partes.antes && !mediaId) {
     await marcarResolvida(numero, chave, null, true, ultima.em);
     return completou();

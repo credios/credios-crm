@@ -83,6 +83,13 @@ describe("quando o áudio cabe", () => {
     // Já ouviu, está desconfiado ou prefere ler: texto.
     expect(decidir({ passagem: true, jaMandou: true })).toBe("nao");
     expect(decidir({ passagem: true, doCliente: "isso é golpe?" })).toBe("nao");
+    // "Vai pelo CNPJ" é do pedido dele; "qual o CNPJ de vocês?" é desconfiança.
+    for (const t of ["o que eu mando pra começar hj? é pelo cnpj mesmo", "vou de cpf, se no cnpj pode ter multa. o q precisa mandar"]) {
+      expect(decidir({ passagem: true, doCliente: t }), t).toBe("vai");
+    }
+    for (const t of ["qual o CNPJ de vocês?", "me passa o cnpj", "vcs tem cnpj?", "e o CNPJ da Credios?"]) {
+      expect(decidir({ passagem: true, doCliente: t }), t).toBe("nao");
+    }
     expect(decidir({ passagem: true, doCliente: "prefiro texto" })).toBe("nao");
     for (const t of ["anoite vejo com ela e mando\nto dirigindo agora", "amanhã mando tudo", "mando os documentos semana que vem"]) {
       expect(decidir({ passagem: true, doCliente: t }), t).toBe("nao");

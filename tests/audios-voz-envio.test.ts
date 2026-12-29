@@ -206,10 +206,25 @@ describe("no número do Gabriel", () => {
       "Eu confiro o que chegou e levo o seu pedido às instituições que combinam com o caso. Com a documentação completa, a aprovação sai em uns 7 dias corridos, em média, e você compara o que vier.";
     f.respostas = [turno({ resposta, documentos: "link" })];
     await responder();
-    expect(f.enviadas).toHaveLength(2);
+    expect(f.enviadas.map((e) => e.tipo)).toEqual(["texto", "texto", "audio"]);
     expect(f.enviadas[0]!.conteudo).toBe(resposta);
     expect(f.enviadas[1]!.conteudo).toContain("https://crm.credios.com.br/portal/t");
     expect(f.enviadas[1]!.clientId).toBe(idDaResposta("u0", "link"));
+  });
+
+  it("com o primeiro link vai o áudio que conta como funciona; depois, não", async () => {
+    conversa("o que eu preciso mandar?");
+    f.respostas = [turno({ resposta: "São os seus e os da casa.", documentos: "link" })];
+    await responder();
+    expect(f.enviadas.map((e) => e.tipo)).toEqual(["texto", "audio"]);
+    expect(f.enviadas[0]!.conteudo).toContain("/portal/");
+
+    // Ele pede o link outra vez: só o link.
+    f.jaMandou = true;
+    f.msgs.push(msg("v", true, "me manda o link de novo"));
+    f.respostas = [turno({ resposta: "Claro.", documentos: "link" })];
+    await responder();
+    expect(f.enviadas.map((e) => e.tipo)).toEqual(["texto", "audio", "texto"]);
   });
 });
 
