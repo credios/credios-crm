@@ -116,3 +116,14 @@ export function usuarioDoNumero<T extends { id: string; nome: string; email: str
   const achados = ativos.filter((u) => semAcento(u.nome.split(/\s+/)[0] ?? "") === alvo);
   return achados.length === 1 ? achados[0]! : null;
 }
+
+/** Os números acompanhados deste usuário (mesma régua de `usuarioDoNumero`). */
+export function numerosDoUsuario<T extends { id: string; nome: string; email: string; ativo: boolean }>(
+  usuarioId: string,
+  usuarios: T[],
+): string[] {
+  const valor = process.env.WHATSAPP_NUMEROS_MONITORADOS;
+  return numerosMonitorados()
+    .filter((n) => usuarioDoNumero(n, emailDoNumero(valor, n.id), usuarios)?.id === usuarioId)
+    .map((n) => n.id);
+}

@@ -8,6 +8,7 @@ import {
   lerToken,
   motivoDeRecusa,
   semDadosRestritos,
+  textoDaMensagem,
   voltaPermitida,
 } from "@/lib/mcp/regras";
 
@@ -168,5 +169,25 @@ describe("comissão nos detalhes do histórico", () => {
     expect(fechamento.comissao_centavos).toBe(7);
     expect(maskMetadataInteracao({ banco: "Banco Y" }, "consultor")).toEqual({ banco: "Banco Y" });
     expect(maskMetadataInteracao(null, "consultor")).toBeNull();
+  });
+});
+
+describe("mensagem com arquivo", () => {
+  it("foto e PDF viram etiqueta, com nome e legenda", () => {
+    expect(textoDaMensagem(null, { mime: "image/jpeg" })).toBe("[Foto]");
+    expect(textoDaMensagem("frente do imóvel", { mime: "image/jpeg", nome: null })).toBe("[Foto] frente do imóvel");
+    expect(textoDaMensagem(null, { mime: "application/pdf", nome: "matricula.pdf" })).toBe("[PDF: matricula.pdf]");
+    expect(textoDaMensagem("x", { mime: "text/plain" })).toBe("[Arquivo] x");
+  });
+
+  it("mensagem sem arquivo sai como está", () => {
+    expect(textoDaMensagem("oi", null)).toBe("oi");
+    expect(textoDaMensagem("🎤 pode ser amanhã", null)).toBe("🎤 pode ser amanhã");
+    expect(textoDaMensagem(null, null)).toBeNull();
+  });
+
+  it("CPF no nome do arquivo também é trocado", () => {
+    const texto = textoDaMensagem(null, { mime: "application/pdf", nome: "CPF 529.982.247-25.pdf" });
+    expect(semDadosRestritos(texto)).toBe("[PDF: CPF [CPF omitido].pdf]");
   });
 });

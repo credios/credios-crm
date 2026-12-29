@@ -27,6 +27,7 @@ import {
   numeroDaCaixa,
   numeroParaEnviar,
   numerosDaCaixa,
+  numerosDoUsuario,
   papelDoNumero,
   usuarioDoNumero,
 } from "@/lib/whatsapp/inbox/numeros";
@@ -245,6 +246,20 @@ describe("dois números acompanhados ao mesmo tempo (Rodrigo e Gabriel)", () => 
       usuarioDoNumero({ rotulo }, emailDoNumero(valor, id), usuarios)?.id;
     expect(dono("111111111111111", "Rodrigo")).toBe("r");
     expect(dono("222222222222222", "Gabriel")).toBe("g");
+  });
+
+  it("cada pessoa tem só o próprio número; quem não tem, nenhum", () => {
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "999999999999999");
+    vi.stubEnv("WHATSAPP_NUMEROS_MONITORADOS", valor);
+    expect(numerosDoUsuario("r", usuarios)).toEqual(["111111111111111"]);
+    expect(numerosDoUsuario("g", usuarios)).toEqual(["222222222222222"]);
+    expect(numerosDoUsuario("outro", usuarios)).toEqual([]);
+    // Dois ativos com o mesmo primeiro nome: não dá para saber de quem é.
+    const outroRodrigo = { id: "r2", nome: "Rodrigo Souza", email: "r2@credios.com.br", ativo: true };
+    expect(numerosDoUsuario("r", [...usuarios, outroRodrigo])).toEqual([]);
+    expect(numerosDoUsuario("r2", [...usuarios, outroRodrigo])).toEqual([]);
+    vi.stubEnv("WHATSAPP_NUMEROS_MONITORADOS", "");
+    expect(numerosDoUsuario("r", usuarios)).toEqual([]);
   });
 
   it("o mesmo cliente falando com os dois: um registro por número, sem misturar", () => {
