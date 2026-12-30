@@ -60,7 +60,7 @@ describe("prazos da simulação", () => {
       valorImovelCentavos: 200_000_000,
       cadastroPf: { dataNascimento },
     });
-    expect(await talvezEnviarSimulacao("5547900000000", "l1", { semConfirmacao: true, piloto: true })).toBe(true);
+    expect(await talvezEnviarSimulacao("5547900000000", "l1", { semConfirmacao: true })).toBe(true);
     expect(SIMULACAO_FAIXA_DEFAULTS.prazos.at(-1)).toBe(240);
     const evento = gravado.find((g) => g.tipo === "evento_sistema")!;
     expect(evento.metadata).toMatchObject({ prazos: SIMULACAO_FAIXA_DEFAULTS.prazos });

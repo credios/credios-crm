@@ -5,6 +5,7 @@ import {
   msgConfirmacao,
   proximaPerguntaRoteiro,
   msgManual,
+  msgOfertaHorarios,
   msgRecusaImovel,
   respostaAntesDoFecho,
   respostaEPasso,
@@ -129,6 +130,12 @@ describe("mensagens do fluxo", () => {
     expect(msgManual("Ana", true, hora)).toMatch(/documentos/);
     // Sem link solto: primeiro a PERGUNTA, o link só quando ele aceita.
     expect(msgManual("Ana", true, hora)).not.toContain("http");
+  });
+
+  it("horários: agradece só quando nada foi respondido antes", () => {
+    const slots = [{ inicioISO: "2026-12-03T15:00:00-03:00", label: "quinta-feira, 03/12 às 15:00" }] as never;
+    expect(msgOfertaHorarios("Ana", slots)).toMatch(/^Obrigada, Ana! Já tenho o que preciso 🙂 O próximo passo/);
+    expect(msgOfertaHorarios("Ana", slots, true)).toMatch(/^O próximo passo é uma conversa por vídeo/);
   });
 
   it("recusa de imóvel explica o motivo e não promete nada", () => {

@@ -57,29 +57,7 @@ export function simulacaoEsperaCorrecao(
 }
 
 /**
- * Legenda do PDF no WhatsApp: o que o cliente lê junto do arquivo. No máximo
- * duas frases, sempre dizendo que os valores são indicativos. Com
- * `comPergunta` (logo depois da confirmação dos valores) termina perguntando
- * se faz sentido: é o passo 3 do atendimento. `atualizada` = reenvio com
- * outro valor.
- */
-export function legendaSimulacao(
-  primeiroNome: string,
-  opts: { comPergunta?: boolean; atualizada?: boolean } = {},
-): string {
-  const oQueE = opts.atualizada
-    ? "atualizei a sua simulação com o novo valor"
-    : "preparei uma simulação do seu crédito com garantia de imóvel";
-  const abertura = primeiroNome
-    ? `${primeiroNome}, ${oQueE}`
-    : `${oQueE[0]!.toUpperCase()}${oQueE.slice(1)}`;
-  return opts.comPergunta
-    ? `${abertura}. Os valores são indicativos, para você ter uma noção das parcelas e dos prazos: faz sentido para você?`
-    : `${abertura}. Os valores são indicativos, para você ter uma noção das parcelas e dos prazos, e podem mudar depois da análise de crédito.`;
-}
-
-/**
- * A legenda no atendimento por IA: a parcela vai escrita na mensagem, porque era
+ * A legenda do PDF no WhatsApp: a parcela vai escrita na mensagem, porque era
  * isso que todos perguntavam e o PDF não respondia na conversa ("a parcela fica
  * quanto?", simulações de 29/12/2026).
  */

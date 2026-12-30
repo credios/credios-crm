@@ -15,7 +15,6 @@ import { reais } from "@/lib/simulador/faixa-texto";
 import {
   elegivelSimulacaoIndicativa,
   legendaComParcela,
-  legendaSimulacao,
   resumoSimulacao,
   simulacaoEsperaCorrecao,
   valoresMudaram,
@@ -150,30 +149,6 @@ describe("simulação à espera da correção do cliente", () => {
 });
 
 describe("textos da simulação", () => {
-  const variacoes = [
-    legendaSimulacao("Mariana"),
-    legendaSimulacao("Mariana", { comPergunta: true }),
-    legendaSimulacao("Mariana", { atualizada: true }),
-    legendaSimulacao("Mariana", { atualizada: true, comPergunta: true }),
-    legendaSimulacao("", { comPergunta: true }),
-  ];
-
-  it("legenda: até 2 frases, sempre dizendo que os valores são indicativos", () => {
-    for (const l of variacoes) {
-      expect(l.match(/[.?!](?=\s|$)/g)!.length).toBeLessThanOrEqual(2);
-      expect(l).toContain("Os valores são indicativos, para você ter uma noção");
-    }
-    expect(variacoes[0]).toMatch(/^Mariana, preparei uma simulação/);
-    expect(variacoes[0]).toContain("análise de crédito");
-    expect(variacoes[4]).toMatch(/^Preparei uma simulação/);
-  });
-
-  it("legenda com a pergunta (passo 3) e versão atualizada", () => {
-    expect(legendaSimulacao("Ana", { comPergunta: true })).toMatch(/faz sentido para você\?$/);
-    expect(legendaSimulacao("Ana")).not.toMatch(/faz sentido/);
-    expect(legendaSimulacao("Ana", { atualizada: true })).toMatch(/^Ana, atualizei/);
-  });
-
   it("nova versão só quando o valor muda mais de 2%", () => {
     expect(valoresMudaram({ credito: 300_000, imovel: 900_000 }, { credito: 303_000, imovel: 900_000 })).toBe(false);
     expect(valoresMudaram({ credito: 300_000, imovel: 900_000 }, { credito: 350_000, imovel: 900_000 })).toBe(true);

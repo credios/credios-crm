@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { diaDeReuniao } from "@/lib/calendar/disponibilidade";
+import { respostaAlemDoHorario } from "@/lib/whatsapp/guardas";
 import { buildLeadContext, normalizarTurno, RESPOSTA_SCHEMA } from "@/lib/whatsapp/heloisa";
+import { PROMPT_HELOISA } from "@/lib/whatsapp/prompt-heloisa";
 
 describe("normalizarTurno", () => {
   const completo = {
@@ -143,10 +145,10 @@ describe("buildLeadContext", () => {
         statusLabel: "Reunião agendada",
       },
     });
-    expect(c).toContain("PÓS-QUALIFICAÇÃO");
-    expect(c).toContain("Rodrigo");
-    expect(c).toContain("É AGORA");
-    expect(c).toContain("ainda não registrou contato");
+    expect(c).toContain("As perguntas sobre o caso já terminaram");
+    expect(c).toContain("Consultor responsável: Rodrigo");
+    expect(c).toMatch(/30\/11 10:00 .*e é agora/);
+    expect(c).not.toContain("O consultor já está atendendo");
     expect(c).not.toContain("Ainda falta confirmar"); // não reabre o roteiro
   });
 });
@@ -179,5 +181,56 @@ describe("estado civil e reunião do site", () => {
     expect(ctx).toMatch(/JÁ marcou pelo site.*Rodrigo em quinta/);
     expect(ctx).toMatch(/união estável/);
     expect(ctx).toMatch(/NÃO fale da simulação/);
+  });
+});
+
+describe("o caminho de cada cliente (um roteiro só, owner, 29/12/2026)", () => {
+  const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
+  const caminho = (o: Parameters<typeof buildLeadContext>[1]) => buildLeadContext(lead, o).split("# O caminho deste cliente")[1]!.split("\n#")[0]!;
+  const reuniao = { rotulo: "quinta, 03/12, 15:00", agoraEhAHora: false };
+  const pos = { consultorNome: "Rodrigo Silva", reuniao: null, statusLabel: "Conversa inicial" };
+
+  it("atendimento por IA: documentos, sem reunião, e os avisos que só ele tem", () => {
+    const c = caminho({ piloto: true });
+    expect(c).toMatch(/vai para os documentos, sem reunião/);
+    expect(c).toMatch(/Você avisa por aqui se algum documento precisar vir de novo, quando a solicitação for enviada/);
+    expect(c).not.toMatch(/horários/);
+  });
+
+  it("nos outros: quem oferece os horários é o sistema, e ela não promete aviso de andamento", () => {
+    const c = caminho({});
+    expect(c).toMatch(/o sistema oferece os horários de uma conversa por vídeo/);
+    expect(c).toMatch(/pergunte mesmo que a lista dos documentos já tenha ido/);
+    expect(c).not.toMatch(/avisa por aqui|a conferência/);
+    // O roteiro comum aos dois não promete o que só um deles faz.
+    expect(PROMPT_HELOISA).not.toMatch(/você avisa|quando ele parar de enviar|sem reunião/i);
+  });
+
+  it("com reunião ou contato já combinado, o que é do consultor fica para lá: sem um segundo horário", () => {
+    for (const o of [
+      { posQualificacao: { ...pos, reuniao } },
+      { reuniaoMarcada: { consultor: "Rodrigo Silva", rotulo: reuniao.rotulo } },
+      { remarcacao: { reuniaoAtual: reuniao.rotulo } },
+    ]) {
+      expect(caminho(o)).toMatch(/fica para a reunião que ele já tem/);
+      expect(caminho(o)).not.toMatch(/o sistema escreve logo abaixo|oferece os horários/);
+    }
+    expect(caminho({ posQualificacao: pos, contatoCombinado: "hoje às 15h" })).toMatch(/contato que já está combinado/);
+    expect(caminho({ posQualificacao: pos })).toMatch(/o sistema escreve logo abaixo/);
+  });
+
+  it("horários na mesa: telefone só para quem ouviu a oferta por vídeo ou telefone", () => {
+    const slots = [{ inicioISO: "2026-12-03T15:00:00-03:00", label: "quinta, 03/12, 15:00" }] as never;
+    expect(buildLeadContext(lead, { slots })).not.toContain('Preferiu telefone: também é "agendar"');
+    expect(buildLeadContext(lead, { slots, aceitaTelefone: true })).toContain('Preferiu telefone: também é "agendar"');
+    expect(caminho({ slots })).toMatch(/não ofereça antes/);
+  });
+});
+
+describe("respostaAlemDoHorario", () => {
+  it("fica o que responde a ele; sai a confirmação, que é do sistema", () => {
+    expect(respostaAlemDoHorario("")).toBe("");
+    expect(respostaAlemDoHorario("Serve a CNH digital, sim.")).toBe("Serve a CNH digital, sim.");
+    expect(respostaAlemDoHorario("Serve a CNH digital, sim. Agendado para quinta às 15h!")).not.toMatch(/[Aa]gendad/);
   });
 });

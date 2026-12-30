@@ -12,7 +12,6 @@ import { nomeArquivoSimulacaoIndicativa, renderSimulacaoIndicativaPdf } from "@/
 import {
   elegivelSimulacaoIndicativa,
   legendaComParcela,
-  legendaSimulacao,
   MAX_SIMULACOES_POR_LEAD,
   resumoSimulacao,
   simulacaoEsperaCorrecao,
@@ -212,8 +211,6 @@ export async function talvezEnviarSimulacao(
     comPergunta?: boolean;
     semConfirmacao?: boolean;
     somenteAtualizacao?: boolean;
-    /** Atendimento por IA: a legenda já conta a parcela. */
-    piloto?: boolean;
   } = {},
 ): Promise<boolean> {
   try {
@@ -254,15 +251,13 @@ export async function talvezEnviarSimulacao(
     const bytes = await renderSimulacaoIndicativaPdf(sim);
     const arquivo = nomeArquivoSimulacaoIndicativa(sim);
     const primeiro = lead.nome.trim().split(/\s+/)[0] ?? "";
-    const legenda = opts.piloto
-      ? legendaComParcela(sim, {
-          primeiroNome: primeiro,
-          atualizada,
-          aposentado: lead.ocupacao === "Aposentado",
-          comPergunta: opts.comPergunta,
-          jaDito: (await textosEnviados(lead.id)).join("\n"),
-        })
-      : legendaSimulacao(primeiro, { comPergunta: opts.comPergunta, atualizada });
+    const legenda = legendaComParcela(sim, {
+      primeiroNome: primeiro,
+      atualizada,
+      aposentado: lead.ocupacao === "Aposentado",
+      comPergunta: opts.comPergunta,
+      jaDito: (await textosEnviados(lead.id)).join("\n"),
+    });
 
     const env = await enviarArquivoWhatsApp(phone, { bytes, mime: "application/pdf", nome: arquivo, legenda });
     if (!env.ok) {

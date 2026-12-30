@@ -174,10 +174,11 @@ function contatoDoConsultor(quem: QuemFala): string {
   return `WhatsApp ${quem.artigo ? `d${quem.artigo} ` : "de "}${quem.nome}: ${telefoneNaFrase(quem.numero ?? "")}\nhttps://wa.me/${quem.numero}`;
 }
 
-export function msgOfertaHorarios(primeiroNome: string, slots: Slot[]): string {
+/** `depoisDaResposta`: a Heloísa acabou de responder a ele, e o agradecimento sobraria. */
+export function msgOfertaHorarios(primeiroNome: string, slots: Slot[], depoisDaResposta = false): string {
   const lista = slots.map((s) => `• ${s.label}`).join("\n");
   return [
-    `Obrigada, ${primeiroNome}! Já tenho o que preciso 🙂 O próximo passo é uma conversa por vídeo com o nosso consultor, de 10 a 15 minutos, para ele entender o seu caso e começar a busca pelo crédito.`,
+    `${depoisDaResposta ? "" : `Obrigada, ${primeiroNome}! Já tenho o que preciso 🙂 `}O próximo passo é uma conversa por vídeo com o nosso consultor, de 10 a 15 minutos, para ele entender o seu caso e começar a busca pelo crédito.`,
     `Tenho estes horários:\n${lista}`,
     "Qual fica melhor para você? Se preferir outro horário, é só me dizer.",
   ].join("\n\n");

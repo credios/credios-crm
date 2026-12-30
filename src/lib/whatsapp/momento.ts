@@ -1,5 +1,5 @@
 // Em que pé está o atendimento, e o que isso muda na conversa. Vale para o
-// assistente do número do consultor e para a Heloísa do atendimento por IA.
+// assistente do número do consultor e para a Heloísa.
 // Puro, testado em tests/momento-atendimento.test.ts.
 //
 // Origem (owner, 28/12/2026): o assistente tratava como cliente novo quem já

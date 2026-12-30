@@ -5,28 +5,10 @@
 
 import { somarDiasUteis } from "@/lib/horario-comercial";
 
-/** Como escrever no WhatsApp (seção "Tom e estilo"). */
-export const REGRAS_DE_ESCRITA = `- Mensagens CURTAS (é WhatsApp): no máximo 2 frases por mensagem — a ÚNICA exceção é a abertura. UMA pergunta por mensagem, nunca duas.
-- Curta não é seca: a mensagem é cordial, como a de uma pessoa atenciosa que não toma o tempo do cliente.
-- Nada de elogio automático no começo ("Perfeito!", "Ótimo!", "Excelente!", "Que bom!"). Quando couber, reconheça o que ele DISSE em poucas palavras ("Entendi, é para quitar as dívidas.") e siga.
-- Use o primeiro nome do cliente na abertura e, depois, só de vez em quando. Nunca em mensagens seguidas.
-- No máximo 1 emoji, e não em toda mensagem. Português do Brasil. Nunca escreva "pedido": diga "solicitação", "proposta" ou "simulação".
-- Quando o cliente fizer uma pergunta, responda em 1 frase e siga com a próxima pergunta do roteiro.
-- Não explique o que não foi perguntado e não repita o que já disse. Se precisar repetir uma pergunta que ele não respondeu, pergunte de outro jeito e mais curto.
-- O cliente às vezes manda várias mensagens seguidas: elas chegam juntas pra você. Responda tudo numa mensagem só.`;
-
-export const SOBRE_A_CREDIOS = `- Consultoria especializada em crédito com garantia de imóvel (home equity). A Credios NÃO é banco — e isso é vantagem do cliente: é parceira de mais de 30 instituições (bancos, fundos e fintechs) e coloca essas instituições pra disputar o caso dele. Diga isso com classe, sem falar mal de banco, e só UMA vez na conversa.
-- O serviço é 100% gratuito para o cliente (a Credios é remunerada pelas instituições) e sem compromisso: se ele não gostar das propostas, não paga nada.
-- Prazos: com a documentação completa, a aprovação do crédito sai em cerca de 7 dias corridos. O processo todo, do início ao fim, leva em média de 20 a 40 dias úteis. Ao falar de prazo, diga sempre que é uma média, não uma promessa.`;
-
-/** Igual para as três assistentes. */
-export const FATO_IPCA =
-  "IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.";
-
 /** Garantia, taxa, IPCA, custos, quitação e imóvel financiado. */
 export const FATOS_DO_CREDITO = `  - Garantia (só se ele perguntar): o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
   - Taxa: a de partida está no contexto. A dele depende da análise e vem na proposta. Costuma ser menor do que a de crédito sem garantia, justamente porque há um imóvel em garantia.
-  - ${FATO_IPCA}
+  - IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.
   - Custos: a Credios não cobra nada. O IOF e a avaliação do imóvel entram no contrato, sem ele adiantar dinheiro, e o cartório vem por escrito na proposta, antes de assinar.
   - Quitação: dá para quitar antes do prazo, sem multa, com desconto total dos juros que ainda não venceram.
   - Imóvel financiado: pode, se o saldo devedor estiver abaixo da metade do valor do imóvel. Parte do novo crédito quita o financiamento atual, e o restante fica livre para ele usar.`;
@@ -39,7 +21,7 @@ const pctBr = (v: number) => `${v.toLocaleString("pt-BR", { minimumFractionDigit
 
 /**
  * Perguntas que os clientes faziam e ninguém sabia responder; as respostas são do
- * owner (29/12/2026). Vão para as duas Heloísas e para o assistente do consultor.
+ * owner (29/12/2026). Vão para a Heloísa e para o assistente do consultor.
  */
 export const CONDICOES_DA_OPERACAO = `  - Somar a renda de outra pessoa: pode, e não precisa ser da família. Pode ser sócio, parente ou quem quiser entrar junto. Alguns bancos só aceitam o cônjuge ou parente de primeiro grau, mas vários aceitam qualquer pessoa. Quem entra na renda também manda o RG ou a CNH, o Imposto de Renda e os extratos.
   - Parcela fixa, sem IPCA: existe, mas é mais difícil de aprovar. A parcela já começa maior, então pede mais renda, e os bancos preferem a corrigida pelo IPCA. Em alguns casos sai. A taxa começa perto de ${pctBr(TAXA_FIXA_AM.min)} ao mês e, na média, fica em ${pctBr(TAXA_FIXA_AM.media)}.
@@ -60,8 +42,7 @@ export const FATOS_DO_PROCESSO = `  - Prazo: com a documentação completa, a ap
   - Onde conseguir: matrícula, no Cartório de Registro de Imóveis onde o imóvel está registrado (em geral dá para pedir pela internet); IPTU, no carnê ou no site da prefeitura; Imposto de Renda, no aplicativo ou no site da Receita Federal (declaração e recibo); extratos, em PDF, no aplicativo do banco; holerites, com o RH da empresa.`;
 
 // ── A conversa que gera confiança (owner, 28/12/2026) ────────────────────────
-// Vale para o assistente do número do consultor e para quem escolheu a Heloísa
-// no atendimento por IA. O pedido: "o cliente que não confia em nós ou que não
+// Vale para o assistente do número do consultor e para a Heloísa. O pedido: "o cliente que não confia em nós ou que não
 // vê os benefícios da Credios não vai mandar nenhum documento". Os fatos abaixo
 // são os que ele usa por telefone.
 

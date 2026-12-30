@@ -207,7 +207,7 @@ export function tabelaDeParcelas(
   creditoReais: number,
   imovelReais: number,
   cfg: SimulacaoFaixaConfig,
-): { texto: string; curta: string; numeros: NumerosPermitidos } | null {
+): { texto: string; numeros: NumerosPermitidos } | null {
   if (creditoReais <= 0 || imovelReais <= 0 || creditoReais / imovelReais > LTV_MAX) return null;
   const p = buildProposta(
     { clientName: "", clientCPF: "", creditAmount: creditoReais, propertyValue: imovelReais, indexation: "pos" },
@@ -292,8 +292,6 @@ export function tabelaDeParcelas(
   const despesas = p.despesas ?? 0;
   const somadas = despesasNaConta(p);
   return {
-    /** Só a primeira parcela em cada prazo, do maior ao menor. */
-    curta: linhas.map((l) => `${l.prazo} meses, ${faixa(l.price)}`).join("; "),
     texto: [
       `Parcelas de ${reais(creditoReais)} com imóvel de ${reais(imovelReais)}, já com IOF${somadas ? `, seguros e ${somadas} (${reais(despesas)})` : " e seguros"}, antes da correção pelo IPCA (na menor e na maior taxa):`,
       ...(somadas

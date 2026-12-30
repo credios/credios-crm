@@ -25,7 +25,7 @@ import {
   REGRAS_DE_CONVERSA,
 } from "@/lib/whatsapp/base-credios";
 import { buildLeadContext } from "@/lib/whatsapp/heloisa";
-import { PROMPT_PILOTO } from "@/lib/whatsapp/prompt-piloto";
+import { PROMPT_HELOISA } from "@/lib/whatsapp/prompt-heloisa";
 
 const LIVRE = { reais: [250_000, 420_000, 3_136, 4_298], percentuais: [1.09, 1.59, 60, 100] };
 
@@ -226,20 +226,23 @@ describe("prompt", () => {
 describe("o jeito de conversar (owner, 29/12/2026)", () => {
   const lead = { nome: "Ana Souza" } as Parameters<typeof buildLeadContext>[0];
 
-  it("vale para os dois: o assistente do número e a Heloísa do atendimento por IA", () => {
+  it("vale para os dois: o assistente do número e a Heloísa", () => {
     expect(REGRAS_DE_CONVERSA).toMatch(/NUNCA pergunte de nota fiscal, clientes fixos.*rede social/);
     expect(REGRAS_DE_CONVERSA).toMatch(/Nenhum aviso que ele não pediu/);
     expect(REGRAS_DE_CONVERSA).toMatch(/Não narre a conversa/);
     expect(PROMPT_ASSISTENTE).toContain(REGRAS_DE_CONVERSA);
-    expect(PROMPT_PILOTO).toContain(REGRAS_DE_CONVERSA);
-    expect(PROMPT_PILOTO).toContain(POR_QUE_A_CREDIOS);
-    expect(PROMPT_PILOTO).not.toMatch(/undefined|\$\{/);
+    expect(PROMPT_HELOISA).toContain(REGRAS_DE_CONVERSA);
+    expect(PROMPT_HELOISA).toContain(POR_QUE_A_CREDIOS);
+    expect(PROMPT_HELOISA).not.toMatch(/undefined|\$\{/);
   });
 
-  it("a Heloísa das outras páginas segue como estava (teste A/B)", () => {
-    const comum = buildLeadContext(lead);
-    expect(comum).not.toMatch(/Contas prontas|Áudio nesta resposta|ainda não ouviu sobre a Credios/);
-    expect(buildLeadContext(lead, { piloto: true, porDizer: ["quem paga a Credios"] })).toContain("ainda não ouviu sobre a Credios");
+  it("um roteiro só: contas e o que contar vão para todo cliente (owner, 29/12/2026)", () => {
+    for (const piloto of [true, false]) {
+      const c = buildLeadContext(lead, { piloto, porDizer: ["quem paga a Credios"], parcelas: "240 meses: de R$ 1 a R$ 2" });
+      expect(c).toContain("# O que ele ainda não ouviu sobre a Credios\n- quem paga a Credios");
+      expect(c).toContain("# Contas prontas\n240 meses");
+      expect(c).not.toContain("Áudio nesta resposta");
+    }
   });
 });
 

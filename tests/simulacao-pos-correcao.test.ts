@@ -17,7 +17,8 @@ vi.mock("@/lib/db", async () => {
     db: {
       select: () => ({
         from: (tabela: unknown) => ({
-          where: () => ({
+          // Sem `limit` nem `orderBy`: as nossas mensagens (nenhuma).
+          where: () => Object.assign(Promise.resolve([]), {
             limit: async () => {
               if (tabela === leads) return [estado.lead];
               // Nas interações: 1ª = "simulação já enviada?" (não); 2ª = "a Heloísa já falou?" (sim).
@@ -100,7 +101,8 @@ describe("simulação depois da correção", () => {
   it("corrigido para R$ 420 mil: manda com o valor certo", async () => {
     expect(await enviar(corrigido(420_000))).toBe(true);
     expect(estado.enviados).toHaveLength(1);
-    expect(estado.enviados[0]).toContain("faz sentido para você?");
+    expect(estado.enviados[0]).toMatch(/A primeira parcela fica entre R\$\s[\d.]+ e R\$\s[\d.]+ em 240 meses/);
+    expect(estado.enviados[0]).toMatch(/\?$/);
     expect(estado.gravados.join("\n").replace(/\s/g, " ")).toContain("R$ 250.000");
     expect(estado.gravados.join("\n")).not.toContain("40.000.000");
   });

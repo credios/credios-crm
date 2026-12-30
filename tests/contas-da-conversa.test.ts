@@ -9,7 +9,7 @@ import { tabelaDeParcelas } from "@/lib/whatsapp/assistente/contexto";
 import { PROMPT_ASSISTENTE } from "@/lib/whatsapp/assistente/prompt";
 import { problemaNoTexto } from "@/lib/whatsapp/assistente/regras";
 import { CONDICOES_DA_OPERACAO, TAXA_FIXA_AM } from "@/lib/whatsapp/base-credios";
-import { PROMPT_PILOTO } from "@/lib/whatsapp/prompt-piloto";
+import { PROMPT_HELOISA } from "@/lib/whatsapp/prompt-heloisa";
 
 // As contas que a IA recebe prontas para responder sem calcular de cabeça.
 describe("contas prontas para a conversa", () => {
@@ -71,12 +71,10 @@ describe("condições que o owner confirmou", () => {
     expect(n(cetMaior!)).toBeGreaterThan(TAXA_FIXA_AM.media);
     expect(n(cetMaior!)).toBeLessThan(2);
   });
-  it("os três atendimentos sabem as mesmas respostas", () => {
-    for (const prompt of [PROMPT_ASSISTENTE, PROMPT_PILOTO]) {
+  it("a Heloísa e o assistente do número sabem as mesmas respostas", () => {
+    for (const prompt of [PROMPT_ASSISTENTE, PROMPT_HELOISA]) {
       expect(prompt).toContain(CONDICOES_DA_OPERACAO);
     }
-    // O texto da Heloísa de sempre não é exportado: confere no arquivo.
-    expect(readFileSync("src/lib/whatsapp/heloisa.ts", "utf8")).toContain("${CONDICOES_DA_OPERACAO}");
     expect(CONDICOES_DA_OPERACAO).toMatch(/1,5% ao mês.*1,7%/);
     expect(CONDICOES_DA_OPERACAO).toContain("até 90 dias");
     expect(CONDICOES_DA_OPERACAO).toMatch(/Nome negativado.*não impede/);
@@ -109,7 +107,7 @@ describe("avaliação e cartório na conversa", () => {
     expect(t.texto).toContain("falta avaliação e cartório");
   });
   it("os textos fixos não dizem se estão ou não na parcela: quem diz é o contexto", () => {
-    for (const prompt of [PROMPT_ASSISTENTE, PROMPT_PILOTO, readFileSync("src/lib/whatsapp/heloisa.ts", "utf8")]) {
+    for (const prompt of [PROMPT_ASSISTENTE, PROMPT_HELOISA, readFileSync("src/lib/whatsapp/heloisa.ts", "utf8")]) {
       expect(prompt).not.toMatch(/ainda não est[aá] nela|ainda não tem avaliação|Fora dela ficam/);
     }
   });
