@@ -243,6 +243,22 @@ export function respostaAntesDoFecho(
   return pediuResposta || resto.length >= 40 ? resto : "";
 }
 
+/**
+ * A resposta dela e o próximo passo (horários, quem vai falar com ele). Pediu os
+ * documentos nesta mensagem: a lista entra logo depois da resposta, e o passo
+ * sai em outra mensagem. Junto, ele ficava entre "aqui está a lista" e a lista
+ * (simulação de 29/12/2026).
+ */
+export function respostaEPasso(
+  resposta: string,
+  passo: string,
+  pediuDocumentos: boolean,
+): { texto: string; depois?: string } {
+  return pediuDocumentos
+    ? { texto: resposta, depois: passo }
+    : { texto: [resposta, passo].filter(Boolean).join("\n\n") };
+}
+
 /** Reprovações que documento não resolve → fecho manual SEM pedir documentos. */
 export function reprovacaoDispensaDocumentos(reprovados: string[]): boolean {
   return reprovados.some((r) =>

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 
 import { leadPortalTokens } from "../../../db/schema";
 import { db } from "@/lib/db";
@@ -58,6 +58,28 @@ export async function resolvePortalToken(raw: string): Promise<string | null> {
     });
 
   return row.leadId;
+}
+
+/** O token de um link do portal escrito numa mensagem. */
+export function tokenDoLink(texto: string | null | undefined): string | null {
+  return /\/portal\/([A-Za-z0-9_-]{20,})/.exec(texto ?? "")?.[1] ?? null;
+}
+
+/** O token é deste lead e ainda vale por uns dias? Só confere: não conta como acesso. */
+export async function tokenAindaVale(raw: string, leadId: string, folgaDias = 7): Promise<boolean> {
+  const [row] = await db
+    .select({ id: leadPortalTokens.id })
+    .from(leadPortalTokens)
+    .where(
+      and(
+        eq(leadPortalTokens.tokenHash, hashToken(raw)),
+        eq(leadPortalTokens.leadId, leadId),
+        isNull(leadPortalTokens.revogadoEm),
+        gt(leadPortalTokens.expiresAt, new Date(Date.now() + folgaDias * 24 * 60 * 60 * 1000)),
+      ),
+    )
+    .limit(1);
+  return !!row;
 }
 
 /** Monta a URL pública do portal a partir do token cru. */

@@ -62,7 +62,7 @@ describe("ninguém procura o cônjuge: dito sempre que o contato é solicitado (
   const soContato = statusEssenciais(casado, comTudo(casado));
   const url = "https://x/portal/a";
   const textos: Record<string, string> = {
-    link: msgLinkDocumentos(nada, url, true),
+    link: msgLinkDocumentos(nada, url),
     lista: msgListaWhatsApp(nada),
     "lista por partes": msgListaWhatsApp(nada, true),
     "lista, só o contato": msgListaWhatsApp(soContato, true),
@@ -90,7 +90,7 @@ describe("ninguém procura o cônjuge: dito sempre que o contato é solicitado (
   it("quem não tem cônjuge, ou já informou, não lê o aviso", () => {
     const pronto = { ...casado, conjugeWhatsapp: "+5547999990000", conjugeEmail: "ana@exemplo.com" };
     for (const p of [solteiro, pronto]) {
-      expect(msgLinkDocumentos(statusEssenciais(p, []), url, true)).not.toMatch(/nem a Credios/);
+      expect(msgLinkDocumentos(statusEssenciais(p, []), url)).not.toMatch(/nem a Credios/);
       expect(textoListaParaCopiar(p, statusEssenciais(p, []), [])).not.toMatch(/nem a Credios/);
     }
   });

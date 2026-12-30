@@ -167,6 +167,11 @@ export function statusEssenciais(
 const RE_ANUNCIO_LISTA =
   /(j[áa] (te )?(mostro|passo|mando|envio|digo)|vou (te )?(mostrar|passar|mandar|enviar|dizer)|pode (me )?(mandar|enviar)[^?]*(por aqui|foto|pdf)|(segue|veja) (a lista|abaixo)|foto[^.!?]* ou [^.!?]*pdf|(mandar|enviar|mandando|enviando)[^.!?]* (aos poucos|de uma vez)|começar (s[óo] )?(pel[oa]|com|por)[^.!?]*\b(RG|CNH)\b)/i;
 
+// "Aqui está a lista de novo:" logo acima de "a lista é esta:". Só a frase que
+// não diz mais nada: "Serve a CNH digital, e aqui está a lista" fica.
+const RE_SO_APRESENTA_LISTA =
+  /^(?:[^.!?,]{0,25},\s*)?(?:aqui (?:est[áa]|vai|segue)(?: de novo)? (?:a|sua|a sua) lista|(?:a|sua|a sua) lista (?:est[áa]|vai|segue) (?:aqui|abaixo))[^.!?,]{0,30}[.!:…]*$/i;
+
 /** Tira da resposta da IA o que repetiria a mensagem da lista. Perguntas ficam. */
 export function semAnuncioDaLista(texto: string): string {
   return texto
@@ -174,7 +179,7 @@ export function semAnuncioDaLista(texto: string): string {
     .map((paragrafo) =>
       paragrafo
         .split(/(?<=[.!?…])\s+/)
-        .filter((frase) => frase.includes("?") || !RE_ANUNCIO_LISTA.test(frase))
+        .filter((frase) => frase.includes("?") || !(RE_ANUNCIO_LISTA.test(frase) || RE_SO_APRESENTA_LISTA.test(frase.trim())))
         .join(" ")
         .trim(),
     )
@@ -187,8 +192,6 @@ export function separarPergunta(texto: string): { corpo: string; pergunta: strin
   const m = /^(?:([\s\S]*[.!?…🙂])\s+)?(\p{Lu}[^?]*\?)$/u.exec(texto.trim());
   return m ? { corpo: m[1] ?? "", pergunta: m[2]! } : { corpo: texto, pergunta: "" };
 }
-
-const itens = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 
 /**
  * Quantos documentos já chegaram de verdade ("não declaro IR" dispensa, mas não
@@ -209,46 +212,41 @@ const pedidoCurto = (i: StatusItem) =>
 const listaEmLinhas = (faltam: StatusItem[]) => doMaisFacil(faltam).map((i) => `• ${pedidoCurto(i)}`).join("\n");
 
 /**
- * Pedido de documentos pelo LINK (padrão): uma página com a lista do caso
- * dele. `comAndamento` = atendimento por IA: a mensagem já traz a lista inteira,
- * para ele separar tudo de uma vez se quiser (owner, 27/12/2026), e só uma linha
- * de como mandar. O parágrafo de instruções que vinha depois da lista era lido
- * como manual ("nossa é bastante coisa", simulações de 29/12/2026).
+ * Os documentos pelo LINK (padrão), sempre com a lista inteira do caso dele,
+ * para separar tudo de uma vez se quiser (owner, 27/12/2026 no atendimento por
+ * IA e 29/12/2026 para todos: "9 itens" sem dizer quais fazia o cliente
+ * perguntar). Só uma linha de como mandar: o parágrafo de instruções que vinha
+ * depois da lista era lido como manual.
  */
 export function msgLinkDocumentos(
   situacao: StatusItem[],
   url: string,
-  comAndamento = false,
-  /** Pergunta que a Heloísa fez nesta mensagem: vai no fim, para não se perder antes do link. */
-  pergunta = "",
+  p: {
+    /** Já recebeu o link antes: a lista vem primeiro, em vez do mesmo bloco outra vez. */
+    jaTemLink?: boolean;
+    /** Pergunta que a Heloísa fez nesta mensagem: vai no fim, para não se perder antes do link. */
+    pergunta?: string;
+  } = {},
 ): string {
   const faltam = situacao.filter((i) => !i.ok);
-  const chegou = recebidos(situacao);
-  const lista = chegou
-    ? `Por lá você vê o que já chegou e o que falta: ${faltam.length === 1 ? "é só mais 1 item" : `faltam ${itens(faltam.length)}`}.`
-    : `A lista já está pronta para o seu caso, com ${itens(faltam.length)}.`;
-  const abertura = `Este é o seu link para enviar os documentos:\n${url}`;
-  if (!comAndamento) {
-    return [
-      abertura,
-      `${lista} Dá para mandar aos poucos, pelo celular mesmo. Se preferir mandar por aqui, é só me dizer 🙂`,
-    ].join("\n\n");
-  }
-  return [
-    abertura,
-    faltam.length
-      ? `${chegou ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`
-      : null,
-    avisoDoContato(faltam),
-    faltam.length > 1
-      ? "Pode mandar tudo junto ou aos poucos, por lá ou aqui mesmo na conversa."
-      : faltam.length
-        ? "Pode mandar por lá ou aqui mesmo na conversa."
-        : null,
-    pergunta || null,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const lista = faltam.length
+    ? `${recebidos(situacao) ? "Para o seu caso, ainda falta:" : "Para o seu caso, a lista é esta:"}\n${listaEmLinhas(faltam)}`
+    : null;
+  const ritmo = faltam.length > 1 ? "Pode mandar tudo junto ou aos poucos" : "Pode mandar";
+  const partes =
+    p.jaTemLink && lista
+      ? [
+          lista,
+          avisoDoContato(faltam),
+          `${ritmo}${faltam.length > 1 ? "," : ""} aqui mesmo na conversa ou pelo seu link:\n${url}`,
+        ]
+      : [
+          `Este é o seu link para enviar os documentos:\n${url}`,
+          lista,
+          avisoDoContato(faltam),
+          lista && `${ritmo}${faltam.length > 1 ? "," : ""} por lá ou aqui mesmo na conversa.`,
+        ];
+  return [...partes, p.pergunta].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -258,7 +256,7 @@ export function msgLinkDocumentos(
  */
 export function separarPedidoDeDocumentos(texto: string): string[] {
   const i = texto.search(
-    /\n\n(Este é o (seu )?link para enviar os documentos:|Para o seu caso, (a lista é esta|ainda falta):)/,
+    /\n\n(Este é o (seu )?link para enviar os documentos:|Para o seu caso, (a lista é esta|são estes|ainda faltam?):)/,
   );
   return i < 160 ? [texto] : [texto.slice(0, i).trim(), texto.slice(i).trim()];
 }

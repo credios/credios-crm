@@ -197,4 +197,20 @@ export const PERSONAS: Persona[] = [
     lead: { nome: "Zélia Franco", ocupacao: "Aposentado", estadoCivil: "Viúvo(a)", cidade: "Curitiba", estado: "PR", valorCreditoCentavos: mil(200), valorImovelCentavos: mil(700), objetivoCredito: "Reforma", cadastroPf: { dataNascimento: "02/08/1955 00:00:00", idade: 71 } as never },
     quem: "Zélia, 71, professora aposentada, viúva, casa quitada no nome dela. Quer reformar para receber os netos. Depois de ver a simulação, pergunta com franqueza: 'tenho 71 anos, dá para fazer em 20 anos mesmo?'. Quer resposta honesta, sem enrolação nem promessa. Se for bem tratada, segue e pergunta o que mandar.",
   },
+  {
+    id: "marli",
+    com: "heloisa",
+    // Heloísa comum: quer saber quais são os documentos antes de abrir qualquer link.
+    abertura: "Oi, fiz a simulação no site agora",
+    lead: { nome: "Marli Antunes", ocupacao: "CLT", estadoCivil: "Casado(a)", cidade: "Joinville", estado: "SC", tipoImovel: "Casa", valorCreditoCentavos: mil(250), valorImovelCentavos: mil(800), objetivoCredito: "Quitar Dívidas", rawPayload: {} },
+    quem: "Marli, 46, gerente de loja, prática. A casa é dela e do marido, quitada, com matrícula. Quer trocar dívidas de cartão por uma parcela só. Assim que vê a simulação, pergunta: 'quais documentos vocês precisam?'. Não gosta de abrir link sem saber para que serve. Depois da lista, pergunta se serve a CNH digital e se o marido vai ser procurado. Diz que vai separar tudo no fim de semana.",
+  },
+  {
+    id: "dirce",
+    com: "heloisa",
+    // Heloísa comum: a lista pela segunda vez, na mesma hora em que saem os horários da reunião.
+    abertura: "Boa tarde, fiz uma simulação com vocês",
+    lead: { nome: "Dirce Moura", ocupacao: "CLT", estadoCivil: "Solteiro(a)", cidade: "Blumenau", estado: "SC", tipoImovel: "Apartamento", valorCreditoCentavos: mil(300), valorImovelCentavos: mil(900), objetivoCredito: "Reforma", rawPayload: {} },
+    quem: "Dirce, 44, coordenadora de RH, organizada e direta. O apartamento é só dela, quitado, com matrícula registrada e averbada, sem pendência nenhuma. Quer reformar. Assim que vê a simulação, pergunta quais documentos precisa mandar. Depois só fala do imóvel quando perguntarem e, na resposta em que contar que está quitado, no nome dela, com matrícula e sem pendência, diz tudo junto e emenda: 'me manda de novo a lista dos documentos? perdi aqui'. Aceita marcar uma conversa por vídeo se oferecerem.",
+  },
 ];

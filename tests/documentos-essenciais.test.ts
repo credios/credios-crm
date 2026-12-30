@@ -108,15 +108,31 @@ describe("RG da esposa que é dona do imóvel", () => {
 describe("pedido de documentos", () => {
   const url = "https://crm.credios.com.br/portal/abc";
 
-  it("o pedido normal é o link, sem despejar a lista na conversa", () => {
-    const m = msgLinkDocumentos(statusEssenciais(solteiro, []), url);
-    expect(m).toContain(url);
-    expect(m.split("\n").filter((l) => /^[-•\d]/.test(l.trim())).length).toBe(0);
+  it("quem já tem o link recebe a lista primeiro, e não o mesmo bloco outra vez", () => {
+    const s = statusEssenciais(casado, []);
+    const primeira = msgLinkDocumentos(s, url);
+    const segunda = msgLinkDocumentos(s, url, { jaTemLink: true, pergunta: "Algum deles é difícil de achar?" });
+    expect(primeira).toMatch(/^Este é o seu link/);
+    expect(segunda).toMatch(/^Para o seu caso, a lista é esta:\n• /);
+    expect(segunda).not.toContain("Este é o seu link");
+    expect(segunda.match(/https:/g)).toHaveLength(1);
+    expect(segunda).toMatch(/nem a Credios nem os bancos/);
+    expect(segunda.endsWith("Algum deles é difícil de achar?")).toBe(true);
+    // Todos os itens do caso dele, com nome, nas duas.
+    const nomes = (m: string) => m.split("\n").filter((l) => l.startsWith("• "));
+    expect(nomes(segunda)).toEqual(nomes(primeira));
+    expect(nomes(primeira)).toHaveLength(s.length);
+    // "com 9 itens" sem dizer quais fazia o cliente perguntar (29/12/2026).
+    for (const m of [primeira, segunda]) expect(m).not.toMatch(/\d+ itens/);
+  });
+  it("nada faltando: só o link", () => {
+    const pronto = statusEssenciais(solteiro, []).map((i) => ({ ...i, ok: true }));
+    expect(msgLinkDocumentos(pronto, url, { jaTemLink: true })).toBe(`Este é o seu link para enviar os documentos:\n${url}`);
   });
 
-  it("no atendimento por IA, o link vai com a lista inteira, para mandar de uma vez ou aos poucos", () => {
+  it("o link vai com a lista inteira, para mandar de uma vez ou aos poucos", () => {
     const url = "https://crm.exemplo/portal/abc";
-    const nada = msgLinkDocumentos(statusEssenciais(solteiro, []), url, true);
+    const nada = msgLinkDocumentos(statusEssenciais(solteiro, []), url);
     for (const d of ["Seu RG ou CNH", "Capa do IPTU", "extratos bancários", "Imposto de Renda", "Matrícula do imóvel"]) {
       expect(nada).toMatch(new RegExp(`^• .*${d}`, "m"));
     }
@@ -124,20 +140,22 @@ describe("pedido de documentos", () => {
     // Instrução demais no pedido foi o que deu cara de robô (owner, 29/12/2026).
     expect(nada.split("\n\n").length).toBeLessThanOrEqual(3);
     expect(nada).not.toMatch(/um de cada vez/);
-    const comRg = msgLinkDocumentos(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), url, true);
+    const comRg = msgLinkDocumentos(statusEssenciais(solteiro, [{ tipo: "identidade", legivel: true } as never]), url);
     expect(comRg).not.toMatch(/RG/);
     expect(comRg).toMatch(/ainda falta:/);
   });
   it("resposta longa e pedido de documentos saem em duas mensagens; resposta curta, em uma", () => {
-    const pedido = msgLinkDocumentos(statusEssenciais(solteiro, []), url, true);
+    const pedido = msgLinkDocumentos(statusEssenciais(solteiro, []), url);
     const longa = "O valor da casa é confirmado numa avaliação. ".repeat(5).trim();
     expect(separarPedidoDeDocumentos(`${longa}\n\n${pedido}`)).toEqual([longa, pedido]);
     expect(separarPedidoDeDocumentos(`Claro!\n\n${pedido}`)).toHaveLength(1);
+    const outras = [msgLinkDocumentos(statusEssenciais(solteiro, []), url, { jaTemLink: true }), msgListaWhatsApp(statusEssenciais(solteiro, []))];
+    for (const m of outras) expect(separarPedidoDeDocumentos(`${longa}\n\n${m}`)).toEqual([longa, m]);
     expect(separarPedidoDeDocumentos(longa)).toEqual([longa]);
   });
   it("no atendimento por IA, com um só faltando não fala em mandar tudo junto", () => {
     const quase = statusEssenciais(solteiro, []).map((i) => (i.key === "matricula" ? i : { ...i, ok: true }));
-    expect(msgLinkDocumentos(quase, url, true)).not.toMatch(/tudo junto|de uma vez|aos poucos|um por vez/);
+    expect(msgLinkDocumentos(quase, url)).not.toMatch(/tudo junto|de uma vez|aos poucos|um por vez/);
     expect(msgListaWhatsApp(quase, true)).toMatch(/^Falta só este: matrícula/i);
   });
   it("no atendimento por IA, a lista na conversa vem inteira, do mais fácil ao mais demorado", () => {
@@ -194,6 +212,12 @@ describe("semAnuncioDaLista (a lista saía com a introdução repetida)", () => 
 
   it("só anúncio → vazio (quem chama põe a abertura curta)", () => {
     expect(semAnuncioDaLista("Já te mando a lista.")).toBe("");
+    for (const f of ["Aqui está a lista de novo:", "Sem problema, a lista está aqui de novo:", "Claro, aqui vai a sua lista."]) {
+      expect(semAnuncioDaLista(f)).toBe("");
+    }
+    // Junto de uma resposta, a frase fica.
+    const comResposta = "Serve a CNH digital, sim, e aqui está a lista.";
+    expect(semAnuncioDaLista(comResposta)).toBe(comResposta);
   });
 });
 
@@ -210,7 +234,7 @@ describe("separarPergunta (a pergunta dela ia para antes do link e sumia)", () =
     expect(separarPergunta("A casa está no seu nome?")).toEqual({ corpo: "", pergunta: "A casa está no seu nome?" });
   });
   it("no pedido com link, a pergunta fecha a mensagem", () => {
-    const m = msgLinkDocumentos([{ key: "identidade", rotulo: "Seu RG ou CNH", ok: false, pendencia: null }] as never, "https://x/portal/t", true, "A casa está no seu nome?");
+    const m = msgLinkDocumentos([{ key: "identidade", rotulo: "Seu RG ou CNH", ok: false, pendencia: null }] as never, "https://x/portal/t", { pergunta: "A casa está no seu nome?" });
     expect(m.endsWith("A casa está no seu nome?")).toBe(true);
     expect(m).not.toContain("Qualquer dúvida");
   });

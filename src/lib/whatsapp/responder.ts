@@ -14,7 +14,7 @@ import {
 } from "@/lib/whatsapp/heloisa";
 import { aceitaContatoAutomatizado, ehCgi } from "@/lib/produtos";
 import { isSystemTerminal, SYSTEM_STATUS_LABEL } from "@/lib/status/canonical";
-import { generatePortalToken, portalUrl } from "@/lib/portal/token";
+import { generatePortalToken, portalUrl, tokenAindaVale, tokenDoLink } from "@/lib/portal/token";
 import {
   aoMudarStatusCadencia,
   encerrarCadencia,
@@ -75,6 +75,7 @@ import {
   proximaPerguntaRoteiro,
   reprovacaoDispensaDocumentos,
   respostaAntesDoFecho,
+  respostaEPasso,
   sdrAtivo,
 } from "@/lib/sdr/fluxo";
 import {
@@ -553,6 +554,27 @@ async function gerarPortalUrl(leadId: string, dias?: number): Promise<string> {
   return portalUrl(token);
 }
 
+/**
+ * O último link que ele recebeu nesta conversa, se ainda vale. Mandar outro
+ * endereço fazia o cliente perguntar qual dos dois usar (simulações de 29/12/2026).
+ */
+async function linkJaEnviado(leadId: string): Promise<string | null> {
+  const [ultima] = await db
+    .select({ conteudo: interacoes.conteudo })
+    .from(interacoes)
+    .where(
+      and(
+        eq(interacoes.leadId, leadId),
+        eq(interacoes.tipo, "whatsapp_enviado"),
+        sql`${interacoes.conteudo} like '%/portal/%'`,
+      ),
+    )
+    .orderBy(desc(interacoes.criadoEm))
+    .limit(1);
+  const token = tokenDoLink(ultima?.conteudo);
+  return token && (await tokenAindaVale(token, leadId)) ? portalUrl(token) : null;
+}
+
 /** Marca a qualificação como concluída (encerra a conversa do SDR). */
 async function concluirQualif(leadId: string): Promise<void> {
   await db
@@ -1027,6 +1049,11 @@ async function reuniaoDaConversa(leadId: string): Promise<ReuniaoConversa | null
 
 type Saida = {
   texto: string | null;
+  /**
+   * Outra mensagem, logo em seguida (horários da reunião, quem vai falar com
+   * ele). Junto dos documentos, entrava entre "aqui está a lista" e a lista.
+   */
+  depois?: string;
   tag?: Record<string, unknown>;
   /**
    * Simulação indicativa em PDF: "antes" do texto (só sai se ainda não foi ou
@@ -1438,15 +1465,22 @@ async function fluxoSdr(
   // Passo 5 do atendimento: no fim da qualificação, pergunta se o cliente quer
   // adiantar a documentação essencial (em vez de soltar o link do portal).
   // Se ele já pediu nesta mensagem, o link vai junto: não perguntar.
-  const ofertaDocs = !docsCompletos && !turn.pedirDocumentos;
+  // Quem já recebeu o link também não: "já me mandou duas vezes" (29/12/2026).
+  const ofertaDocs = !docsCompletos && !turn.pedirDocumentos && !(await jaMandouLink(lead.id));
   const tagDocs = ofertaDocs ? { oferta_documentos: true } : undefined;
   const respostaDela = escrever
     ? separarPergunta(turn.resposta).corpo
     : respostaAntesDoFecho(turn.resposta, { mensagemCliente: textoCliente, mandouArquivo });
-  const fechoManual = (ofertar: boolean, contato: string) =>
-    escrever
-      ? [respostaDela, contato, ofertar ? perguntaAdiantarDocumentos(false) : ""].filter(Boolean).join("\n\n")
-      : msgManual(nome, ofertar, contato, respostaDela);
+  const pediuDocs = !!turn.pedirDocumentos;
+  const fechoManual = (ofertar: boolean, contato: string): Pick<Saida, "texto" | "depois"> => {
+    if (escrever) {
+      const passo = [contato, ofertar ? perguntaAdiantarDocumentos(false) : ""].filter(Boolean).join("\n\n");
+      return respostaEPasso(respostaDela, passo, pediuDocs);
+    }
+    return pediuDocs
+      ? respostaEPasso(respostaDela, msgManual(nome, false, contato), true)
+      : { texto: msgManual(nome, ofertar, contato, respostaDela) };
+  };
   const fase = lead.qualifWhatsappStatus;
 
   // Já existe reunião (inclusive marcada pelo site no meio desta rodada): nunca
@@ -1520,9 +1554,11 @@ async function fluxoSdr(
         pedido: turn.horarioContato || null,
         atribuirPor: "o cliente prefere falar sem reunião por vídeo",
       });
-      const partes = [turn.resposta || "Sem problema!", c.frase];
-      if (ofertaDocs) partes.push(perguntaAdiantarDocumentos(false));
-      return { texto: partes.join("\n\n"), tag: { ...tagDocs, contato_prometido: true } };
+      const passo = [c.frase, ofertaDocs ? perguntaAdiantarDocumentos(false) : ""].filter(Boolean).join("\n\n");
+      return {
+        ...respostaEPasso(turn.resposta || "Sem problema!", passo, pediuDocs),
+        tag: { ...tagDocs, contato_prometido: true },
+      };
     }
     // TRAVA anti-reunião-fantasma: a IA afirmou agendamento sem preencher
     // `agendar` → nenhuma reunião existiria. Troca por um pedido de confirmação.
@@ -1562,7 +1598,7 @@ async function fluxoSdr(
       pedido: turn.horarioContato || null,
       atribuirPor: "qualificação terminou com dado faltando",
     });
-    return { texto: fechoManual(ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
+    return { ...fechoManual(ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
   }
 
   // ── Qualificado → roteia por valor e oferta horários ──
@@ -1589,7 +1625,7 @@ async function fluxoSdr(
         pedido: turn.horarioContato || null,
         atribuirPor: "qualificado — análise manual",
       });
-      return { texto: fechoManual(ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
+      return { ...fechoManual(ofertaDocs, c.frase), tag: { ...tagDocs, contato_prometido: true } };
     }
 
     if (piloto && escrever) {
@@ -1624,7 +1660,7 @@ async function fluxoSdr(
             automatico: true,
           } as never,
         });
-        return { texto: [respostaDela, msgOfertaHorarios(nome, slots)].filter(Boolean).join("\n\n") };
+        return respostaEPasso(respostaDela, msgOfertaHorarios(nome, slots), pediuDocs);
       }
     }
     console.warn("[sdr] qualificado mas sem consultor/horário disponível → manual");
@@ -1644,7 +1680,7 @@ async function fluxoSdr(
     atribuirPor: "qualificação concluída",
   });
   return {
-    texto: fechoManual(perguntar, c.frase),
+    ...fechoManual(perguntar, c.frase),
     tag: { ...(perguntar ? { oferta_documentos: true } : {}), contato_prometido: true },
   };
 }
@@ -2287,7 +2323,7 @@ async function decidirResposta(
     avaliacaoSimulacao: simEstado === "enviada" ? await avaliacaoDaSimulacao(lead.id) : null,
     documentos: {
       ofertada: await jaEnviouComTag(lead.id, "oferta_documentos"),
-      ...(estilo ? { linkEnviado: await jaMandouLink(lead.id) } : {}),
+      linkEnviado: await jaMandouLink(lead.id),
       recebidos: docs.itens.filter((i) => i.ok && !i.dispensado && !i.dado).map((i) => i.rotulo),
       faltando: docs.faltando.filter((i) => !i.dado).map((i) => (i.pendencia ? `${i.rotulo} (${i.pendencia})` : i.rotulo)),
       // Já nos bancos, o cadastro foi feito: não se solicita mais.
@@ -2508,7 +2544,7 @@ async function decidirResposta(
       estilo ? escritorDaPassagem(atual, phone, textoCliente, mensagens, extra) : null,
     );
     // Silêncio de cortesia só vale enquanto a Heloísa não tem nada a dizer.
-    if (turn.silenciar && saida.texto === turn.resposta) saida = { texto: null };
+    if (turn.silenciar && !saida.depois && saida.texto === turn.resposta) saida = { texto: null };
   } else if (turn.silenciar) {
     saida = { texto: null };
   } else {
@@ -2522,7 +2558,7 @@ async function decidirResposta(
   if (faltaDoLote && jaFalou && saida.texto && saida.texto === turn.resposta && !saida.texto.includes("?")) {
     saida = { ...saida, texto: `${saida.texto} ${faltaDoLote}` };
   }
-  if (dito && saida.texto === turn.resposta) {
+  if (dito && !saida.depois && saida.texto === turn.resposta) {
     saida = { ...saida, texto: comFrase(turn.resposta, dito), tag: { ...(saida.tag ?? {}), ...dito.tag } };
   }
   if (saida.texto != null) {
@@ -2542,7 +2578,7 @@ async function decidirResposta(
     audio: saida.audio ?? (saida.tag?.desqualificado_aviso ? null : audioDoTurno(turn, extra, saida.texto)),
     simulacao: saida.simulacao ?? (respondeAntes ? "depois" : simulacao),
     // Junto de uma mensagem que já termina em pergunta: uma pergunta só.
-    simulacaoComPergunta: simulacao !== "antes" || !saida.texto?.includes("?"),
+    simulacaoComPergunta: simulacao !== "antes" || !`${saida.texto ?? ""}${saida.depois ?? ""}`.includes("?"),
     seSimulacaoFalhar,
   };
 }
@@ -2734,17 +2770,18 @@ async function anexarPedidoDocumentos(lead: Lead, turn: HeloisaTurn, texto: stri
   const juntar = (corpo: string, abertura = "Claro!") => `${semAnuncioDaLista(texto) || abertura}\n\n${corpo}`;
   const piloto = await noPiloto(lead);
   if (turn.pedirDocumentos === "whatsapp" && faltando.length) return juntar(msgListaWhatsApp(itens, piloto));
-  const comLink = (lista: typeof itens, endereco: string) => {
-    if (!piloto) return juntar(msgLinkDocumentos(lista, endereco));
+  const comLink = async (lista: typeof itens, endereco: string) => {
     const { corpo, pergunta: dela } = separarPergunta(semAnuncioDaLista(texto));
     // A matrícula está na lista: perguntar se ela existe, logo embaixo, era
-    // pergunta de roteiro (simulações de 29/12/2026).
-    const pergunta = /matr[íi]cula|cart[óo]rio|registrad/i.test(dela) ? "" : dela;
-    return `${corpo || "Claro!"}\n\n${msgLinkDocumentos(lista, endereco, true, pergunta)}`;
+    // pergunta de roteiro (simulações de 29/12/2026). Fora do atendimento por
+    // IA a resposta ainda é critério para oferecer a reunião.
+    const pergunta = piloto && /matr[íi]cula|cart[óo]rio|registrad/i.test(dela) ? "" : dela;
+    const mensagem = msgLinkDocumentos(lista, endereco, { pergunta, jaTemLink: await jaMandouLink(lead.id) });
+    return `${corpo || "Claro!"}\n\n${mensagem}`;
   };
   let url: string | null = null;
   try {
-    url = await gerarPortalUrl(lead.id, piloto ? DIAS_LINK_PILOTO : undefined);
+    url = (await linkJaEnviado(lead.id)) ?? (await gerarPortalUrl(lead.id, piloto ? DIAS_LINK_PILOTO : undefined));
   } catch (e) {
     console.error("[whatsapp] link de documentos falhou:", e);
   }
@@ -2947,7 +2984,7 @@ export async function processarConversa(
     : null;
   const texto = partes ? partes.antes : saida.texto;
   if (texto) {
-    const mensagens = (await falaComoPiloto(lead)) ? separarPedidoDeDocumentos(texto) : [texto];
+    const mensagens = separarPedidoDeDocumentos(texto);
     for (const [i, m] of mensagens.entries()) {
       if (i) await dormir(2_000);
       await enviarTexto(m, saida.tag);
@@ -2965,6 +3002,11 @@ export async function processarConversa(
       await dormir(2_000);
       await enviarTexto(partes.depois);
     }
+  }
+  if (saida.depois) {
+    if (enviouAlgo) await dormir(2_000);
+    await enviarTexto(saida.depois, saida.tag);
+    enviouAlgo = true;
   }
   // Simulação "depois": logo após a confirmação dos valores, com a pergunta
   // se faz sentido na legenda. Se não sair, a conversa segue com a próxima

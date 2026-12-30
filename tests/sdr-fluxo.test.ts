@@ -7,6 +7,7 @@ import {
   msgManual,
   msgRecusaImovel,
   respostaAntesDoFecho,
+  respostaEPasso,
   reprovacaoDispensaDocumentos,
 } from "@/lib/sdr/fluxo";
 import { avaliarQualificacao } from "@/lib/sdr/qualificacao";
@@ -150,6 +151,20 @@ describe("proximaPerguntaRoteiro (quando o PDF previsto não sai)", () => {
   });
   it("nada faltando no motor → urgência (último passo do roteiro)", () => {
     expect(proximaPerguntaRoteiro(true, [])).toMatch(/Em quanto tempo/);
+  });
+});
+
+describe("respostaEPasso (o convite entrava no meio da lista)", () => {
+  const convite = "Tenho estes horários:\n• quarta-feira às 10:30";
+  it("pediu os documentos: a lista fica com a resposta, e o passo sai em outra mensagem", () => {
+    expect(respostaEPasso("Aqui está a lista para você separar.", convite, true)).toEqual({
+      texto: "Aqui está a lista para você separar.",
+      depois: convite,
+    });
+  });
+  it("sem documentos: uma mensagem só, como sempre", () => {
+    expect(respostaEPasso("Isso mesmo.", convite, false)).toEqual({ texto: `Isso mesmo.\n\n${convite}` });
+    expect(respostaEPasso("", convite, false)).toEqual({ texto: convite });
   });
 });
 
