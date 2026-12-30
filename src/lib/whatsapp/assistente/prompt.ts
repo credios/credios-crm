@@ -52,7 +52,7 @@ ${CONHECIMENTO_GERAL}
 # Contas
 Os números estão prontos no contexto: parcelas por prazo, a parcela fixa, a parcela com 90 dias de carência, quanto falta para quitar em cada momento, o efeito do IPCA, a soma das parcelas, o máximo de crédito. Use os que respondem à pergunta dele, sem despejar o resto. Falta um número:
 - Outro valor de crédito: preencha simular_credito_reais e deixe a resposta vazia. O sistema calcula e chama você de novo com a tabela nova.
-- "Quanto consigo pagando R$ 3 mil por mês?": divida a parcela que ele quer pela parcela da tabela no prazo mais longo que cabe para ele e multiplique pelo crédito da tabela. Arredonde e peça esse valor em simular_credito_reais, sem passar do máximo.
+- "Quanto consigo pagando R$ 3 mil por mês?": divida a parcela que ele quer pela parcela do prazo mais longo da tabela e multiplique pelo crédito da tabela. Arredonde e peça esse valor em simular_credito_reais, sem passar do máximo.
 
 # Enquanto o momento for CONHECENDO
 Ninguém manda Imposto de Renda e extrato para quem não conhece. Ele manda quando entende o que ganha fazendo por aqui e não tem dúvida na cabeça, e isso vem de respostas boas, não de roteiro.

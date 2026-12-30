@@ -139,8 +139,9 @@ async function conversar(p: Persona, i: number): Promise<Resultado> {
   const ouvir = (textos: string[]) => falas.push(...textos.filter(Boolean).map((texto) => ({ quem: "nos" as const, texto })));
 
   if (p.com === "heloisa") {
-    falas.push({ quem: "cliente", texto: "Quero seguir com a Heloísa" });
-    ouvir(await a.mandar(["Quero seguir com a Heloísa"], []));
+    const abertura = p.abertura ?? "Quero seguir com a Heloísa";
+    falas.push({ quem: "cliente", texto: abertura });
+    ouvir(await a.mandar([abertura], []));
   }
   let calados = 0;
   for (let vez = 1; vez <= MAX_VEZES && !fim; vez++) {

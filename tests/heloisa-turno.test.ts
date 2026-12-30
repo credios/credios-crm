@@ -128,12 +128,10 @@ describe("buildLeadContext", () => {
     expect(c).toMatch(/Valor do imóvel informado: R\$\s800\.000,00/);
   });
 
-  it("mínimo em aberto e prazos pela idade só aparecem quando existem", () => {
-    expect(buildLeadContext(lead(), {})).not.toMatch(/já ouviu que o mínimo|80 anos/);
-    const c = buildLeadContext(lead(), { minimoEmAberto: 50_000, prazosPelaIdade: [60] });
+  it("mínimo em aberto só aparece quando existe", () => {
+    expect(buildLeadContext(lead(), {})).not.toMatch(/já ouviu que o mínimo/);
+    const c = buildLeadContext(lead(), { minimoEmAberto: 50_000 });
     expect(c).toMatch(/Ele falou em R\$\s50\.000,00 de crédito e já ouviu que o mínimo é R\$ 100 mil/);
-    expect(c).toContain("Prazos possíveis para ele: 60 meses");
-    expect(buildLeadContext(lead(), { prazosPelaIdade: [] })).toContain("nenhum dos nossos prazos de simulação cabe");
   });
 
   it("pós-qualificação: sem contato do consultor, avisa quando a reunião é agora", () => {

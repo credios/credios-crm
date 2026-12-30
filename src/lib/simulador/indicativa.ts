@@ -81,8 +81,7 @@ export function legendaSimulacao(
 /**
  * A legenda no atendimento por IA: a parcela vai escrita na mensagem, porque era
  * isso que todos perguntavam e o PDF não respondia na conversa ("a parcela fica
- * quanto?", simulações de 29/12/2026). Quem é aposentado vê prazos menores: a
- * idade somada ao prazo tem limite.
+ * quanto?", simulações de 29/12/2026).
  */
 export function legendaComParcela(
   sim: Pick<PropostaFaixaResult, "linhas" | "creditAmount">,
@@ -96,9 +95,8 @@ export function legendaComParcela(
   },
 ): string {
   const prazos = sim.linhas.map((l) => l.prazo).sort((a, b) => b - a);
-  const cabem = p.aposentado ? prazos.filter((n) => n <= 120) : prazos;
   // Um prazo só para quem é aposentado: dois eram "muito número pra minha cabeça".
-  const [longo, curto] = [cabem[0], p.aposentado ? undefined : cabem.find((n) => n <= (cabem[0] ?? 0) / 2)];
+  const [longo, curto] = [prazos[0], p.aposentado ? undefined : prazos.find((n) => n <= (prazos[0] ?? 0) / 2)];
   const parcela = (prazo: number) => {
     const l = sim.linhas.find((x) => x.prazo === prazo)!;
     return `entre ${reais(l.price.min)} e ${reais(l.price.max)} em ${prazo} meses`;

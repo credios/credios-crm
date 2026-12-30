@@ -84,10 +84,10 @@ describe("legenda com a parcela escrita (atendimento por IA)", () => {
     expect(t).not.toMatch(/duas pontas|IPCA/);
     expect(t).toMatch(/O que achou\?$/);
   });
-  it("aposentado vê um prazo só, de até 120 meses; a versão nova não repete a explicação", () => {
+  it("aposentado vê um prazo só, o mais longo; a versão nova não repete a explicação", () => {
     const a = legendaComParcela(sim, { primeiroNome: "Marlene", aposentado: true });
-    expect(a).toMatch(/em 120 meses/);
-    expect(a).not.toMatch(/240|180|60 meses/);
+    expect(a).toMatch(/em 240 meses/);
+    expect(a).not.toMatch(/(180|120|60) meses/);
     const nova = legendaComParcela(sim, { primeiroNome: "Gilson", atualizada: true, comPergunta: false });
     expect(nova).toMatch(/^Com R\$\s?300\.000, a primeira parcela fica/);
     expect(nova).not.toMatch(/IPCA|\?/);
@@ -192,6 +192,16 @@ describe("textos da simulação", () => {
     // A SAC saiu do PDF da Heloísa: ela sabe o número, e sabe que o cliente não o viu.
     expect(r).toContain("fora do PDF, só se o cliente perguntar: pela SAC a parcela diminui com o tempo");
     expect(r.endsWith("]")).toBe(true);
+  });
+
+  it("configuração com um prazo só: o resumo não fica com frase pela metade", () => {
+    const um = buildProposta(
+      { clientName: "Ana Teste", clientCPF: "", creditAmount: 300_000, propertyValue: 900_000, indexation: "pos" },
+      { ...CONFIG, prazos: [60], prazoDestaque: 60 },
+      { simulationId: "HE-2026-0001" },
+    );
+    expect(resumoSimulacao(um, "x.pdf")).not.toMatch(/outros prazos|undefined|NaN/);
+    expect(legendaComParcela(um, { primeiroNome: "Ana" })).toMatch(/em 60 meses\./);
   });
 });
 

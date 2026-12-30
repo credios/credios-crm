@@ -1128,7 +1128,6 @@ type ContextoExtra = Pick<
   | "piloto"
   | "parcelas"
   | "minimoEmAberto"
-  | "prazosPelaIdade"
   | "audio"
 > & {
   /** Está no piloto agora (`piloto` vale também para quem saiu dele no meio da conversa). */
@@ -2250,9 +2249,8 @@ async function decidirResposta(
       ? docs.conjugeCitado
       : null;
   const minimoAberto = await minimoEmAberto(lead.id);
-  const daSimulacao = await configDaConversa(lead)
+  const daSimulacao = await configDaConversa(lead.id)
     .then((c) => ({
-      ...(c.limitadoPelaIdade ? { prazosPelaIdade: c.prazos } : {}),
       ...(estilo && elegivelSimulacaoIndicativa(lead)
         ? {
             parcelas: tabelaDeParcelas((lead.valorCreditoCentavos ?? 0) / 100, (lead.valorImovelCentavos ?? 0) / 100, c)?.texto,

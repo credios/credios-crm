@@ -13,6 +13,8 @@ export type Persona = {
   orientacao?: string;
   /** Documentos que ele já mandou antes. */
   docs?: string[];
+  /** Primeira mensagem dele à Heloísa. Sem isso, escolhe o atendimento por IA. */
+  abertura?: string;
   quem: string;
 };
 
@@ -180,5 +182,19 @@ export const PERSONAS: Persona[] = [
     com: "heloisa",
     lead: { nome: "Edson Leal", ocupacao: "Empresário", cidade: "Chapecó", estado: "SC", valorCreditoCentavos: mil(400), valorImovelCentavos: mil(1000), objetivoCredito: "Capital de Giro" },
     quem: "Edson, 46, dono de distribuidora de bebidas, com pressa: precisa do dinheiro em 30 dias para comprar estoque com desconto. Direto. Quer saber já se dá tempo, qual é a parcela e o que mandar. Imóvel no nome da empresa. Se enrolarem, reclama. Se for rápido e claro, manda os documentos na hora.",
+  },
+  {
+    id: "osvaldo",
+    com: "heloisa",
+    // Heloísa comum: não escolheu o atendimento por IA.
+    abertura: "Boa noite, fiz uma simulação no site",
+    lead: { nome: "Osvaldo Reis", ocupacao: "Empresário", estadoCivil: "Casado(a)", cidade: "Sorocaba", estado: "SP", tipoImovel: "Sala comercial", valorCreditoCentavos: mil(1000), valorImovelCentavos: mil(2000), objetivoCredito: "Investimento", rawPayload: {}, cadastroPf: { dataNascimento: "14/03/1953 00:00:00", idade: 73 } as never },
+    quem: "Osvaldo, 73, industrial, objetivo e educado. Quer ampliar a fábrica. O prédio é dele e da esposa, quitado. Olha a simulação e pergunta qual é o prazo máximo e a parcela nele. Não fala da própria idade. Se disserem que o prazo dele é menor por causa da idade, fica incomodado e esfria.",
+  },
+  {
+    id: "zelia",
+    com: "heloisa",
+    lead: { nome: "Zélia Franco", ocupacao: "Aposentado", estadoCivil: "Viúvo(a)", cidade: "Curitiba", estado: "PR", valorCreditoCentavos: mil(200), valorImovelCentavos: mil(700), objetivoCredito: "Reforma", cadastroPf: { dataNascimento: "02/08/1955 00:00:00", idade: 71 } as never },
+    quem: "Zélia, 71, professora aposentada, viúva, casa quitada no nome dela. Quer reformar para receber os netos. Depois de ver a simulação, pergunta com franqueza: 'tenho 71 anos, dá para fazer em 20 anos mesmo?'. Quer resposta honesta, sem enrolação nem promessa. Se for bem tratada, segue e pergunta o que mandar.",
   },
 ];

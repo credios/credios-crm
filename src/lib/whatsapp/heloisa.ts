@@ -333,8 +333,6 @@ export type OpcoesTurno = {
   simulacao?: "enviada" | "prevista" | "enviando_agora" | "nao_prevista" | "espera_lote";
   /** Falou neste valor (reais), já ouviu o mínimo e ainda não respondeu. */
   minimoEmAberto?: number | null;
-  /** Prazos que terminam até os 80 anos dele. Só quando a idade corta algum. */
-  prazosPelaIdade?: number[] | null;
   /** O que o cliente já disse da simulação (último registro). */
   avaliacaoSimulacao?: string | null;
   /** Reunião que o cliente já marcou no site (qualificação antes dela). */
@@ -449,13 +447,6 @@ function blocoExtras(o: OpcoesTurno): string {
   if (o.minimoEmAberto) {
     linhas.push(
       `- Ele falou em ${brl(o.minimoEmAberto * 100)} de crédito e já ouviu que o mínimo é R$ 100 mil. Falta dizer se esse valor interessa. Responda ao que ele disser; se ele não tratou disso, volte a essa pergunta e deixe as outras para depois. Preencha minimo_credito quando ele responder.`,
-    );
-  }
-  if (o.prazosPelaIdade) {
-    linhas.push(
-      o.prazosPelaIdade.length
-        ? `- Prazos possíveis para ele: ${o.prazosPelaIdade.join(", ")} meses, porque a idade somada ao prazo vai até 80 anos. Não ofereça nem calcule prazo maior, mesmo que apareça no histórico. Só fale da idade se ele perguntar por mais prazo.`
-        : "- Pela idade dele (somada ao prazo, vai até 80 anos), nenhum dos nossos prazos de simulação cabe. Não fale em prazo nem em parcela: se ele perguntar, diga que esse ponto quem avalia é o consultor e marque precisa_consultor.",
     );
   }
   if (o.contatoCombinado) {
