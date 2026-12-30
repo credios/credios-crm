@@ -19,10 +19,14 @@ export const SOBRE_A_CREDIOS = `- Consultoria especializada em crédito com gara
 - O serviço é 100% gratuito para o cliente (a Credios é remunerada pelas instituições) e sem compromisso: se ele não gostar das propostas, não paga nada.
 - Prazos: com a documentação completa, a aprovação do crédito sai em cerca de 7 dias corridos. O processo todo, do início ao fim, leva em média de 20 a 40 dias úteis. Ao falar de prazo, diga sempre que é uma média, não uma promessa.`;
 
+/** Igual para as três assistentes. */
+export const FATO_IPCA =
+  "IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.";
+
 /** Garantia, taxa, IPCA, custos, quitação e imóvel financiado. */
 export const FATOS_DO_CREDITO = `  - Garantia (só se ele perguntar): o imóvel fica em garantia (alienação fiduciária), e o cliente continua morando, usando ou alugando. Se as parcelas deixarem de ser pagas, a instituição pode retomar o imóvel.
   - Taxa: a de partida está no contexto. A dele depende da análise e vem na proposta. Costuma ser menor do que a de crédito sem garantia, justamente porque há um imóvel em garantia.
-  - IPCA: é a inflação oficial. Corrige a parcela e o saldo devedor todo mês, e os valores da simulação não somam essa correção.
+  - ${FATO_IPCA}
   - Custos: a Credios não cobra nada. O IOF e a avaliação do imóvel entram no contrato, sem ele adiantar dinheiro, e o cartório vem por escrito na proposta, antes de assinar.
   - Quitação: dá para quitar antes do prazo, sem multa, com desconto total dos juros que ainda não venceram.
   - Imóvel financiado: pode, se o saldo devedor estiver abaixo da metade do valor do imóvel. Parte do novo crédito quita o financiamento atual, e o restante fica livre para ele usar.`;

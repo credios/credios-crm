@@ -80,6 +80,7 @@ import {
 } from "@/lib/sdr/fluxo";
 import {
   afirmaAgendamento,
+  respostaAlemDoHorario,
   ehCortesia,
   ehOptOut,
   ehPedidoDeParada,
@@ -1493,6 +1494,9 @@ async function fluxoSdr(
   if (fase === "agendando" && !piloto) {
     const consultor = lead.consultorId ? await consultorDaAgenda(lead.consultorId) : null;
     if (consultor && turn.agendar?.inicio) {
+      // O que mais ele perguntou, antes da confirmação.
+      const antes = respostaAlemDoHorario(turn.resposta);
+      const confirmar = (m: string) => [antes, m].filter(Boolean).join("\n\n");
       const chk = await horarioEstaLivre(consultor.email, turn.agendar.inicio);
       if (chk.ok) {
         try {
@@ -1530,9 +1534,6 @@ async function fluxoSdr(
             meetLink: ag.meetLink,
             tipo: "agendada",
           }).catch((e) => console.error("[sdr] email pro consultor falhou:", e));
-          // O que mais ele perguntou, antes da confirmação.
-          const antes = escrever && !afirmaAgendamento(turn.resposta) ? turn.resposta : "";
-          const confirmar = (m: string) => [antes, m].filter(Boolean).join("\n\n");
           if (porTelefone) return { texto: confirmar(msgConfirmacao(ag.rotulo, null, false, quemFala(consultor))) };
           return { texto: confirmar(msgConfirmacao(ag.rotulo, ag.meetLink, ofertaDocs)), tag: tagDocs };
         } catch (e) {
@@ -1540,7 +1541,7 @@ async function fluxoSdr(
         }
       }
       // horário indisponível (ou erro ao criar) → reoferta horários
-      return { texto: msgReoferta(await horariosDisponiveis(consultor.email)) };
+      return { texto: confirmar(msgReoferta(await horariosDisponiveis(consultor.email))) };
     }
     // Cliente RECUSOU a reunião (ex.: "prefiro por mensagem") e a IA encerrou →
     // fluxo manual, com hora para o consultor falar com ele.
@@ -1775,6 +1776,8 @@ async function fluxoRemarcacao(
 
   // Novo horário escolhido → PATCH no Google (mantém o Meet).
   if (turn.agendar?.inicio) {
+    const antes = respostaAlemDoHorario(turn.resposta);
+    const confirmar = (m: string) => [antes, m].filter(Boolean).join("\n\n");
     const chk = await horarioEstaLivre(reuniao.consultorEmail, turn.agendar.inicio, reuniao);
     if (chk.ok) {
       try {
@@ -1801,13 +1804,15 @@ async function fluxoRemarcacao(
           }).catch((e) => console.error("[sdr] email pro consultor falhou:", e));
         }
         return {
-          texto: `Pronto, remarcado! ✅ ${r.rotulo} (horário de Brasília). Atualizei o convite no seu calendário${r.meetLink ? ` — é o mesmo link do Meet: ${r.meetLink}` : ""}.`,
+          texto: confirmar(
+            `Pronto, remarcado! ✅ ${r.rotulo} (horário de Brasília). Atualizei o convite no seu calendário${r.meetLink ? ` — é o mesmo link do Meet: ${r.meetLink}` : ""}.`,
+          ),
         };
       } catch (e) {
         console.error("[sdr] remarcar falhou — reoferta:", e);
       }
     }
-    return { texto: msgReoferta(await horariosDisponiveis(reuniao.consultorEmail, { propria: reuniao })) };
+    return { texto: confirmar(msgReoferta(await horariosDisponiveis(reuniao.consultorEmail, { propria: reuniao }))) };
   }
 
   // Manteve a reunião (ou só tirou dúvida) → volta pra fase de onde veio.
@@ -2285,13 +2290,17 @@ async function decidirResposta(
       ? docs.conjugeCitado
       : null;
   const minimoAberto = await minimoEmAberto(lead.id);
+  // Fora do atendimento por IA vai só a parcela de cada prazo; e nada enquanto
+  // não se sabe se o lote serve ou se ele aceita o crédito mínimo.
+  const contasDoLead = (c: Awaited<ReturnType<typeof configDaConversa>>) => {
+    if (!elegivelSimulacaoIndicativa(lead)) return {};
+    const t = tabelaDeParcelas((lead.valorCreditoCentavos ?? 0) / 100, (lead.valorImovelCentavos ?? 0) / 100, c);
+    if (estilo) return { parcelas: t?.texto };
+    return loteAConferir || minimoAberto ? {} : { parcelaPorPrazo: t?.curta };
+  };
   const daSimulacao = await configDaConversa(lead.id)
     .then((c) => ({
-      ...(estilo && elegivelSimulacaoIndicativa(lead)
-        ? {
-            parcelas: tabelaDeParcelas((lead.valorCreditoCentavos ?? 0) / 100, (lead.valorImovelCentavos ?? 0) / 100, c)?.texto,
-          }
-        : {}),
+      ...contasDoLead(c),
       taxa: textoTaxaAPartirDe(c),
       parcelaInclui: oQueAParcelaInclui({
         seguros: { mip: c.seguros.mipPctMes, dfi: c.seguros.dfiPctMes },

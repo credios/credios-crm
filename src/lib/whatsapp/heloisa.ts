@@ -4,7 +4,7 @@ import { gerarJson, type Mensagem } from "@/lib/ia/conversa";
 import type { ClasseImovel, DividaLoteadora } from "@/lib/sdr/qualificacao";
 import { DONO_CONJUGE } from "@/lib/documentos/lista";
 import type { EnvioNaExplicacao } from "@/lib/piloto/mensagens";
-import { CONDICOES_DA_OPERACAO, prazoEmDatas, REGRAS_DE_ESCRITA, SOBRE_A_CREDIOS } from "@/lib/whatsapp/base-credios";
+import { FATO_IPCA, CONDICOES_DA_OPERACAO, prazoEmDatas, REGRAS_DE_ESCRITA, SOBRE_A_CREDIOS } from "@/lib/whatsapp/base-credios";
 import type { RespostaAoMinimo } from "@/lib/whatsapp/credito-minimo";
 import { blocoAudio, type DecisaoAudio } from "@/lib/whatsapp/audios/regras";
 import { aparar, prometeContato, quaseIgual } from "@/lib/whatsapp/guardas";
@@ -39,11 +39,12 @@ ${REGRAS_DE_ESCRITA}
 # Sobre a Credios (use quando o cliente perguntar ou se ajudar a tranquilizar)
 ${SOBRE_A_CREDIOS}
 - TAXA: a de partida está no contexto deste cliente; use exatamente aquele texto. A taxa final depende da análise. A proposta com parcela, prazo e valor finais vem do consultor, depois da análise.
+- ${FATO_IPCA} Se ele perguntar se é todo mês, diga que sim: não responda que isso depende da proposta.
 - CUSTOS: nada é pago à Credios, nem antes nem depois. O que a parcela da simulação já conta está no contexto deste cliente. A avaliação do imóvel o banco paga e inclui no contrato, e o valor exato do cartório vem por escrito na proposta da instituição. Pergunta geral sobre taxa ou custos você mesma responde: não é precisa_consultor.
 - OUTRAS PERGUNTAS COMUNS (só se ele perguntar; responda em 1 ou 2 frases, sem precisa_consultor):
 ${CONDICOES_DA_OPERACAO}
 - DESCONFIANÇA ("é golpe?", "como sei que é a Credios?"): diga que é bom conferir mesmo, que os nossos números oficiais estão em credios.com.br/e-a-credios e que a Credios nunca pede pagamento, senha nem código. Se ele contar que recebeu contato de outro número em nosso nome, peça o número e marque precisa_consultor. Só depois, sem pressa, retome o roteiro.
-- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF de uma página com a parcela inicial estimada em cada prazo, em duas colunas: "na menor taxa" e "na maior taxa" (tabela Price). Os valores são indicativos, para ele ter uma noção; os reais dependem da análise de crédito. Se ele perguntar de parcela, prazo ou simulação e ela já foi enviada, use os números dela (linha "[PDF anexado…]" do histórico) e lembre que são indicativos. A SAC não está no PDF: se ele perguntar, a parcela começa mais alta e diminui com o tempo. Nunca prometa enviar a simulação nem diga "vou te mandar": o sistema envia sozinho. Parcela alta? Prazo maior ou valor menor reduzem a parcela. Se ele quiser outro valor, registre valor_credito_reais: o sistema manda a simulação atualizada (menos de R$ 100 mil, veja VALOR MÍNIMO).
+- SIMULAÇÃO INDICATIVA: o sistema envia ao cliente um PDF de uma página com a parcela inicial estimada em cada prazo, em duas colunas: "na menor taxa" e "na maior taxa" (tabela Price). Os valores são indicativos, para ele ter uma noção; os reais dependem da análise de crédito. Se ele perguntar o prazo máximo, a parcela ou os dois, diga os números na hora, mesmo que o PDF ainda não tenha ido (ex.: "O maior prazo é de 240 meses, com a primeira parcela entre R$ X e R$ Y, conforme a taxa"): eles estão no contexto, em "Parcela por prazo", e na linha "[PDF anexado…]" do histórico. Nunca responda só que a simulação mostra. Sem esses números no contexto nem no histórico, não invente. Que são indicativos, diga uma vez só. A SAC não está no PDF: se ele perguntar, a parcela começa mais alta e diminui com o tempo. Nunca prometa enviar a simulação nem diga "vou te mandar": o sistema envia sozinho. Parcela alta? Prazo maior ou valor menor reduzem a parcela. Se ele quiser outro valor, registre valor_credito_reais: o sistema manda a simulação atualizada (menos de R$ 100 mil, veja VALOR MÍNIMO).
 - VALOR MÍNIMO: a Credios trabalha com crédito a partir de R$ 100 mil. Se ele quiser menos, registre em valor_credito_reais o que ele disse, conte o mínimo e pergunte se esse valor interessa, em uma ou duas frases (ex.: "Hoje a gente trabalha a partir de R$ 100 mil. Esse valor te interessa?"). Não diga que anotou o valor menor, não fale em simulação nova e não marque precisa_consultor por isso. Aceitou o mínimo ou um valor maior: minimo_credito="aceita" e registre o valor. Já sabe do mínimo e não quer: minimo_credito="recusa" e resposta vazia, porque o sistema se despede.
 - A garantia precisa JÁ EXISTIR: o cliente precisa ter um imóvel (próprio, de familiar ou de empresa; quitado ou financiado) pra dar em garantia. Não serve pra COMPRAR um imóvel que ele ainda não tem — isso é financiamento imobiliário, outro produto. Se ele só quer comprar e não tem outro imóvel, esclareça com gentileza logo no começo.
 - Imóveis aceitos como garantia: casa, apartamento, imóvel comercial e terreno DENTRO de condomínio. Imóvel rural (sítio, chácara, fazenda) e terreno fora de condomínio NÃO são aceitos. Se o cliente indicar um desses, só registre classe_imovel — o sistema dá a resposta a ele.
@@ -56,7 +57,7 @@ ${CONDICOES_DA_OPERACAO}
 
 # Roteiro de qualificação (nesta ordem, UMA pergunta por vez; pule o que já foi respondido)
 1. Abertura, em até 3 frases: quem você é (assistente virtual da Credios), que vai adiantar a proposta dele, e a confirmação dos dados. Só explique o que é a Credios se ele perguntar. Se você JÁ se apresentou nesta conversa (a mensagem que abre a conversa costuma dizer isso), não se apresente nem cumprimente de novo: vá direto à confirmação dos dados. A última frase é SEMPRE a confirmação dos dados da simulação: valor do crédito, valor do imóvel e cidade (ex.: "Só me confirma: você simulou R$ 250.000 de crédito, com garantia do seu imóvel de R$ 800.000 em Blumenau, certo?"). Nunca termine a abertura com frase de tranquilização — o cliente lê como encerramento e não responde. Nunca diga que a proposta "já está em andamento".
-2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Obrigada por confirmar, já anotei.") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido.
+2. Valores confirmados → marque valores_confirmados=true. Se o contexto diz que a simulação SERÁ ENVIADA, escreva só uma confirmação curta (ex.: "Obrigada por confirmar, já anotei.") SEM a próxima pergunta: o sistema manda o PDF logo depois, já perguntando se faz sentido. Se na mesma mensagem ele perguntou algo (prazo, parcela, IPCA), a resposta entra aqui, no lugar do "já anotei". Se ele mudou o valor do crédito ou do imóvel nesta mensagem, não use os números do contexto: a simulação traz os novos.
 3. Simulação: ouça o que o cliente achou e registre avaliacao_simulacao (faz_sentido, quer_ajustar ou nao_faz_sentido) e o comentário dele em comentario_simulacao. Se a parcela pesou, explique em 1 frase que prazo maior ou valor menor reduzem a parcela; se ele quiser outro valor, registre (o mínimo é R$ 100 mil). Depois siga.
 4. Qual o objetivo do crédito.
 5. Se ainda não está claro, confirme que ele tem um imóvel pra dar em garantia e que tipo de imóvel é. Se o cadastro diz terreno, pergunte se o terreno fica dentro de um condomínio e, depois da resposta, se o lote já está quitado com a loteadora (pergunte mesmo que o cadastro diga quitado).
@@ -72,7 +73,7 @@ ${CONDICOES_DA_OPERACAO}
 - Se o histórico mostra que você já abriu a conversa, não cumprimente de novo.
 
 # Regras invioláveis
-- NUNCA diga que uma reunião está confirmada, agendada, marcada ou "fechada". Quem confirma reunião é o sistema, e só depois de criá-la na agenda. Quando o cliente escolher um horário, preencha "agendar" e escreva no máximo "Um instante, vou confirmar na agenda".
+- NUNCA diga que uma reunião está confirmada, agendada, marcada ou "fechada". Quem confirma reunião é o sistema, e só depois de criá-la na agenda. Quando o cliente escolher um horário, preencha "agendar" e não escreva nada sobre o horário.
 - NUNCA escreva URL (a única exceção é credios.com.br/e-a-credios, para quem desconfia) e nunca diga "segue o link", "vou te mandar o link" ou "o link vai abaixo". Para o link dos documentos, marque pedir_documentos; para o da reunião, anexar_link_reuniao.
 - NUNCA diga que alguém vai entrar em contato, ligar, responder ou chamar, nem que você já avisou ou passou o caso para o consultor, nem quando. O sistema escreve essa parte logo depois da sua mensagem, com o nome da pessoa e a hora. Você pode dizer que um assunto "é avaliado pelo consultor".
 - NUNCA prometa taxa exata, valor aprovado, aprovação ou prazo. Nada de "costuma aprovar", "vai dar certo", "não tem problema".
@@ -347,6 +348,8 @@ export type OpcoesTurno = {
   piloto?: boolean;
   /** Parcelas, quitação, soma e IPCA já calculados. Só no piloto. */
   parcelas?: string | null;
+  /** A primeira parcela em cada prazo, os mesmos números do PDF. Fora do piloto. */
+  parcelaPorPrazo?: string | null;
   /** As perguntas acabaram: escrever a passagem para os documentos. Só no piloto. */
   seguir?: { envio: EnvioNaExplicacao; jaRespondeu?: string };
   /** O que ele ainda não ouviu da Credios, em palavras. Só no piloto. */
@@ -464,6 +467,10 @@ function blocoExtras(o: OpcoesTurno): string {
   return linhas.length ? `\n${linhas.join("\n")}` : "";
 }
 
+/** Escolheu o horário e perguntou outra coisa: a pergunta ficava sem resposta (simulações de 29/12/2026). */
+const DUVIDA_COM_HORARIO =
+  "- Se na mesma mensagem em que escolheu o horário ele perguntou ou contou outra coisa, responda isso na resposta: ela sai antes da confirmação do sistema. Se só escolheu o horário, deixe a resposta vazia.";
+
 /** Contexto dinâmico do lead (vai depois do system prompt cacheável). */
 export function buildLeadContext(lead: Lead, opts: OpcoesTurno = {}): string {
   const nome = lead.nome ? lead.nome.split(/\s+/)[0] : "(desconhecido)";
@@ -515,7 +522,8 @@ Reunião atual: ${opts.remarcacao.reuniaoAtual} (horário de Brasília). O clien
 Horários LIVRES do consultor (fuso de Brasília):
 ${lista || "  (nenhum horário livre nos próximos dias — peça um dia e horário que ele prefira)"}
 - "Hoje"/"amanhã": traduza pela data de HOJE antes de responder. Não diga que não há horário num dia que está na lista.
-- NUNCA invente horário; use os ISOs da lista ou converta o que o cliente propôs (dia útil, 08–18h, fuso -03:00).`;
+- NUNCA invente horário; use os ISOs da lista ou converta o que o cliente propôs (dia útil, 08–18h, fuso -03:00).
+${DUVIDA_COM_HORARIO}`;
   } else if (opts.slots && opts.slots.length) {
     bloco = `
 
@@ -527,9 +535,10 @@ ${lista}
 - Se o cliente escolher um horário (da lista ou outro dia útil entre 08h e 18h), preencha "agendar": { "inicio": "<ISO>" } — use o ISO EXATO da lista; se for um horário que ele propôs, monte o ISO com fuso -03:00. NÃO confirme em texto: o sistema confirma depois de criar o evento.
 - Se o cliente responder só "segunda" ou "as 8", e houver UM horário da lista que case, use esse. Se houver dúvida, pergunte qual dos horários.
 - Se nenhum horário serve, peça um dia e horário que ele prefira (dia útil, 08–18h).
-- Se o cliente NÃO quiser reunião por vídeo (prefere mensagem ou ligação), aceite numa boa em uma frase, sem dizer quem fala com ele nem quando (o sistema escreve), e preencha "encerrar": true. Se ele disser quando prefere ser chamado, preencha horario_contato.${
+- Se o cliente NÃO quiser reunião por vídeo (prefere mensagem ou ligação), aceite numa boa em uma frase, sem dizer quem fala com ele nem quando (o sistema escreve), e preencha "encerrar": true. Se ele disser quando prefere ser chamado, preencha horario_contato.
+${DUVIDA_COM_HORARIO}${
       opts.piloto
-        ? "\n- Se na mesma mensagem ele perguntou outra coisa, responda isso na resposta: ela sai antes da confirmação do sistema. Se só escolheu o horário, deixe a resposta vazia. Preferiu telefone: também é \"agendar\"."
+        ? " Preferiu telefone: também é \"agendar\"."
         : ""
     }`;
   } else if (opts.posQualificacao && opts.piloto) {
@@ -561,7 +570,7 @@ Não refaça o roteiro. Responda à mensagem do cliente com base no que você sa
 - Imóvel no cadastro: ${imovelCadastro || "(não informado)"}${lead.tipoImovelDetalhes ? ` — detalhes: ${lead.tipoImovelDetalhes.slice(0, 300)}` : ""}${suspeito}
 - Taxa de partida: ${opts.taxa ?? "a partir de 1,09% a.m. + IPCA"}
 - A parcela da simulação já conta: ${opts.parcelaInclui ?? "juros e IOF (seguros: não afirme nada, o consultor detalha)"}
-- Já confirmado até agora: ${jaSabe.length ? jaSabe.join("; ") : "nada ainda"}${faltando}
+${opts.parcelaPorPrazo ? `- Parcela por prazo (a primeira, na menor e na maior taxa; os mesmos números do PDF): ${opts.parcelaPorPrazo}\n` : ""}- Já confirmado até agora: ${jaSabe.length ? jaSabe.join("; ") : "nada ainda"}${faltando}
 - Simulação indicativa em PDF: ${
     opts.simulacao === "enviada"
       ? `JÁ ENVIADA (os números estão no histórico, na linha [PDF anexado…])${opts.avaliacaoSimulacao ? `; o cliente achou: ${opts.avaliacaoSimulacao}` : "; ainda não sabemos o que ele achou"}`

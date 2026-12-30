@@ -24,6 +24,25 @@ export function afirmaAgendamento(texto: string): boolean {
   return VERBO_CONFIRMA.test(t) && DATA_OU_HORA.test(t);
 }
 
+const SO_ACENO = /^(combinado|certo|perfeito|otimo|claro|fechado|confirmado|agendado|marcado|obrigad[oa])(, [a-z]+)?[!.…]*$/;
+const VAI_CONFIRMAR = /\b(um (instante|momento|minutinho)|vou (confirmar|agendar|marcar|verificar|reservar)|na agenda)\b/;
+
+/**
+ * O que ela respondeu além do horário escolhido. A confirmação quem escreve é o
+ * sistema, depois de criar a reunião: as frases sobre ela saem, o resto fica.
+ */
+export function respostaAlemDoHorario(texto: string): string {
+  const resto = texto
+    .split(/(?<=[.!?…])\s+/)
+    .filter((f) => {
+      const t = normalizar(f.trim());
+      return t && !SO_ACENO.test(t) && !VAI_CONFIRMAR.test(t) && !afirmaAgendamento(f);
+    })
+    .join(" ")
+    .trim();
+  return afirmaAgendamento(resto) ? "" : resto;
+}
+
 /** Botão "Agora não" do template de abertura. */
 export function ehOptOut(texto: string): boolean {
   return normalizar(texto.trim()) === "agora nao";
